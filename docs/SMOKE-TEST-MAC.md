@@ -69,11 +69,11 @@ grep -q 'brew shellenv' ~/.zprofile 2>/dev/null || echo 'eval "$(/opt/homebrew/b
 eval "$(/opt/homebrew/bin/brew shellenv zsh)"
 brew install ollama
 brew services start ollama
-ollama pull gemma4:12b      # SPEC §23.8 shortlist; qwen3.5:9b is the challenger
+ollama pull gemma4:12b
 exit
 ```
 
-The Homebrew installer asks for the Mac password (sudo), may install the Xcode Command Line Tools first, and does not put `brew` on the PATH by itself (the two lines after it do). `brew services start` over SSH
+The model is from the SPEC §23.8 shortlist (`qwen3.5:9b` is the challenger). Do not add `#` comments to these lines: interactive zsh passes them on as arguments. The Homebrew installer asks for the Mac password (sudo), may install the Xcode Command Line Tools first, and does not put `brew` on the PATH by itself (the two lines after it do). `brew services start` over SSH
 works while the admin user is logged in at the Mac (D20); if it fails, start Ollama once at the
 Mac or via Screen Sharing. Ollama listens on `127.0.0.1:11434` by default; do not set
 `OLLAMA_HOST` to another address (`mac-test.ps1` checks this).
