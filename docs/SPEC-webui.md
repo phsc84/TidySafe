@@ -137,7 +137,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 | Kind | Severity | Active while | Link |
 |---|---|---|---|
 | `halted` | critical | `halt.json` present | `/` |
-| `kill_switch` | critical | kill-switch file present | `/` |
+| `kill_switch` | critical | kill-switch file present (any directory entry; a stat error other than "not found" also counts, fail closed) | `/` |
 | `chain_mismatch` | critical | set at a startup verification failure until verify succeeds | `/` |
 | `config_rejected` | critical | last load attempt rejected | `/config` |
 | `config_tamper` | critical | policy writable | `/config` |

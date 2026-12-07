@@ -1,0 +1,224 @@
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
+	"strconv"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/index"
+	"github.com/phsc84/tidysafe/internal/journal"
+)
+
+// Handle is the control socket handler (§17.1). Commands run in the worker; commands of later
+// milestones answer not_implemented.
+func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
+	var fn func() (any, error)
+	switch c.Name {
+	case "status":
+		fn = d.status
+	case "reload":
+		fn = func() (any, error) {
+			if err := d.reload("socket"); err != nil {
+				return nil, err
+			}
+			return map[string]any{"fingerprint": d.fingerprint}, nil
+		}
+	case "resume":
+		fn = func() (any, error) { return d.resume(c.Peer) }
+	case "reindex":
+		fn = d.reindex
+	default:
+		return nil, control.Errorf(control.CodeNotImplemented, "%s comes with a later milestone", c.Name)
+	}
+	return d.submit(ctx, fn)
+}
+
+// StatusResult is the status answer (§17.1).
+type StatusResult struct {
+	Mode          string          `json:"mode"`
+	Halted        *HaltState      `json:"halted"`
+	KillSwitch    bool            `json:"kill_switch"`
+	LastRun       any             `json:"last_run"` // M1
+	Counts        map[string]int  `json:"counts"`
+	Attention     []AttentionItem `json:"attention"`
+	UnseenNotable int             `json:"unseen_notable"`
+	LastSeq       int64           `json:"last_seq"`
+	LastHash      string          `json:"last_hash"`
+	Fingerprint   string          `json:"fingerprint"`
+	IndexOK       bool            `json:"index_ok"`
+}
+
+// AttentionItem is one active attention row.
+type AttentionItem struct {
+	Kind     string `json:"kind"`
+	Severity string `json:"severity"`
+	Since    string `json:"since"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+func (d *Daemon) status() (any, error) {
+	d.checkKillSwitch()
+	seq, hash := d.j.Tail()
+	s := StatusResult{
+		Mode: d.cfg.Policy.Runtime.Mode, Halted: d.halted, KillSwitch: d.killSwitch,
+		Counts: map[string]int{}, Attention: []AttentionItem{}, LastSeq: seq, LastHash: hash,
+		Fingerprint: d.fingerprint, IndexOK: !d.indexBroken,
+	}
+	if d.indexBroken {
+		return s, nil // the index cannot be trusted; journal tail and halt state are still exact
+	}
+	db := d.ix.DB()
+	rows, err := db.Query(`SELECT kind, severity, since, COALESCE(detail, '') FROM attention ORDER BY severity, kind`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a AttentionItem
+		if err := rows.Scan(&a.Kind, &a.Severity, &a.Since, &a.Detail); err != nil {
+			return nil, err
+		}
+		s.Attention = append(s.Attention, a)
+	}
+	var seen sql.NullString
+	db.QueryRow(`SELECT value FROM meta WHERE key = 'last_seen_seq'`).Scan(&seen)
+	lastSeen, _ := strconv.ParseInt(seen.String, 10, 64)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ?`, lastSeen).Scan(&s.UnseenNotable); err != nil {
+		return nil, err
+	}
+	rs, err := db.Query(`SELECT status, COUNT(*) FROM files GROUP BY status`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var st string
+		var n int
+		if err := rs.Scan(&st, &n); err != nil {
+			return nil, err
+		}
+		s.Counts[st] = n
+	}
+	return s, nil
+}
+
+// resume leaves the halted state (§12.6): no kill switch; after journal or index problems the
+// journal and the index must agree again (run reindex first). Logged with the user as actor.
+func (d *Daemon) resume(peer control.Peer) (any, error) {
+	d.checkKillSwitch()
+	if d.killSwitch {
+		return nil, control.Errorf(control.CodeKillSwitch, "the kill-switch file is present; it must be removed first (the CLI command tidysafe resume does that)")
+	}
+	if d.halted == nil {
+		return map[string]any{"halted": false}, nil
+	}
+	if d.journalBroken {
+		return nil, control.Errorf(control.CodeConflict, "the journal failed; restart the daemon after fixing the cause")
+	}
+	if d.indexBroken {
+		jseq, jhash := d.j.Tail()
+		if _, err := d.ix.SyncWithJournal(d.auditDir, jseq, jhash); err != nil {
+			return nil, control.Errorf(control.CodeConflict, "journal and index disagree; run tidysafe reindex first")
+		}
+		d.indexBroken = false
+	}
+	since := d.halted.Since
+	if err := removeHalt(d.stateDir); err != nil {
+		return nil, err
+	}
+	d.halted = nil
+	d.errorCount = 0
+	if _, err := d.appendAs(journal.Event{Event: "resumed", Actor: journal.ActorUser, ActorID: peer.ActorID(),
+		Data: map[string]any{"halted_since": since}}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"halted": false}, nil
+}
+
+// reindex rebuilds the index from the journal (§16.3). The old database is kept as .bak-<ts>.
+// It does not resume a halted daemon; that stays the user's decision.
+func (d *Daemon) reindex() (any, error) {
+	if d.journalBroken {
+		return nil, control.Errorf(control.CodeConflict, "the journal failed; restart the daemon first")
+	}
+	d.ix.Close()
+	ix, err := index.Rebuild(d.dbPath, d.auditDir, d.clk.Now())
+	if err != nil {
+		d.indexBroken = true
+		if reopened, oerr := index.Open(d.dbPath); oerr == nil {
+			d.ix, d.apply = reopened, reopened.Apply
+		}
+		d.halt(HaltIndexFailure, "reindex")
+		return nil, fmt.Errorf("reindex: %w", err)
+	}
+	d.ix, d.apply = ix, ix.Apply
+	seq, hash, _ := ix.Tail()
+	jseq, jhash := d.j.Tail()
+	if seq != jseq || hash != jhash {
+		d.indexBroken = true
+		return nil, control.Errorf(control.CodeInternal, "rebuilt index does not end at the journal tail")
+	}
+	wasBroken := d.indexBroken
+	d.indexBroken = false
+	if wasBroken || d.chainMismatchActive() {
+		d.setAttention("chain_mismatch", false, "critical", "")
+	}
+	seq, _, _ = d.ix.Tail()
+	return map[string]any{"last_seq": seq}, nil
+}
+
+func (d *Daemon) chainMismatchActive() bool {
+	var n int
+	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = 'chain_mismatch'`).Scan(&n)
+	return n > 0
+}
+
+// reload re-reads the policy (§7.4). An invalid policy keeps the old one and logs
+// config_rejected with attention; a valid one logs config_loaded and, if the mode changed,
+// mode_changed. Paths, the control socket and the secrets file need a restart.
+func (d *Daemon) reload(trigger string) error {
+	d.policyStamp = statStamp(d.opts.PolicyPath)
+	l, err := config.Load(d.opts.PolicyPath)
+	if err == nil {
+		err = restartOnly(d.cfg.Policy, l.Policy)
+	}
+	if err != nil {
+		d.appendEvent("config_rejected", "", map[string]any{"file": d.opts.PolicyPath, "error": err.Error()})
+		if !d.configBad {
+			d.setAttention("config_rejected", true, "critical", "policy")
+			d.configBad = true
+		}
+		return control.Errorf(control.CodeBadRequest, "policy rejected; the previous policy stays active: %v", err)
+	}
+	oldMode := d.cfg.Policy.Runtime.Mode
+	d.cfg = l
+	if err := d.logConfigLoaded(trigger); err != nil {
+		return err
+	}
+	if l.Policy.Runtime.Mode != oldMode {
+		d.appendEvent("mode_changed", "", map[string]any{"from": oldMode, "to": l.Policy.Runtime.Mode})
+	}
+	if d.configBad {
+		d.setAttention("config_rejected", false, "critical", "")
+		d.configBad = false
+	}
+	return nil
+}
+
+// errRestartRequired: a reload changed settings that are only read at start.
+var errRestartRequired = errors.New("paths, control or secrets changed; restart the daemon to apply them")
+
+func restartOnly(old, new *config.Policy) error {
+	if !reflect.DeepEqual(old.Paths, new.Paths) || !reflect.DeepEqual(old.Control, new.Control) || old.Secrets != new.Secrets {
+		return errRestartRequired
+	}
+	return nil
+}
+
+// Reload re-reads the policy; call it through Do (worker only).
+func (d *Daemon) Reload(trigger string) error { return d.reload(trigger) }

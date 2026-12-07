@@ -37,10 +37,11 @@ Goal: a daemon skeleton that starts, verifies itself and refuses to start when a
 | 0.6 | ✅ `internal/index`: schema 0001 (§16.2 incl. `sender_keys`, `dir_pattern`, `refs_version`), projection `Apply` for all events of §16.3, read-only pool, `reindex` | §16 | done: replay == live on 10k synthetic events (reopens, rejected records; mutation-checked), CatchUp + Rebuild from a real journal on the Mac; `journal.Replay`; projection details in §16.3 (C14) |
 | 0.7 | ✅ Journal ↔ index: tail check at start, replay when behind, `chain_mismatch` halt | §15.4 | done: `index.SyncWithJournal` (replay when behind, `chain_mismatch` with detail otherwise); the halt itself is wired in 0.9 |
 | 0.8 | ✅ `internal/control`: Unix socket, NDJSON, peer UID check, commands `status`, `reload`, `resume`, `reindex` | §17.1 | done: server (peer UID via LOCAL_PEERCRED, NDJSON, 64 KiB, strict args for all §17.1 commands), client (`control.Call`). The behavior of `status`, `reload`, `resume`, `reindex` is the pipeline's Handler (0.9); others return `not_implemented` until their milestone |
-| 0.9 | `internal/pipeline` skeleton: worker queue, halted state (`halt.json`), kill switch, SIGTERM/SIGHUP, health goroutine | §5.2, §12.6 | no scanning yet |
+| 0.9 | ✅ `internal/pipeline` skeleton: worker queue, halted state (`halt.json`), kill switch, SIGTERM/SIGHUP, health goroutine | §5.2, §12.6 | done: start (journal, index tail check, `sender.key`, tmp), worker owns all writes, fail-closed halts (journal/index failure, chain_mismatch), `status`/`reload`/`resume`/`reindex`, reload by SIGHUP/socket/file change, health with §19.3 thresholds; `tidysafe daemon`. No scanning yet (M1) |
 | 0.10 | Startup checks S1–S13 and `tidysafe doctor` (S14, S15 as warnings) | §6.7 | one test per check |
 | 0.11 | CLI skeleton: all commands of §17.2 parse; unimplemented ones exit 2 with "not yet implemented (Mx)" | §17.2, §17.3 | exit codes |
 | 0.12 | Fix the known gaps above | — | |
+| 0.13 | Operational log file: `log/slog` JSON to `state/log/tidysafe.log`, rotated at 10 MiB × 5 (§22.2) | §22.2 | until then the daemon logs to stderr (launchd: `log/launchd.err`) |
 
 **Done when:** `doctor` is green on the Mac with a test policy; JCS fuzz and round-trip pass;
 reindex equals live on 10k synthetic events; `scripts/check.ps1` and `scripts/mac-test.ps1` are green (SPEC §23.6, D28).

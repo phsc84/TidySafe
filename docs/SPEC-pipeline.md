@@ -473,6 +473,7 @@ Every `action_intent` without a matching `action_result` (`intent_seq`) is exami
   - The daemon writes `halt.json` (`reason`, `since`, `detail`, `seq`) atomically, logs `halted`, and raises a critical attention item.
   - The UI shows a banner and disables mutations.
   - `tidysafe resume` (socket) requires no kill switch; it removes `halt.json`, logs `resumed` and resets the counter.
+  - Details (M0.9): halting while halted changes nothing (the first reason stays). After `index_failure` or `chain_mismatch`, `resume` first re-checks journal and index (§15.4) and answers `conflict` ("run tidysafe reindex first") if they still disagree; `reindex` repairs the index but does not resume. After `journal_failure` the journal stays closed until the daemon is restarted (`resume` answers `conflict`); `halt.json` then has `seq: 0`. An unreadable `halt.json` still means halted (reason `unknown`).
 - **Halt reasons:** `circuit_breaker`, `journal_failure`, `index_failure`, `recovery_conflict`, `recovery_missing`, `chain_mismatch`, `config_tamper`.
 
 
@@ -658,7 +659,7 @@ Append(ev):
 | `archive_added` | daemon | `to` (Loc), `size`, `copy_of`, `queued_for_extraction` |
 | `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable) |
 | `retry` | user | — |
-| `health` | daemon | `component` (ollama/archive/disk), `ok`, `detail` (on change) |
+| `health` | daemon | `component` (`llm`/`archive`/`disk`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `marker_mismatch`, `volume_mismatch`, `low`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
 | `seen` | user | `from_seq`, `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |

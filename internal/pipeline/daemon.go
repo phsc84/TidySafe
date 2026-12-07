@@ -1,0 +1,401 @@
+// Package pipeline is the daemon: the worker that owns the journal and the index (§5.2), the
+// halted state and kill switch (§12.6, I9, I10), reload (§7.4), health (§5.2) and the commands of
+// the control socket. M0 has no scanning yet; the run loop only checks its state on each tick.
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/clock"
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/index"
+	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/llm"
+	"github.com/phsc84/tidysafe/internal/secrets"
+)
+
+// Options configure a daemon. Loaded is the policy already loaded from PolicyPath (S1).
+type Options struct {
+	PolicyPath     string
+	Loaded         *config.Loaded
+	Version        string
+	Clock          clock.Clock
+	Logger         *slog.Logger
+	Prober         Prober        // nil: NewProber(policy)
+	HealthInterval time.Duration // 0: 60 s (§5.2)
+	StopTimeout    time.Duration // 0: 30 s (§6.4)
+	NoSocket       bool          // tests that call Handle directly
+	NoHealthLoop   bool          // tests that apply probes themselves
+}
+
+// journalWriter is the part of *journal.Journal the daemon uses (replaceable in tests).
+type journalWriter interface {
+	Append(journal.Event) (journal.Record, error)
+	Tail() (int64, string)
+	Close() error
+}
+
+// Daemon is a running TidySafe daemon.
+type Daemon struct {
+	opts     Options
+	cfg      *config.Loaded
+	clk      clock.Clock
+	log      *slog.Logger
+	prober   Prober
+	stateDir string
+	auditDir string
+	dbPath   string
+
+	j     journalWriter
+	ix    *index.Index
+	apply func(journal.Record) error // ix.Apply; replaceable in tests
+
+	// Worker-owned state.
+	halted        *HaltState
+	journalBroken bool
+	indexBroken   bool
+	killSwitch    bool
+	killKnown     bool
+	modelDigest   string
+	fingerprint   string
+	policyStamp   stamp
+	configBad     bool
+	health        map[string]componentState
+	errorCount    int // consecutive per-file errors (circuit breaker, §12.6); reset by resume
+
+	queue   chan job
+	srv     *control.Server
+	stopped chan struct{}
+}
+
+type job struct {
+	fn    func() (any, error)
+	reply chan jobResult
+}
+
+type jobResult struct {
+	v   any
+	err error
+}
+
+type stamp struct {
+	size  int64
+	mtime time.Time
+}
+
+func statStamp(path string) stamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return stamp{}
+	}
+	return stamp{size: fi.Size(), mtime: fi.ModTime()}
+}
+
+// Start opens journal and index, verifies them against each other, prepares state_dir and
+// logs daemon_started and config_loaded. It does not run the worker; call Run.
+func Start(opts Options) (*Daemon, error) {
+	if opts.Loaded == nil {
+		return nil, errors.New("pipeline: no policy")
+	}
+	if opts.Clock == nil {
+		opts.Clock = clock.System{}
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+	if opts.HealthInterval == 0 {
+		opts.HealthInterval = time.Minute
+	}
+	if opts.StopTimeout == 0 {
+		opts.StopTimeout = 30 * time.Second
+	}
+	p := opts.Loaded.Policy
+	if opts.Prober == nil {
+		opts.Prober = NewProber(p)
+	}
+	d := &Daemon{
+		opts: opts, cfg: opts.Loaded, clk: opts.Clock, log: opts.Logger, prober: opts.Prober,
+		stateDir: p.Paths.StateDir, auditDir: filepath.Join(p.Paths.StateDir, "audit"),
+		dbPath: filepath.Join(p.Paths.StateDir, "tidysafe.db"),
+		health: map[string]componentState{}, queue: make(chan job, 64), stopped: make(chan struct{}),
+	}
+	for _, sub := range []string{"audit", "log", "tmp"} {
+		if err := os.MkdirAll(filepath.Join(d.stateDir, sub), 0o700); err != nil {
+			return nil, fmt.Errorf("pipeline: %w", err)
+		}
+	}
+	if err := cleanTmp(d.stateDir); err != nil {
+		return nil, err
+	}
+	if _, _, err := secrets.EnsureSenderKey(d.stateDir, os.Getuid(), nil); err != nil {
+		return nil, err // §10.8: created at first start, checked afterwards
+	}
+	j, repair, err := journal.Open(d.auditDir, d.clk)
+	if err != nil {
+		return nil, fmt.Errorf("pipeline: journal: %w", err) // S7: without a journal nothing starts
+	}
+	d.j = j
+	if repair != nil {
+		d.log.Warn("journal tail repaired", "bytes", repair.Bytes, "saved_as", repair.SavedAs)
+	}
+	ix, err := index.Open(d.dbPath)
+	if err != nil {
+		j.Close()
+		return nil, fmt.Errorf("pipeline: index: %w", err)
+	}
+	d.ix, d.apply = ix, ix.Apply
+
+	if d.halted, err = readHalt(d.stateDir); err != nil {
+		d.closeStores()
+		return nil, err
+	}
+	jseq, jhash := j.Tail()
+	res, syncErr := ix.SyncWithJournal(d.auditDir, jseq, jhash)
+	if syncErr != nil {
+		d.indexBroken = true // never project into a mismatched index
+		d.log.Error("journal and index disagree", "error", syncErr.Error())
+	} else if res.Replayed > 0 {
+		d.log.Info("index caught up with the journal", "records", res.Replayed)
+	}
+
+	d.modelDigest = p.Classification.LLM.ModelDigest
+	if info, err := d.prober.LLM(context.Background()); err == nil && d.modelDigest == "" {
+		d.modelDigest = info.Digest // S11 at start; the health goroutine keeps probing
+	}
+	d.policyStamp = statStamp(opts.PolicyPath)
+	d.appendEvent("daemon_started", "", map[string]any{"tidysafe_version": opts.Version, "go_version": runtime.Version(), "pid": os.Getpid()})
+	if err := d.logConfigLoaded("start"); err != nil {
+		d.closeStores()
+		return nil, err
+	}
+	if syncErr != nil {
+		var me *index.MismatchError
+		detail := "chain_mismatch"
+		if errors.As(syncErr, &me) {
+			detail = me.Detail
+		}
+		d.setAttention("chain_mismatch", true, "critical", detail)
+		d.halt(HaltChainMismatch, detail)
+	}
+	if d.halted != nil {
+		d.log.Warn("daemon is halted", "reason", d.halted.Reason)
+	}
+	d.checkKillSwitch()
+
+	if !opts.NoSocket {
+		srv, err := control.Listen(p.Control.Socket, p.Control.AllowedUIDs, d.Handle)
+		if err != nil {
+			d.closeStores()
+			return nil, err
+		}
+		d.srv = srv
+	}
+	return d, nil
+}
+
+func (d *Daemon) closeStores() {
+	if d.ix != nil {
+		d.ix.Close()
+	}
+	if d.j != nil {
+		d.j.Close()
+	}
+}
+
+// Run runs the worker, the health goroutine and the control socket until ctx is cancelled.
+// Then it finishes the current step (at most StopTimeout), logs daemon_stopped with reason and
+// closes everything (§6.4).
+func (d *Daemon) Run(ctx context.Context, reason func() string) error {
+	if d.srv != nil {
+		go d.srv.Serve()
+	}
+	hctx, hcancel := context.WithCancel(ctx)
+	defer hcancel()
+	if !d.opts.NoHealthLoop {
+		go d.healthLoop(hctx)
+	}
+
+	tick := time.NewTicker(d.cfg.Policy.Runtime.ScanInterval.D())
+	defer tick.Stop()
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case jb := <-d.queue:
+				d.runJob(jb)
+			case <-tick.C:
+				d.tick()
+			}
+		}
+	}()
+	<-ctx.Done()
+	if d.srv != nil {
+		d.srv.Close() // no new commands
+	}
+	select {
+	case <-workerDone:
+	case <-time.After(d.opts.StopTimeout):
+		d.log.Error("worker did not stop in time", "timeout", d.opts.StopTimeout.String())
+	}
+	sig := "context"
+	if reason != nil {
+		sig = reason()
+	}
+	d.appendEvent("daemon_stopped", "", map[string]any{"signal": sig})
+	d.closeStores()
+	close(d.stopped)
+	return nil
+}
+
+func (d *Daemon) runJob(jb job) {
+	defer func() {
+		if r := recover(); r != nil {
+			d.log.Error("command panicked", "panic", fmt.Sprint(r))
+			jb.reply <- jobResult{err: control.Errorf(control.CodeInternal, "command failed")}
+		}
+	}()
+	v, err := jb.fn()
+	jb.reply <- jobResult{v: v, err: err}
+}
+
+// submit runs fn in the worker and waits for its result (§5.2).
+func (d *Daemon) submit(ctx context.Context, fn func() (any, error)) (any, error) {
+	jb := job{fn: fn, reply: make(chan jobResult, 1)}
+	select {
+	case d.queue <- jb:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+		return nil, control.Errorf(control.CodeBusy, "the worker queue is full")
+	}
+	select {
+	case r := <-jb.reply:
+		return r.v, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err() // the command still completes in the worker
+	}
+}
+
+// Do runs fn in the worker. Tests and the CLI's in-process paths use it.
+func (d *Daemon) Do(ctx context.Context, fn func() (any, error)) (any, error) {
+	return d.submit(ctx, fn)
+}
+
+// tick is the scan-interval step: state checks only in M0 (§8.1).
+func (d *Daemon) tick() {
+	d.checkKillSwitch()
+	if st := statStamp(d.opts.PolicyPath); st != d.policyStamp {
+		d.reload("file_change")
+	}
+}
+
+func (d *Daemon) healthLoop(ctx context.Context) {
+	t := time.NewTicker(d.opts.HealthInterval)
+	defer t.Stop()
+	for {
+		r := runProbes(ctx, d.prober)
+		d.submit(ctx, func() (any, error) { d.applyHealth(r); return nil, nil })
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// appendEvent journals an event and projects it into the index. A journal failure halts with
+// journal_failure, an index failure with index_failure (I7). After an index failure the journal
+// keeps being written; the index is repaired by catch-up or reindex.
+func (d *Daemon) appendEvent(event, fileID string, data map[string]any) (journal.Record, error) {
+	return d.appendAs(journal.Event{Event: event, Actor: journal.ActorDaemon, FileID: fileID, Data: data})
+}
+
+func (d *Daemon) appendAs(ev journal.Event) (journal.Record, error) {
+	if d.journalBroken {
+		return journal.Record{}, errors.New("pipeline: journal unavailable")
+	}
+	if ev.Data == nil {
+		ev.Data = map[string]any{}
+	}
+	rec, err := d.j.Append(ev)
+	if err != nil {
+		d.journalBroken = true
+		d.log.Error("journal append failed", "event", ev.Event, "error", err.Error())
+		d.halt(HaltJournalFailure, "append")
+		return journal.Record{}, err
+	}
+	if !d.indexBroken {
+		if err := d.apply(rec); err != nil {
+			d.indexBroken = true
+			d.log.Error("index apply failed", "seq", rec.Seq, "error", err.Error())
+			d.halt(HaltIndexFailure, "apply")
+		}
+	}
+	return rec, nil
+}
+
+// halt enters the persistent halted state (§12.6): halted event (if the journal works),
+// halt.json written atomically. Halting again while halted changes nothing.
+func (d *Daemon) halt(reason, detail string) {
+	if d.halted != nil {
+		return
+	}
+	h := HaltState{Reason: reason, Since: d.clk.Now().UTC().Format(journal.TimeLayout), Detail: detail}
+	d.halted = &h // set first: appendEvent below may fail and must not recurse
+	if rec, err := d.appendEvent("halted", "", map[string]any{"reason": reason, "detail": detail}); err == nil {
+		h.Seq = rec.Seq
+	}
+	if err := writeHalt(d.stateDir, h); err != nil {
+		d.log.Error("cannot write halt.json", "error", err.Error())
+	}
+	d.log.Error("halted", "reason", reason, "detail", detail)
+}
+
+// Halted returns the halted state (nil when not halted). Worker only.
+func (d *Daemon) Halted() *HaltState { return d.halted }
+
+// checkKillSwitch logs kill_switch once per change (§19.3, I10).
+func (d *Daemon) checkKillSwitch() {
+	present := killSwitchPresent(d.cfg.Policy.Runtime.KillSwitchFile)
+	if d.killKnown && present == d.killSwitch {
+		return
+	}
+	wasKnown := d.killKnown
+	d.killSwitch, d.killKnown = present, true
+	if present || wasKnown {
+		d.appendEvent("kill_switch", "", map[string]any{"present": present})
+	}
+}
+
+// logConfigLoaded computes the fingerprint and logs config_loaded (§7.4, §8.5).
+func (d *Daemon) logConfigLoaded(trigger string) error {
+	l := d.cfg.Policy.Classification.LLM
+	fp, err := config.Fingerprint(config.FingerprintInput{
+		PolicySHA256: d.cfg.SHA256, RulesSHA256: "", Provider: l.Provider, Model: l.Model,
+		ModelDigest: d.modelDigest, PromptSHA256: llm.PromptSHA256, TidysafeVersion: d.opts.Version,
+	})
+	if err != nil {
+		return err
+	}
+	d.fingerprint = fp
+	d.appendEvent("config_loaded", "", map[string]any{
+		"policy_sha256": d.cfg.SHA256, "rules_sha256": "", "rules_git_head": "", "mode": d.cfg.Policy.Runtime.Mode,
+		"model": l.Model, "model_digest": d.modelDigest, "prompt_sha256": llm.PromptSHA256, "fingerprint": fp, "trigger": trigger,
+	})
+	return nil
+}
+
+// Stopped is closed when Run has finished.
+func (d *Daemon) Stopped() <-chan struct{} { return d.stopped }

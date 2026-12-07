@@ -212,6 +212,7 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 
 - Validation is complete before anything changes; the swap happens between files.
 - An invalid config keeps the old one and logs `config_rejected` (attention item).
+- `paths.*`, `control.*` and `secrets.file` are read only at start: a reload that changes them is rejected (`config_rejected`, "restart required") and the old policy stays active.
 - Every load logs `config_loaded`; a mode change also logs `mode_changed`.
 
 ### 7.5 Categories
