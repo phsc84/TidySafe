@@ -41,8 +41,9 @@ func VolumeOf(path string) (Volume, error) {
 		return Volume{}, fmt.Errorf("fsx: statfs %s: %w", path, err)
 	}
 	return Volume{
-		Dev:    info.Identity.Dev,
-		FSType: unix.ByteSliceToString(sf.Fstypename[:]),
-		FreeMB: sf.Bavail * uint64(sf.Bsize) / (1 << 20),
+		Dev:              info.Identity.Dev,
+		FSType:           unix.ByteSliceToString(sf.Fstypename[:]),
+		FreeMB:           sf.Bavail * uint64(sf.Bsize) / (1 << 20),
+		IgnoresOwnership: sf.Flags&unix.MNT_IGNORE_OWNERSHIP != 0,
 	}, nil
 }

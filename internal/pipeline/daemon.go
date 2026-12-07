@@ -35,6 +35,7 @@ type Options struct {
 	StopTimeout    time.Duration // 0: 30 s (§6.4)
 	NoSocket       bool          // tests that call Handle directly
 	NoHealthLoop   bool          // tests that apply probes themselves
+	SkipChecks     bool          // tests of the worker mechanics only; never in production
 }
 
 // journalWriter is the part of *journal.Journal the daemon uses (replaceable in tests).
@@ -128,9 +129,18 @@ func Start(opts Options) (*Daemon, error) {
 		dbPath: filepath.Join(p.Paths.StateDir, "tidysafe.db"),
 		health: map[string]componentState{}, queue: make(chan job, 64), stopped: make(chan struct{}),
 	}
-	for _, sub := range []string{"audit", "log", "tmp"} {
-		if err := os.MkdirAll(filepath.Join(d.stateDir, sub), 0o700); err != nil {
-			return nil, fmt.Errorf("pipeline: %w", err)
+	// state_dir itself is never created (S2, App. J.1 step 3); its subdirectories are.
+	if fi, err := os.Stat(d.stateDir); err == nil && fi.IsDir() {
+		for _, sub := range []string{"audit", "log", "tmp"} {
+			if err := os.MkdirAll(filepath.Join(d.stateDir, sub), 0o700); err != nil {
+				return nil, fmt.Errorf("pipeline: %w", err)
+			}
+		}
+	}
+	if !opts.SkipChecks {
+		results := RunChecks(CheckEnv{PolicyPath: opts.PolicyPath, Loaded: opts.Loaded, UID: os.Getuid()})
+		if failed := Refusing(results); len(failed) > 0 {
+			return nil, &CheckError{Failed: failed} // §6.7: refuse start
 		}
 	}
 	if err := cleanTmp(d.stateDir); err != nil {

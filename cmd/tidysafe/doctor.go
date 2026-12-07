@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/pipeline"
+)
+
+// cmdDoctor runs the startup checks read-only and prints one line per check (§6.7). The checks
+// S6, S8 and S9 are about the daemon user, so run it as: sudo -u tidysafe tidysafe doctor.
+// Exit 0 when nothing fails (warnings and skips are fine), 1 otherwise.
+func cmdDoctor(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	policy := fs.String("policy", defaultPolicy, "policy file")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: tidysafe doctor [--policy PATH]")
+		return exitUsage
+	}
+	loaded, err := config.Load(*policy)
+	if err != nil {
+		printCheck(stdout, pipeline.CheckResult{ID: "S1", Title: "policy loads strictly and validates", Status: pipeline.CheckFail, Detail: err.Error()})
+		return exitError
+	}
+	uid := os.Getuid()
+	fmt.Fprintf(stdout, "tidysafe doctor %s — policy %s, uid %d\n", version, *policy, uid)
+	if uid == 0 {
+		fmt.Fprintln(stdout, "note: running as root; S6, S8 and S9 are checked for the daemon user: sudo -u tidysafe tidysafe doctor")
+	}
+	results := pipeline.RunChecks(pipeline.CheckEnv{PolicyPath: *policy, Loaded: loaded, UID: uid,
+		Prober: pipeline.NewProber(loaded.Policy), Doctor: true})
+	results = append(results, pipeline.DoctorOnlyChecks()...)
+	fails := 0
+	for _, r := range results {
+		printCheck(stdout, r)
+		if r.Status == pipeline.CheckFail {
+			fails++
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := control.Call(ctx, loaded.Policy.Control.Socket, "status", nil); err == nil {
+		fmt.Fprintln(stdout, "daemon: running")
+	} else {
+		fmt.Fprintf(stdout, "daemon: not reachable (%v)\n", err)
+	}
+	if fails > 0 {
+		fmt.Fprintf(stdout, "%d check(s) failed\n", fails)
+		return exitError
+	}
+	fmt.Fprintln(stdout, "all checks passed")
+	return exitOK
+}
+
+func printCheck(w io.Writer, r pipeline.CheckResult) {
+	line := fmt.Sprintf("%-4s %-4s %s", r.ID, r.Status, r.Title)
+	if r.Detail != "" {
+		line += " — " + r.Detail
+	}
+	if r.Status == pipeline.CheckFail {
+		line += " [" + r.OnFail + "]"
+	}
+	fmt.Fprintln(w, line)
+}

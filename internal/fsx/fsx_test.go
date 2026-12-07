@@ -142,7 +142,7 @@ func TestVolume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.FSType != "apfs" || v.Dev == 0 || v.FreeMB == 0 {
+	if v.FSType != "apfs" || v.Dev == 0 || v.FreeMB == 0 || v.IgnoresOwnership {
 		t.Errorf("volume = %+v", v)
 	}
 	if err := CheckSameAPFS(a, b); err != nil {

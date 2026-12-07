@@ -170,9 +170,13 @@ type Volume struct {
 	Dev    uint64 // st_dev of the path
 	FSType string // e.g. "apfs"
 	FreeMB uint64 // space available to unprivileged users
+	// IgnoresOwnership: mounted with "Ignore ownership on this volume" (MNT_IGNORE_OWNERSHIP,
+	// noowners). Every file then appears owned by the accessing user, which defeats §6.2.
+	IgnoresOwnership bool
 }
 
-// CheckSameAPFS is S3: all paths share one st_dev and the filesystem type is apfs (D4).
+// / CheckSameAPFS is S3: all paths share one st_dev, the filesystem type is apfs (D4) and the
+// volume honors ownership (§6.2 separates the daemon user from the admin user by owner and group).
 func CheckSameAPFS(paths ...string) error {
 	var first Volume
 	for i, p := range paths {
@@ -182,6 +186,9 @@ func CheckSameAPFS(paths ...string) error {
 		}
 		if v.FSType != "apfs" {
 			return fmt.Errorf("%w: %s is on %q, not apfs", ErrVolume, p, v.FSType)
+		}
+		if v.IgnoresOwnership {
+			return fmt.Errorf("%w: %s is on a volume that ignores ownership (Finder: Get Info, untick \"Ignore ownership on this volume\")", ErrVolume, p)
 		}
 		if i == 0 {
 			first = v

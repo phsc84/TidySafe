@@ -57,6 +57,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdSecrets(args[1:], os.Stdin, stdout, stderr)
 	case "daemon":
 		return cmdDaemon(args[1:], stderr)
+	case "doctor":
+		return cmdDoctor(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -74,6 +76,7 @@ func usage(w io.Writer) {
   tidysafe llm-check --provider ollama|openai_compat --endpoint URL --model NAME [--file TEXT.txt]
   tidysafe secrets set ui-password|api-token [--policy PATH]
   tidysafe daemon [--policy PATH]
+  tidysafe doctor [--policy PATH]
 `)
 }
 

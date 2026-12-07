@@ -42,6 +42,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C14 | **Index projection details** (M0.6): successor-only `Apply`, constant `applied_at`, re-detected archived files, freed locations, `llm_auto`, `refs_version` triggers, memo key from `meta`, review actions, `stats_daily` keys. | §16.3 |
 | C15 | **Control socket details** (M0.8): peer check before parsing, strict args, `not_implemented`, socket mode 0660, stale-socket handling, deadlines. | §17.1 |
 | C16 | **Daemon skeleton details** (M0.9): reload of paths/control/secrets needs a restart; resume after index or chain problems re-checks the index first, after a journal failure only a restart helps; health component `llm` (LLM-agnostic, D22) with short detail codes; kill switch fails closed. | §7.4, §12.6, §15.5, §19.3 |
+| C17 | **Startup checks and doctor** (M0.10): S3 also refuses a volume that ignores ownership; doctor runs as the daemon user, read-only except the S5 probe; S12 basic until M1; S14/S15 skipped until M4/M2 (§25 question 3); the daemon lists every failed check when it refuses to start. | §6.7, App. J.1, §25 |
 
 Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
 
@@ -468,6 +469,7 @@ The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-li
 
    The samples also seed the private evaluation set (§23.8) and stay outside the source repo.
 2. **Model:** decided by §23.8 at the end of M4 (shortlist: Gemma 4 12B primary, Qwen 3.5 9B challenger; no action now).
+3. **Doctor checks S14 and S15** run `sshd -T` and `launchctl print`, but §5.1 allows `os/exec` only in `extract` and `rulesrepo`. Decide with M2/M4: allow a small, fixed-argument runner for doctor (e.g. in `extract`'s tool runner), or check the files directly (sshd config, LaunchAgent plist) without executing anything.
 
 
 ---

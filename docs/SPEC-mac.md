@@ -82,7 +82,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 |---|---|---|
 | S1 | Policy loads strictly and validates | refuse start |
 | S2 | Paths absolute, canonical, non-overlapping | refuse start |
-| S3 | inbox, review, duplicates, archive_root share one `st_dev`; `statfs` type is `apfs` | refuse start |
+| S3 | inbox, review, duplicates, archive_root share one `st_dev`; `statfs` type is `apfs`; the volume honors ownership (not mounted with "Ignore ownership on this volume", `MNT_IGNORE_OWNERSHIP`), because §6.2 separates the users by owner and group | refuse start |
 | S4 | `.tidysafe-root` is a regular file (not a symlink) whose content, trimmed, equals `paths.archive_root_id` (case-insensitive: `uuidgen` prints uppercase) | refuse start |
 | S5 | No-replace rename probe in `state_dir/tmp` and `archive_root/.tidysafe-probe/` returns `EEXIST` on collision, leaves both files intact, and succeeds onto a free name; the probe removes only its own files (`mutate.Probe`) | refuse start |
 | S6 | `tidysafe` cannot write `policy.yaml`, its directory or the kill-switch directory (`faccessat` `W_OK`) | refuse start |
@@ -95,6 +95,8 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S13 | `ui.bind` host is exactly `127.0.0.1` with a fixed port | refuse start |
 | S14 (`doctor` only) | `sshd -T -C user=tidysafe-tunnel,host=pc,addr=127.0.0.1` shows `allowtcpforwarding local`, `permitopen 127.0.0.1:<port>`, `passwordauthentication no`, `permittty no`, `forcecommand /usr/bin/false`. `authorized_keys` lines all start with the restriction prefix (§20.2). Requires sudo; skipped otherwise. | doctor warning |
 | S15 (`doctor` only, run as the admin user) | Ingest: `ingest.source` exists and is readable by the admin user (iCloud Drive access granted), `_ingested/` is creatable, the inbox is writable via group `tidysafe`, and the LaunchAgent `local.tidysafe.ingest` is loaded (`launchctl print gui/<uid>/local.tidysafe.ingest`) | doctor warning |
+
+**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 is reported by the health probe. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Its only writes are the S5 probe files, which it removes again. S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 need external programs (`sshd -T`, `launchctl`), which §5.1 allows only in `extract` and `rulesrepo` (§25 open question 3); doctor shows them as skipped until M4 and M2. Doctor exits 1 if any check fails.
 
 
 ---
@@ -785,5 +787,5 @@ restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ss
 10. iCloud (admin user): create `iCloud Drive/tidysafe-upload`, set it to *Keep Downloaded*, turn *Optimize Mac Storage* off, prevent sleeping, and enable Advanced Data Protection (D21; first update all devices, including iCloud for Windows, and set up a recovery key or contact). Set `ingest.source` in the policy. Install the ingest LaunchAgent (App. F) and load it with `launchctl bootstrap gui/$(id -u) …`. Allow iCloud Drive access when macOS asks (§22.4.4).
 11. File Sharing: share `/Volumes/Data/Archive` for the admin user only, set the ACL (§22.5), `chflags hidden,uchg` on `.tidysafe-root`. On the PC, map the share as a network drive.
 12. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
-13. Mac: `tidysafe doctor` (with sudo for S14) must be all green. PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
+13. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 come with M4 and M2). PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
 14. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).

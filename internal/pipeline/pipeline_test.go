@@ -20,6 +20,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/index"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/llm"
+	"github.com/phsc84/tidysafe/internal/secrets"
 )
 
 func requireUnix(t *testing.T) {
@@ -75,7 +76,7 @@ func newEnv(t *testing.T) *env {
 	for _, d := range []string{"inbox", "review", "duplicates", "archive", "state", "rules", "etc"} {
 		os.MkdirAll(filepath.Join(root, d), 0o750)
 	}
-	src := string(configs.PolicyExample)
+	src := strings.ReplaceAll(string(configs.PolicyExample), "/opt/homebrew/bin/", "ROOT/tools/") // S8: four tools
 	for old, new := range map[string]string{
 		"/Volumes/Data/tidysafe/inbox":                   "ROOT/inbox",
 		"/Volumes/Data/tidysafe/review":                  "ROOT/review",
@@ -87,6 +88,8 @@ func newEnv(t *testing.T) *env {
 		"file: /Users/tidysafe/state/secrets.yaml":       "file: ROOT/state/secrets.yaml",
 		"allowed_uids: [501]":                            fmt.Sprintf("allowed_uids: [%d]", os.Getuid()),
 		"  enabled: true\n  source:":                     "  enabled: false\n  source:",
+		"/usr/bin/git":                                   "ROOT/tools/git",
+		"/usr/bin/sips":                                  "ROOT/tools/sips",
 	} {
 		if !strings.Contains(src, old) {
 			t.Fatalf("example policy lacks %q", old)
@@ -96,13 +99,66 @@ func newEnv(t *testing.T) *env {
 	src = strings.ReplaceAll(src, "ROOT", root)
 	e := &env{t: t, root: root, policy: filepath.Join(root, "etc", "policy.yaml"), kill: filepath.Join(root, "etc", "STOP"),
 		src: src, clk: clock.NewFake(time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)), prober: &fakeProber{freeMB: 100000}}
+	e.install()
 	e.writePolicy(src)
 	return e
 }
 
+// install completes the temp installation so that the startup checks S2–S13 pass (§6.7, J.1).
+func (e *env) install() {
+	t, root := e.t, e.root
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.MkdirAll(filepath.Join(root, "tools"), 0o755)
+	for _, tool := range []string{"pdfinfo", "pdftotext", "pdftoppm", "tesseract", "git", "sips"} { // S8
+		p := filepath.Join(root, "tools", tool)
+		must(os.WriteFile(p, []byte("#!/bin/sh\n"), 0o555))
+		must(os.Chmod(p, 0o555))
+	}
+	must(os.WriteFile(filepath.Join(root, "archive", ".tidysafe-root"), []byte(testArchiveID+"\n"), 0o640)) // S4
+	must(os.Mkdir(filepath.Join(root, "archive", ProbeDir), 0o750))                                         // S5
+	must(os.MkdirAll(filepath.Join(root, "rules", ".git"), 0o750))                                          // S10
+	must(os.WriteFile(filepath.Join(root, "rules", ".git", "config"), []byte("[core]\n\tbare = false\n"), 0o640))
+	must(os.WriteFile(filepath.Join(root, "rules", RulesFile), configs.RulesExample, 0o640)) // S12
+	sf := filepath.Join(root, "state", "secrets.yaml")                                       // S9
+	must(secrets.SetUIPassword(sf, os.Getuid(), []byte("correct horse battery")))
+	_, err := secrets.NewAPIToken(sf, os.Getuid(), nil)
+	must(err)
+	t.Cleanup(func() { os.Chmod(filepath.Join(root, "etc"), 0o755) }) // so TempDir can be removed
+}
+
+const testArchiveID = "00000000-0000-4000-8000-000000000000"
+
+// asAdmin runs fn with the policy directory writable, as the admin user would (S6: the daemon
+// user must not be able to write it).
+func (e *env) asAdmin(fn func()) {
+	etc := filepath.Join(e.root, "etc")
+	os.Chmod(etc, 0o755)
+	os.Chmod(e.policy, 0o644)
+	fn()
+	os.Chmod(e.policy, 0o444)
+	os.Chmod(etc, 0o555)
+}
+
+func (e *env) setKillSwitch(present bool) {
+	e.asAdmin(func() {
+		if present {
+			os.WriteFile(e.kill, []byte("stop"), 0o640)
+		} else {
+			os.Remove(e.kill)
+		}
+	})
+}
+
 func (e *env) writePolicy(src string) {
 	e.t.Helper()
-	if err := os.WriteFile(e.policy, []byte(src), 0o640); err != nil {
+	var err error
+	e.asAdmin(func() { err = os.WriteFile(e.policy, []byte(src), 0o640) })
+	if err != nil {
 		e.t.Fatal(err)
 	}
 	// Make the change visible to the mtime/size check even within one second.
@@ -291,7 +347,7 @@ func TestKillSwitch(t *testing.T) {
 	e := newEnv(t)
 	d := e.start()
 	d.do(func() { d.halt(HaltCircuitBreaker, "") })
-	os.WriteFile(e.kill, []byte("stop"), 0o640)
+	e.setKillSwitch(true)
 	d.do(d.tick)
 	d.do(d.tick)
 	if _, err := d.cmd(t, "resume"); code(err) != control.CodeKillSwitch {
@@ -300,7 +356,7 @@ func TestKillSwitch(t *testing.T) {
 	if st, _ := d.cmd(t, "status"); st["kill_switch"] != true || !strings.Contains(attentionKinds(st), "kill_switch") {
 		t.Errorf("status: %v", st)
 	}
-	os.Remove(e.kill)
+	e.setKillSwitch(false)
 	d.do(d.tick)
 	if _, err := d.cmd(t, "resume"); err != nil {
 		t.Errorf("resume after removal: %v", err)
