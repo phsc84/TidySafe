@@ -29,7 +29,7 @@ Goal: a daemon skeleton that starts, verifies itself and refuses to start when a
 
 | # | Task | Spec | Notes |
 |---|---|---|---|
-| 0.1 | Add allowed modules: `x/sys`, `x/text`, `x/crypto`, `go.yaml.in/yaml/v3`, `modernc.org/sqlite`, `oklog/ulid/v2`; `go mod tidy` | §4.5 | commit `go.sum`. Each module is added with the first package that imports it (`go mod tidy` drops unused ones); `archtest` rejects modules outside §4.5 |
+| 0.1 | ✅ Add allowed modules: `x/sys`, `x/text`, `x/crypto`, `go.yaml.in/yaml/v3`, `modernc.org/sqlite`, `oklog/ulid/v2`; `go mod tidy` | §4.5 | commit `go.sum`. Each module is added with the first package that imports it (`go mod tidy` drops unused ones); `archtest` rejects modules outside §4.5. Done for M0: `x/sys`, `x/text`, `x/crypto`, `yaml/v3`, `modernc.org/sqlite`; `oklog/ulid/v2` comes with the run IDs in M1 |
 | 0.2 | ✅ `internal/archtest`: import rules of §5.1 as a test | §5.1 | done: §5.1 rules, allowed modules (§4.5), no cgo, wall clock in pure packages, HTTP client only in `llm`; runs on the PC only (needs the source) |
 | 0.3 | ✅ `internal/config`: strict YAML load (unknown keys = error), all keys of §7.1 with defaults and constraints, categories incl. `precedence` and `signal_terms`, `archive_match`, `archive_sync`, `ui.*`; fingerprint (§8.5) | §7, §8.5, App. C | done: table test per constraint, example policy loads (embedded via `configs`), pinned fingerprint; constraints the spec left open added to §7.1 (C11) |
 | 0.4 | ✅ `internal/secrets`: file backend, mode/owner check, `secrets set ui-password` / `api-token`, `sender.key` creation | §6.5, §10.8 | done: bcrypt cost 12, password ≥ 12 chars (C12), atomic writes, `sender.key` never replaced (`EnsureSenderKey`, wired at daemon start in 0.9); CLI `secrets set` |
