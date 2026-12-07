@@ -1,0 +1,275 @@
+// Package archtest enforces the dependency rules of SPEC §5.1, the allowed modules of §4.5 and
+// "no cgo" (§4.4) by parsing the source tree with go/parser.
+//
+// It needs the source tree, so it runs on the PC (scripts\check.ps1) and is not part of the
+// test binaries that scripts\mac-test.ps1 runs on the Mac (SPEC §23.6, D28).
+package archtest
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Violation is one broken rule in one file.
+type Violation struct {
+	File   string // slash path relative to the module root
+	Rule   string // short rule id, e.g. "mutate-importer"
+	Detail string
+}
+
+func (v Violation) String() string { return v.File + ": " + v.Rule + ": " + v.Detail }
+
+// AllowedModules are the direct dependencies permitted by SPEC §4.5. Indirect requirements
+// (pulled in by these modules) are not listed in go.mod as direct and are not checked.
+var AllowedModules = map[string]bool{
+	"golang.org/x/sys":              true,
+	"golang.org/x/text":             true,
+	"golang.org/x/crypto":           true,
+	"go.yaml.in/yaml/v3":            true,
+	"gopkg.in/yaml.v3":              true,
+	"modernc.org/sqlite":            true,
+	"github.com/oklog/ulid/v2":      true,
+	"github.com/makiuchi-d/gozxing": true,
+	"github.com/go-pdf/fpdf":        true, // test only (§4.5); see testOnlyModules
+}
+
+// testOnlyModules may be imported from _test.go files and internal/testutil only.
+var testOnlyModules = map[string]bool{"github.com/go-pdf/fpdf": true}
+
+// Package sets of SPEC §5.1, as paths below internal/.
+var (
+	mutateImporters = set("executor", "rulesrepo", "journal", "ingest")
+	execImporters   = set("extract", "rulesrepo")
+	httpPackages    = set("llm", "ui") // ui serves HTTP; only llm is an HTTP client
+	pureInternal    = set("rules", "dates", "grounding", "decide", "naming")
+	ingestInternal  = set("config", "fsx", "fsx/mutate", "control", "clock")
+	noExecutor      = set("ui", "control")
+)
+
+// Imports a pure package must not use (§5.1: no filesystem, network or clock access).
+var pureForbiddenStd = []string{"os", "io/fs", "io/ioutil", "path/filepath", "net", "syscall", "unsafe", "golang.org/x/sys"}
+var pureForbiddenInternal = set("clock", "fsx", "fsx/mutate", "journal", "index", "llm", "executor", "extract", "rulesrepo", "control", "pipeline", "ui", "ingest", "secrets")
+
+// Functions of package time that read the wall clock or start timers.
+var clockFuncs = set("Now", "Since", "Until", "After", "AfterFunc", "Tick", "NewTicker", "NewTimer", "Sleep")
+
+// Identifiers of net/http that make outbound requests (I11: only llm is an HTTP client).
+var httpClientIdents = set("Get", "Post", "PostForm", "Head", "Client", "DefaultClient", "NewRequest",
+	"NewRequestWithContext", "Transport", "DefaultTransport")
+
+// Check parses every .go file below root (a module root with go.mod) and returns all violations,
+// sorted by file and rule.
+func Check(root string) ([]Violation, error) {
+	module, direct, err := readGoMod(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	var vs []Violation
+	for _, m := range direct {
+		if !AllowedModules[m] {
+			vs = append(vs, Violation{"go.mod", "module-not-allowed", m + " is not in SPEC §4.5"})
+		}
+	}
+
+	fset := token.NewFileSet()
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(name, ".") || name == "bin" || name == "testdata" || name == "vendor") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return fmt.Errorf("archtest: %w", err)
+		}
+		vs = append(vs, checkFile(module, rel, f)...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(vs, func(i, j int) bool {
+		if vs[i].File != vs[j].File {
+			return vs[i].File < vs[j].File
+		}
+		return vs[i].Rule < vs[j].Rule
+	})
+	return vs, nil
+}
+
+func checkFile(module, rel string, f *ast.File) []Violation {
+	var vs []Violation
+	add := func(rule, format string, a ...any) {
+		vs = append(vs, Violation{rel, rule, fmt.Sprintf(format, a...)})
+	}
+	isTest := strings.HasSuffix(rel, "_test.go")
+	dir := rel[:max(strings.LastIndex(rel, "/"), 0)]
+	pkg, isInternal := strings.CutPrefix(dir, "internal/") // "" for cmd/..., "fsx/mutate", ...
+	if !isInternal {
+		pkg = ""
+	}
+	internalPrefix := module + "/internal/"
+
+	localNames := map[string]string{} // import path -> local name
+	for _, imp := range f.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		local := p[strings.LastIndex(p, "/")+1:]
+		if imp.Name != nil {
+			local = imp.Name.Name
+		}
+		localNames[p] = local
+		target, toInternal := strings.CutPrefix(p, internalPrefix)
+
+		// Rules for every file, tests included.
+		switch {
+		case p == "C":
+			add("no-cgo", "imports \"C\" (release builds use CGO_ENABLED=0, §4.4)")
+		case p == "net/smtp" || p == "net/mail":
+			add("no-mail", "imports %s (I11)", p)
+		}
+		if mod := moduleOf(p); testOnlyModules[mod] && !isTest && pkg != "testutil" && !strings.HasPrefix(pkg, "testutil/") {
+			add("test-only-module", "%s may only be used in tests (§4.5)", mod)
+		}
+		if isTest {
+			continue // the remaining rules concern production code
+		}
+
+		if toInternal && target == "fsx/mutate" && pkg != "fsx/mutate" && !mutateImporters[pkg] {
+			add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
+		}
+		if p == "os/exec" && !execImporters[pkg] {
+			add("exec-importer", "only extract and rulesrepo may import os/exec (§5.1)")
+		}
+		if (p == "net/http" || strings.HasPrefix(p, "net/http/")) && !httpPackages[pkg] {
+			add("http-importer", "only llm (client) and ui (server) may import %s (§5.1, I11)", p)
+		}
+		if noExecutor[pkg] && toInternal && target == "executor" {
+			add("ui-control-executor", "%s must submit commands to pipeline, not call executor (§5.1)", pkg)
+		}
+		if pkg == "ingest" {
+			if toInternal && !ingestInternal[target] {
+				add("ingest-imports", "ingest may import only config, fsx, fsx/mutate, control and clock, not %s (§5.1)", target)
+			}
+			if p == "net" || strings.HasPrefix(p, "net/") {
+				add("ingest-network", "ingest uses the network only through the control client, not %s (§5.1)", p)
+			}
+		}
+		if pureInternal[pkg] {
+			for _, fb := range pureForbiddenStd {
+				if p == fb || strings.HasPrefix(p, fb+"/") {
+					add("pure-imports", "pure package %s must not import %s (§5.1)", pkg, p)
+				}
+			}
+			if toInternal && pureForbiddenInternal[target] {
+				add("pure-imports", "pure package %s must not import internal/%s (§5.1)", pkg, target)
+			}
+		}
+	}
+	if isTest {
+		return vs
+	}
+
+	// Selector rules: wall clock in pure packages, HTTP client use outside llm.
+	timeName, hasTime := localNames["time"]
+	httpName, hasHTTP := localNames["net/http"]
+	if (pureInternal[pkg] && hasTime) || (pkg != "llm" && hasHTTP) {
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			id, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			switch {
+			case pureInternal[pkg] && hasTime && id.Name == timeName && clockFuncs[sel.Sel.Name]:
+				add("pure-clock", "pure package %s calls time.%s; pass the time in (§5.1)", pkg, sel.Sel.Name)
+			case pkg != "llm" && hasHTTP && id.Name == httpName && httpClientIdents[sel.Sel.Name]:
+				add("http-client", "only llm makes HTTP requests, found http.%s (§5.1, I11)", sel.Sel.Name)
+			}
+			return true
+		})
+	}
+	return vs
+}
+
+// readGoMod returns the module path and the direct requirements (no "// indirect").
+func readGoMod(path string) (module string, direct []string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("archtest: %w", err)
+	}
+	defer f.Close()
+	inRequire := false
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		switch {
+		case strings.HasPrefix(line, "module "):
+			module = strings.TrimSpace(strings.TrimPrefix(line, "module "))
+		case line == "require (":
+			inRequire = true
+		case inRequire && line == ")":
+			inRequire = false
+		case inRequire || strings.HasPrefix(line, "require "):
+			line = strings.TrimSpace(strings.TrimPrefix(line, "require "))
+			if line == "" || strings.HasPrefix(line, "//") || strings.Contains(line, "// indirect") {
+				continue
+			}
+			direct = append(direct, strings.Fields(line)[0])
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", nil, fmt.Errorf("archtest: %w", err)
+	}
+	if module == "" {
+		return "", nil, errors.New("archtest: no module line in go.mod")
+	}
+	return module, direct, nil
+}
+
+// moduleOf maps an import path to its module for the modules of §4.5 (longest prefix match).
+func moduleOf(p string) string {
+	best := ""
+	for m := range AllowedModules {
+		if (p == m || strings.HasPrefix(p, m+"/")) && len(m) > len(best) {
+			best = m
+		}
+	}
+	return best
+}
+
+func set(xs ...string) map[string]bool {
+	m := make(map[string]bool, len(xs))
+	for _, x := range xs {
+		m[x] = true
+	}
+	return m
+}

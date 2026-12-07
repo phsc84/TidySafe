@@ -51,7 +51,11 @@ try {
         '-o', (Join-Path $stage 'bin\tidysafe'), './cmd/tidysafe')
     $testArgs = @('test', '-c', '-o', ((Join-Path $stage 'tests') + '\'))
     if ($Tags) { $testArgs += @('-tags', $Tags) }
-    $testArgs += './...'
+    # Source-only packages need the source tree and run on the PC (check.ps1), not on the Mac.
+    $sourceOnly = @('github.com/phsc84/tidysafe/internal/archtest')
+    $pkgs = @(& go list ./... | Where-Object { $sourceOnly -notcontains $_ })
+    if ($LASTEXITCODE -ne 0) { throw 'go list failed' }
+    $testArgs += $pkgs
     Invoke-Native go $testArgs
 
     # LF line endings for bash on the Mac.
