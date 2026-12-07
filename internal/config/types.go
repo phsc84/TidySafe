@@ -1,0 +1,230 @@
+// Package config loads and validates policy.yaml (SPEC §7) and computes the configuration
+// fingerprint (§8.5). Decoding is strict: unknown keys, duplicate keys, a second YAML document
+// and every constraint of §7.1 and §22.4.2 are errors. Paths are macOS paths and are checked
+// with slash semantics on every platform; filesystem checks (owners, modes, volumes, the archive
+// marker) are startup checks (§6.7), not part of loading.
+package config
+
+import (
+	"fmt"
+	"regexp"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Policy is the decoded policy.yaml. Field names follow §7.1; the yaml tags are the keys.
+type Policy struct {
+	Version        int                 `yaml:"version"`
+	Runtime        Runtime             `yaml:"runtime"`
+	Paths          Paths               `yaml:"paths"`
+	Control        Control             `yaml:"control"`
+	FileTypes      []string            `yaml:"file_types"`
+	IgnorePatterns []string            `yaml:"ignore_patterns"`
+	Extraction     Extraction          `yaml:"extraction"`
+	Accounts       map[string]string   `yaml:"accounts"`
+	Categories     map[string]Category `yaml:"categories"`
+	NameTemplates  map[string]string   `yaml:"name_templates"`
+	Classification Classification      `yaml:"classification"`
+	UI             UI                  `yaml:"ui"`
+	ArchiveSync    ArchiveSync         `yaml:"archive_sync"`
+	Attention      Attention           `yaml:"attention"`
+	Ingest         Ingest              `yaml:"ingest"`
+	Secrets        Secrets             `yaml:"secrets"`
+
+	// Derived during validation.
+	IgnoreRE []*regexp.Regexp `yaml:"-"` // compiled ignore_patterns
+	Location *time.Location   `yaml:"-"` // ui.timezone
+}
+
+// Operating modes (§13). A missing or unknown mode means dry_run (I8).
+const (
+	ModeDryRun     = "dry_run"
+	ModeSupervised = "supervised"
+	ModeLive       = "live"
+)
+
+type Runtime struct {
+	Mode            string         `yaml:"mode"`
+	ScanInterval    Duration       `yaml:"scan_interval"`
+	StableAfter     Duration       `yaml:"stable_after"`
+	MaxFilesPerRun  int            `yaml:"max_files_per_run"`
+	MaxFileSizeMB   int            `yaml:"max_file_size_mb"`
+	MaxMovesPerHour int            `yaml:"max_moves_per_hour"`
+	CircuitBreaker  CircuitBreaker `yaml:"circuit_breaker"`
+	KillSwitchFile  string         `yaml:"kill_switch_file"`
+	MinFreeDiskMB   int            `yaml:"min_free_disk_mb"`
+}
+
+type CircuitBreaker struct {
+	ConsecutiveErrors int `yaml:"consecutive_errors"`
+}
+
+type Paths struct {
+	Inbox         string `yaml:"inbox"`
+	Review        string `yaml:"review"`
+	Duplicates    string `yaml:"duplicates"`
+	ArchiveRoot   string `yaml:"archive_root"`
+	ArchiveRootID string `yaml:"archive_root_id"`
+	StateDir      string `yaml:"state_dir"`
+	RulesRepo     string `yaml:"rules_repo"`
+	Tools         Tools  `yaml:"tools"`
+}
+
+type Tools struct {
+	Pdfinfo   string `yaml:"pdfinfo"`
+	Pdftotext string `yaml:"pdftotext"`
+	Pdftoppm  string `yaml:"pdftoppm"`
+	Tesseract string `yaml:"tesseract"`
+	Git       string `yaml:"git"`
+	Sips      string `yaml:"sips"`
+}
+
+type Control struct {
+	Socket      string `yaml:"socket"`
+	AllowedUIDs []int  `yaml:"allowed_uids"`
+}
+
+type Extraction struct {
+	Timeout         Duration   `yaml:"timeout"`
+	PDFTextMinChars int        `yaml:"pdf_text_min_chars"`
+	OCR             OCR        `yaml:"ocr"`
+	TextHeadChars   int        `yaml:"text_head_chars"`
+	QRBill          QRBill     `yaml:"qr_bill"`
+	DateWindow      DateWindow `yaml:"date_window"`
+}
+
+type OCR struct {
+	Enabled   bool     `yaml:"enabled"`
+	Languages []string `yaml:"languages"`
+	MaxPages  int      `yaml:"max_pages"`
+	DPI       int      `yaml:"dpi"`
+}
+
+type QRBill struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+type DateWindow struct {
+	PastYears  int `yaml:"past_years"`
+	FutureDays int `yaml:"future_days"`
+}
+
+// Category is one entry of categories (§7.5).
+type Category struct {
+	Dir         string   `yaml:"dir"`
+	Template    string   `yaml:"template"`
+	Label       string   `yaml:"label"`
+	Description string   `yaml:"description"`
+	Precedence  int      `yaml:"precedence"`
+	SignalTerms []string `yaml:"signal_terms"`
+}
+
+type Classification struct {
+	TestsetDir   string       `yaml:"testset_dir"`
+	ArchiveMatch ArchiveMatch `yaml:"archive_match"`
+	LLM          LLM          `yaml:"llm"`
+}
+
+type ArchiveMatch struct {
+	Enabled               bool `yaml:"enabled"`
+	MinIssuerChars        int  `yaml:"min_issuer_chars"`
+	AmbiguityLookbackDays int  `yaml:"ambiguity_lookback_days"`
+}
+
+type LLM struct {
+	Enabled         bool     `yaml:"enabled"`
+	Provider        string   `yaml:"provider"`
+	Endpoint        string   `yaml:"endpoint"`
+	Model           string   `yaml:"model"`
+	ModelDigest     string   `yaml:"model_digest"`
+	DisableThinking bool     `yaml:"disable_thinking"`
+	MaxTokens       int      `yaml:"max_tokens"`
+	Temperature     float64  `yaml:"temperature"`
+	Seed            int      `yaml:"seed"`
+	NumCtx          int      `yaml:"num_ctx"`
+	Timeout         Duration `yaml:"timeout"`
+	MaxInputChars   int      `yaml:"max_input_chars"`
+	AutoFile        AutoFile `yaml:"auto_file"`
+}
+
+type AutoFile struct {
+	Enabled           bool     `yaml:"enabled"`
+	MinConfidence     float64  `yaml:"min_confidence"`
+	Categories        []string `yaml:"categories"`
+	MinPriorApprovals int      `yaml:"min_prior_approvals"`
+}
+
+type UI struct {
+	Bind          string `yaml:"bind"`
+	Username      string `yaml:"username"`
+	Timezone      string `yaml:"timezone"`
+	MaskSensitive bool   `yaml:"mask_sensitive"`
+	Since         Since  `yaml:"since"`
+	API           API    `yaml:"api"`
+}
+
+type Since struct {
+	MaxRows        int `yaml:"max_rows"`
+	RefreshSeconds int `yaml:"refresh_seconds"`
+}
+
+type API struct {
+	Enabled          bool `yaml:"enabled"`
+	RateLimitPerHour int  `yaml:"rate_limit_per_hour"`
+}
+
+type Attention struct {
+	ArchiveUnavailableAfter Duration `yaml:"archive_unavailable_after"`
+	LLMUnavailableAfter     Duration `yaml:"llm_unavailable_after"`
+	ReviewOlderThan         Duration `yaml:"review_older_than"`
+}
+
+type ArchiveSync struct {
+	Enabled         bool     `yaml:"enabled"`
+	Interval        Duration `yaml:"interval"`
+	Learn           bool     `yaml:"learn"`
+	MaxMissingRatio float64  `yaml:"max_missing_ratio"`
+	IgnorePatterns  []string `yaml:"ignore_patterns"`
+
+	IgnoreRE []*regexp.Regexp `yaml:"-"`
+}
+
+// Ingest configures the iCloud ingest agent (§22.4.2).
+type Ingest struct {
+	Enabled            bool     `yaml:"enabled"`
+	Source             string   `yaml:"source"`
+	DoneSubdir         string   `yaml:"done_subdir"`
+	ScanInterval       Duration `yaml:"scan_interval"`
+	StableAfter        Duration `yaml:"stable_after"`
+	MaxFilesPerScan    int      `yaml:"max_files_per_scan"`
+	NotDownloadedAfter Duration `yaml:"not_downloaded_after"`
+	HeartbeatInterval  Duration `yaml:"heartbeat_interval"`
+	StaleAfter         Duration `yaml:"stale_after"`
+}
+
+type Secrets struct {
+	File string `yaml:"file"`
+}
+
+// Duration is a YAML duration written as a Go duration string ("60s", "15m", "168h").
+// Bare numbers are rejected, so "60" can never mean 60 nanoseconds.
+type Duration time.Duration
+
+// D returns the value as a time.Duration.
+func (d Duration) D() time.Duration { return time.Duration(d) }
+
+func (d Duration) String() string { return time.Duration(d).String() }
+
+// UnmarshalYAML accepts only string scalars that time.ParseDuration understands.
+func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return fmt.Errorf("line %d: duration must be a string such as \"60s\", got %q", n.Line, n.Value)
+	}
+	v, err := time.ParseDuration(n.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: %w", n.Line, err)
+	}
+	*d = Duration(v)
+	return nil
+}

@@ -371,7 +371,7 @@ The match is journaled in `classification` (`method: archive`, `ref_file_id`, `r
 1. NFC.
 2. Every rune not in `\p{L}\p{N}` → `-`.
 3. Collapse `-+`, trim `-`.
-4. Truncate to 40 runes.
+4. Truncate to 40 runes, then trim a trailing `-` again (a cut may end on one; keeps the sanitizer idempotent).
 
 An empty result → `invalid_issuer`.
 

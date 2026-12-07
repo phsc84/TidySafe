@@ -29,7 +29,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 ### 23.3 Fuzz targets
 
-`naming.Sanitize`, `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput`.
+`naming.Sanitize` (`FuzzSanitize`: length, no path characters, idempotent), `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput`.
 
 ### 23.4 Invariant traceability
 

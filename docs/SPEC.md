@@ -36,6 +36,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C8 | **Archive reconciliation:** the user organizes the archive from the PC via SMB; TidySafe detects moves, renames, additions and deletions, shows them on `/since` and learns from moves and renames. Read-only for the archive. | §12.7, §22.5, §6.2 |
 | C9 | **Development from the PC, no checkout on the Mac:** the PC cross-compiles the binary and the test binaries; `scripts/mac-test.ps1` copies them to the Mac over SSH (admin user) and runs them there. `scripts/check.ps1` is the PC quality gate; `make` stays for an optional Mac checkout. | D28, §23.1, §23.6, §20.2 |
 | C10 | **App window with its own browser profile** (`%USERPROFILE%\tidysafe\Chrome` or `…\Edge`), as in DeskSafe: a running browser would otherwise take the window over and ignore its size. The UI password is saved in that profile; `install-pc.ps1 -Uninstall` deletes it. | D24, §20.3, §20.4, §20.7.2, §20.7.5, App. I |
+| C11 | **Configuration constraints made explicit** (found while implementing `config`, M0.3): category labels pass the sanitizer unchanged (they go into file names); "canonical" paths are cleaned and NFC; the kill-switch file lies outside all roots; OCR languages are tesseract codes; `temperature`, `date_window` ≥ 0; `min_confidence` 0–1; `auto_file.categories` exist; `ui.timezone` ≠ `Local`; `llm.model` required while the LLM is enabled. The sanitizer trims a `-` left by truncation (idempotent). Example configs are embedded by `configs/configs.go`. | §7.1, §11, §4.2 |
 
 Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
 
@@ -196,6 +197,7 @@ tidysafe/
 │   └── testutil/     (docgen, fakellm, fs fixtures)
 ├── configs/policy.example.yaml     # App. C
 ├── configs/rules.example.yaml      # App. D
+├── configs/configs.go              # embeds both examples (tests run without the source tree, D28)
 ├── deploy/launchd/tidysafe.plist        # App. F
 ├── deploy/launchd/tidysafe-ingest.plist # App. F
 ├── deploy/pf/tidysafe.anchor            # App. G

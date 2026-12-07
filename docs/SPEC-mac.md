@@ -115,9 +115,9 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `runtime.max_file_size_mb` | int | 100 | 1–500 |
 | `runtime.max_moves_per_hour` | int | 60 | 1–1000 |
 | `runtime.circuit_breaker.consecutive_errors` | int | 5 | 1–50 |
-| `runtime.kill_switch_file` | path | — | dir not writable by `tidysafe` |
+| `runtime.kill_switch_file` | path | — | absolute, canonical, not inside a root; dir not writable by `tidysafe` (startup check) |
 | `runtime.min_free_disk_mb` | int | 2048 | ≥ 100 |
-| `paths.inbox/review/duplicates/archive_root/state_dir/rules_repo` | path | — | absolute, canonical, non-overlapping |
+| `paths.inbox/review/duplicates/archive_root/state_dir/rules_repo` | path | — | absolute, canonical (cleaned, no trailing `/`, NFC; symlinks are checked at startup), non-overlapping |
 | `paths.archive_root_id` | uuid | — | equals `.tidysafe-root` |
 | `paths.tools.{pdfinfo,pdftotext,pdftoppm,tesseract,git,sips}` | path | — | absolute |
 | `control.socket` | path | `/usr/local/var/tidysafe/control.sock` | |
@@ -126,12 +126,12 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `ignore_patterns` | []regex | see App. C | RE2, on the base name |
 | `extraction.timeout` | duration | `60s` | 5s–10m |
 | `extraction.pdf_text_min_chars` | int | 80 | 0–10000 |
-| `extraction.ocr.{enabled,languages,max_pages,dpi}` | | `true,[deu,eng],10,300` | pages 1–50, dpi 150–600 |
+| `extraction.ocr.{enabled,languages,max_pages,dpi}` | | `true,[deu,eng],10,300` | pages 1–50, dpi 150–600; languages non-empty when enabled, each a tesseract code `^[a-z]{3}(_[a-z]+)?$` |
 | `extraction.text_head_chars` | int | 2000 | 200–10000 |
 | `extraction.qr_bill.enabled` | bool | false | |
-| `extraction.date_window.{past_years,future_days}` | int | 20, 31 | |
+| `extraction.date_window.{past_years,future_days}` | int | 20, 31 | ≥ 0 |
 | `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
-| `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description ≤ 300 |
+| `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description required, ≤ 300; label passes the sanitizer unchanged (§11; it is inserted into file names); template is a key of `name_templates` |
 | `categories.<id>.precedence` | int | — | 1–999, unique; lower = preferred when several categories fit (§7.5) |
 | `categories.<id>.signal_terms` | []string | `[]` | ≤ 30 terms of ≤ 60 chars; matched case-folded in `text_head` (§7.5, §10.8) |
 | `name_templates.<id>` | string | — | known placeholders (§11) |
@@ -145,14 +145,14 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `classification.llm.model_digest` | string | "" | optional pin (required in practice for `openai_compat`, which reports none) |
 | `classification.llm.disable_thinking` | bool | `true` | `ollama` only: sends `think: false` to reasoning models |
 | `classification.llm.max_tokens` | int | 512 | 64–4096 |
-| `classification.llm.model` | string | — | |
-| `classification.llm.{temperature,seed,num_ctx}` | | `0, 42, 8192` | num_ctx 2048–131072 |
+| `classification.llm.model` | string | — | required while `classification.llm.enabled` |
+| `classification.llm.{temperature,seed,num_ctx}` | | `0, 42, 8192` | temperature ≥ 0; num_ctx 2048–131072 |
 | `classification.llm.timeout` | duration | `120s` | 10s–10m |
 | `classification.llm.max_input_chars` | int | 6000 | 500–50000 |
-| `classification.llm.auto_file.{enabled,min_confidence,categories,min_prior_approvals}` | | `false,0.85,[],3` | approvals ≥ 1 |
+| `classification.llm.auto_file.{enabled,min_confidence,categories,min_prior_approvals}` | | `false,0.85,[],3` | min_confidence 0–1; categories exist; approvals ≥ 1 |
 | `ui.bind` | host:port | `127.0.0.1:8484` | host must be `127.0.0.1` (S13, D2) |
 | `ui.username` | string | `admin` | |
-| `ui.timezone` | IANA | `Europe/Zurich` | display, date window |
+| `ui.timezone` | IANA | `Europe/Zurich` | display, date window; `Local` is not accepted |
 | `ui.mask_sensitive` | bool | true | §18.6 |
 | `ui.since.max_rows` | int | 500 | 50–5000 per page section |
 | `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; meta refresh of `/since` and `/` |
