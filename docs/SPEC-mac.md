@@ -284,7 +284,13 @@ Precedence is applied in three places:
 | `ingest_deferred` | `src_name`, `reason` | — (deduplicated by the daemon) |
 | `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | — (not journaled; kept in memory) |
 
-Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`.
+Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`, `not_implemented` (a known command of a later milestone).
+
+Details (M0.8, `internal/control`):
+- The peer UID is checked **before** the request is interpreted; an unknown peer gets `forbidden` and learns nothing else. User commands are journaled with `actor_id: uid:<n>`.
+- Requests and `args` are decoded strictly (unknown keys → `bad_request`); identifiers are validated (`seq`, `file_id` 64 hex, `rv-` + 6 digits). Error messages contain codes and identifiers only; an unexpected handler error is reported as `internal` without its text.
+- The socket is created with mode 0660 in the 0750 `tidysafe:tidysafe` directory (§6.2), so the admin user can connect through group `tidysafe`; the UID check is the authorization. At start a stale socket (nobody answers) is replaced, a live one means another daemon runs (refuse start), and any other file at the path is never removed.
+- Read and write deadlines are 10 s each; the handler gets 60 s (§5.2) before `timeout`.
 
 ### 17.2 Commands
 

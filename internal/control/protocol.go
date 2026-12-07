@@ -1,0 +1,236 @@
+// Package control is the daemon's Unix control socket (SPEC §17.1): NDJSON, one request per
+// connection, at most 64 KiB, peer UID checked against control.allowed_uids. The server only
+// parses, authorizes and validates; it submits commands to a Handler, which the pipeline
+// implements by queueing them for the worker (§5.2). control never calls the executor (§5.1).
+package control
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+)
+
+// MaxRequestBytes is the request size limit (§17.1).
+const MaxRequestBytes = 64 << 10
+
+// Error codes (§17.1). not_implemented is answered for commands of later milestones.
+const (
+	CodeBadRequest     = "bad_request"
+	CodeForbidden      = "forbidden"
+	CodeNotFound       = "not_found"
+	CodeConflict       = "conflict"
+	CodeHalted         = "halted"
+	CodeKillSwitch     = "kill_switch"
+	CodeBusy           = "busy"
+	CodeTimeout        = "timeout"
+	CodeInternal       = "internal"
+	CodeNotImplemented = "not_implemented"
+)
+
+// Error is a protocol error. Messages contain codes and identifiers only, never document content.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// Errorf builds a protocol error.
+func Errorf(code, format string, a ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, a...)}
+}
+
+// Request is one line sent by the client.
+type Request struct {
+	ID   string          `json:"id"`
+	Cmd  string          `json:"cmd"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// Response is the daemon's answer line.
+type Response struct {
+	ID     string          `json:"id"`
+	OK     bool            `json:"ok"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
+}
+
+// Peer identifies the connecting process (LOCAL_PEERCRED).
+type Peer struct {
+	UID int
+}
+
+// ActorID is the journal actor_id of a user command from this peer (§15.1).
+func (p Peer) ActorID() string { return fmt.Sprintf("uid:%d", p.UID) }
+
+// Command is a validated request handed to the Handler. Args holds the typed arguments
+// (a pointer to one of the *Args structs below, or nil for commands without arguments).
+type Command struct {
+	ID   string
+	Name string
+	Args any
+	Peer Peer
+}
+
+// Arguments of the commands of §17.1. Decoding is strict: unknown keys are bad_request.
+type (
+	RunOnceArgs struct {
+		DryRun bool `json:"dry_run"`
+	}
+	UndoArgs struct {
+		Target string `json:"target"` // seq or file_id
+	}
+	RetryArgs struct {
+		FileID string `json:"file_id"`
+	}
+	IndexArchiveArgs struct {
+		Limit int `json:"limit"`
+	}
+	ResolveArgs struct {
+		ReviewID string          `json:"review_id"`
+		Action   string          `json:"action"`
+		Values   json.RawMessage `json:"values,omitempty"`
+		Version  int64           `json:"version"`
+	}
+	IngestHelloArgs struct {
+		Version string `json:"version"`
+	}
+	IngestIntentArgs struct {
+		SrcName string `json:"src_name"`
+		Size    int64  `json:"size"`
+		FileID  string `json:"file_id"`
+		DstName string `json:"dst_name"`
+	}
+	IngestResultArgs struct {
+		IntentSeq int64           `json:"intent_seq"`
+		Status    string          `json:"status"`
+		DstName   string          `json:"dst_name,omitempty"`
+		DonePath  string          `json:"done_path,omitempty"`
+		Error     json.RawMessage `json:"error,omitempty"`
+	}
+	IngestDeferredArgs struct {
+		SrcName string `json:"src_name"`
+		Reason  string `json:"reason"`
+	}
+	IngestHeartbeatArgs struct {
+		Pending       int `json:"pending"`
+		NotDownloaded int `json:"not_downloaded"`
+	}
+)
+
+var (
+	fileIDRE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	seqRE      = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
+	reviewIDRE = regexp.MustCompile(`^rv-[0-9]{6}$`)
+	idRE       = regexp.MustCompile(`^[A-Za-z0-9._:-]{0,64}$`)
+)
+
+// commandSpec describes one command: how to decode and validate its arguments.
+type commandSpec struct {
+	newArgs  func() any      // nil: the command takes no arguments
+	validate func(any) error // optional
+}
+
+var commands = map[string]commandSpec{
+	"status":   {},
+	"reload":   {},
+	"resume":   {},
+	"reindex":  {},
+	"run_once": {newArgs: func() any { return &RunOnceArgs{} }},
+	"undo": {newArgs: func() any { return &UndoArgs{} }, validate: func(a any) error {
+		t := a.(*UndoArgs).Target
+		if !seqRE.MatchString(t) && !fileIDRE.MatchString(t) {
+			return errors.New("target must be a seq or a file_id")
+		}
+		return nil
+	}},
+	"retry": {newArgs: func() any { return &RetryArgs{} }, validate: func(a any) error {
+		if !fileIDRE.MatchString(a.(*RetryArgs).FileID) {
+			return errors.New("file_id must be 64 lowercase hex characters")
+		}
+		return nil
+	}},
+	"index_archive": {newArgs: func() any { return &IndexArchiveArgs{} }, validate: func(a any) error {
+		if a.(*IndexArchiveArgs).Limit < 0 {
+			return errors.New("limit must not be negative")
+		}
+		return nil
+	}},
+	"resolve": {newArgs: func() any { return &ResolveArgs{} }, validate: func(a any) error {
+		r := a.(*ResolveArgs)
+		switch {
+		case !reviewIDRE.MatchString(r.ReviewID):
+			return errors.New("review_id must look like rv-000123")
+		case r.Action != "approve" && r.Action != "file" && r.Action != "unfile" && r.Action != "reopen":
+			return errors.New("action must be approve, file, unfile or reopen")
+		case r.Version < 1:
+			return errors.New("version is required")
+		}
+		return nil
+	}},
+	"ingest_hello": {newArgs: func() any { return &IngestHelloArgs{} }},
+	"ingest_intent": {newArgs: func() any { return &IngestIntentArgs{} }, validate: func(a any) error {
+		r := a.(*IngestIntentArgs)
+		if !fileIDRE.MatchString(r.FileID) || r.Size < 0 || r.SrcName == "" || r.DstName == "" {
+			return errors.New("src_name, size, file_id and dst_name are required")
+		}
+		return nil
+	}},
+	"ingest_result":    {newArgs: func() any { return &IngestResultArgs{} }},
+	"ingest_deferred":  {newArgs: func() any { return &IngestDeferredArgs{} }},
+	"ingest_heartbeat": {newArgs: func() any { return &IngestHeartbeatArgs{} }},
+}
+
+// Commands returns the names of all known commands.
+func Commands() []string {
+	out := make([]string, 0, len(commands))
+	for name := range commands {
+		out = append(out, name)
+	}
+	return out
+}
+
+// decodeRequest parses and validates one request line.
+func decodeRequest(line []byte) (Command, *Error) {
+	var req Request
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return Command{}, Errorf(CodeBadRequest, "invalid request: %v", err)
+	}
+	if dec.More() {
+		return Command{ID: req.ID}, Errorf(CodeBadRequest, "one request per connection")
+	}
+	if !idRE.MatchString(req.ID) {
+		return Command{}, Errorf(CodeBadRequest, "invalid id")
+	}
+	spec, ok := commands[req.Cmd]
+	if !ok {
+		return Command{ID: req.ID}, Errorf(CodeBadRequest, "unknown command %q", req.Cmd)
+	}
+	cmd := Command{ID: req.ID, Name: req.Cmd}
+	hasArgs := len(req.Args) > 0 && !bytes.Equal(req.Args, []byte("null")) && !bytes.Equal(bytes.TrimSpace(req.Args), []byte("{}"))
+	if spec.newArgs == nil {
+		if hasArgs {
+			return cmd, Errorf(CodeBadRequest, "%s takes no arguments", req.Cmd)
+		}
+		return cmd, nil
+	}
+	args := spec.newArgs()
+	if len(req.Args) > 0 {
+		ad := json.NewDecoder(bytes.NewReader(req.Args))
+		ad.DisallowUnknownFields()
+		if err := ad.Decode(args); err != nil {
+			return cmd, Errorf(CodeBadRequest, "%s: invalid args: %v", req.Cmd, err)
+		}
+	}
+	if spec.validate != nil {
+		if err := spec.validate(args); err != nil {
+			return cmd, Errorf(CodeBadRequest, "%s: %v", req.Cmd, err)
+		}
+	}
+	cmd.Args = args
+	return cmd, nil
+}
