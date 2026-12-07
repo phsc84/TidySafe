@@ -20,7 +20,7 @@ then `scripts\mac-test.ps1`; no checkout on the Mac, SPEC D28).
 Known gaps in the done parts (fix in M0):
 
 - `verify-log` takes `--audit-dir`; switch to `--policy` (state dir from the config) once `config` exists, keep `--audit-dir` as an override for tests.
-- `journal` uses `syscall.Flock`; move to `golang.org/x/sys/unix` when that module is added (§4.5).
+- ✅ (done in 0.4) `journal` uses `syscall.Flock`; move to `golang.org/x/sys/unix` when that module is added (§4.5).
 - `llm-check` uses built-in example categories; read them from the policy once `config` exists.
 
 ## M0 — Foundations (SPEC §24)
@@ -32,7 +32,7 @@ Goal: a daemon skeleton that starts, verifies itself and refuses to start when a
 | 0.1 | Add allowed modules: `x/sys`, `x/text`, `x/crypto`, `go.yaml.in/yaml/v3`, `modernc.org/sqlite`, `oklog/ulid/v2`; `go mod tidy` | §4.5 | commit `go.sum`. Each module is added with the first package that imports it (`go mod tidy` drops unused ones); `archtest` rejects modules outside §4.5 |
 | 0.2 | ✅ `internal/archtest`: import rules of §5.1 as a test | §5.1 | done: §5.1 rules, allowed modules (§4.5), no cgo, wall clock in pure packages, HTTP client only in `llm`; runs on the PC only (needs the source) |
 | 0.3 | ✅ `internal/config`: strict YAML load (unknown keys = error), all keys of §7.1 with defaults and constraints, categories incl. `precedence` and `signal_terms`, `archive_match`, `archive_sync`, `ui.*`; fingerprint (§8.5) | §7, §8.5, App. C | done: table test per constraint, example policy loads (embedded via `configs`), pinned fingerprint; constraints the spec left open added to §7.1 (C11) |
-| 0.4 | `internal/secrets`: file backend, mode/owner check, `secrets set ui-password` / `api-token`, `sender.key` creation | §6.5, §10.8 | bcrypt cost 12 |
+| 0.4 | ✅ `internal/secrets`: file backend, mode/owner check, `secrets set ui-password` / `api-token`, `sender.key` creation | §6.5, §10.8 | done: bcrypt cost 12, password ≥ 12 chars (C12), atomic writes, `sender.key` never replaced (`EnsureSenderKey`, wired at daemon start in 0.9); CLI `secrets set` |
 | 0.5 | `internal/fsx` + `fsx/mutate`: canonical paths, root confinement, `RenamexNp(RENAME_EXCL)`, mkdir via `os.Root`, dir fsync, volume and marker checks, S5 probe | §12.2, §6.7 | darwin-only tests behind `requireDarwin` |
 | 0.6 | `internal/index`: schema 0001 (§16.2 incl. `sender_keys`, `dir_pattern`, `refs_version`), projection `Apply` for all events of §16.3, read-only pool, `reindex` | §16 | property test: replay == live on 10k synthetic events |
 | 0.7 | Journal ↔ index: tail check at start, replay when behind, `chain_mismatch` halt | §15.4 | |

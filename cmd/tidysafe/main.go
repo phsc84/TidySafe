@@ -53,6 +53,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdVerifyLog(args[1:], stdout, stderr)
 	case "llm-check":
 		return cmdLLMCheck(args[1:], stdout, stderr)
+	case "secrets":
+		return cmdSecrets(args[1:], os.Stdin, stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -68,6 +70,7 @@ func usage(w io.Writer) {
   tidysafe version
   tidysafe verify-log --audit-dir DIR [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
   tidysafe llm-check --provider ollama|openai_compat --endpoint URL --model NAME [--file TEXT.txt]
+  tidysafe secrets set ui-password|api-token [--policy PATH]
 `)
 }
 

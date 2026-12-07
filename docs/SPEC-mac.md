@@ -68,9 +68,9 @@ ui_password_bcrypt: "$2a$12$..."
 api_token_bcrypt: "$2a$12$..."      # optional; required when ui.api.enabled
 ```
 
-- `sudo -u tidysafe tidysafe secrets set ui-password` reads the password from stdin without echo, stores bcrypt (cost 12), and writes atomically.
+- `sudo -u tidysafe tidysafe secrets set ui-password [--policy PATH]` reads the password from stdin without echo (asked twice on a terminal; one line when piped), stores bcrypt (cost 12), and writes atomically. The password has at least 12 characters, at most 72 bytes (bcrypt limit) and no control characters.
 - `sudo -u tidysafe tidysafe secrets set api-token` generates a random token (32 bytes, base64url, prefix `ts_`), prints it **once** for the PC installer, and stores only its bcrypt hash. Running it again replaces the token; the old one stops working at the next reload.
-- The daemon refuses to start if the mode is not 0600 or the owner is not `tidysafe`.
+- The daemon refuses to start if the mode is not 0600 or the owner is not `tidysafe` (also for symlinks and non-regular files, and for hashes with a cost below 12). The same checks apply to `state/sender.key` (32 bytes), which is created once at first start and never replaced.
 
 ### 6.6 Installation
 
@@ -300,7 +300,7 @@ tidysafe reindex
 tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sender keys, import references (§10.8)
 tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
 tidysafe rules check [FILE]
-tidysafe secrets set ui-password | api-token
+tidysafe secrets set ui-password | api-token [--policy PATH]
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT]
 tidysafe llm-check --provider P --endpoint URL --model NAME [--file TEXT]   # development helper
 tidysafe ingest [--policy PATH]   # ingest agent, runs as the admin user (LaunchAgent, §22.4)
