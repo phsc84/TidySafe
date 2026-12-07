@@ -758,6 +758,17 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 
 `tidysafe reindex` (socket): pause, rename `tidysafe.db` → `tidysafe.db.bak-<ts>`, replay the whole journal, verify the tail, resume.
 
+**Projection details** (M0.6; the index must stay a pure function of the journal):
+
+- `Apply` accepts only the successor of `meta.last_seq`/`last_hash` (seq + 1 and matching `prev_hash`); anything else is `ErrOutOfOrder` (the caller halts with `chain_mismatch`, §15.4). A failing projection rolls back the whole record.
+- `schema_migrations.applied_at` is the constant `migration`, not a time, so a rebuilt index is identical to the live one.
+- `file_detected` for a `file_id` that is `archived` or in `review` keeps that row (the new inbox copy goes through the duplicate flow); otherwise the row becomes `inbox` at `inbox/<original_name>`.
+- Setting a location frees it in any other row (`root`, `rel_path` → NULL), so a file that disappeared without an event (e.g. removed from the inbox by hand) cannot block `idx_files_loc`. `archive_removed` also clears the location.
+- `action_result` `ok` of op `file` for a file with `method = llm` sets `method = llm_auto` (§10.8). `refs_version` is bumped when a file with a reference method becomes or stops being `archived`, on every `archive_moved` and on `archive_removed` with `was_reference`.
+- The dry-run memo key takes `fingerprint` and `refs_version` from `meta` at the time of the decision; `config_loaded` stores `policy_sha256`, `rules_sha256`, `mode` and `fingerprint` in `meta` (its `notable` flag compares with the previous values), and `mode_changed` updates `meta.mode` (used for approvals).
+- `review_resolved` actions: `approve`, `file` (→ `resolved`), `unfile`, `reopen`, `vanished`; the item's `rel_path` comes from the file's review location.
+- `stats_daily` uses the UTC day of the record (`ts[:10]`) with keys `run_<count>` (from `run_finished.counts`), `ingested` (ok, recovered_ok), `duplicate_skipped`, `ingest_failed`.
+
 
 ---
 
