@@ -36,11 +36,14 @@ function Get-AppPath([string]$Exe) {
     }
     return $null
 }
+# Own profile per browser (SPEC 20.4): a running browser would take the window over and ignore
+# its size. The path is quoted because Start-Process in PowerShell 5.1 does not quote arguments.
 function Open-App([string]$Url) {
-    foreach ($exe in 'chrome.exe', 'msedge.exe') {
-        $browser = Get-AppPath $exe
+    foreach ($b in @(@('chrome.exe', 'Chrome'), @('msedge.exe', 'Edge'))) {
+        $browser = Get-AppPath $b[0]
         if ($browser) {
-            Start-Process -FilePath $browser -ArgumentList "--app=$Url", '--window-size=1000,720'
+            $profileDir = Join-Path $Dir $b[1]
+            Start-Process -FilePath $browser -ArgumentList "--app=$Url", '--window-size=1000,720', "--user-data-dir=`"$profileDir`"", '--no-first-run', '--no-default-browser-check'
             return
         }
     }

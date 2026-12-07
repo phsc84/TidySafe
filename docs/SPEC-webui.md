@@ -103,6 +103,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 | Authentication | session token in the URL fragment | Basic auth, CSRF, API token | persistent login through the tunnel |
 | JavaScript | required (JS modules) | optional (server-rendered) | every action moves files and is journaled; forms must work without JS |
 | Port | random per start | fixed (`ui.bind`) | the tunnel, saved password and installed app need a stable origin |
+| Window place | remembered between starts (DeskSafe AR-7) | always 1000 × 720 (§20.4) | DeskSafe's exe sees the window close; TidySafe's start script ends right after opening it |
 | Platform | Windows, offline | macOS daemon, PC via tunnel | |
 
 

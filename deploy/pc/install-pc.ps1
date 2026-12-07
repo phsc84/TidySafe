@@ -1,7 +1,8 @@
 # TidySafe PC installer (SPEC 20.7.2). Run once from a normal (non-admin) PowerShell window:
 #   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\tidysafe\install-pc.ps1"
 # Creates: desktop + Startup shortcuts, the tidysafe: protocol (toast "Open"), the notifier task,
-# config.json and the DPAPI-protected API token. -Uninstall removes all of it (keeps anchors.log).
+# config.json and the DPAPI-protected API token. -Uninstall removes all of it and the app window's
+# browser profiles (keeps anchors.log).
 param(
     [switch]$Uninstall,
     [int]$Port = 8484,
@@ -26,6 +27,11 @@ if ($Uninstall) {
     Remove-Item $Desktop, $Startup -ErrorAction SilentlyContinue
     Remove-Item $Proto -Recurse -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $Dir 'token.xml'), (Join-Path $Dir 'notify-state.json'), (Join-Path $Dir 'config.json') -ErrorAction SilentlyContinue
+    # App window profiles (SPEC 20.4): they hold the saved UI password.
+    Remove-Item (Join-Path $Dir 'Chrome'), (Join-Path $Dir 'Edge') -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($p in 'Chrome', 'Edge') {
+        if (Test-Path (Join-Path $Dir $p)) { Write-Warning "Could not delete $Dir\$p completely. Close the TidySafe window and run -Uninstall again." }
+    }
     Write-Host 'TidySafe removed from this PC (anchors.log kept).'
     exit 0
 }

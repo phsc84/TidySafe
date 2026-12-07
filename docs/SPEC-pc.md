@@ -47,7 +47,7 @@ The SSH key authenticates the tunnel; the UI password authenticates the user in 
    ```
 
    It asks for the token and creates everything in §20.7.2. A test toast confirms that notifications are allowed.
-8. Double-click the **TidySafe** desktop shortcut, log in once and let the browser save the password. Optionally install the window as an app (Chrome: menu ⋮ → *Cast, save, and share* → *Install page as app*; Edge: … → *Apps* → *Install this site as an app*) and pin the **shortcut** (not Chrome's app icon) to the taskbar: only the shortcut restores the tunnel.
+8. Double-click the **TidySafe** desktop shortcut, log in once and let the browser save the password. The window runs in its own browser profile (§20.4), so the password is saved there, not in the everyday profile. Optionally install the window as an app (Chrome: menu ⋮ → *Cast, save, and share* → *Install page as app*; Edge: … → *Apps* → *Install this site as an app*) and pin the **shortcut** (not Chrome's app icon) to the taskbar: only the shortcut restores the tunnel.
 
 A `.ps1` file opened by double-click opens in Notepad (Windows default); always use the shortcut.
 
@@ -60,7 +60,7 @@ Run by the desktop shortcut, the Startup shortcut and the `tidysafe:` protocol.
 1. If `127.0.0.1:<port>` already accepts connections (tunnel running), skip to step 3.
 2. Check that the `ssh-agent` service is running; otherwise show a message box with the fix (`Set-Service ssh-agent -StartupType Automatic; Start-Service ssh-agent`, admin) and exit. Start `ssh.exe -N tidysafe` hidden and wait up to 10 s for the port. On failure, show "TidySafe: Mac not reachable (tunnel could not be opened)" and exit.
 3. **Anchor check** (§20.5).
-4. Open `http://127.0.0.1:<port>/since` in an app window per D24: `chrome.exe`, else `msedge.exe` (each found via its *App Paths* registry key), with `--app=<url> --window-size=1000,720`; else the default browser.
+4. Open `http://127.0.0.1:<port>/since` in an app window per D24: `chrome.exe`, else `msedge.exe` (each found via its *App Paths* registry key), with `--app=<url> --window-size=1000,720 --user-data-dir=%USERPROFILE%\tidysafe\Chrome` (or `…\Edge`) `--no-first-run --no-default-browser-check`; else the default browser. The own profile is required: without it a running browser takes the window over and ignores the size. It also keeps the user's extensions away from the TidySafe pages. Same rule as DeskSafe (its AR-2).
 5. Set the notifier's `last_seq` to the anchor tail: what the user is about to see is not announced again (§20.7.4).
 
 The tunnel stays up while the PC runs. `ServerAliveInterval` ends a dead tunnel; the shortcut or the toast's *Open* restores it.
@@ -101,7 +101,7 @@ Runs once as the normal user (no admin). It creates:
 | Protocol `tidysafe:` | `HKCU\Software\Classes\tidysafe` | toast *Open* runs the start script (tunnel first, then the app window) |
 | Task "TidySafe notify" | Task Scheduler (current user, interactive, limited) | runs `tidysafe-notify.ps1` every 15 min while logged on; `IgnoreNew`, 2-min time limit |
 
-`-Uninstall` removes all of these (keeps `anchors.log`). All items survive reboots; a Windows password **reset** (not a normal change) makes the DPAPI data unreadable, then the installer and `ssh-add` are run again.
+`-Uninstall` removes all of these and the app window's browser profiles `Chrome` and `Edge` in `%USERPROFILE%\tidysafe\` (they hold the saved UI password; close the TidySafe window first), and keeps `anchors.log`. All items survive reboots; a Windows password **reset** (not a normal change) makes the DPAPI data unreadable, then the installer and `ssh-add` are run again.
 
 #### 20.7.3 `GET /api/summary`
 
@@ -145,7 +145,7 @@ Toasts use Windows PowerShell 5.1's WinRT API with PowerShell's AppUserModelID (
 
 - The daemon still makes no outbound connections (I11); the PC pulls through the existing tunnel.
 - The token grants only `GET /api/summary`, which reveals counts and attention kinds. A stolen token plus the SSH key and passphrase would reveal that, nothing more.
-- The token is stored DPAPI-protected for the user's Windows account; the UI password is never stored by the scripts (only by the browser's password manager if the user chooses).
+- The token is stored DPAPI-protected for the user's Windows account; the UI password is never stored by the scripts (only by the browser's password manager if the user chooses, in the app window's own profile, §20.4).
 
 
 ---
@@ -224,11 +224,14 @@ function Get-AppPath([string]$Exe) {
     }
     return $null
 }
+# Own profile per browser (SPEC 20.4): a running browser would take the window over and ignore
+# its size. The path is quoted because Start-Process in PowerShell 5.1 does not quote arguments.
 function Open-App([string]$Url) {
-    foreach ($exe in 'chrome.exe', 'msedge.exe') {
-        $browser = Get-AppPath $exe
+    foreach ($b in @(@('chrome.exe', 'Chrome'), @('msedge.exe', 'Edge'))) {
+        $browser = Get-AppPath $b[0]
         if ($browser) {
-            Start-Process -FilePath $browser -ArgumentList "--app=$Url", '--window-size=1000,720'
+            $profileDir = Join-Path $Dir $b[1]
+            Start-Process -FilePath $browser -ArgumentList "--app=$Url", '--window-size=1000,720', "--user-data-dir=`"$profileDir`"", '--no-first-run', '--no-default-browser-check'
             return
         }
     }
@@ -410,7 +413,8 @@ foreach ($a in @($s.attention)) {
 # TidySafe PC installer (SPEC 20.7.2). Run once from a normal (non-admin) PowerShell window:
 #   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\tidysafe\install-pc.ps1"
 # Creates: desktop + Startup shortcuts, the tidysafe: protocol (toast "Open"), the notifier task,
-# config.json and the DPAPI-protected API token. -Uninstall removes all of it (keeps anchors.log).
+# config.json and the DPAPI-protected API token. -Uninstall removes all of it and the app window's
+# browser profiles (keeps anchors.log).
 param(
     [switch]$Uninstall,
     [int]$Port = 8484,
@@ -435,6 +439,11 @@ if ($Uninstall) {
     Remove-Item $Desktop, $Startup -ErrorAction SilentlyContinue
     Remove-Item $Proto -Recurse -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $Dir 'token.xml'), (Join-Path $Dir 'notify-state.json'), (Join-Path $Dir 'config.json') -ErrorAction SilentlyContinue
+    # App window profiles (SPEC 20.4): they hold the saved UI password.
+    Remove-Item (Join-Path $Dir 'Chrome'), (Join-Path $Dir 'Edge') -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($p in 'Chrome', 'Edge') {
+        if (Test-Path (Join-Path $Dir $p)) { Write-Warning "Could not delete $Dir\$p completely. Close the TidySafe window and run -Uninstall again." }
+    }
     Write-Host 'TidySafe removed from this PC (anchors.log kept).'
     exit 0
 }
