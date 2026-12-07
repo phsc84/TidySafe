@@ -9,3 +9,14 @@ Host tidysafe
     ServerAliveCountMax 3
     StrictHostKeyChecking yes
     RequestTTY no
+
+# Development only (SPEC D28): admin login used by scripts\mac-test.ps1 to copy and run test
+# binaries. Replace ADMIN with the Mac admin user's short name. Separate key, with a passphrase,
+# held by the Windows ssh-agent like the tunnel key.
+Host tidysafe-admin
+    HostName 10.10.10.10
+    User ADMIN
+    IdentityFile ~/.ssh/tidysafe_admin
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+    ServerAliveInterval 30

@@ -14,7 +14,8 @@ normative; this file only orders the work. Tick tasks off in this file as they a
 | PC scripts: start, notifier, installer | `deploy/pc` | manual on Windows (§23.1) |
 | Deploy templates, example configs, privacy guard, `Makefile` | `deploy/`, `configs/`, `scripts/` | guard self-check |
 
-Before M0: run the smoke test on the Mac (`docs/SMOKE-TEST-MAC.md`).
+Before M0: run the first test deployment from the PC (`docs/SMOKE-TEST-MAC.md`: `scripts\check.ps1`,
+then `scripts\mac-test.ps1`; no checkout on the Mac, SPEC D28).
 
 Known gaps in the done parts (fix in M0):
 
@@ -42,7 +43,7 @@ Goal: a daemon skeleton that starts, verifies itself and refuses to start when a
 | 0.12 | Fix the known gaps above | — | |
 
 **Done when:** `doctor` is green on the Mac with a test policy; JCS fuzz and round-trip pass;
-reindex equals live on 10k synthetic events; `make check` is green.
+reindex equals live on 10k synthetic events; `scripts/check.ps1` and `scripts/mac-test.ps1` are green (SPEC §23.6, D28).
 
 ## M1 — Scan, extraction, rules, dry run
 

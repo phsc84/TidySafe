@@ -14,7 +14,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 | Component | executor, journal, index projection, extract (real tools), llm (fake Ollama), ui (`httptest`) | `t.TempDir()` roots |
 | Integration | full daemon, temp roots, fake Ollama; dry_run → supervised → live; since/seen flow | tag `integration` |
 | Crash | re-exec with `TIDYSAFE_CRASH_AT=after_intent\|after_rename\|before_result\|mid_journal_write`, `os.Exit(99)` | tag `faultinject` |
-| Platform | APFS case-insensitivity, `RenamexNp`, `sips`, HEIC | runs natively on the Mac (all tests are darwin) |
+| Platform | APFS case-insensitivity, `RenamexNp`, `sips`, HEIC | test binaries built on the PC, run natively on the Mac by `scripts/mac-test.ps1` (D28); none may skip there |
 | PC script | `tidysafe-start.ps1` against a local `httptest`-like stub (PowerShell Pester, manual in M4) | manual checklist |
 
 ### 23.2 Fixtures
@@ -75,7 +75,16 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 ### 23.6 Local checks (`Makefile`)
 
-No CI service is required (D17). The `Makefile` targets are the quality gate. They run on the development Mac with `poppler`, `tesseract` and `tesseract-lang` installed, plus `staticcheck` and `govulncheck` (`go install`).
+No CI service is required (D17). Development happens on the Windows PC and the Mac has no source checkout (D28). The quality gate has two halves:
+
+| Script (PC, Windows PowerShell 5.1) | Runs |
+|---|---|
+| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | privacy guard (via Git Bash), `gofmt -l`, `go vet` and `staticcheck` for windows/amd64 and darwin/arm64, `govulncheck` for darwin/arm64, `go test ./...` (`-race` when a C compiler is installed), the fuzz targets of §23.3 with `-Fuzz` |
+| `scripts\mac-test.ps1 [-MacHost tidysafe-admin] [-Model NAME] [-Tags integration,faultinject] [-BuildOnly]` | cross-compiles the release binary (§4.4) and the test binaries (`go test -c`, darwin/arm64, no cgo), copies them to `~/tidysafe-test` on the Mac (`scp`, admin user, key in the Windows ssh-agent) and runs `scripts/mac/run-tests.sh` there: every test binary (none may skip), `tidysafe version`, `verify-log` on an empty journal, the loopback refusal of `llm-check`, the Ollama listen address and, with `-Model`, `llm-check`. Nothing is installed on the Mac. |
+
+The race detector needs cgo and runs on the PC only when a C compiler is installed; the cross-compiled Mac test binaries are built without it. On the Mac, `extract` tests need `poppler`, `tesseract` and `tesseract-lang` (Homebrew) from M1. `staticcheck` and `govulncheck` are installed on the PC with `go install`.
+
+The `Makefile` targets below remain the equivalent for an optional checkout on a Mac.
 
 | Target | Runs |
 |---|---|
@@ -86,7 +95,7 @@ No CI service is required (D17). The `Makefile` targets are the quality gate. Th
 | `make build` | the release build from §4.4 into `bin/tidysafe` |
 | `make install` | prints the install steps of App. J.1 (it does not change the system by itself) |
 
-A milestone is done only when `make check` and `make test-integration` pass.
+A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (also with `-Tags integration,faultinject`) pass, or `make check` and `make test-integration` on a Mac checkout.
 
 ### 23.7 Evaluation and go-live
 

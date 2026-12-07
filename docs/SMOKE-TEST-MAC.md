@@ -1,88 +1,112 @@
-# TidySafe — first test deployment on the Mac (smoke test)
+# TidySafe — first test deployment, driven from the PC
 
-Goal: check that what exists today (journal, LLM layer, CLI `version`, `verify-log`, `llm-check`)
-builds and passes its tests on the target Mac, and that a local model server answers.
-There is no daemon yet (M0 onward, `docs/IMPLEMENTATION-PLAN.md`), so this test installs
-**nothing system-wide**: no users, no LaunchDaemon, no pf, no sshd changes. Everything stays in
-the checkout and in Homebrew/Go.
+Goal: check that what exists today (journal, LLM layer, CLI `version`, `verify-log`,
+`llm-check`) passes its tests **on the target Mac** and that the local model server answers.
+Everything is built and started on the PC; the Mac gets **no source checkout and no Go toolchain**
+(SPEC D28). The test copies binaries to `~/tidysafe-test` of the admin user and installs nothing
+system-wide: no users, no LaunchDaemon, no pf, no sshd changes (those come with M2–M5, App. J.1).
 
-## 1. Prerequisites (admin user)
+```
+PC: scripts\check.ps1      gofmt, vet, staticcheck, govulncheck, unit tests, fuzz   (Windows)
+PC: scripts\mac-test.ps1   cross-compile → scp → ssh: run test binaries + CLI checks (on the Mac)
+```
 
-```sh
-xcode-select --install                 # git, make, clang (once)
-brew install go gh                      # Go must report 1.27 or later
-go version
+## 1. One-time setup
+
+### 1.1 PC tools
+
+Go 1.27+, Git for Windows, then in the repo:
+
+```powershell
 go install honnef.co/go/tools/cmd/staticcheck@latest
 go install golang.org/x/vuln/cmd/govulncheck@latest
-export PATH="$PATH:$(go env GOPATH)/bin"   # add to ~/.zprofile to keep it
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook   # pre-commit privacy guard
 ```
 
-## 2. Clone and check
+### 1.2 Mac (at the Mac or via Screen Sharing)
 
-```sh
-gh repo clone phsc84/TidySafe ~/src/tidysafe && cd ~/src/tidysafe
-make hooks        # pre-commit privacy guard
-make check        # privacy guard, vet, staticcheck, govulncheck, go test -race
+1. *System Settings → General → Sharing → Remote Login*: on, *Allow access for*: the admin user
+   (later also `tidysafe-tunnel`, §20.2).
+2. Note the host key fingerprint: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+3. Ollama (needs Homebrew, https://brew.sh):
+
+   ```sh
+   brew install ollama && brew services start ollama
+   ollama pull gemma4:12b      # SPEC §23.8 shortlist; qwen3.5:9b is the challenger
+   ```
+
+   Ollama listens on `127.0.0.1:11434` by default; do not set `OLLAMA_HOST` to another address.
+
+### 1.3 PC: SSH key for the admin user (SPEC §20.2, App. I)
+
+Admin PowerShell, once:
+
+```powershell
+Get-Service ssh-agent | Set-Service -StartupType Automatic
+Start-Service ssh-agent
 ```
 
-Expected: `privacy-guard: OK`, no vet/staticcheck findings, `No vulnerabilities found.`, all
-packages `ok`.
+Normal PowerShell (replace `ADMIN` with the Mac admin user's short name):
 
-On Windows the file-based journal tests (lock, fsync, month rollover, torn tail, tamper,
-anchors) skip themselves; **the Mac is the first place they really run.** Confirm that none skip:
+```powershell
+New-Item -ItemType Directory -Force $env:USERPROFILE\.ssh | Out-Null
+ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\tidysafe_admin -C "tidysafe-admin@pc"   # strong passphrase
+ssh-add $env:USERPROFILE\.ssh\tidysafe_admin                                           # passphrase once
+Copy-Item deploy\pc\ssh_config.example $env:USERPROFILE\.ssh\config                     # or merge it
+notepad $env:USERPROFILE\.ssh\config                                                    # set User ADMIN
 
-```sh
-go test -v ./internal/journal | grep -c -- '--- SKIP'    # expected: 0
+# First connection by password: compare the fingerprint with 1.2(2) before you type "yes".
+scp -o StrictHostKeyChecking=ask $env:USERPROFILE\.ssh\tidysafe_admin.pub ADMIN@10.10.10.10:tidysafe_admin.pub
+ssh ADMIN@10.10.10.10 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat ~/tidysafe_admin.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && rm ~/tidysafe_admin.pub"
+
+ssh tidysafe-admin "sw_vers -productVersion; uname -m"    # must answer without any prompt
 ```
 
-Short fuzz run of the JCS encoder (SPEC §23.3):
+## 2. Run the test (every time)
 
-```sh
-go test -run '^$' -fuzz FuzzJCSRoundTrip -fuzztime 60s ./internal/journal
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -Fuzz
+powershell -ExecutionPolicy Bypass -File scripts\mac-test.ps1 -Model gemma4:12b
 ```
 
-## 3. Build and run the CLI
+`check.ps1` must end with `CHECK OK`. Without a C compiler on the PC it notes that the race
+detector did not run; that is expected for now.
 
-```sh
-make build                             # bin/tidysafe, darwin/arm64, CGO_ENABLED=0
-bin/tidysafe version                   # tidysafe <git describe> (commit <sha>, go1.27.x)
-mkdir -p /tmp/tidysafe-audit
-bin/tidysafe verify-log --audit-dir /tmp/tidysafe-audit
-# expected: OK: 0 records in 0 files (seq 0…0), 0 anchors checked
+`mac-test.ps1` prints a report from the Mac and must end with `RESULT: OK`:
+
+```
+== Mac: macOS <version>, arm64, user ADMIN
+== Test binaries
+  ok    journal: 13 passed, 0 failed, 0 skipped      ← lock, fsync, torn tail, anchors: first real run
+  ok    llm: … passed, 0 failed, 0 skipped
+  ok    ui: … passed, 0 failed, 0 skipped
+== CLI
+  ok    tidysafe <version> (commit <sha>, go1.27.x)
+  ok    verify-log (empty journal): OK: 0 records in 0 files …
+  ok    llm-check refuses a non-loopback endpoint (I11)
+== Model server
+  ok    Ollama listens on 127.0.0.1:11434
+  ok    llm-check --model gemma4:12b
+        model: gemma4:12b via ollama (digest …)
+        category: rechnung
+        issuer: Musterwerk Energie AG
+        date: 2026-11-03
+        …
+RESULT: OK
 ```
 
-## 4. Local model server
+Any skipped test on the Mac counts as a failure: the platform tests exist to run there.
+The model output depends on the model; small models may differ (that is what §23.8 measures).
+Note the digest and the duration; the first run is slower while the model loads.
+Logs stay on the Mac in `~/tidysafe-test/logs`; read them with `ssh tidysafe-admin cat tidysafe-test/logs/journal.log`.
 
-Ollama (default provider, SPEC §10.2). It must listen on loopback only:
+Other options: `-Model qwen3.5:9b` for the challenger, `-BuildOnly` to build and stage without
+connecting, `-MacHost` for another SSH host alias.
 
-```sh
-brew install ollama && brew services start ollama
-lsof -nP -iTCP:11434 -sTCP:LISTEN      # must show 127.0.0.1:11434, not *:11434
-ollama pull gemma4:12b                 # SPEC §23.8 shortlist; qwen3.5:9b is the challenger
-bin/tidysafe llm-check --model gemma4:12b
-```
+## 3. Result
 
-With a capable model the built-in synthetic invoice should give: `category: rechnung`,
-`issuer: Musterwerk Energie AG`, `date: 2026-11-03`, `amount: 123.45 CHF`, `attempts: 1` (small models may differ; that is what §23.8 measures).
-Note the `digest` and the `duration`; first runs are slower while the model loads.
+The first test deployment passes when both scripts are green. Note anything unexpected (failing
+or skipped tests, model output, timings) for M0 (`docs/IMPLEMENTATION-PLAN.md`).
 
-Optional checks:
-
-```sh
-ollama pull qwen3.5:9b && bin/tidysafe llm-check --model qwen3.5:9b
-# your own text, e.g. copied from a PDF (keep it OUTSIDE the checkout: never commit real documents)
-bin/tidysafe llm-check --model gemma4:12b --file ~/tidysafe-private/sample1.txt
-# LM Studio or another OpenAI-compatible server
-bin/tidysafe llm-check --provider openai_compat --endpoint http://127.0.0.1:1234 --model <id>
-# loopback guard (I11): must be refused with "not loopback"
-bin/tidysafe llm-check --endpoint http://10.10.10.10:11434 --model gemma4:12b; echo "exit $?"
-```
-
-## 5. Result
-
-The smoke test passes when steps 2–4 give the expected results. Note anything unexpected
-(failing or skipped tests, model output, timings) for the M0 work. Then continue with M0 in
-`docs/IMPLEMENTATION-PLAN.md`; the full installation (App. J.1) comes with M2–M5.
-
-Not testable yet: PC scripts (`deploy/pc`) need the tunnel and `/api/summary` (M4); the deploy
-templates (launchd, pf, sshd) need the daemon.
+Not testable yet: the PC scripts in `deploy/pc` need the tunnel and `/api/summary` (M4); the
+deploy templates (launchd, pf, sshd) need the daemon.

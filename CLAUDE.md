@@ -45,21 +45,28 @@ web UI through an SSH tunnel, PowerShell on the PC). Read this file before chang
 
 ## Commands
 
-```sh
-make hooks             # once after cloning: pre-commit privacy guard
-make test              # unit tests
-make check             # privacy guard, vet, staticcheck, govulncheck, go test -race
-make test-integration  # integration and fault-injection tests (tags integration,faultinject)
-make build             # bin/tidysafe for darwin/arm64
+Development happens on the Windows PC; the Mac has **no source checkout** (D28). Run the
+scripts with `powershell -ExecutionPolicy Bypass -File …`:
+
+```powershell
+scripts\check.ps1 -InstallHook          # once after cloning: pre-commit privacy guard
+scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet + staticcheck (windows, darwin), govulncheck, go test
+scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
+scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
+scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting
 ```
 
-TidySafe runs on macOS only (D7). On a Windows PC the code compiles and the portable tests run
-(`go test ./...`); file-locking and filesystem tests skip themselves and must be run on the Mac.
-The authoritative `make check` runs on the Mac.
+TidySafe runs on macOS only (D7). On the PC the code compiles and the portable tests run;
+file-locking and filesystem tests skip themselves there. They run on the Mac via
+`mac-test.ps1`, where no test may skip. A task touching platform code is done only when
+`mac-test.ps1` is green. Test code must not depend on files in the package directory (the test
+binaries run on the Mac without the source); generate fixtures in `t.TempDir()` or embed them.
+The `Makefile` holds the same checks for an optional checkout on a Mac.
 
 ## Definition of done for every task
 
 - Code matches the spec section it implements; spec updated first if behavior changed.
 - Tests for the new behavior, including the failure paths and the relevant invariant tests.
-- `gofmt`, `go vet` and the tests pass; `scripts/check-private.sh` passes.
+- `scripts\check.ps1` passes (gofmt, vet, staticcheck, govulncheck, tests, privacy guard), and
+  `scripts\mac-test.ps1` passes when the task touches platform code.
 - README status table updated when a component is finished.

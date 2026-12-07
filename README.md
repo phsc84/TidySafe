@@ -12,37 +12,41 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Audit journal (`internal/journal`): JCS encoding, hash chain, fsync, lock, torn-tail repair, `verify-log` with anchors | done, tested |
 | LLM layer (`internal/llm`): provider interface, `ollama` and `openai_compat` backends, classifier, strict output validation | done, tested |
 | CLI: `version`, `verify-log`, `llm-check` | done |
+| Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`) | done; Mac run pending (`docs/SMOKE-TEST-MAC.md`) |
 | UI request guard (`internal/ui/secure.go`) and styles (`internal/ui/static/app.css`, from DeskSafe) | guard done, tested; pages next |
 | PC scripts (`deploy/pc`): start (tunnel + app window), notifier (toasts), installer | written, test on Windows |
 | Config loader, startup checks, index, executor, pipeline, UI pages, archive match and reconciliation, ingest agent | next: see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## Getting started
 
-1. Unzip, open the folder in VS Code and install the recommended extensions.
-2. `git init -b main && make hooks` (installs the pre-commit privacy guard).
-3. `go test ./...` (on Windows the Mac-only tests skip themselves).
-4. First commit, then publish: `gh repo create phsc84/TidySafe --public --source . --push`.
-5. First test on the Mac: [`docs/SMOKE-TEST-MAC.md`](docs/SMOKE-TEST-MAC.md).
-6. Continue with `docs/IMPLEMENTATION-PLAN.md` (M0). Working rules for the coding agent: `CLAUDE.md`.
+Development happens on the Windows PC; the Mac has no source checkout (SPEC D28).
+
+1. Clone, open the folder in VS Code and install the recommended extensions.
+2. `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook` (pre-commit privacy guard).
+3. One-time SSH and Mac setup, then the first test on the Mac: [`docs/SMOKE-TEST-MAC.md`](docs/SMOKE-TEST-MAC.md).
+4. Continue with `docs/IMPLEMENTATION-PLAN.md` (M0). Working rules for the coding agent: `CLAUDE.md`.
 
 ## Build and check
 
-Requires Go 1.27. The target is an Apple-silicon Mac; the full checks run there.
+Requires Go 1.27 on the PC. The target is an Apple-silicon Mac: binaries and test binaries are
+cross-compiled on the PC and run on the Mac over SSH.
 
-```sh
-make hooks      # once: pre-commit privacy guard
-make test       # unit tests
-make check      # privacy guard, vet, staticcheck, govulncheck, race tests
-make build      # bin/tidysafe (darwin/arm64)
+```powershell
+scripts\check.ps1 [-Fuzz]                  # privacy guard, gofmt, vet, staticcheck, govulncheck, tests
+scripts\mac-test.ps1 [-Model gemma4:12b]   # build for darwin/arm64, copy to the Mac, run tests and CLI checks there
+scripts\mac-test.ps1 -BuildOnly            # only build bin\tidysafe-test (binary + test binaries)
 ```
+
+(Run the scripts with `powershell -ExecutionPolicy Bypass -File …`.) The `Makefile` holds the same
+checks for an optional checkout on a Mac.
 
 ## Try the LLM on the Mac
 
-```sh
-brew install ollama && brew services start ollama
-ollama pull <model>                       # see SPEC §23.8 for candidates
-go run ./cmd/tidysafe llm-check --model <model>
-go run ./cmd/tidysafe llm-check --provider openai_compat --endpoint http://127.0.0.1:1234 --model <id>   # LM Studio etc.
+Install Ollama on the Mac (`brew install ollama && brew services start ollama`, then
+`ollama pull <model>`, see SPEC §23.8), then from the PC:
+
+```powershell
+scripts\mac-test.ps1 -Model <model>
 ```
 
 ## Privacy

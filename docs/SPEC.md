@@ -34,6 +34,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C6 | Dry-run memo includes `refs_version`, so documents are re-evaluated after the archive has learned. | §8.3, §10.8 |
 | C7 | **Folder and file name can be corrected in review**; on request the change is learned as a folder and name scheme for the sender and reused by the archive match. | §11.1, §14.1, §18.5 |
 | C8 | **Archive reconciliation:** the user organizes the archive from the PC via SMB; TidySafe detects moves, renames, additions and deletions, shows them on `/since` and learns from moves and renames. Read-only for the archive. | §12.7, §22.5, §6.2 |
+| C9 | **Development from the PC, no checkout on the Mac:** the PC cross-compiles the binary and the test binaries; `scripts/mac-test.ps1` copies them to the Mac over SSH (admin user) and runs them there. `scripts/check.ps1` is the PC quality gate; `make` stays for an optional Mac checkout. | D28, §23.1, §23.6, §20.2 |
 
 Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
 
@@ -90,7 +91,7 @@ The following are out of scope for v1:
 | D4 | The archive volume MUST be APFS, verified by a no-replace rename probe at startup. | `RENAME_EXCL`, case-insensitive collisions |
 | D5 | HEIC is supported. A copy is converted with `/usr/bin/sips` for OCR; the original is archived. | Phone uploads |
 | D6 | Swiss QR-bill decoding ships in M4, disabled by default. | Deterministic issuer and IBAN |
-| D7 | Deployment and test target is macOS arm64 only. Tests run on the Mac (or another Apple-silicon Mac). | Single target machine |
+| D7 | Deployment and test target is macOS arm64 only. Tests run on the Mac (or another Apple-silicon Mac), as test binaries built on the PC (D28). | Single target machine |
 | D8 | Minimal dependencies (§4.5). | Smaller supply-chain surface |
 | D9 | The LLM is the **best-suited open-weight model** for the hardware, served by any supported local model server (§10.2). It is selected at the end of M3/M4 using the procedure in §23.8; until then, any small instruct model serves for development. | Measured, not guessed; open source as required |
 | D22 | The system is **LLM-agnostic**: model and model server are policy settings behind a provider interface. Default server: Ollama. | Confirmed by the user; allows switching models and servers without code changes |
@@ -110,6 +111,7 @@ The following are out of scope for v1:
 | D26 | **Classification order:** explicit rules, then the archive match (latest confirmed document of the same sender), then the LLM. The system learns from approvals and corrections; rules are only needed where one sender sends several kinds of documents. | Confirmed by the user |
 | D27 | The user organizes the archive **from the PC via SMB**. TidySafe reconciles the archive with its index and treats moves and renames as corrections it learns from. | Confirmed by the user |
 | D21 | Advanced Data Protection is **enabled** for the Apple account (before go-live). | Confirmed by the user; end-to-end encryption of uploaded documents in iCloud |
+| D28 | **Development happens on the Windows PC; the Mac has no source checkout.** The PC cross-compiles (`CGO_ENABLED=0`, darwin/arm64) the release binary and the test binaries (`go test -c`), copies them to the Mac with `scp` as the admin user and runs them there over `ssh` (`scripts/mac-test.ps1`, §23.6). The installed binary also comes from the PC build. | Confirmed by the user; no Go toolchain or source on the Mac, one place to build |
 | D19 | The inbox is **not** the iCloud folder itself. A separate ingest agent bridges iCloud and the inbox. | iCloud Drive lives in the admin user's home on the internal disk (cross-volume, no atomic rename), is not readable by `tidysafe`, syncs only in a logged-in session, and may hold not-yet-downloaded placeholder files |
 
 
@@ -206,6 +208,9 @@ tidysafe/
 ├── docs/mockups/ui-mockup.html    # optional
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
+├── scripts/check.ps1               # §23.6, PC quality gate (D28)
+├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
+├── scripts/mac/run-tests.sh        # §23.6, runs on the Mac, staged by mac-test.ps1
 ├── .gitignore                      # App. A
 ├── LICENSE                         # GPL-3.0 (as DeskSafe)
 ├── go.mod                          # module github.com/phsc84/tidysafe
@@ -247,7 +252,7 @@ tidysafe/
 ### 4.3 Privacy guard (I14)
 
 1. `.gitignore` (App. A).
-2. `scripts/check-private.sh` (App. B) runs from a pre-commit hook (`make hooks` installs `.git/hooks/pre-commit` → the script) and as part of `make check`. It fails on:
+2. `scripts/check-private.sh` (App. B) runs from a pre-commit hook (`scripts/check.ps1 -InstallHook` or `make hooks` installs `.git/hooks/pre-commit` → the script) and as part of `check.ps1` and `make check`. It fails on:
    - forbidden files;
    - IBAN-like tokens not listed in `scripts/privacy-allowlist.txt`;
    - e-mail addresses outside `example.{org,com,net}`, `users.noreply.github.com` and the allowlist;
@@ -435,7 +440,7 @@ The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-li
 
 | M | Scope | Definition of done |
 |---|---|---|
-| M0 | Local repo from the appendices, privacy guard + hooks, `Makefile`; config; startup checks + `doctor`; fs primitives + probe; journal (JCS, chain, lock, torn tail, verify-log incl. anchors); index + projection + reindex; control socket; secrets; CLI skeleton | `doctor` green on the target; JCS fuzz/round-trip; reindex equals live on 10k synthetic events; `make check` green |
+| M0 | Local repo from the appendices, privacy guard + hooks, `Makefile`; config; startup checks + `doctor`; fs primitives + probe; journal (JCS, chain, lock, torn tail, verify-log incl. anchors); index + projection + reindex; control socket; secrets; CLI skeleton | `doctor` green on the target; JCS fuzz/round-trip; reindex equals live on 10k synthetic events; `check.ps1` and `mac-test.ps1` green (§23.6) |
 | M1 | Scan, stability, extraction (incl. HEIC, internal-exec), normalization, IBANs, rule engine, dates, decide, executor in dry_run + memo | 50 synthetic docs → expected decisions; no event growth on re-scan; crash points pass |
 | M2 | Naming/collisions, duplicates, `index-archive` (incl. sender keys and imported references), **archive match (§10.8)**, *Correct*, **archive reconciliation and SMB share (§12.7, §22.5)**, review store, UI (dashboard, review, history, file, rules, config), supervised + live, undo, retry, halted, kill switch, **ingest agent + iCloud setup (§22.4)** | handler tests incl. 401/403/409/421/423; I1–I3, I7–I10, I12, I13, I16 green; on the target: a file dropped on the PC reaches the inbox and `_ingested/`, and the dataless flag behavior is verified |
 | M3 | LLM client, schema, prompt, grounding, approvals gate, rule drafts, impact analysis, append + commit | injection corpus green; impact < 5 s / 10k; remote refusal |

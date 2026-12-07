@@ -20,7 +20,7 @@ The SSH key authenticates the tunnel; the UI password authenticates the user in 
 ### 20.2 Mac side
 
 1. Create `tidysafe-tunnel` (non-admin, shell `/usr/bin/false`, hidden; not in group `tidysafe`).
-2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` (and optionally the admin user).
+2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` and the admin user. The admin login is used during development to copy and run test binaries from the PC (D28, §23.6; host `tidysafe-admin` in App. I, key `tidysafe_admin` with a passphrase in the Windows agent, created and added like 20.3(1–2)).
 3. Install `/etc/ssh/sshd_config.d/tidysafe.conf` (App. H) and run `sudo sshd -t` to validate it. macOS includes `sshd_config.d/*` by default; verify that `/etc/ssh/sshd_config` contains the `Include` line.
 4. Install `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644) with exactly one line per PC key, each starting with the restriction prefix from App. H.
 5. The Mac has the fixed IP `10.10.10.10` (D16). Record its host key fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) for step 20.3(4). If the IP ever changes, update `HostName` in the PC's SSH config and re-pin the host key.
@@ -170,6 +170,17 @@ Host tidysafe
     ServerAliveCountMax 3
     StrictHostKeyChecking yes
     RequestTTY no
+
+# Development only (SPEC D28): admin login used by scripts\mac-test.ps1 to copy and run test
+# binaries. Replace ADMIN with the Mac admin user's short name. Separate key, with a passphrase,
+# held by the Windows ssh-agent like the tunnel key.
+Host tidysafe-admin
+    HostName 10.10.10.10
+    User ADMIN
+    IdentityFile ~/.ssh/tidysafe_admin
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+    ServerAliveInterval 30
 ```
 
 ### `tidysafe-start.ps1` (repo: `deploy/pc/tidysafe-start.ps1`)
