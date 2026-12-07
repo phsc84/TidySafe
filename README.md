@@ -23,7 +23,7 @@ Development happens on the Windows PC; the Mac has no source checkout (SPEC D28)
 
 1. Clone, open the folder in VS Code and install the recommended extensions.
 2. `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook` (pre-commit privacy guard).
-3. One-time SSH and Mac setup, then the first test on the Mac: [`docs/SMOKE-TEST-MAC.md`](docs/SMOKE-TEST-MAC.md).
+3. One-time Mac setup and `scripts\setup-ssh.ps1 -AdminUser <name>` (SSH access from the PC), then the first test on the Mac: [`docs/SMOKE-TEST-MAC.md`](docs/SMOKE-TEST-MAC.md).
 4. Continue with `docs/IMPLEMENTATION-PLAN.md` (M0). Working rules for the coding agent: `CLAUDE.md`.
 
 ## Build and check

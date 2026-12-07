@@ -79,6 +79,7 @@ No CI service is required (D17). Development happens on the Windows PC and the M
 
 | Script (PC, Windows PowerShell 5.1) | Runs |
 |---|---|
+| `scripts\setup-ssh.ps1 -AdminUser NAME` | once per PC, idempotent: ssh-agent service automatic and running (UAC only if needed), key `tidysafe_admin` with a passphrase in the agent, host `tidysafe-admin` (App. I) in `~/.ssh/config`, Mac host key pinned after the user confirms its fingerprint, public key installed with one password login, login test |
 | `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | privacy guard (via Git Bash), `gofmt -l`, `go vet` and `staticcheck` for windows/amd64 and darwin/arm64, `govulncheck` for darwin/arm64, `go test ./...` (`-race` when a C compiler is installed), the fuzz targets of §23.3 with `-Fuzz` |
 | `scripts\mac-test.ps1 [-MacHost tidysafe-admin] [-Model NAME] [-Tags integration,faultinject] [-BuildOnly]` | cross-compiles the release binary (§4.4) and the test binaries (`go test -c`, darwin/arm64, no cgo), copies them to `~/tidysafe-test` on the Mac (`scp`, admin user, key in the Windows ssh-agent) and runs `scripts/mac/run-tests.sh` there: every test binary (none may skip), `tidysafe version`, `verify-log` on an empty journal, the loopback refusal of `llm-check`, the Ollama listen address and, with `-Model`, `llm-check`. Nothing is installed on the Mac. |
 

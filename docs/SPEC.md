@@ -211,6 +211,7 @@ tidysafe/
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
+├── scripts/setup-ssh.ps1           # §23.6, one-time admin SSH setup on the PC (D28)
 ├── scripts/mac/run-tests.sh        # §23.6, runs on the Mac, staged by mac-test.ps1
 ├── .gitignore                      # App. A
 ├── LICENSE                         # GPL-3.0 (as DeskSafe)

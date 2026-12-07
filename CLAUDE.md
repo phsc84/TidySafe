@@ -50,6 +50,7 @@ scripts with `powershell -ExecutionPolicy Bypass -File …`:
 
 ```powershell
 scripts\check.ps1 -InstallHook          # once after cloning: pre-commit privacy guard
+scripts\setup-ssh.ps1 -AdminUser NAME   # once per PC: SSH key, agent, config, host key, login test
 scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet + staticcheck (windows, darwin), govulncheck, go test
 scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac

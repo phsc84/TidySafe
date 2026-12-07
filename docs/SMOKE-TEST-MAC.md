@@ -37,30 +37,25 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook   # pre-
 
    Ollama listens on `127.0.0.1:11434` by default; do not set `OLLAMA_HOST` to another address.
 
-### 1.3 PC: SSH key for the admin user (SPEC §20.2, App. I)
+### 1.3 PC: SSH access to the Mac (one command)
 
-Admin PowerShell, once:
-
-```powershell
-Get-Service ssh-agent | Set-Service -StartupType Automatic
-Start-Service ssh-agent
-```
-
-Normal PowerShell (replace `ADMIN` with the Mac admin user's short name):
+Once per PC (Windows account); TidySafe has a single user, so nobody else needs it.
+Replace `ADMIN` with the Mac admin user's short name:
 
 ```powershell
-New-Item -ItemType Directory -Force $env:USERPROFILE\.ssh | Out-Null
-ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\tidysafe_admin -C "tidysafe-admin@pc"   # strong passphrase
-ssh-add $env:USERPROFILE\.ssh\tidysafe_admin                                           # passphrase once
-Copy-Item deploy\pc\ssh_config.example $env:USERPROFILE\.ssh\config                     # or merge it
-notepad $env:USERPROFILE\.ssh\config                                                    # set User ADMIN
-
-# First connection by password: compare the fingerprint with 1.2(2) before you type "yes".
-scp -o StrictHostKeyChecking=ask $env:USERPROFILE\.ssh\tidysafe_admin.pub ADMIN@10.10.10.10:tidysafe_admin.pub
-ssh ADMIN@10.10.10.10 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat ~/tidysafe_admin.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && rm ~/tidysafe_admin.pub"
-
-ssh tidysafe-admin "sw_vers -productVersion; uname -m"    # must answer without any prompt
+powershell -ExecutionPolicy Bypass -File scripts\setup-ssh.ps1 -AdminUser ADMIN
 ```
+
+The script is safe to re-run; each step is skipped when already done. It asks for:
+
+1. a UAC confirmation, only if the Windows ssh-agent service is not yet automatic and running;
+2. a new passphrase for the key `~/.ssh/tidysafe_admin` (twice), then once for `ssh-add`; the
+   Windows agent keeps the key across reboots, so you never type it again;
+3. `yes` when the Mac's host key fingerprint it shows matches the output of 1.2(2);
+4. the Mac password of `ADMIN`, once, to install the public key.
+
+It ends with a login test that must pass without a prompt, and adds the host `tidysafe-admin`
+(App. I) to `~/.ssh/config` if it is not there yet.
 
 ## 2. Run the test (every time)
 
