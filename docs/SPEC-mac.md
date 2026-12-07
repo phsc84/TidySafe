@@ -83,8 +83,8 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S1 | Policy loads strictly and validates | refuse start |
 | S2 | Paths absolute, canonical, non-overlapping | refuse start |
 | S3 | inbox, review, duplicates, archive_root share one `st_dev`; `statfs` type is `apfs` | refuse start |
-| S4 | `.tidysafe-root` content == `paths.archive_root_id` | refuse start |
-| S5 | No-replace rename probe in `state_dir/tmp` and `archive_root/.tidysafe-probe/` returns `EEXIST` on collision | refuse start |
+| S4 | `.tidysafe-root` is a regular file (not a symlink) whose content, trimmed, equals `paths.archive_root_id` (case-insensitive: `uuidgen` prints uppercase) | refuse start |
+| S5 | No-replace rename probe in `state_dir/tmp` and `archive_root/.tidysafe-probe/` returns `EEXIST` on collision, leaves both files intact, and succeeds onto a free name; the probe removes only its own files (`mutate.Probe`) | refuse start |
 | S6 | `tidysafe` cannot write `policy.yaml`, its directory or the kill-switch directory (`faccessat` `W_OK`) | refuse start |
 | S7 | Journal lock acquired; chain tail verifies; tail equals `index.meta` | halted |
 | S8 | Tool paths exist, are executable and not writable by `tidysafe` | refuse start |

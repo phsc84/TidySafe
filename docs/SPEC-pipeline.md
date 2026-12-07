@@ -434,7 +434,7 @@ The halted state and the kill switch block **all** ops.
 | fsync dir | `open(dir, O_RDONLY)` + `Fsync` |
 | lock | `unix.Flock(fd, LOCK_EX\|LOCK_NB)` |
 
-Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe catches runtime incompatibility.
+Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe catches runtime incompatibility. Verified in M0.5 for `golang.org/x/sys` v0.50.0: `unix.RenamexNp(from, to string, flag uint32)`, `unix.RENAME_EXCL` (0x4), `unix.Statfs`/`Statfs_t.Fstypename`, `unix.Flock`. Outside macOS the primitives return `ErrUnsupported`; there is deliberately no non-atomic fallback (I2).
 
 ### 12.3 Move sequence
 
