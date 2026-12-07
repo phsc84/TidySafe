@@ -623,6 +623,7 @@ Append(ev):
 - **Tail check:** the last 1000 records must chain correctly and the tail must equal `index.meta`.
   - If the index is behind, replay into it.
   - If the index is ahead or the chain breaks → halted (`chain_mismatch`).
+  - Before replaying, the index tail must be the journal's record at that `seq` (same hash); the replay re-checks the whole chain, which also covers records older than the 1000 checked at open. The `halted` event carries the detail `index_ahead`, `hash_differs`, `journal_corrupt` or `replay_failed` (`index.SyncWithJournal`, M0.7). The remedy for a damaged index is `tidysafe reindex`; for a damaged journal, `verify-log` names the first bad `seq`.
 - **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes and strict parsing. With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash. Exit 5 on failure, with the first bad seq.
 
 ### 15.5 Event catalog
