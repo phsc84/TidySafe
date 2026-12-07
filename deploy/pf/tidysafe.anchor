@@ -1,0 +1,9 @@
+# pf anchor for tidysafe. Install as /etc/pf.anchors/tidysafe and add to /etc/pf.conf:
+#   anchor "tidysafe"
+#   load anchor "tidysafe" from "/etc/pf.anchors/tidysafe"
+# then: sudo pfctl -f /etc/pf.conf && sudo pfctl -E
+# The daemon (user tidysafe) may only talk to Ollama on loopback. Replies to inbound
+# connections (UI via the SSH tunnel) are covered by pf state and are not affected.
+
+pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
+block drop out quick proto { tcp udp } from any to any user tidysafe

@@ -1,0 +1,84 @@
+# TidySafe — implementation plan
+
+Working plan for the coding agent and the developer. The specification (`docs/SPEC*.md`) is
+normative; this file only orders the work. Tick tasks off in this file as they are merged.
+
+## State at hand-over (2026-12-07, spec v0.10)
+
+| Done | Where | Tests |
+|---|---|---|
+| Journal: JCS subset, hash chain, fsync, flock, torn-tail repair, monthly files, `Verify` with anchors | `internal/journal` | unit + fuzz (`FuzzJCSRoundTrip`) |
+| LLM layer: `Provider` interface, `ollama` + `openai_compat` backends, classifier, strict decoding, sender-category hint | `internal/llm` | unit with `httptest` servers |
+| UI request guard (Host/Origin/headers/CSP) and DeskSafe styles | `internal/ui/secure.go`, `internal/ui/static/app.css` | unit |
+| CLI: `version`, `verify-log`, `llm-check` | `cmd/tidysafe` | smoke |
+| PC scripts: start, notifier, installer | `deploy/pc` | manual on Windows (§23.1) |
+| Deploy templates, example configs, privacy guard, `Makefile` | `deploy/`, `configs/`, `scripts/` | guard self-check |
+
+Before M0: run the smoke test on the Mac (`docs/SMOKE-TEST-MAC.md`).
+
+Known gaps in the done parts (fix in M0):
+
+- `verify-log` takes `--audit-dir`; switch to `--policy` (state dir from the config) once `config` exists, keep `--audit-dir` as an override for tests.
+- `journal` uses `syscall.Flock`; move to `golang.org/x/sys/unix` when that module is added (§4.5).
+- `llm-check` uses built-in example categories; read them from the policy once `config` exists.
+
+## M0 — Foundations (SPEC §24)
+
+Goal: a daemon skeleton that starts, verifies itself and refuses to start when anything is unsafe.
+
+| # | Task | Spec | Notes |
+|---|---|---|---|
+| 0.1 | Add allowed modules: `x/sys`, `x/text`, `x/crypto`, `go.yaml.in/yaml/v3`, `modernc.org/sqlite`, `oklog/ulid/v2`; `go mod tidy` | §4.5 | commit `go.sum` |
+| 0.2 | `internal/archtest`: import rules of §5.1 as a test | §5.1 | write it early so later code can't violate it |
+| 0.3 | `internal/config`: strict YAML load (unknown keys = error), all keys of §7.1 with defaults and constraints, categories incl. `precedence` and `signal_terms`, `archive_match`, `archive_sync`, `ui.*`; fingerprint (§8.5) | §7, §8.5, App. C | table tests per constraint; example policy must load |
+| 0.4 | `internal/secrets`: file backend, mode/owner check, `secrets set ui-password` / `api-token`, `sender.key` creation | §6.5, §10.8 | bcrypt cost 12 |
+| 0.5 | `internal/fsx` + `fsx/mutate`: canonical paths, root confinement, `RenamexNp(RENAME_EXCL)`, mkdir via `os.Root`, dir fsync, volume and marker checks, S5 probe | §12.2, §6.7 | darwin-only tests behind `requireDarwin` |
+| 0.6 | `internal/index`: schema 0001 (§16.2 incl. `sender_keys`, `dir_pattern`, `refs_version`), projection `Apply` for all events of §16.3, read-only pool, `reindex` | §16 | property test: replay == live on 10k synthetic events |
+| 0.7 | Journal ↔ index: tail check at start, replay when behind, `chain_mismatch` halt | §15.4 | |
+| 0.8 | `internal/control`: Unix socket, NDJSON, peer UID check, commands `status`, `reload`, `resume`, `reindex` | §17.1 | others return `not_implemented` until their milestone |
+| 0.9 | `internal/pipeline` skeleton: worker queue, halted state (`halt.json`), kill switch, SIGTERM/SIGHUP, health goroutine | §5.2, §12.6 | no scanning yet |
+| 0.10 | Startup checks S1–S13 and `tidysafe doctor` (S14, S15 as warnings) | §6.7 | one test per check |
+| 0.11 | CLI skeleton: all commands of §17.2 parse; unimplemented ones exit 2 with "not yet implemented (Mx)" | §17.2, §17.3 | exit codes |
+| 0.12 | Fix the known gaps above | — | |
+
+**Done when:** `doctor` is green on the Mac with a test policy; JCS fuzz and round-trip pass;
+reindex equals live on 10k synthetic events; `make check` is green.
+
+## M1 — Scan, extraction, rules, dry run
+
+Scan and stability (§8.2), tool runner `internal-exec` with rlimits (§9.1), extraction incl.
+OCR and HEIC (§9.2–§9.5), normalization, IBANs, rule engine (§10.1), dates (§10.4), decision
+table rows 1–13 (§10.6), executor in `dry_run` with memo incl. `refs_version` (§12, §13),
+crash recovery (§12.5). **Done when:** 50 generated documents give the expected decisions,
+re-scans add no events, all crash points pass.
+
+## M2 — Filing, archive learning, review UI, ingest
+
+Naming and collisions (§11, §11.1), duplicates, `index-archive` with sender keys and imported
+references, **archive match** (§10.8), **archive reconciliation** and the SMB setup (§12.7,
+§22.5), review store and actions incl. *Correct* (§14.1), web UI pages with the DeskSafe shell
+(§18), `supervised` and `live`, undo, retry, halted/kill switch, ingest agent and iCloud (§22.4).
+**Done when:** handler tests incl. 401/403/409/421/423 pass; I1–I3, I7–I10, I12, I13, I16 green;
+on the Mac a file dropped on the PC reaches the inbox and `_ingested/`, and SMB moves are
+recognized and learned.
+
+## M3 — LLM in the pipeline, rules from review
+
+Wire `internal/llm` into the pipeline (rows 18–27), grounding (§10.5), approvals and the auto-file
+gate (§10.7), rule drafts, impact analysis, append and commit (§14.2–§14.4).
+**Done when:** the injection corpus is green, impact analysis < 5 s for 10k texts, a rules repo
+with a remote is refused.
+
+## M4 — Since, PC side, evaluation
+
+Attention (§19.3), `/since` and seen, `/anchor`, `/api/summary`, manifest, tunnel setup (App. H, I),
+PC scripts tested on Windows, `tidysafe eval`, optional QR-bill, **model selection** (§23.8).
+
+## M5 — Hardening and go-live
+
+pf anchor, install checklist (App. J.1), go-live criteria (§23.7), `mode: live`.
+
+## Open inputs from the user
+
+- Folder structure and sample documents (SPEC §25): needed before M2 finishes (categories,
+  signal terms, evaluation set).

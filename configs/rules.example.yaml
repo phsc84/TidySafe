@@ -1,0 +1,47 @@
+# tidysafe rules — EXAMPLE with fictitious issuers and IBANs. The real rules.yaml lives in the
+# local rules repo (no git remote!) and is never committed here.
+version: 1
+rules:
+  - id: r-0001
+    enabled: true
+    priority: 100
+    match:
+      all:
+        - { field: text_head, contains_any: ["Musterwerk Energie AG"] }
+        - { field: text, regex: '(?i)rechnung|abrechnung' }
+        - not: { field: text_head, contains: "Mahnung" }
+    set: { category: rechnung, issuer: Musterwerk }
+    date:
+      regex: '(?i)rechnungsdatum[:\s]+(\d{1,2}\.\d{1,2}\.\d{4})'
+      format: "2.1.2006"
+    meta: { created_at: 2026-12-03T09:12:44Z, created_by: manual, origin: "" }
+
+  - id: r-0002
+    enabled: true
+    priority: 100
+    match:
+      all:
+        - { field: ibans, contains: "LI7899999000000123456" }
+        - { field: text_head, contains: "Kontoauszug" }
+    set: { category: kontoauszug, issuer: Beispielbank }
+    meta: { created_at: 2026-12-03T09:20:00Z, created_by: review, origin: rv-000012 }
+
+  - id: r-0003
+    enabled: true
+    priority: 50
+    match:
+      any:
+        - { field: qr_iban, equals: "LI2199999000000777001" }
+        - { field: text_head, contains: "Versicherung Muster AG" }
+    set: { category: versicherung, issuer: Versicherung-Muster }
+    meta: { created_at: 2026-12-03T09:25:00Z, created_by: review, origin: rv-000019 }
+
+  - id: r-0004
+    enabled: true
+    priority: 40                   # before r-0002: a bank's tax statement is `steuern`, not `kontoauszug`
+    match:
+      all:
+        - { field: text_head, contains: "Beispielbank" }
+        - { field: text_head, contains_any: ["Steuerauszug", "Steuerverzeichnis", "Zinsausweis"] }
+    set: { category: steuern, issuer: Beispielbank }
+    meta: { created_at: 2026-12-03T09:30:00Z, created_by: manual, origin: "" }

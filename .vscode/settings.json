@@ -1,0 +1,15 @@
+{
+  // TidySafe targets macOS (SPEC D7). On a Windows PC, gopls analyses the code
+  // as darwin so unix-only files are checked too; run the full tests on the Mac.
+  "go.toolsEnvVars": { "GOOS": "darwin", "GOARCH": "arm64", "CGO_ENABLED": "0" },
+  "gopls": { "build.buildFlags": ["-tags=integration,faultinject"] },
+  "go.lintTool": "staticcheck",
+  "go.testFlags": ["-count=1"],
+  "editor.formatOnSave": true,
+  "[go]": { "editor.defaultFormatter": "golang.go" },
+  "[powershell]": { "files.encoding": "utf8", "files.eol": "\r\n" },
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "files.exclude": { "bin": true }
+}

@@ -1,0 +1,172 @@
+# TidySafe — Specification: Testing, evaluation and model selection
+
+Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+
+---
+
+## 23. Testing
+
+### 23.1 Levels
+
+| Level | Scope | Tooling |
+|---|---|---|
+| Unit | rules, dates, grounding, naming, decide, JCS, config validation, attention evaluation | table tests, fuzzing |
+| Component | executor, journal, index projection, extract (real tools), llm (fake Ollama), ui (`httptest`) | `t.TempDir()` roots |
+| Integration | full daemon, temp roots, fake Ollama; dry_run → supervised → live; since/seen flow | tag `integration` |
+| Crash | re-exec with `TIDYSAFE_CRASH_AT=after_intent\|after_rename\|before_result\|mid_journal_write`, `os.Exit(99)` | tag `faultinject` |
+| Platform | APFS case-insensitivity, `RenamexNp`, `sips`, HEIC | runs natively on the Mac (all tests are darwin) |
+| PC script | `tidysafe-start.ps1` against a local `httptest`-like stub (PowerShell Pester, manual in M4) | manual checklist |
+
+### 23.2 Fixtures
+
+`internal/testutil/docgen` generates:
+
+- text PDFs (fpdf) and scanned PDFs (rasterize, then re-embed);
+- JPEG, PNG and TIFF; HEIC (darwin);
+- adversarial documents: injection text, fake `DOC-…>>>` delimiters, bidi and zero-width characters, many dates, path strings.
+
+`testutil/fakellm` scripts responses in both API dialects: valid, invalid JSON, schema violation, slow, 500, overflow `prompt_eval_count`, missing model.
+
+### 23.3 Fuzz targets
+
+`naming.Sanitize`, `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput`.
+
+### 23.4 Invariant traceability
+
+| Invariant | Tests |
+|---|---|
+| I1 | `archtest`; fuzzed decisions yield only the §12.1 ops |
+| I2 | `EEXIST` race; file count per root never decreases |
+| I3 | `../`, symlinks, hard links, dirs, symlinked archive subdir, missing marker, foreign `st_dev`, swap between lstat and rename |
+| I4/I5 | injection corpus changes only proposal fields; delimiter spoofing |
+| I6 | start refuses a writable policy or dir; runtime `config_tamper` |
+| I7 | journal write/fsync failure → no rename + halted; index failure → halted |
+| I8 | missing/unknown mode → dry_run |
+| I9 | rate limit defers; N errors → halted; persists across restart |
+| I10 | kill switch blocks the next move |
+| I11 | `archtest` forbids `net/smtp` and foreign HTTP clients; non-loopback LLM endpoint and UI bind rejected; pf verified manually |
+| I12 | second process cannot lock; `run --once` with a daemon uses the socket |
+| I13 | socket rejects foreign UIDs; UI POST without auth/CSRF/Host/version → 401/403/421/409 |
+| I14 | privacy guard self-test with planted violations; rulesrepo refuses a remote |
+| I15 | `doctor` S14 on the target; manual: `ssh tidysafe-tunnel@mac` gives no shell; `-L` to another port is refused |
+| I16 | `archtest` import limits for `ingest`. With a fake upload dir and an injectable stat function: dataless files deferred, unstable files skipped, intent refused → nothing touched, `known` → no copy, hash mismatch → own temp removed, inbox name collision → prefixed name, crash between copy and source move → `recovered_ok`, daemon unreachable → no action, no deletion of any non-temp file |
+
+**Archive match tests** (§10.8): unique-category sender → file with the latest reference's category and label; a later correction changes the next outcome; several categories within the lookback → no match and category hint in the LLM message; signal term of another category → no match; `llm_auto` files are not references, confirmed ones are; undone files drop out; bank statement with many counterparty IBANs gets no `iban` key; `issuer_text` needs word boundaries and the minimum length, the longest text wins; IBANs never appear in journal or index (only HMAC hashes); a memo with an older `refs_version` is re-evaluated; `index-archive` imports only template-conforming files in category folders.
+
+**Archive reconciliation tests** (§12.7): rename and move within the archive (same inode) → `archive_moved` with learned patterns and, for a category folder, the new category; copy-and-delete → matched by hash; delete → `gone` and no longer a reference; replaced file → removed + added; added template-conforming file → imported reference; unknown added file → tracked only; files changing during the scan are skipped; `Thumbs.db`/`desktop.ini`/`~$` ignored; missing marker or > 20 % missing → nothing recorded, `archive_unavailable`; reconciliation never renames, creates or deletes anything in the archive; moving the newest document of a sender changes the next archive match, moving an older one does not.
+
+**Folder and name override tests** (§11.1): `..`, absolute paths, leading dots, 7 segments, forbidden characters, a 111-byte name and a changed extension → 422 and no move; a valid override creates missing folders inside `archive_root` and handles collisions with `_2`; with *learn* the patterns are derived (`2026` → `{year}`, date → `{date}`, issuer → `{issuer}`) and the next archive match for that sender uses them; without *learn* nothing is stored; an invalid stored pattern falls back to the category defaults.
+
+**Request guard tests** (`internal/ui/secure_test.go`, implemented): `ui.bind` other than `127.0.0.1:<fixed port>` rejected; Host `localhost:<port>`, foreign host or wrong port → 421; foreign, `localhost` or `null` Origin → 403; security headers on every response including refusals; `no-store` except static assets.
+
+**API tests:** `/api/summary` without/with wrong token → 401 (no body); Basic auth on `/api/*` → 401; token on a UI route → 401; rate limit → 429; response never contains names, issuers, paths or IBANs (checked against a fixture journal); counts match a hand-built journal; `after > tail` → 400; meta refresh present only when configured.
+
+**Additional since/seen tests:**
+- `seen` with `to_seq` < tail leaves later events unseen;
+- attention items survive `seen`;
+- `/anchor?seq=` returns the stored hash;
+- `/anchor` needs no auth but enforces the Host check and the rate limit;
+- `/since/seen` is allowed while halted.
+
+### 23.5 Quality gates
+
+- Coverage ≥ 90% for `executor`, `journal`, `naming`, `rules`, `decide`, `grounding`, `attention`; ≥ 75% overall.
+- `go vet`, `staticcheck` and `govulncheck` clean; `go test -race` passes (the race detector may need cgo in test builds; the release binary stays `CGO_ENABLED=0`).
+
+### 23.6 Local checks (`Makefile`)
+
+No CI service is required (D17). The `Makefile` targets are the quality gate. They run on the development Mac with `poppler`, `tesseract` and `tesseract-lang` installed, plus `staticcheck` and `govulncheck` (`go install`).
+
+| Target | Runs |
+|---|---|
+| `make hooks` | installs `.git/hooks/pre-commit` → `scripts/check-private.sh` |
+| `make check` | `scripts/check-private.sh`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...` |
+| `make test-integration` | `go test -race -tags integration,faultinject ./...` |
+| `make eval TESTSET=DIR` | `tidysafe eval --testset DIR --json eval-report.json` (output is git-ignored) |
+| `make build` | the release build from §4.4 into `bin/tidysafe` |
+| `make install` | prints the install steps of App. J.1 (it does not change the system by itself) |
+
+A milestone is done only when `make check` and `make test-integration` pass.
+
+### 23.7 Evaluation and go-live
+
+**`tidysafe eval --testset DIR`**
+
+- `DIR` (outside the repo) contains the documents plus `labels.yaml` with entries `{file, category, issuer, date}`.
+- Runs the pipeline without the executor, the journal or the persistent index.
+- Reports:
+  - rule coverage and archive-match coverage (archive matching uses a read-only snapshot of the index; `--no-archive` disables it);
+  - LLM accuracy per field;
+  - grounding pass rate;
+  - review rate;
+  - critical silent errors (filed without review with a wrong category or date);
+  - minor silent errors (wrong issuer);
+  - p50/p95 latency;
+  - the fingerprint.
+
+**Go-live criteria**
+
+- ≥ 1 week of `dry_run` and ≥ 2 weeks of `supervised`.
+- 0 critical silent errors on the eval set.
+- 0 category/date corrections on would-be-auto-filed items.
+- Crash, kill-switch, halted, unmounted-volume, pf and tunnel checks pass on the target.
+- `doctor` is green; `mode: live` is set manually.
+
+### 23.8 Model selection (open-weight)
+
+The final model is chosen **after** the pipeline is complete (end of M4), by measurement. Until then, any small instruct model available in Ollama serves for development (`qwen3.5:9b` is a good default because it loads fastest).
+
+**Role of the LLM.** The LLM is the fallback for documents that no rule matches (§10.6 rows 18–27). Volume is low, so within the hard gates below **classification quality takes precedence over latency**: the goal is the most capable model that fits the hardware.
+
+**Shortlist for the Mac mini M4 with 16 GB (non-normative, December 2026)**
+
+- Model server: **Ollama** (`provider: ollama`). Reasons: runs as a background service, native JSON-schema output, reports digests, and simple model management (`ollama pull`). Ollama's MLX engine is used automatically where supported; correctness does not depend on it.
+- Memory budget: about 6 GB remain for macOS, the daemon, OCR and iCloud, so models up to roughly 8 GB resident (weights plus a context of 8192) fit. OCR and the LLM never run at the same time (§5.2), and `keep_alive` unloads the model between bursts, so the budget is about peaks, not continuous use. Peak RAM is measured during the eval; a candidate that causes swapping is excluded.
+- Candidates (verify exact tags and digests in the Ollama library before pulling; all Apache-2.0):
+
+  | Role | Ollama tag | Size (Q4_K_M) | Notes |
+  |---|---|---|---|
+  | **Primary** | `gemma4:12b` | ≈ 7.6 GB | Strongest model that fits; close to the memory budget, so peak RAM is checked explicitly |
+  | Challenger | `qwen3.5:9b` | ≈ 6.6 GB | More memory headroom; reasoning-capable |
+  | Last resort | `qwen3.5:4b` | small | Evaluated only if all four primary/challenger runs fail a gate |
+
+- **Thinking variants.** Both the primary and the challenger are evaluated twice: with `--thinking off` (`disable_thinking: true`) and with `--thinking on`. Thinking tokens count against `num_predict`, so thinking runs use `--max-tokens 4096`; a truncated generation counts as invalid output (§10.2). If a thinking variant wins, the policy sets `disable_thinking: false` and `max_tokens: 4096`, and `timeout` is checked against the measured p95.
+- **Excluded:**
+  - `gemma4:e4b`: the Ollama build (≈ 9.6 GB, including multimodal components TidySafe does not use) exceeds the memory budget and is weaker than Gemma 4 12B.
+  - Larger models (Gemma 4 26B A4B, Gemma 4 31B, Qwen 3.5 27B, Qwen 3.6 35B-A3B): need more than 16 GB.
+- Alternative servers for comparison: LM Studio or `mlx_lm.server` via `openai_compat` (MLX weights). Use them only if `tidysafe eval` shows a clear gain.
+
+**Candidates**
+
+- Open-weight instruct models available through a supported server (§10.2) whose license permits private use; licenses are recorded per candidate.
+- They must fit the Mac mini's RAM at the configured `num_ctx`, with headroom for OCR.
+- Each candidate is pinned by its Ollama digest.
+
+**Evaluation set** (private, outside the repo)
+
+- ≥ 100 real documents, ≥ 15 per category.
+- Must include scans, phone photos (HEIC/JPEG), multi-page PDFs, and overlap cases: insurance invoices, bank tax statements, loan interest statements.
+- Must include documents that fit **no** category (expected: `unknown` → review).
+- Labels per document: category, issuer, date.
+
+**Procedure:** run `tidysafe eval --testset DIR --model <name> --thinking on|off` for every candidate and thinking variant (at least four runs: `gemma4:12b` and `qwen3.5:9b`, each with thinking off and on), with the production prompt and policy, and with rules and archive match **disabled** (`--no-rules --no-archive`) so that the LLM alone is measured. Peak resident memory of the model server is recorded per run.
+
+**Hard gates** (a candidate failing any gate is excluded):
+
+1. 0 critical silent errors in the would-be auto-file set (§10.7 thresholds applied).
+2. Schema-valid output on ≥ 99% of documents (after the single retry).
+3. Correct `unknown` on ≥ 90% of the no-category documents.
+4. p95 latency ≤ 60 s per document.
+5. No swapping during the run (peak RAM within the budget above).
+
+**Ranking** of the remaining candidates (lexicographic):
+
+1. category accuracy;
+2. date accuracy (grounded);
+3. issuer grounding rate;
+4. lower review rate;
+5. lower peak RAM;
+6. lower p95 latency.
+
+**Result:** the winner (model and thinking setting) is set in `policy.yaml` (`classification.llm.model`, `disable_thinking`, `max_tokens`). Its digest becomes part of the fingerprint, and the eval reports of all candidates are kept privately with the fingerprint. The evaluation is re-run when Ollama updates the model digest, when categories are added, when the prompt changes, or when a new open-weight model that fits the budget is released.
+

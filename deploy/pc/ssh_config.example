@@ -1,0 +1,11 @@
+Host tidysafe
+    HostName 10.10.10.10
+    User tidysafe-tunnel
+    IdentityFile ~/.ssh/tidysafe_tunnel
+    IdentitiesOnly yes
+    LocalForward 127.0.0.1:8484 127.0.0.1:8484
+    ExitOnForwardFailure yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+    StrictHostKeyChecking yes
+    RequestTTY no

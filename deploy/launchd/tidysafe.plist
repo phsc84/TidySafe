@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Install as /Library/LaunchDaemons/<label>.plist (root:wheel 0644). Label: local.tidysafe.daemon. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>                <string>local.tidysafe.daemon</string>
+  <key>UserName</key>             <string>tidysafe</string>
+  <key>GroupName</key>            <string>tidysafe</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/tidysafe</string>
+    <string>daemon</string>
+    <string>--policy</string>
+    <string>/usr/local/etc/tidysafe/policy.yaml</string>
+  </array>
+  <key>RunAtLoad</key>            <true/>
+  <key>KeepAlive</key>            <true/>
+  <key>ThrottleInterval</key>     <integer>30</integer>
+  <key>Umask</key>                <integer>23</integer>
+  <key>ProcessType</key>          <string>Background</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/usr/bin:/bin</string></dict>
+  <key>StandardOutPath</key>      <string>/dev/null</string>
+  <key>StandardErrorPath</key>    <string>/Users/tidysafe/state/log/launchd.err</string>
+</dict>
+</plist>

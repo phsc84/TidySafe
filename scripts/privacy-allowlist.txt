@@ -1,0 +1,8 @@
+# Fictitious values that may appear in the public repository (one per line, exact match).
+# IBANs: normalized (no spaces), checksum-valid, bank code 99999 for all fixtures.
+LI7899999000000123456
+LI2199999000000777001
+CH1299999000000654321
+# E-mail addresses outside the always-allowed example domains
+tidysafe@localhost
+tidysafe-tunnel@pc

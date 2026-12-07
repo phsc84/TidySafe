@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "golang.go",
+    "ms-vscode.powershell",
+    "redhat.vscode-yaml",
+    "editorconfig.editorconfig"
+  ]
+}

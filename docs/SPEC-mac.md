@@ -1,0 +1,782 @@
+# TidySafe — Specification: Deployment, configuration, operations and CLI on the Mac
+
+Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+
+---
+
+## 6. Deployment and privilege model (Mac)
+
+### 6.1 Principals
+
+| Principal | Role |
+|---|---|
+| `root` | Installs the binary, LaunchDaemon, pf anchor and sshd config |
+| `tidysafe` | Non-admin, shell `/usr/bin/false`, hidden. Runs the daemon. |
+| `tidysafe-tunnel` | Non-admin, shell `/usr/bin/false`, hidden, no home content except `.ssh/authorized_keys`. Used only for the SSH tunnel (§20). |
+| Admin user | Owns `/usr/local/etc/tidysafe`; uses the CLI; signed in to iCloud; runs the ingest LaunchAgent in its GUI session. UID in `control.allowed_uids`. |
+| Group `tidysafe` | `tidysafe` and the admin user (**not** `tidysafe-tunnel`) |
+
+### 6.2 Directories and permissions
+
+| Path | Owner:group | Mode |
+|---|---|---|
+| `/usr/local/bin/tidysafe` | root:wheel | 0755 |
+| `/usr/local/etc/tidysafe/` | admin:tidysafe | 0750 |
+| `/usr/local/etc/tidysafe/policy.yaml` | admin:tidysafe | 0640 |
+| `/usr/local/var/tidysafe/` (socket dir) | tidysafe:tidysafe | 0750 |
+| `/Volumes/Data/tidysafe/inbox` | tidysafe:tidysafe | 0770 (the ingest agent writes as the admin user via group `tidysafe`, §22.4) |
+| `~admin/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload` (+ `_ingested/`) | admin (managed by iCloud) | default; set to "Keep Downloaded" |
+| `~admin/Library/LaunchAgents/local.tidysafe.ingest.plist` | admin | 0644 |
+| `/Volumes/Data/tidysafe/review`, `/duplicates` | tidysafe:tidysafe | 0750 |
+| `/Volumes/Data/Archive` (`archive_root`) | tidysafe:tidysafe | 0770 + inherited ACL for group `tidysafe` (§22.5), so the admin user can change it via SMB |
+| `/Volumes/Data/Archive/.tidysafe-root` | admin:tidysafe | 0640, `chflags hidden,uchg` (not visible on the share, protected against accidental deletion) |
+| `/Volumes/Data/Archive/.tidysafe-probe/` | tidysafe:tidysafe | 0750, `chflags hidden` |
+| `/Users/tidysafe/rules` | tidysafe:tidysafe | 0750 |
+| `/Users/tidysafe/state` | tidysafe:tidysafe | 0700 |
+| `/Users/tidysafe/state/secrets.yaml` | tidysafe:tidysafe | 0600 |
+| `/Users/tidysafe-tunnel/.ssh` | root:wheel | 0755 |
+| `/Users/tidysafe-tunnel/.ssh/authorized_keys` | root:wheel | 0644 |
+| `/etc/ssh/sshd_config.d/tidysafe.conf` | root:wheel | 0644 |
+
+`authorized_keys` is owned by root, so the tunnel user cannot change its own restrictions. sshd's `StrictModes` accepts root ownership.
+
+### 6.3 State directory
+
+```
+state/
+  tidysafe.db, tidysafe.db-wal, tidysafe.db-shm     # index (rebuildable)
+  halt.json                          # present = halted
+  audit/YYYY-MM.jsonl, audit/.lock, audit/torn/
+  cache/text/<file_id>.txt.gz        # rebuildable
+  cache/preview/<file_id>/<n>.png    # disposable
+  tmp/                               # cleaned at start
+  log/tidysafe.log, log/launchd.err
+  secrets.yaml
+  sender.key                         # HMAC key for IBAN sender keys (§10.8), 0600
+```
+
+### 6.4 LaunchDaemon
+
+See App. F. `SIGTERM` → finish the current step (max 30 s), log `daemon_stopped`, exit 0. `SIGHUP` → reload.
+
+### 6.5 Secrets
+
+`secrets.yaml` (0600, owner `tidysafe`):
+
+```yaml
+ui_password_bcrypt: "$2a$12$..."
+api_token_bcrypt: "$2a$12$..."      # optional; required when ui.api.enabled
+```
+
+- `sudo -u tidysafe tidysafe secrets set ui-password` reads the password from stdin without echo, stores bcrypt (cost 12), and writes atomically.
+- `sudo -u tidysafe tidysafe secrets set api-token` generates a random token (32 bytes, base64url, prefix `ts_`), prints it **once** for the PC installer, and stores only its bcrypt hash. Running it again replaces the token; the old one stops working at the next reload.
+- The daemon refuses to start if the mode is not 0600 or the owner is not `tidysafe`.
+
+### 6.6 Installation
+
+The full checklist is in Appendix J.1 (`SPEC-mac.md`).
+
+### 6.7 Startup checks (also `tidysafe doctor`, read-only)
+
+| ID | Check | On failure |
+|---|---|---|
+| S1 | Policy loads strictly and validates | refuse start |
+| S2 | Paths absolute, canonical, non-overlapping | refuse start |
+| S3 | inbox, review, duplicates, archive_root share one `st_dev`; `statfs` type is `apfs` | refuse start |
+| S4 | `.tidysafe-root` content == `paths.archive_root_id` | refuse start |
+| S5 | No-replace rename probe in `state_dir/tmp` and `archive_root/.tidysafe-probe/` returns `EEXIST` on collision | refuse start |
+| S6 | `tidysafe` cannot write `policy.yaml`, its directory or the kill-switch directory (`faccessat` `W_OK`) | refuse start |
+| S7 | Journal lock acquired; chain tail verifies; tail equals `index.meta` | halted |
+| S8 | Tool paths exist, are executable and not writable by `tidysafe` | refuse start |
+| S9 | `secrets.yaml` mode and owner correct; `ui_password_bcrypt` present; `api_token_bcrypt` present if `ui.api.enabled` | refuse start |
+| S10 | `rules_repo` is a git repo without remotes; `state_dir`, `rules_repo` and the policy dir are not inside a git tree with a remote | refuse start |
+| S11 | LLM endpoint reachable and model present (`Provider.Info`); a configured digest pin matches | attention `llm_unavailable` |
+| S12 | Rules file valid | refuse start (keep old rules on reload) |
+| S13 | `ui.bind` host is exactly `127.0.0.1` with a fixed port | refuse start |
+| S14 (`doctor` only) | `sshd -T -C user=tidysafe-tunnel,host=pc,addr=127.0.0.1` shows `allowtcpforwarding local`, `permitopen 127.0.0.1:<port>`, `passwordauthentication no`, `permittty no`, `forcecommand /usr/bin/false`. `authorized_keys` lines all start with the restriction prefix (§20.2). Requires sudo; skipped otherwise. | doctor warning |
+| S15 (`doctor` only, run as the admin user) | Ingest: `ingest.source` exists and is readable by the admin user (iCloud Drive access granted), `_ingested/` is creatable, the inbox is writable via group `tidysafe`, and the LaunchAgent `local.tidysafe.ingest` is loaded (`launchctl print gui/<uid>/local.tidysafe.ingest`) | doctor warning |
+
+
+---
+
+## 7. Configuration
+
+### 7.1 `policy.yaml` reference
+
+Strict decoding: unknown keys are errors. The full example is in Appendix C.
+
+| Key | Type | Default | Constraint |
+|---|---|---|---|
+| `version` | int | — | `3` |
+| `runtime.mode` | enum | `dry_run` | `dry_run \| supervised \| live` |
+| `runtime.scan_interval` | duration | `60s` | 10s–1h |
+| `runtime.stable_after` | duration | `30s` | 5s–10m |
+| `runtime.max_files_per_run` | int | 50 | 1–500 |
+| `runtime.max_file_size_mb` | int | 100 | 1–500 |
+| `runtime.max_moves_per_hour` | int | 60 | 1–1000 |
+| `runtime.circuit_breaker.consecutive_errors` | int | 5 | 1–50 |
+| `runtime.kill_switch_file` | path | — | dir not writable by `tidysafe` |
+| `runtime.min_free_disk_mb` | int | 2048 | ≥ 100 |
+| `paths.inbox/review/duplicates/archive_root/state_dir/rules_repo` | path | — | absolute, canonical, non-overlapping |
+| `paths.archive_root_id` | uuid | — | equals `.tidysafe-root` |
+| `paths.tools.{pdfinfo,pdftotext,pdftoppm,tesseract,git,sips}` | path | — | absolute |
+| `control.socket` | path | `/usr/local/var/tidysafe/control.sock` | |
+| `control.allowed_uids` | []int | — | non-empty, no 0 |
+| `file_types` | []enum | `[pdf,jpeg,png,tiff,heic]` | |
+| `ignore_patterns` | []regex | see App. C | RE2, on the base name |
+| `extraction.timeout` | duration | `60s` | 5s–10m |
+| `extraction.pdf_text_min_chars` | int | 80 | 0–10000 |
+| `extraction.ocr.{enabled,languages,max_pages,dpi}` | | `true,[deu,eng],10,300` | pages 1–50, dpi 150–600 |
+| `extraction.text_head_chars` | int | 2000 | 200–10000 |
+| `extraction.qr_bill.enabled` | bool | false | |
+| `extraction.date_window.{past_years,future_days}` | int | 20, 31 | |
+| `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
+| `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description ≤ 300 |
+| `categories.<id>.precedence` | int | — | 1–999, unique; lower = preferred when several categories fit (§7.5) |
+| `categories.<id>.signal_terms` | []string | `[]` | ≤ 30 terms of ≤ 60 chars; matched case-folded in `text_head` (§7.5, §10.8) |
+| `name_templates.<id>` | string | — | known placeholders (§11) |
+| `classification.testset_dir` | path | "" | |
+| `classification.archive_match.enabled` | bool | true | §10.8 |
+| `classification.archive_match.min_issuer_chars` | int | 5 | 3–40 |
+| `classification.archive_match.ambiguity_lookback_days` | int | 760 | 31–3650 |
+| `classification.llm.enabled` | bool | true | |
+| `classification.llm.provider` | enum | `ollama` | `ollama \| openai_compat` |
+| `classification.llm.endpoint` | URL | `http://127.0.0.1:11434` | host MUST be loopback; for `openai_compat` the base URL with or without `/v1` |
+| `classification.llm.model_digest` | string | "" | optional pin (required in practice for `openai_compat`, which reports none) |
+| `classification.llm.disable_thinking` | bool | `true` | `ollama` only: sends `think: false` to reasoning models |
+| `classification.llm.max_tokens` | int | 512 | 64–4096 |
+| `classification.llm.model` | string | — | |
+| `classification.llm.{temperature,seed,num_ctx}` | | `0, 42, 8192` | num_ctx 2048–131072 |
+| `classification.llm.timeout` | duration | `120s` | 10s–10m |
+| `classification.llm.max_input_chars` | int | 6000 | 500–50000 |
+| `classification.llm.auto_file.{enabled,min_confidence,categories,min_prior_approvals}` | | `false,0.85,[],3` | approvals ≥ 1 |
+| `ui.bind` | host:port | `127.0.0.1:8484` | host must be `127.0.0.1` (S13, D2) |
+| `ui.username` | string | `admin` | |
+| `ui.timezone` | IANA | `Europe/Zurich` | display, date window |
+| `ui.mask_sensitive` | bool | true | §18.6 |
+| `ui.since.max_rows` | int | 500 | 50–5000 per page section |
+| `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; meta refresh of `/since` and `/` |
+| `ui.api.enabled` | bool | true | enables `GET /api/summary`; requires `api_token_bcrypt` (S9) |
+| `ui.api.rate_limit_per_hour` | int | 60 | 10–600 |
+| `attention.archive_unavailable_after` | duration | `15m` | |
+| `attention.llm_unavailable_after` | duration | `1h` | |
+| `attention.review_older_than` | duration | `168h` | marks old review items as a warning |
+| `archive_sync.enabled` | bool | true | §12.7 |
+| `archive_sync.interval` | duration | `15m` | 1m–24h |
+| `archive_sync.learn` | bool | true | learn from moves and renames |
+| `archive_sync.max_missing_ratio` | float | `0.2` | 0.01–1; above it nothing is recorded |
+| `archive_sync.ignore_patterns` | []regex | `['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']` | RE2, on the base name |
+| `secrets.file` | path | `<state_dir>/secrets.yaml` | |
+
+### 7.2 `rules.yaml` grammar
+
+```yaml
+version: 1
+rules:
+  - id: r-0001                    # ^r-\d{4,}$, unique
+    enabled: true
+    priority: 100                 # 0..10000, lower first
+    match: <node>
+    set: { category: <id>, issuer: <label> }
+    date: { regex: <re2, exactly 1 capture group>, format: <go layout> }   # optional
+    meta: { created_at: <rfc3339>, created_by: review|manual, origin: <rv-id or "">, note: <≤200> }
+```
+
+```
+node     := { all: [node, ...] } | { any: [node, ...] } | { not: node } | leaf
+leaf     := { field: <field>, <operator>: <value> }   # exactly one operator key
+field    := text | text_head | filename | ibans | qr_iban | qr_creditor
+operator := contains | contains_any | equals | regex
+```
+
+| Operator | On string fields | On `ibans` (set) |
+|---|---|---|
+| `contains` | `casefold(N(value))` is a substring of `casefold(field)` | membership of the normalized IBAN |
+| `contains_any` | any element as `contains` | any element |
+| `equals` | `casefold(N(value)) == casefold(field)` | invalid |
+| `regex` | RE2 on the normalized field, original case | invalid |
+
+- Absent `qr_*` fields never match; `not` on them is true.
+- Limits: ≤ 1000 rules; ≤ 32 nodes per rule; depth ≤ 4; regex ≤ 512 bytes; `contains_any` ≤ 50 items of ≤ 200 chars.
+
+### 7.3 Rule validation
+
+1. Schema and limits hold; IDs unique; category exists; regexes compile. The date regex has exactly one capture group, and `format` must round-trip `2.1.2006`.
+2. `issuer` matches `^[\p{L}\p{N} ._&-]{1,40}$`.
+3. New rules: origin check and impact analysis (§14.3).
+4. Appends: the byte-prefix check (§14.4).
+
+### 7.4 Reload
+
+Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `policy.yaml` or `rules.yaml` (polled per scan).
+
+- Validation is complete before anything changes; the swap happens between files.
+- An invalid config keeps the old one and logs `config_rejected` (attention item).
+- Every load logs `config_loaded`; a mode change also logs `mode_changed`.
+
+### 7.5 Categories
+
+**Initial set** (App. C):
+
+| ID | Meaning | Folder | Template | Label | Precedence |
+|---|---|---|---|---|---|
+| `steuern` | Tax statements and all tax-relevant documents: tax returns, assessments, tax invoices, salary statements (Lohnausweis), bank tax statements (Steuerauszug, Zins-/Vermögensausweis), donation receipts, other documents issued for tax purposes | `Steuern/{year}` | `document` | Steuerdokument | 10 |
+| `versicherung` | Insurance documents: policies, premium invoices, benefit statements, insurer correspondence | `Versicherungen/{year}` | `document` | Versicherung | 20 |
+| `kreditauszug` | Bank credit statements: loan and mortgage statements from banks (**not** credit cards) | `Bank/Kredite/{year}` | `statement` | Kreditauszug | 30 |
+| `kontoauszug` | Bank account statements | `Bank/Kontoauszuege/{year}` | `statement` | Kontoauszug | 40 |
+| `rechnung` | Invoices and bills, **including credit card statements**, not covered by a more specific category | `Rechnungen/{year}` | `document` | Rechnung | 90 |
+
+**Provisional:** folders, descriptions and the tax rules are placeholders until the user supplies the full folder structure and sample documents (§25). The mechanism (IDs, precedence, templates) is final.
+
+**Overlaps.** One document gets exactly one category. If several fit, the category with the lowest `precedence` wins. Examples:
+
+- an insurance premium invoice → `versicherung`;
+- a bank's annual tax statement → `steuern`;
+- a loan interest statement → `kreditauszug`;
+- a credit card statement → `rechnung`;
+- a utility bill → `rechnung`.
+
+Precedence is applied in three places:
+
+1. **LLM:** the category list in the user message is sorted by precedence, and the prompt instructs the model to choose the first fitting category (§10.2, App. E).
+2. **Rules:** rules carry their own priorities. When a draft is created from a review item, the user's chosen category is used as is.
+3. **Review UI:** the category select is sorted by precedence and shows each description as help text.
+
+**Signal terms.** A category may list `signal_terms`: words that are typical for it and rare elsewhere (App. C). They are used only by the archive match (§10.8 step 5): a document from a sender whose references are all `kontoauszug` is not filed by the archive match if its `text_head` contains a `steuern` signal term such as "Steuerauszug". It goes to the LLM and to review instead, so the first document of a new kind from a known sender is never filed silently. Signal terms are a guard, not a classifier; keep them short and specific.
+
+**Extending the set** is a user action in `policy.yaml`. Add an entry with a new, never-used ID, a folder, a template, a label, a description and a unique precedence, then reload (§7.4).
+
+- Existing archived files are not moved or renamed.
+- Removing or renaming a category ID is rejected while any enabled rule references it (rules validation fails, the old config stays active, and attention item `config_rejected` is raised).
+- Archived files keep their folder. The index keeps the old ID as a plain string.
+- After adding categories, the evaluation set SHOULD be extended and `tidysafe eval` re-run (§23.8).
+
+
+---
+
+## 17. Control socket and CLI
+
+### 17.1 Protocol
+
+- Unix stream socket, NDJSON, ≤ 64 KiB, one request per connection.
+- Peer UID from `LOCAL_PEERCRED`, checked against `allowed_uids`.
+
+```json
+{"id":"c1","cmd":"undo","args":{"target":"1045"}}
+{"id":"c1","ok":true,"result":{"review_id":"rv-000231","seq":1201}}
+{"id":"c1","ok":false,"error":{"code":"halted","message":"daemon is halted (circuit_breaker)"}}
+```
+
+| `cmd` | args | result |
+|---|---|---|
+| `status` | — | mode, halted, kill_switch, last_run, counts, attention[], unseen_notable, last_seq/hash, fingerprint |
+| `run_once` | `dry_run?` | run_id, counts |
+| `reload` | — | fingerprint |
+| `resume` | — | — |
+| `undo` | `target` (seq or file_id) | review_id |
+| `retry` | `file_id` | — |
+| `reindex` | — | last_seq |
+| `index_archive` | `limit?` | hashed, duplicates_found, moved, removed, added, imported |
+| `resolve` | `review_id`, `action`, `values?`, `version` | seq |
+| `ingest_hello` | `version` | open ingest intents without result, effective ingest config |
+| `ingest_intent` | `src_name`, `size`, `file_id`, `dst_name` | `accepted` (bool), `intent_seq`, `known`; refused with `halted`/`kill_switch` |
+| `ingest_result` | `intent_seq`, `status`, `dst_name?`, `done_path?`, `error?` | seq |
+| `ingest_deferred` | `src_name`, `reason` | — (deduplicated by the daemon) |
+| `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | — (not journaled; kept in memory) |
+
+Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`.
+
+### 17.2 Commands
+
+```
+tidysafe daemon [--policy PATH]
+tidysafe doctor [--policy PATH]
+tidysafe status [--json]
+tidysafe stop | tidysafe resume
+tidysafe run --once [--dry-run]
+tidysafe undo <seq|file_id>
+tidysafe retry <file_id>
+tidysafe reindex
+tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sender keys, import references (§10.8)
+tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
+tidysafe rules check [FILE]
+tidysafe secrets set ui-password | api-token
+tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT]
+tidysafe llm-check --provider P --endpoint URL --model NAME [--file TEXT]   # development helper
+tidysafe ingest [--policy PATH]   # ingest agent, runs as the admin user (LaunchAgent, §22.4)
+tidysafe version
+tidysafe internal-exec ...        # hidden
+```
+
+`tidysafe stop` creates the kill-switch file (`O_EXCL`, 0640, timestamp and user) without needing the daemon. `tidysafe resume` removes it, then sends `resume`.
+
+`eval --thinking` overrides `classification.llm.disable_thinking` (`on` = thinking enabled) and `--max-tokens` overrides `classification.llm.max_tokens` for that run only; both are recorded in the eval report.
+
+### 17.3 Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | error |
+| 2 | usage |
+| 3 | daemon not reachable |
+| 4 | forbidden |
+| 5 | verification failed |
+| 6 | refused by state |
+
+
+---
+
+## 22. Operations
+
+### 22.1 Failure handling
+
+| Condition | Behavior |
+|---|---|
+| LLM server down | rules continue; LLM files deferred; attention after the threshold |
+| Archive missing / marker mismatch | no moves; defer; attention; never create `archive_root` |
+| Disk low | no moves; attention |
+| Corrupt or encrypted PDF | review `extraction_failed` |
+| Crash | launchd restart → torn-tail repair → recovery |
+| Halted | `tidysafe resume` only |
+| SQLite corrupt | halted → `tidysafe reindex` |
+| Mac unreachable from the PC | the startup script shows a message box; that is itself the signal |
+| Clock jump | `seq` authoritative; monotonic clock for the rate limit |
+
+### 22.2 Operational log
+
+`log/slog` JSON to `state/log/tidysafe.log`, rotated at 10 MiB × 5. Debug via `TIDYSAFE_DEBUG=1`. It contains no document text, issuers or IBANs: `file_id` and codes only.
+
+### 22.3 Backups and extensions
+
+- **Back up** (locally or encrypted, never to a public remote): `/usr/local/etc/tidysafe/`, `/Users/tidysafe/rules/`, `state/audit/`, `state/sender.key`. Rebuildable: `tidysafe.db`, `cache/`.
+- **A future `run_backup(profile)`** needs a policy allowlist, its own executor, fixed argv, intent/result journaling and an I1 amendment.
+
+### 22.4 Uploading documents via iCloud (ingest agent)
+
+#### 22.4.1 Flow
+
+```
+PC / iPhone ── drop file ──► iCloud Drive/tidysafe-upload ── Apple sync ──► Mac (admin session)
+  tidysafe ingest: stable + downloaded? ──► ingest_intent (daemon journals) ──► copy to inbox/.tidysafe-ingest-<ulid>.part
+           ──► verify SHA-256 ──► no-replace rename to inbox/<name> ──► move original to tidysafe-upload/_ingested/YYYY-MM/
+           ──► ingest_result ──► the daemon processes the inbox file as usual
+```
+
+The user sees on the PC that a file has been taken: it disappears from the `tidysafe-upload` root and appears in `_ingested/YYYY-MM/`. tidysafe never deletes anything from iCloud. Emptying `_ingested/` occasionally (to free iCloud storage) is a manual user task.
+
+Documents can still be dropped directly into the inbox on the Mac (Finder, admin user) when iCloud is not wanted.
+
+#### 22.4.2 Configuration (`policy.yaml`, App. C)
+
+| Key | Default | Constraint |
+|---|---|---|
+| `ingest.enabled` | `true` | |
+| `ingest.source` | — | absolute, canonical; inside `~admin/Library/Mobile Documents/com~apple~CloudDocs/`; not inside any root |
+| `ingest.done_subdir` | `_ingested` | single path segment |
+| `ingest.scan_interval` | `30s` | 10s–10m |
+| `ingest.stable_after` | `60s` | 10s–30m |
+| `ingest.max_files_per_scan` | `50` | 1–500 |
+| `ingest.not_downloaded_after` | `2h` | attention threshold |
+| `ingest.heartbeat_interval` | `5m` | |
+| `ingest.stale_after` | `15m` | > heartbeat_interval |
+
+The agent reuses `runtime.max_file_size_mb`, `file_types` and `ignore_patterns`.
+
+#### 22.4.3 Agent algorithm
+
+```
+start: ingest_hello → reconcile open intents (below); remove leftover inbox/.tidysafe-ingest-*.part
+every scan_interval (and heartbeat every heartbeat_interval):
+  list source (non-recursive); skip done_subdir, dotfiles, *.icloud placeholders, dirs, symlinks, hard links
+  for each entry (max max_files_per_scan):
+    lstat: regular, nlink == 1
+    dataless (st_flags & SF_DATALESS) → ingest_deferred(not_downloaded); continue
+    identity unchanged for ingest.stable_after (and PDF %%EOF) else continue
+    size > max / extension not in file_types → ingest_deferred(too_large|unsupported); continue
+    hash := sha256(read file, O_NOFOLLOW)
+    r := ingest_intent(name, size, hash, dst_name = name)    # daemon journals first (I7)
+    if !r.accepted: stop the scan (halted / kill switch)
+    if r.known: move original → done; ingest_result(duplicate_skipped); continue
+    copy to inbox/.tidysafe-ingest-<ulid>.part (O_EXCL, 0640), fsync; re-hash copy
+      mismatch → remove own temp; ingest_result(content_changed); continue (retried later)
+    no-replace rename temp → inbox/<name>; EEXIST → inbox/<file_id[:8]>_<name>
+    fsync inbox dir
+    no-replace rename original → source/_ingested/YYYY-MM/<name> (suffix " (2)" … on EEXIST)
+    ingest_result(ok, dst_name, done_path)
+```
+
+- **Dataless detection:** iCloud placeholders have the `SF_DATALESS` flag (`0x40000000`) in `stat.st_flags`. Older-style `.<name>.icloud` stubs are hidden files and are only counted. The agent never forces a download, because reading a dataless file would block on the network. *Verify the flag value and behavior on the target macOS version in M2.*
+- **Reconciliation** of an intent without a result:
+  - inbox file with that hash exists → ensure the original is in `_ingested/` (move it if it is still in the root with the same hash) → `recovered_ok`;
+  - otherwise → remove the own temp, if any → `recovered_not_copied` (the original stays and is retried).
+- **Daemon down:** `ingest_intent` cannot be journaled, so the agent does nothing and retries. I7 holds for the agent too.
+- **Mode:** ingest runs in all modes (`dry_run` included), because it only transports files into the inbox. It obeys the halted state and the kill switch.
+
+#### 22.4.4 Mac requirements
+
+- The admin user is signed in to iCloud with iCloud Drive enabled, and stays **logged in** (screen locked is fine). iCloud only syncs in a logged-in session. After a restart with FileVault, someone must log in. For planned restarts, `sudo fdesetup authrestart` avoids that. A missing session shows up as attention item `ingest_stale`.
+- System Settings → Apple Account → iCloud: **Optimize Mac Storage off**. Finder: the `tidysafe-upload` folder is set to **Keep Downloaded**, so new files arrive as real files.
+- The first run of `tidysafe ingest` needs access to iCloud Drive. macOS asks for it (Privacy & Security → Files and Folders); if no prompt appears, grant access manually. *Verify the exact privacy category on the target in M2.*
+- The Mac must not sleep (Energy settings: prevent automatic sleeping).
+- **Advanced Data Protection** (ADP) is enabled for the Apple account (D21), so iCloud Drive content is end-to-end encrypted while stored at and passing through Apple.
+  - Check it on the Mac under System Settings → [your name] → iCloud → *Advanced Data Protection* (On/Off), or on an iPhone under Settings → [your name] → iCloud.
+  - Enabling it requires a recovery contact or a recovery key. Apple can no longer help with account recovery.
+  - Every device signed in to the account must meet Apple's minimum software versions, including iCloud for Windows; the setup lists the devices that block it.
+  - tidysafe works the same with ADP on or off; it cannot detect the setting.
+
+#### 22.4.5 PC requirements
+
+- iCloud for Windows with iCloud Drive enabled. Files are dropped into `iCloud Drive\tidysafe-upload`.
+- Files appear on the Mac after iCloud has uploaded and synced them, typically within minutes. `/since` shows them as "ingested".
+
+#### 22.4.6 Behavior notes
+
+- Uploaded files are owned by the admin user. The daemon can still move them, because moving needs write access to the directories (group `tidysafe`), not ownership of the file.
+- Folders inside `tidysafe-upload` are skipped (except `_ingested`, which is never scanned). Upload files individually.
+- The same document uploaded twice is detected by its hash: the agent moves the second original to `_ingested/` without copying it (`duplicate_skipped`).
+- iCloud conflict copies (e.g. `scan 2.pdf`) are ordinary files and are handled by the hash check.
+
+### 22.5 Working on the archive from the PC (SMB)
+
+The user organizes the archive on the PC: `archive_root` is shared by the Mac (*System Settings → General → Sharing → File Sharing*) and mounted on the PC as a network drive. TidySafe picks up the changes by reconciliation (§12.7).
+
+- **Share only `archive_root`.** Inbox, review, duplicates, `state_dir` and the rules repo are not shared. New documents reach TidySafe through iCloud (§22.4); review decisions are made in the TidySafe UI, not by moving files in `review/` (a file removed from there is closed as `vanished`, §14.1).
+- **Account:** the admin user (SMB login from the PC, stored in the Windows Credential Manager). It is in group `tidysafe`.
+- **Permissions:** folders and files created by the daemon are `tidysafe:tidysafe`; folders and files created via SMB belong to the admin user. An inherited ACL on `archive_root` gives group `tidysafe` full access to both, so either side can move, rename and delete:
+
+  ```
+  sudo chmod -R +a "group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,file_inherit,directory_inherit" /Volumes/Data/Archive
+  ```
+
+  *Verify on the target in M2* that files created from Windows inherit the ACL and that the daemon can rename them.
+- **What the user can do from the PC:** move, rename, create and delete files and folders anywhere in the archive. TidySafe records each change on `/since` and learns from moves and renames (§12.7). Moving the newest document of a sender to another folder or giving it another name scheme changes where the next one goes.
+- **What to avoid:** renaming or deleting `archive_root` itself or the hidden `.tidysafe-root` (the daemon then stops moving files, `archive_unavailable`); editing documents in place (an edited file has a new hash and is treated as replaced).
+- Windows adds `Thumbs.db` and `desktop.ini`, Office creates `~$…` lock files; these are ignored (`archive_sync.ignore_patterns`). Windows sends NFC names; comparisons are NFC and case-insensitive like APFS.
+
+
+---
+
+# Appendices
+
+## Appendix C — `configs/policy.example.yaml`
+
+```yaml
+# tidysafe policy — EXAMPLE with fictitious values. Copy to /usr/local/etc/tidysafe/policy.yaml
+# (owner: admin user, group tidysafe, mode 0640) and adapt. Never commit the real file.
+version: 3
+
+runtime:
+  mode: dry_run                    # dry_run | supervised | live
+  scan_interval: 60s
+  stable_after: 30s
+  max_files_per_run: 50
+  max_file_size_mb: 100
+  max_moves_per_hour: 60
+  circuit_breaker: { consecutive_errors: 5 }
+  kill_switch_file: /usr/local/etc/tidysafe/STOP
+  min_free_disk_mb: 2048
+
+paths:
+  inbox: /Volumes/Data/tidysafe/inbox
+  review: /Volumes/Data/tidysafe/review
+  duplicates: /Volumes/Data/tidysafe/duplicates
+  archive_root: /Volumes/Data/Archive
+  archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
+  state_dir: /Users/tidysafe/state
+  rules_repo: /Users/tidysafe/rules
+  tools:
+    pdfinfo:   /opt/homebrew/bin/pdfinfo
+    pdftotext: /opt/homebrew/bin/pdftotext
+    pdftoppm:  /opt/homebrew/bin/pdftoppm
+    tesseract: /opt/homebrew/bin/tesseract
+    git:       /usr/bin/git
+    sips:      /usr/bin/sips
+
+control:
+  socket: /usr/local/var/tidysafe/control.sock
+  allowed_uids: [501]
+
+file_types: [pdf, jpeg, png, tiff, heic]
+ignore_patterns: ['^\.', '\.(part|tmp|crdownload)$', '^~\$']
+
+extraction:
+  timeout: 60s
+  pdf_text_min_chars: 80
+  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }
+  text_head_chars: 2000
+  qr_bill: { enabled: false }
+  date_window: { past_years: 20, future_days: 31 }
+
+accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
+  "LI7899999000000123456": Privat
+
+# One category per document; lowest precedence wins when several fit (SPEC §7.5).
+categories:
+  steuern:
+    dir: "Steuern/{year}"
+    template: document
+    label: Steuerdokument
+    precedence: 10
+    signal_terms: [Steuerauszug, Steuerverzeichnis, Steuererklärung, Veranlagung, Lohnausweis, Zinsausweis, Spendenbestätigung]
+    description: "Tax statements and all tax-relevant documents: tax returns, assessments, tax invoices, salary statements, bank tax statements, donation receipts, documents issued for tax purposes"
+  versicherung:
+    dir: "Versicherungen/{year}"
+    template: document
+    label: Versicherung
+    precedence: 20
+    signal_terms: [Police, Versicherungspolice, Prämienrechnung, Leistungsabrechnung]
+    description: "Insurance documents: policies, premium invoices, benefit statements, insurer correspondence"
+  kreditauszug:
+    dir: "Bank/Kredite/{year}"
+    template: statement
+    label: Kreditauszug
+    precedence: 30
+    signal_terms: [Hypothek, Darlehen, Kreditauszug, Zinsabrechnung]
+    description: "Bank credit statements: loan and mortgage statements from banks (not credit card statements)"
+  kontoauszug:
+    dir: "Bank/Kontoauszuege/{year}"
+    template: statement
+    label: Kontoauszug
+    precedence: 40
+    description: "Bank account statements"
+  rechnung:
+    dir: "Rechnungen/{year}"
+    template: document
+    label: Rechnung
+    precedence: 90
+    description: "Invoices and bills, including credit card statements, not covered by a more specific category"
+
+name_templates:
+  document:  "{date}_{issuer}_{label}"
+  statement: "{date}_{issuer}_{label}{account?}"
+
+classification:
+  testset_dir: ""
+  archive_match: { enabled: true, min_issuer_chars: 5, ambiguity_lookback_days: 760 }   # SPEC §10.8
+  llm:
+    enabled: true
+    provider: ollama               # ollama | openai_compat (LM Studio, llama-server, mlx_lm.server, Ollama /v1)
+    endpoint: http://127.0.0.1:11434   # MUST be loopback
+    model: "choose-after-tidysafe-eval"   # shortlist: gemma4:12b (primary), qwen3.5:9b (SPEC §23.8)
+    model_digest: ""               # pin for backends that do not report a digest (openai_compat)
+    disable_thinking: true         # ollama only: send think=false for reasoning models
+    max_tokens: 512                # raise to 4096 if the eval winner uses thinking
+    temperature: 0
+    seed: 42
+    num_ctx: 8192
+    timeout: 120s
+    max_input_chars: 6000
+    auto_file: { enabled: false, min_confidence: 0.85, categories: [], min_prior_approvals: 3 }
+
+ui:
+  bind: 127.0.0.1:8484             # loopback only; remote access via SSH tunnel (§20)
+  username: admin
+  timezone: Europe/Zurich
+  mask_sensitive: true
+  since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
+  api: { enabled: true, rate_limit_per_hour: 60 }   # GET /api/summary for the PC notifier (SPEC §20.7)
+
+archive_sync:                      # changes made in the archive via SMB (SPEC §12.7, §22.5)
+  enabled: true
+  interval: 15m
+  learn: true
+  max_missing_ratio: 0.2
+  ignore_patterns: ['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']
+
+attention:
+  archive_unavailable_after: 15m
+  llm_unavailable_after: 1h
+  review_older_than: 168h
+
+ingest:                            # iCloud upload folder -> inbox (SPEC §22.4); replace ADMIN
+  enabled: true
+  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
+  done_subdir: _ingested
+  scan_interval: 30s
+  stable_after: 60s
+  max_files_per_scan: 50
+  not_downloaded_after: 2h
+  heartbeat_interval: 5m
+  stale_after: 15m
+
+secrets:
+  file: /Users/tidysafe/state/secrets.yaml
+```
+
+## Appendix D — `configs/rules.example.yaml`
+
+```yaml
+# tidysafe rules — EXAMPLE with fictitious issuers and IBANs. The real rules.yaml lives in the
+# local rules repo (no git remote!) and is never committed here.
+version: 1
+rules:
+  - id: r-0001
+    enabled: true
+    priority: 100
+    match:
+      all:
+        - { field: text_head, contains_any: ["Musterwerk Energie AG"] }
+        - { field: text, regex: '(?i)rechnung|abrechnung' }
+        - not: { field: text_head, contains: "Mahnung" }
+    set: { category: rechnung, issuer: Musterwerk }
+    date:
+      regex: '(?i)rechnungsdatum[:\s]+(\d{1,2}\.\d{1,2}\.\d{4})'
+      format: "2.1.2006"
+    meta: { created_at: 2026-12-03T09:12:44Z, created_by: manual, origin: "" }
+
+  - id: r-0002
+    enabled: true
+    priority: 100
+    match:
+      all:
+        - { field: ibans, contains: "LI7899999000000123456" }
+        - { field: text_head, contains: "Kontoauszug" }
+    set: { category: kontoauszug, issuer: Beispielbank }
+    meta: { created_at: 2026-12-03T09:20:00Z, created_by: review, origin: rv-000012 }
+
+  - id: r-0003
+    enabled: true
+    priority: 50
+    match:
+      any:
+        - { field: qr_iban, equals: "LI2199999000000777001" }
+        - { field: text_head, contains: "Versicherung Muster AG" }
+    set: { category: versicherung, issuer: Versicherung-Muster }
+    meta: { created_at: 2026-12-03T09:25:00Z, created_by: review, origin: rv-000019 }
+
+  - id: r-0004
+    enabled: true
+    priority: 40                   # before r-0002: a bank's tax statement is `steuern`, not `kontoauszug`
+    match:
+      all:
+        - { field: text_head, contains: "Beispielbank" }
+        - { field: text_head, contains_any: ["Steuerauszug", "Steuerverzeichnis", "Zinsausweis"] }
+    set: { category: steuern, issuer: Beispielbank }
+    meta: { created_at: 2026-12-03T09:30:00Z, created_by: manual, origin: "" }
+```
+
+## Appendix F — `deploy/launchd/tidysafe.plist`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Install as /Library/LaunchDaemons/<label>.plist (root:wheel 0644). Label: local.tidysafe.daemon. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>                <string>local.tidysafe.daemon</string>
+  <key>UserName</key>             <string>tidysafe</string>
+  <key>GroupName</key>            <string>tidysafe</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/tidysafe</string>
+    <string>daemon</string>
+    <string>--policy</string>
+    <string>/usr/local/etc/tidysafe/policy.yaml</string>
+  </array>
+  <key>RunAtLoad</key>            <true/>
+  <key>KeepAlive</key>            <true/>
+  <key>ThrottleInterval</key>     <integer>30</integer>
+  <key>Umask</key>                <integer>23</integer>
+  <key>ProcessType</key>          <string>Background</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/usr/bin:/bin</string></dict>
+  <key>StandardOutPath</key>      <string>/dev/null</string>
+  <key>StandardErrorPath</key>    <string>/Users/tidysafe/state/log/launchd.err</string>
+</dict>
+</plist>
+```
+
+### `~ADMIN/Library/LaunchAgents/local.tidysafe.ingest.plist` (repo: `deploy/launchd/tidysafe-ingest.plist`)
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Per-user LaunchAgent of the admin user (needs the GUI session for iCloud). Replace ADMIN.
+     Load: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.tidysafe.ingest.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>                  <string>local.tidysafe.ingest</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/tidysafe</string>
+    <string>ingest</string>
+    <string>--policy</string>
+    <string>/usr/local/etc/tidysafe/policy.yaml</string>
+  </array>
+  <key>LimitLoadToSessionType</key> <string>Aqua</string>
+  <key>RunAtLoad</key>              <true/>
+  <key>KeepAlive</key>              <true/>
+  <key>ThrottleInterval</key>       <integer>30</integer>
+  <key>Umask</key>                  <integer>23</integer>
+  <key>ProcessType</key>            <string>Background</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/usr/bin:/bin</string></dict>
+  <key>StandardOutPath</key>        <string>/dev/null</string>
+  <key>StandardErrorPath</key>      <string>/Users/ADMIN/Library/Logs/tidysafe-ingest.err</string>
+</dict>
+</plist>
+```
+
+## Appendix G — `deploy/pf/tidysafe.anchor`
+
+```pf
+# pf anchor for tidysafe. Install as /etc/pf.anchors/tidysafe and add to /etc/pf.conf:
+#   anchor "tidysafe"
+#   load anchor "tidysafe" from "/etc/pf.anchors/tidysafe"
+# then: sudo pfctl -f /etc/pf.conf && sudo pfctl -E
+# The daemon (user tidysafe) may only talk to Ollama on loopback. Replies to inbound
+# connections (UI via the SSH tunnel) are covered by pf state and are not affected.
+
+pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
+block drop out quick proto { tcp udp } from any to any user tidysafe
+```
+
+## Appendix H — Mac SSH configuration
+
+### `/etc/ssh/sshd_config.d/tidysafe.conf` (repo: `deploy/ssh/tidysafe-sshd.conf`)
+
+```sshdconfig
+# Tunnel-only account for the PC (SPEC §20, invariant I15). Adjust the port if ui.bind changes.
+Match User tidysafe-tunnel
+    AuthenticationMethods publickey
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PubkeyAuthentication yes
+    AllowTcpForwarding local
+    PermitOpen 127.0.0.1:8484
+    PermitListen none
+    GatewayPorts no
+    X11Forwarding no
+    AllowAgentForwarding no
+    AllowStreamLocalForwarding no
+    PermitTunnel no
+    PermitTTY no
+    PermitUserRC no
+    ForceCommand /usr/bin/false
+```
+
+Validate with `sudo sshd -t`. Check the effective values with `sudo sshd -T -C user=tidysafe-tunnel,host=pc,addr=127.0.0.1`.
+
+### `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644; one line per PC)
+
+```text
+restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ssh-ed25519 AAAA…(public key of tidysafe_tunnel.pub)… tidysafe-tunnel@pc
+```
+
+## Appendix J.1 — Installation checklist (Mac, then PC)
+
+1. `brew install poppler tesseract tesseract-lang`. Install Ollama, set it to listen on `127.0.0.1` and pull the candidate models (`gemma4:12b`, `qwen3.5:9b`; §23.8).
+2. Create the group `tidysafe`, plus the users `tidysafe` and `tidysafe-tunnel` with `sysadminctl -addUser <name> -shell /usr/bin/false …`. Hide both users. Add `tidysafe` and the admin user to `tidysafe`.
+3. Create the directories and permissions per §6.2, including `archive_root/.tidysafe-probe/`.
+4. `uuidgen | sudo tee /Volumes/Data/Archive/.tidysafe-root`, and copy the value into `paths.archive_root_id`.
+5. Install App. C as `/usr/local/etc/tidysafe/policy.yaml` and edit it (keep `mode: dry_run`).
+6. `sudo -u tidysafe git init /Users/tidysafe/rules`. Add App. D (edited) as `rules.yaml` and make an initial commit. **No remote.**
+7. `sudo -u tidysafe tidysafe secrets set ui-password`.
+8. Install `/usr/local/bin/tidysafe`, App. F (LaunchDaemon) and App. G (pf), then run `sudo launchctl bootstrap system /Library/LaunchDaemons/<label>.plist`.
+9. Enable Remote Login for `tidysafe-tunnel`. Install App. H, run `sudo sshd -t`, and note the host key fingerprint of `10.10.10.10`.
+10. iCloud (admin user): create `iCloud Drive/tidysafe-upload`, set it to *Keep Downloaded*, turn *Optimize Mac Storage* off, prevent sleeping, and enable Advanced Data Protection (D21; first update all devices, including iCloud for Windows, and set up a recovery key or contact). Set `ingest.source` in the policy. Install the ingest LaunchAgent (App. F) and load it with `launchctl bootstrap gui/$(id -u) …`. Allow iCloud Drive access when macOS asks (§22.4.4).
+11. File Sharing: share `/Volumes/Data/Archive` for the admin user only, set the ACL (§22.5), `chflags hidden,uchg` on `.tidysafe-root`. On the PC, map the share as a network drive.
+12. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
+13. Mac: `tidysafe doctor` (with sudo for S14) must be all green. PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
+14. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).

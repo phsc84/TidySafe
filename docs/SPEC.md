@@ -1,0 +1,601 @@
+# TidySafe — Specification
+
+Status: **v0.10, implementation-ready draft** (2026-12-07) · Product name: **TidySafe** · binary, module and service names: `tidysafe`
+Audience: implementers (Go). Language of UI, logs and code: English.
+Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
+
+The specification is split into files by area (see "Documents" below). Together they are self-contained: every file that must exist in the repository at M0 is reproduced in the appendices (A–J). The UI is specified as wireframes in Appendix J.2 (`SPEC-webui.md`); an HTML mockup (`docs/mockups/ui-mockup.html`) is optional.
+
+**Documents.** Section (§) and appendix numbers are global across the files; a reference such as §10.2 or App. I is found via this map.
+
+| File | Sections | Appendices |
+|---|---|---|
+| `SPEC.md` (this file) | 0–5 overview, decisions, invariants, architecture, repository, package design; 21 security model; 24 milestones; 25 open questions | A `.gitignore`, B privacy guard |
+| `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist |
+| `SPEC-pipeline.md` | 8 pipeline; 9 extraction; 10 classification and LLM; 11 naming; 12 executor; 13 modes; 14 review and rules; 15 journal; 16 index | E system prompt |
+| `SPEC-webui.md` | 18 web UI (incl. 18.7 alignment with DeskSafe); 19 since and attention | J.2 wireframes |
+| `SPEC-pc.md` | 20 PC side: tunnel, app window, notifier, installer | I PC files |
+| `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
+
+
+---
+
+## 0. Changes from v0.9
+
+v0.10 makes the system **learn from the user's approvals**: documents are matched against confirmed documents already in the archive before the LLM is asked.
+
+| # | Change | Section |
+|---|---|---|
+| C1 | **Classification order:** explicit rules → archive match → LLM. | D26, §10.0, §10.6 |
+| C2 | **Archive match:** sender keys (QR-bill IBAN, single foreign IBAN, issuer text); the latest confirmed document from the same sender provides category and issuer label. A sender with several categories in the archive is not matched (LLM, with a category hint). IBANs are stored only as keyed hashes. | §10.8, §16.2 |
+| C3 | **Signal terms** per category guard against a sender's first document of a new kind (e.g. a bank's first tax statement). | §7.5, §10.8 |
+| C4 | **Corrections teach the system:** approving or correcting in review makes the document the sender's latest reference. New UI action *Correct* on archived files (undo + review in one step). | §14.1, §18.2, §18.5 |
+| C5 | Rule drafts are optional and only suggested for ambiguous senders. `index-archive` turns the existing archive into references (`method: imported`). | §14.2, §10.8, §17.2 |
+| C6 | Dry-run memo includes `refs_version`, so documents are re-evaluated after the archive has learned. | §8.3, §10.8 |
+| C7 | **Folder and file name can be corrected in review**; on request the change is learned as a folder and name scheme for the sender and reused by the archive match. | §11.1, §14.1, §18.5 |
+| C8 | **Archive reconciliation:** the user organizes the archive from the PC via SMB; TidySafe detects moves, renames, additions and deletions, shows them on `/since` and learns from moves and renames. Read-only for the archive. | §12.7, §22.5, §6.2 |
+
+Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
+
+
+---
+
+## 1. Purpose, scope and decisions
+
+### 1.1 Goals
+
+- **G1** Scan an inbox folder for personal documents (invoices, bank account and credit statements, insurance and tax documents; extensible), classify them, rename them by a fixed scheme and move them into the correct archive folder.
+- **G2** Every action is traceable: what happened, when, why (rule, model or user), with which result, and under which configuration fingerprint (§8.5).
+- **G3** Fully local operation: no cloud LLM, no subscription, and no outbound network traffic from the daemon. Inference runs on a local model server (Ollama by default, §10.2).
+- **G4** Deliberately minimal capability. The system is a deterministic pipeline in which a local LLM may only *propose a classification*.
+- **G5** The source code is published in a **public GitHub repository** and stays free of private data (§4).
+- **G6** Everything the agent did or needs from the user is shown in one place the next time the user opens the PC (§19).
+
+### 1.2 Non-goals (v1)
+
+The following are out of scope for v1:
+
+- backups (§22.3), deleting files, editing document content;
+- e-mail or push notifications sent by the daemon, reading mail, internet access;
+- self-modification, or learning without explicit approval;
+- recursive inbox scanning, near-duplicate detection;
+- multi-user operation, Keychain secrets;
+- resuming from a halted state via the web UI;
+- a native PC application (the PC uses the web UI in a browser app window, plus PowerShell scripts, §20.7).
+
+### 1.3 Terms
+
+| Term | Meaning |
+|---|---|
+| Root | One of `inbox`, `review`, `duplicates`, `archive_root`, `state_dir`, `rules_repo` |
+| `file_id` | Lowercase hex SHA-256 of the file content (64 chars) |
+| Facts | Data extracted from a file (§9) |
+| Proposal | Category, issuer, date and account suggested by a rule, the archive match, the LLM or the user |
+| Reference | A confirmed archived document that the archive match uses for its sender (§10.8) |
+| Sender key | A value identifying the sender of a document: QR-bill IBAN, single foreign IBAN or issuer text (§10.8) |
+| Decision | `file`, `review`, `duplicate`, `defer` or `skip`, each with a reason code (§10.6) |
+| Fingerprint | Hash identifying the policy, rules, model, prompt and binary version (§8.5) |
+| Halted | Persistent state in which the daemon performs no moves (§12.6) |
+| Seen cursor | `seq` up to which the user has acknowledged the journal (§19) |
+| Attention item | A current condition or open task that needs the user (§19.3) |
+| Anchor | A pair `(seq, hash)` of the journal recorded outside the Mac (§20.5) |
+
+### 1.4 Decisions
+
+| ID | Decision | Rationale |
+|---|---|---|
+| D1 | Document languages are German and English (`deu+eng`). French can be added via config. | Expected corpus |
+| D2 | The UI binds to **`127.0.0.1` only** (never `localhost`, `::1` or `0.0.0.0`). Remote access happens **only** through an SSH tunnel. LAN binding is not supported in v1. | Smallest exposure, no TLS certificates; an IP literal avoids IPv6-first resolution and a second Host form |
+| D3 | Secrets use a file backend (`secrets.yaml`, 0600, owner `tidysafe`) and contain only bcrypt hashes (UI password, API token). | A headless LaunchDaemon has no unlocked login keychain |
+| D4 | The archive volume MUST be APFS, verified by a no-replace rename probe at startup. | `RENAME_EXCL`, case-insensitive collisions |
+| D5 | HEIC is supported. A copy is converted with `/usr/bin/sips` for OCR; the original is archived. | Phone uploads |
+| D6 | Swiss QR-bill decoding ships in M4, disabled by default. | Deterministic issuer and IBAN |
+| D7 | Deployment and test target is macOS arm64 only. Tests run on the Mac (or another Apple-silicon Mac). | Single target machine |
+| D8 | Minimal dependencies (§4.5). | Smaller supply-chain surface |
+| D9 | The LLM is the **best-suited open-weight model** for the hardware, served by any supported local model server (§10.2). It is selected at the end of M3/M4 using the procedure in §23.8; until then, any small instruct model serves for development. | Measured, not guessed; open source as required |
+| D22 | The system is **LLM-agnostic**: model and model server are policy settings behind a provider interface. Default server: Ollama. | Confirmed by the user; allows switching models and servers without code changes |
+| D10 | Rule history lives in a local git repo **without a remote**, enforced by the daemon. | Rules contain private data |
+| D11 | The daemon sends no e-mail or push notifications. Reporting is pull-based: `/since` (§19) and, on the PC, a notifier that polls `/api/summary` through the tunnel and shows Windows toasts (§20.7). | No egress from the daemon, no data leaves home |
+| D12 | The PC authenticates with an ed25519 key that has a **passphrase**, held by the **Windows OpenSSH Authentication Agent**. The key is added once and persists across reboots. | No prompt at PC start; a stolen key file alone is useless |
+| D13 | The PC is unmanaged; the startup script runs from the user's Startup folder. | Confirmed by the user |
+| D14 | Initial categories: `rechnung` (invoices), `kontoauszug` (bank account statements), `versicherung` (insurance documents), `steuern` (tax statements and all tax-relevant documents), `kreditauszug` (bank credit statements). Further categories are added by editing `policy.yaml` (§7.5). | Confirmed by the user |
+| D15 | Documents are uploaded **manually** by the user to an **iCloud Drive folder** (`tidysafe-upload`) from the PC or any Apple device. iCloud syncs it to the Mac, where the ingest agent moves new files into the inbox (§22.4). No scanner integration, no SMB. | Confirmed by the user |
+| D16 | The Mac mini has the fixed IP address `10.10.10.10`. The PC connects by IP and pins the Mac's SSH host key. | Confirmed by the user |
+| D17 | The source repo is **public on GitHub**. Private data (policy, rules, rules repo, journals, documents, keys, evaluation sets, anchors) never goes there (I14). Quality checks run locally via `make` (§23.6); a CI service is optional. | Confirmed by the user |
+| D18 | Credit card statements are filed as invoices (`rechnung`). | Confirmed by the user |
+| D20 | The Mac mini runs permanently with the admin user logged in. | Confirmed by the user; required for iCloud sync and the ingest agent |
+| D23 | The product name is **TidySafe** (`tidysafe`). | Confirmed by the user |
+| D24 | On the PC, the UI opens in an app window of **Chrome if installed, else Edge, else the default browser** (1000 × 720), the same rule as DeskSafe. No browser setting. | Confirmed by the user; one rule for both tools |
+| D25 | TidySafe is **aligned with DeskSafe**: same look and shell, request guard and headers, browser rule, `127.0.0.1`, license (GPL-3.0), Go version and repo conventions. Lifecycle, authentication and the no-JS requirement stay different (§18.7). Code is copied with an origin note, not shared as a module. | Confirmed by the user |
+| D26 | **Classification order:** explicit rules, then the archive match (latest confirmed document of the same sender), then the LLM. The system learns from approvals and corrections; rules are only needed where one sender sends several kinds of documents. | Confirmed by the user |
+| D27 | The user organizes the archive **from the PC via SMB**. TidySafe reconciles the archive with its index and treats moves and renames as corrections it learns from. | Confirmed by the user |
+| D21 | Advanced Data Protection is **enabled** for the Apple account (before go-live). | Confirmed by the user; end-to-end encryption of uploaded documents in iCloud |
+| D19 | The inbox is **not** the iCloud folder itself. A separate ingest agent bridges iCloud and the inbox. | iCloud Drive lives in the admin user's home on the internal disk (cross-volume, no atomic rename), is not readable by `tidysafe`, syncs only in a logged-in session, and may hold not-yet-downloaded placeholder files |
+
+
+---
+
+## 2. Safety invariants
+
+Each invariant MUST be covered by automated tests (§23.4).
+
+| ID | Invariant |
+|---|---|
+| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml` and commit it. No model- or document-derived string is ever executed. |
+| I2 | **No delete, no overwrite, no content modification** of user documents. Moves use a no-replace rename, and extraction works on copies in `state_dir/tmp`. |
+| I3 | **Path confinement.** Every source and destination resolves inside its root. Symlinks, hard links (`st_nlink > 1`), subdirectories and non-regular files in the inbox are skipped, never followed. The archive volume identity is checked before every move. |
+| I4 | **The LLM has no tools and no side effects.** Its output is strictly decoded, validated and grounded data (§10.5). |
+| I5 | **Document content is untrusted input.** It never reaches code that executes commands, builds paths (except via the sanitizer, §11) or alters configuration. Untrusted-input parsers run as limited child processes. |
+| I6 | **Policy is not writable by the daemon user.** This is enforced by ownership and verified at startup and on every scan. |
+| I7 | **Log before act, fail closed.** An `action_intent` is fsynced before every move. If the journal or the index fails, the daemon halts. |
+| I8 | **Dry-run by default.** A missing or unknown `runtime.mode` means `dry_run`. |
+| I9 | **Rate limit and circuit breaker.** N consecutive errors → halted. The halted state persists across restarts. |
+| I10 | **Kill switch.** While the kill-switch file exists, no move happens. The daemon cannot create or remove it. |
+| I11 | **No outbound network.** The daemon's only network peer is the configured LLM endpoint on loopback. The UI listens on loopback only. |
+| I12 | **Single writer.** One process holds the journal lock and performs moves. CLI mutations go through the control socket. |
+| I13 | **Attributed user actions.** Every user mutation is authenticated and logged with `actor: user` and an `actor_id`. |
+| I14 | **No private data in the source repo.** Policy, rules, state, secrets, journals, documents, evaluation sets, SSH keys and anchors are never tracked. This is enforced by `.gitignore` and the pre-commit privacy guard. The daemon refuses to commit rules into a repo that has a remote. |
+| I15 | **Remote access is tunnel-only.** The tunnel user can forward exclusively to `127.0.0.1:<ui port>` and cannot get a shell, a TTY, agent forwarding or other ports. Password authentication is disabled for it. |
+| I16 | **Closed ingest action set.** The ingest agent may only: (a) copy a completed file from the upload folder into the inbox (temp file, then no-replace rename); (b) rename the original within the upload folder into `_ingested/YYYY-MM/`; (c) remove its **own** temp files (`inbox/.tidysafe-ingest-*.part`). It never deletes or modifies user files and never parses document content. It acts only after the daemon has journaled its `ingest_intent`, and it stops while the daemon is halted or the kill switch is present. |
+
+
+---
+
+## 3. Architecture overview
+
+```
+ PC: iCloud for Windows ── iCloud Drive/tidysafe-upload ──(Apple sync)──► Mac: ~admin/…/CloudDocs/tidysafe-upload
+                                                                        │ tidysafe ingest (LaunchAgent, admin session)
+                                                                        ▼ copy → /Volumes/Data/tidysafe/inbox ; original → _ingested/
+ PC (Windows, unmanaged)                 Mac mini (macOS)
+ ┌───────────────────────────────┐        ┌──────────── tidysafe daemon (user tidysafe) ────────────┐
+ │ TidySafe shortcut / Startup   │        │ scan → extract → classify (rules | LLM, loopback)       │
+ │  └ tidysafe-start.ps1         │  SSH   │      → decide → executor (only mover)                   │
+ │     ├ ssh -N tidysafe ────────┼───────►│ sshd (tidysafe-tunnel) → 127.0.0.1:8484                 │
+ │     ├ GET /anchor → anchors   │        │   ui: /since, /review, /history, …   api: /api/summary  │
+ │     └ Chrome app window       │        │ journal (JSONL, hash chain) → index (SQLite)            │
+ │ Task "TidySafe notify"        │        │ control socket ◄── tidysafe CLI (admin user)            │
+ │  └ tidysafe-notify.ps1 → toast│        └─────────────────────────────────────────────────────────┘
+ └───────────────────────────────┘         /usr/local/etc/tidysafe/policy.yaml   /Users/tidysafe/rules (local git)
+```
+
+
+---
+
+## 4. Source repository
+
+The source repository is **public on GitHub**. Everything pushed is public, including history, so private data must never be committed, not even temporarily (§4.3).
+
+### 4.1 Source vs. private data
+
+| Source repo (tracked) | Private (MUST NOT be tracked) |
+|---|---|
+| Go source, tests, synthetic fixture generators | `policy.yaml`, `rules.yaml`, the rules repo |
+| `configs/*.example.yaml` with fictitious values (App. C, D) | `state/` (index, journal, caches, `halt.json`, secrets) |
+| `docs/SPEC.md`, the mockup with sample data | Real documents, previews, text caches |
+| Deploy templates with placeholders (App. F–I) | Evaluation sets, screenshots of real data |
+| System prompt (App. E) | SSH private keys, `anchors.log` on the PC |
+
+Security MUST NOT depend on the secrecy of the code, prompt or heuristics. The rules repo (`/Users/tidysafe/rules`) is a separate git repository and never part of the source repo.
+
+### 4.2 Repository layout
+
+```
+tidysafe/
+├── cmd/tidysafe/main.go
+├── internal/
+│   ├── cli/          config/       fsx/ (+ fsx/mutate/)   scan/      extract/
+│   ├── rules/        dates/        llm/ (+ prompt/system.txt)         grounding/
+│   ├── decide/       naming/       executor/              journal/   index/
+│   ├── review/       rulesrepo/    control/               ui/ (+ static/app.css, secure.go)  attention/
+│   ├── secrets/      pipeline/     eval/                  clock/     archtest/
+│   ├── ingest/       (iCloud upload → inbox agent)
+│   └── testutil/     (docgen, fakellm, fs fixtures)
+├── configs/policy.example.yaml     # App. C
+├── configs/rules.example.yaml      # App. D
+├── deploy/launchd/tidysafe.plist        # App. F
+├── deploy/launchd/tidysafe-ingest.plist # App. F
+├── deploy/pf/tidysafe.anchor            # App. G
+├── deploy/ssh/tidysafe-sshd.conf        # App. H
+├── deploy/pc/tidysafe-start.ps1    # App. I
+├── deploy/pc/tidysafe-notify.ps1   # App. I
+├── deploy/pc/install-pc.ps1        # App. I
+├── deploy/pc/ssh_config.example    # App. I
+├── docs/SPEC.md                    # overview + document map
+├── docs/SPEC-{mac,pipeline,webui,pc,testing}.md
+├── docs/mockups/ui-mockup.html    # optional
+├── scripts/check-private.sh        # App. B
+├── scripts/privacy-allowlist.txt   # App. B
+├── .gitignore                      # App. A
+├── LICENSE                         # GPL-3.0 (as DeskSafe)
+├── go.mod                          # module github.com/phsc84/tidysafe
+├── Makefile                        # §23.6
+└── README.md
+```
+
+**Package responsibilities**
+
+| Package | Responsibility |
+|---|---|
+| `config` | strict load, validation, fingerprint |
+| `fsx` | read-only filesystem helpers, volume checks |
+| `fsx/mutate` | no-replace rename, mkdir, fsync dir |
+| `scan` | inbox listing, stability tracking |
+| `extract` | tool runner, PDF/OCR/HEIC, normalization, IBAN, QR |
+| `rules` | rule AST, evaluation, rule dates |
+| `dates` | generic date candidates |
+| `llm` | provider interface, backends (`ollama`, `openai_compat`), classifier, schema, prompt |
+| `grounding` | grounding checks, stopwords |
+| `decide` | decision table |
+| `naming` | sanitizer, templates, collisions |
+| `executor` | moves, recovery, rate limit |
+| `journal` | JSONL, JCS, chain, verify, torn tail |
+| `index` | SQLite schema, migrations, projection, rebuild |
+| `review` | review items, rule drafts, impact analysis |
+| `rulesrepo` | append and commit, remote check |
+| `control` | Unix socket |
+| `ui` | handlers, templates, assets, auth, CSRF |
+| `attention` | since view, attention conditions |
+| `secrets` | file backend |
+| `ingest` | iCloud upload folder → inbox agent (§22.4) |
+| `pipeline` | run loop, halted state, kill switch |
+| `eval` | evaluation runner |
+| `archtest` | dependency-rule tests |
+
+**Minimal `README.md`:** a one-paragraph description, links to `docs/SPEC.md`, the license (GPL-3.0), build and check commands (`make build`, `make check`), and a privacy notice: the repo contains code only, private files are ignored and checked, and the rules repo stays local. `LICENSE` is GPL-3.0, like DeskSafe and RestoreSafe; a `SECURITY.md` is added before the first push.
+
+### 4.3 Privacy guard (I14)
+
+1. `.gitignore` (App. A).
+2. `scripts/check-private.sh` (App. B) runs from a pre-commit hook (`make hooks` installs `.git/hooks/pre-commit` → the script) and as part of `make check`. It fails on:
+   - forbidden files;
+   - IBAN-like tokens not listed in `scripts/privacy-allowlist.txt`;
+   - e-mail addresses outside `example.{org,com,net}`, `users.noreply.github.com` and the allowlist;
+   - OpenSSH private-key headers.
+3. Runtime checks:
+   - `rulesrepo` runs `git -C <rules_repo> remote` before every commit. Non-empty output → refuse, raise attention item `rules_repo_has_remote`.
+   - Startup check S10 (§6.7).
+
+**Fixtures** are generated at test time with fictitious issuers and allowlisted IBANs (bank code `99999`) in `t.TempDir()`.
+
+### 4.4 Build
+
+```
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
+  -ldflags "-s -w -X main.version=$(git describe --tags --always --dirty)" -o bin/tidysafe ./cmd/tidysafe
+```
+
+Go ≥ 1.27, pinned in `go.mod` (`go 1.27`), the same version as DeskSafe. `tidysafe version` prints the version, commit and Go version.
+
+### 4.5 Allowed dependencies
+
+| Module | Use | License |
+|---|---|---|
+| `golang.org/x/sys` | rename flags, flock, peer creds, rlimits | BSD-3 |
+| `golang.org/x/text` | NFC, case folding | BSD-3 |
+| `golang.org/x/crypto` | bcrypt | BSD-3 |
+| `go.yaml.in/yaml/v3` (or `gopkg.in/yaml.v3`) | strict YAML | MIT/Apache-2.0 |
+| `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
+| `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
+| `github.com/makiuchi-d/gozxing` | QR decode (M4) | Apache-2.0 |
+| `github.com/go-pdf/fpdf` | **test only** fixtures | MIT |
+
+Adding a module requires updating this table. `make check` runs `govulncheck`.
+
+
+---
+
+## 5. Package design
+
+### 5.1 Dependency rules (enforced by `internal/archtest` via `go/parser`)
+
+- Only `executor`, `rulesrepo`, `journal` and `ingest` may import `fsx/mutate`.
+- `ingest` may import only `config`, `fsx`, `fsx/mutate`, `control` (client) and `clock`. It must not import `extract`, `llm`, `rules`, `index` or `journal`, and it must not open network connections other than the control socket.
+- `rules`, `dates`, `grounding`, `decide` and `naming` are pure: no filesystem, network or clock access except via parameters. `llm` may only talk HTTP to the configured endpoint. It contains the `Provider` interface and one file per backend; no other package knows which backend is in use.
+- `ui` and `control` never call `executor`. They submit commands to `pipeline` through a channel.
+- Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
+- No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11).
+
+### 5.2 Concurrency model
+
+- **Worker goroutine** (`pipeline`): owns the executor, the journal writer and index writes. It processes scan runs and commands (UI resolutions, `seen`, control commands) sequentially from one queue.
+- **UI and control goroutines**: read via a read-only SQLite connection. They send `Command{Kind, Args, Actor, Reply chan Result}` to the worker and wait up to 60 s (HTTP 504 / socket `timeout`; the command still completes and is logged).
+- **Health goroutine**: probes the LLM endpoint (`Provider.Info`), the archive volume and the disk every 60 s. It submits `health` and `attention_changed` events to the worker on change.
+- At most one extractor child process and one LLM request run at a time.
+
+### 5.3 Core types (normative shape)
+
+```go
+type FileID string                     // 64 lowercase hex
+type RootName string                   // "inbox","review","duplicates","archive_root"
+type Loc struct{ Root RootName; Path string }           // Path relative, slash-separated, NFC
+type Identity struct{ Dev, Ino uint64; Size int64; MTimeNs int64 }
+type FileType string                   // "pdf","jpeg","png","tiff","heic"
+type Date struct{ Y, M, D int }        // String() = "YYYY-MM-DD"
+
+type Facts struct {
+    Type      FileType
+    PageCount int
+    OCRUsed   bool
+    Encrypted bool
+    Text      string            // normalized (§9.4), capped at 1 MiB
+    TextHead  string
+    IBANs     []string          // sorted, unique, validated
+    QR        *QRBill
+    Tools     map[string]string // tool -> version
+}
+
+type Method string // "rule","archive","llm","user","imported"
+
+type Proposal struct {
+    Method     Method
+    RuleID     string
+    Category   string
+    Issuer     string
+    Date       *Date
+    DateSource string // "rule","generic","llm","user"
+    Account    string
+    LLM        *LLMInfo
+}
+
+type LLMInfo struct {
+    Model, ModelDigest, PromptHash string
+    ConfidencePM int             // 0..1000
+    Grounding    map[string]bool // issuer,date,amount
+    DocType      string
+}
+
+type DecisionKind string // "file","review","duplicate","defer","skip"
+type Decision struct {
+    Kind     DecisionKind
+    Reason   Reason   // §10.6
+    Proposal *Proposal
+    Fields   []string // failed grounding fields
+}
+
+type AttentionItem struct {
+    Kind     string     // §19.3
+    Severity string     // "critical","warning","info"
+    Since    time.Time
+    Detail   string     // codes only, no document content
+    Count    int        // e.g. open review items
+    Link     string     // UI path
+}
+```
+
+### 5.4 Interfaces
+
+```go
+type Clock interface{ Now() time.Time }
+type Extractor interface{ Extract(ctx context.Context, src string, t FileType) (Facts, error) }
+type RuleEngine interface{ Evaluate(f Facts, filename string) RuleResult }
+type LLM interface {
+    Model(ctx context.Context) (ModelInfo, error)
+    Propose(ctx context.Context, in LLMInput) (LLMResult, error)
+}
+type Journal interface {
+    Append(ev Event) (Record, error) // assigns seq, ts, prev_hash, hash; fsyncs
+    Tail() (seq int64, hash string)
+    HashAt(seq int64) (string, error)
+}
+type Executor interface {
+    Move(ctx context.Context, req MoveRequest) (MoveResult, error)
+    Recover(ctx context.Context) ([]RecoveryResult, error)
+}
+type MoveRequest struct {
+    Op            Op // file|to_review|to_duplicates|resolve|undo
+    FileID        FileID
+    Src           Loc
+    Expect        Identity
+    DstDir        Loc
+    BaseName, Ext string
+    Actor         Actor
+    UserInitiated bool
+}
+```
+
+
+---
+
+## 21. Security model
+
+### 21.1 Measures
+
+- OS separation and permissions (§6), verified by `doctor`, the startup checks and `config_tamper` on every scan.
+- No shell: allowlisted tools through `internal-exec` with fixed argv (§9).
+- Prompt injection: no tools, enum output, nonce delimiters, grounding, the approvals gate, human approval of rules.
+- UI per §18.3; tunnel per §20; journal tamper evidence per §15 and §20.5; secrets per §6.5.
+- Data at rest: FileVault on the boot disk; an encrypted APFS archive volume that auto-mounts at boot without a GUI login.
+
+### 21.2 Threats
+
+| Threat | Mitigation |
+|---|---|
+| Document text steering the LLM | I4, I5, schema, grounding, review and approvals gates |
+| Malicious file exploiting a parser | child process, rlimits, timeout, no network, tmp copy |
+| Inbox tricks (symlinks, hard links, dirs, swapped files) | skip rules, identity check, post-move verification |
+| Unmounted volume → writes to the boot disk | `st_dev` + marker before every move |
+| Compromised daemon rewriting the policy | ownership (I6), `config_tamper` halt |
+| Journal tampering or truncation | hash chain, tail vs index, PC anchors, `verify-log --anchors-file` |
+| Network attacker | UI on loopback only; SSH key + passphrase; restricted tunnel user; no daemon egress |
+| Stolen PC key file | passphrase; revocation in `authorized_keys`; UI password |
+| Private data on GitHub | I14 guard layers |
+
+### 21.3 Egress firewall
+
+The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-live verification:
+
+- `sudo -u tidysafe /usr/bin/curl -m 5 https://example.com` must fail;
+- the UI must still work through the tunnel.
+
+
+---
+
+## 24. Milestones
+
+| M | Scope | Definition of done |
+|---|---|---|
+| M0 | Local repo from the appendices, privacy guard + hooks, `Makefile`; config; startup checks + `doctor`; fs primitives + probe; journal (JCS, chain, lock, torn tail, verify-log incl. anchors); index + projection + reindex; control socket; secrets; CLI skeleton | `doctor` green on the target; JCS fuzz/round-trip; reindex equals live on 10k synthetic events; `make check` green |
+| M1 | Scan, stability, extraction (incl. HEIC, internal-exec), normalization, IBANs, rule engine, dates, decide, executor in dry_run + memo | 50 synthetic docs → expected decisions; no event growth on re-scan; crash points pass |
+| M2 | Naming/collisions, duplicates, `index-archive` (incl. sender keys and imported references), **archive match (§10.8)**, *Correct*, **archive reconciliation and SMB share (§12.7, §22.5)**, review store, UI (dashboard, review, history, file, rules, config), supervised + live, undo, retry, halted, kill switch, **ingest agent + iCloud setup (§22.4)** | handler tests incl. 401/403/409/421/423; I1–I3, I7–I10, I12, I13, I16 green; on the target: a file dropped on the PC reaches the inbox and `_ingested/`, and the dataless flag behavior is verified |
+| M3 | LLM client, schema, prompt, grounding, approvals gate, rule drafts, impact analysis, append + commit | injection corpus green; impact < 5 s / 10k; remote refusal |
+| M4 | Attention evaluation, `/since` + seen, `/anchor`, tunnel setup (App. H, I), PC scripts (start, notify, installer), `/api/summary`, web app manifest, eval tooling, QR-bill (optional), **model selection (§23.8)** | since/seen/anchor tests; manual tunnel checklist (§20) passed; eval reports for all candidates; model chosen and pinned |
+| M5 | Hardening: pf, install checklist, go-live | §23.7 criteria met; `mode: live` |
+
+
+---
+
+## 25. Open questions
+
+1. **Folder structure and samples (pending from the user).** These will settle:
+   - the final folders and descriptions (§7.5, App. C);
+   - whether deductible invoices (medical, childcare, education) go to `steuern` or `rechnung`;
+   - whether tax documents are filed by tax year (a `{tax_year}` placeholder) or by document year.
+
+   The samples also seed the private evaluation set (§23.8) and stay outside the source repo.
+2. **Model:** decided by §23.8 at the end of M4 (shortlist: Gemma 4 12B primary, Qwen 3.5 9B challenger; no action now).
+
+
+---
+
+# Appendices
+
+## Appendix A — `.gitignore`
+
+```gitignore
+# ---------------------------------------------------------------------------
+# TidySafe — keep ALL private runtime data out of the public repository (I14).
+# Example configs are named *.example.yaml and are NOT matched below.
+# ---------------------------------------------------------------------------
+
+# Private configuration
+policy.yaml
+rules.yaml
+# local rules repo if created inside the checkout (NOT internal/rules/, the Go package)
+/rules/
+secrets.yaml
+*.secret
+.tidysafe-root
+STOP
+
+# SSH material and PC anchors
+id_*
+*_tunnel
+*_tunnel.pub
+known_hosts
+anchors.log
+
+# Runtime state, journals, indexes, caches
+/state/
+/audit/
+*.jsonl
+*.db
+*.db-wal
+*.db-shm
+*.db.bak-*
+/cache/
+
+# Documents and images (fixtures are generated at test time; use SVG for UI assets)
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.heic
+
+# Private evaluation sets and reports
+evalset/
+testset/
+eval-report*.json
+
+# Build and tooling output
+/bin/
+/dist/
+coverage.out
+*.test
+*.prof
+
+# OS / editor
+.DS_Store
+.env
+.env.*
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+```
+
+## Appendix B — Privacy guard
+
+### `scripts/check-private.sh`
+
+```bash
+#!/usr/bin/env bash
+# Privacy guard (SPEC §4.3, invariant I14).
+# Fails if git-tracked files contain private runtime data, private keys,
+# real-looking IBANs or e-mail addresses outside the allowed example domains.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+allow="scripts/privacy-allowlist.txt"
+self="scripts/check-private.sh"
+fail=0
+report() { printf 'privacy-guard: %s\n' "$1" >&2; fail=1; }
+
+# 1. Forbidden files
+forbidden='(^|/)(policy|rules|secrets)\.ya?ml$|\.jsonl$|\.db(-wal|-shm)?$|\.(pdf|jpe?g|png|tiff?|heic)$|(^|/)\.tidysafe-root$|(^|/)state/|(^|/)audit/|(^|/)anchors\.log$|(^|/)id_[a-z0-9]+$|_tunnel$'
+while IFS= read -r f; do
+  [ -n "$f" ] && report "forbidden file is tracked: $f"
+done < <(git ls-files | grep -E "$forbidden" || true)
+
+# 2. Private key material
+if git grep -nI -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ":(exclude)$self" ":(exclude)docs/SPEC.md" >/dev/null; then
+  report "private key material found (git grep 'PRIVATE KEY')"
+fi
+
+# 3. IBAN-like tokens not on the allowlist
+iban_re='[A-Z]{2}[0-9]{2}( ?[A-Z0-9]{4}){3,7}( ?[A-Z0-9]{1,3})?'
+hits=$(git grep -nIoE "$iban_re" -- . ":(exclude)$allow" ":(exclude)$self" || true)
+while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  loc="${line%:*}"
+  tok="${line##*:}"
+  norm=$(printf '%s' "$tok" | tr -d ' ')
+  grep -qxF "$norm" "$allow" || report "IBAN-like value not allowlisted at $loc: $norm"
+done <<< "$hits"
+
+# 4. E-mail addresses outside example domains / allowlist
+mail_re='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+ok_domains='@(example\.(org|com|net)|users\.noreply\.github\.com)$'
+hits=$(git grep -nIoE "$mail_re" -- . ":(exclude)$allow" ":(exclude)$self" || true)
+while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  loc="${line%:*}"
+  addr="${line##*:}"
+  if ! printf '%s' "$addr" | grep -qE "$ok_domains" && ! grep -qxF "$addr" "$allow"; then
+    report "e-mail address not allowed at $loc: $addr"
+  fi
+done <<< "$hits"
+
+if [ "$fail" -ne 0 ]; then
+  echo "privacy-guard: FAILED — remove the data or (for fictitious values) add them to $allow" >&2
+  exit 1
+fi
+echo "privacy-guard: OK"
+```
+
+### `scripts/privacy-allowlist.txt`
+
+```text
+# Fictitious values that may appear in the public repository (one per line, exact match).
+# IBANs: normalized (no spaces), checksum-valid, bank code 99999 for all fixtures.
+LI7899999000000123456
+LI2199999000000777001
+CH1299999000000654321
+# E-mail addresses outside the always-allowed example domains
+tidysafe@localhost
+tidysafe-tunnel@pc
+```

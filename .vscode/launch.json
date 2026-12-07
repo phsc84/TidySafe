@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "llm-check (local Ollama)",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/cmd/tidysafe",
+      "args": ["llm-check", "--model", "${input:model}"]
+    },
+    {
+      "name": "verify-log (test journal)",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/cmd/tidysafe",
+      "args": ["verify-log", "--audit-dir", "${input:auditDir}"]
+    },
+    {
+      "name": "Debug current test file",
+      "type": "go",
+      "request": "launch",
+      "mode": "test",
+      "program": "${fileDirname}"
+    }
+  ],
+  "inputs": [
+    { "id": "model", "type": "promptString", "description": "Ollama model tag", "default": "qwen3.5:9b" },
+    { "id": "auditDir", "type": "promptString", "description": "Journal directory", "default": "/tmp/tidysafe-audit" }
+  ]
+}

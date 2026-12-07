@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Per-user LaunchAgent of the admin user (needs the GUI session for iCloud). Replace ADMIN.
+     Load: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.tidysafe.ingest.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>                  <string>local.tidysafe.ingest</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/tidysafe</string>
+    <string>ingest</string>
+    <string>--policy</string>
+    <string>/usr/local/etc/tidysafe/policy.yaml</string>
+  </array>
+  <key>LimitLoadToSessionType</key> <string>Aqua</string>
+  <key>RunAtLoad</key>              <true/>
+  <key>KeepAlive</key>              <true/>
+  <key>ThrottleInterval</key>       <integer>30</integer>
+  <key>Umask</key>                  <integer>23</integer>
+  <key>ProcessType</key>            <string>Background</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/usr/bin:/bin</string></dict>
+  <key>StandardOutPath</key>        <string>/dev/null</string>
+  <key>StandardErrorPath</key>      <string>/Users/ADMIN/Library/Logs/tidysafe-ingest.err</string>
+</dict>
+</plist>

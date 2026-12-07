@@ -1,0 +1,158 @@
+/* TidySafe UI styles.
+   Tokens, shell, page frame and buttons copied from DeskSafe web/css/app.css
+   (github.com/phsc84/DeskSafe @ eb6cf05, GPL-3.0), so both tools look alike
+   (SPEC-webui.md §18.7). Keep the token block in sync with DeskSafe;
+   TidySafe-specific rules go at the end of this file. */
+:root {
+  --text: #1B2026;
+  --text-2: #5A6572;
+  --surface: #FFFFFF;
+  --surface-alt: #F0F2F5;
+  --lines: #D8DCE2;
+  --accent: #0F6CBD;
+  --accent-text: #0B5CAD;
+  --on-accent: #FFFFFF;
+  --selection: #E3EFFB;
+  --control: #E2E6EA;
+  --success: #177A3C;
+  --error: #B3261E;
+  --error-back: #FBE6E4;
+
+  --pad-x: 18px;
+  --pad-y: 16px;
+  --gap: 12px;
+  --card-pad: 12px;
+  --radius: 8px;
+  --ctl-radius: 4px;
+  --btn-h: 28px;
+  --row-h: 28px;
+  --side-w: 140px;
+
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/1.4 var(--font); color: var(--text); background: var(--surface); }
+button, input { font: inherit; color: inherit; }
+u { text-decoration: none; }
+body.show-keys u { text-decoration: underline; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[hidden] { display: none !important; }
+
+/* Shell */
+.shell { display: grid; grid-template-columns: 160px 1fr; height: 100%; }
+.sidebar { background: var(--surface-alt); border-right: 1px solid var(--lines); display: flex; flex-direction: column; padding: 12px 8px; }
+.brand { font-weight: 600; font-size: 15px; padding: 4px 10px 14px; }
+.nav { display: grid; gap: 2px; align-content: start; overflow-y: auto; }
+.nav-group { font-size: 11px; font-weight: 600; color: var(--text-2); padding: 14px 10px 4px; text-transform: uppercase; letter-spacing: .04em; }
+.nav-item { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--ctl-radius); background: none; text-align: left; cursor: pointer; position: relative; }
+.nav-item:hover { background: var(--control); }
+.nav-item[aria-current="page"] { background: var(--surface); font-weight: 600; }
+.nav-item[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent); }
+.glyph { font-family: var(--icons); font-size: 16px; width: 18px; text-align: center; flex: none; }
+.sidebar-foot { margin-top: auto; padding: 8px 10px 0; display: flex; justify-content: space-between; align-items: baseline; }
+.version { color: var(--text-2); font-size: 11px; }
+
+/* Page frame (SPEC-gui 3.3, kept) */
+main { overflow: hidden; }
+.page { display: flex; flex-direction: column; height: 100%; padding: var(--pad-y) var(--pad-x); gap: var(--gap); }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.desc { margin: -8px 0 0; color: var(--text-2); font-size: 12px; }
+.body { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
+.main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.card { flex: 1; min-height: 0; min-width: 0; border: 1px solid var(--lines); border-radius: var(--radius); padding: var(--card-pad); position: relative; display: flex; flex-direction: column; }
+.side { width: var(--side-w); display: flex; flex-direction: column; gap: 6px; flex: none; }
+.side .gap { height: 6px; }
+.bar { display: flex; align-items: center; gap: var(--gap); }
+.info { flex: 1; color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.file { display: grid; gap: 2px; min-height: 38px; }
+.file-name { font-weight: 600; }
+/* Long paths are cut at the start, so the file name stays visible; <bdi> keeps the characters in order. */
+.file-path { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.file-path bdi { direction: ltr; unicode-bidi: isolate; }
+
+/* Buttons */
+button:not(.nav-item):not(.link) { height: var(--btn-h); padding: 0 12px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); cursor: pointer; white-space: nowrap; }
+button:not(.nav-item):not(.link):hover:enabled { background: var(--surface-alt); }
+button:disabled { color: #A0A8B2; cursor: default; }
+button.primary { width: var(--side-w); background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent); font-weight: 600; }
+button.primary:hover:enabled { background: var(--accent-text) !important; }
+button.primary:disabled { background: var(--control) !important; border-color: var(--control) !important; color: #8A939E; }
+.link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Tables (UI-4) */
+.table-host { flex: 1; min-height: 0; overflow: auto; outline: none; border: 1px solid var(--lines); border-radius: var(--ctl-radius); }
+.table-host:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { position: sticky; top: 0; background: var(--surface-alt); font-weight: 600; font-size: 12px; text-align: left; height: var(--row-h); padding: 0 8px; border-bottom: 1px solid var(--lines); white-space: nowrap; }
+td { height: var(--row-h); padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--surface-alt); cursor: default; user-select: none; }
+th.num, td.num { text-align: right; }
+td.muted { color: var(--text-2); }
+tr[aria-selected="true"] td { background: var(--selection); }
+tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.table-host:focus tr.caret td { outline: 1px dotted var(--text-2); outline-offset: -2px; }
+.hint { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--text-2); pointer-events: none; }
+
+/* Breadcrumb (UI-2) */
+.crumbs { display: flex; gap: 6px; align-items: baseline; font-size: 12px; margin-bottom: -6px; }
+.crumb { color: var(--text-2); text-decoration: none; }
+.crumb:hover { color: var(--accent-text); text-decoration: underline; }
+.crumb-sep { color: var(--text-2); }
+
+/* Dashboard (6.0a) */
+.page.home { overflow-y: auto; gap: 14px; }
+.search { position: relative; max-width: 560px; }
+.search .glyph { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-2); font-size: 14px; }
+.search input { width: 100%; height: 36px; padding: 0 36px 0 34px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); }
+.search input:focus { border-color: var(--accent); outline: 1px solid var(--accent); }
+.search kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 11px var(--font); color: var(--text-2); border: 1px solid var(--lines); border-radius: 3px; padding: 0 5px; }
+.home .result { min-height: 0; }
+.category { display: grid; gap: 10px; }
+.category-head { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--lines); padding-bottom: 4px; }
+.category-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.category-head .count { color: var(--text-2); font-size: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--gap); }
+.tool-card { display: grid; grid-template-columns: 28px 1fr; column-gap: 8px; row-gap: 2px; padding: 14px; border: 1px solid var(--lines); border-radius: var(--radius); color: inherit; text-decoration: none; background: var(--surface); }
+.tool-card:hover { border-color: var(--accent); background: var(--surface-alt); }
+.tool-card .glyph { grid-row: span 2; font-size: 20px; color: var(--accent); width: auto; text-align: left; }
+.tool-name { font-weight: 600; }
+.tool-desc { color: var(--text-2); font-size: 12px; }
+
+/* Compression levels */
+.levels { flex: 0 0 auto; gap: 10px; margin: 0; }
+.levels label { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; cursor: pointer; }
+.levels input { margin: 2px 0 0; accent-color: var(--accent); }
+.level-title { font-weight: 600; }
+.level-detail { grid-column: 2; color: var(--text-2); font-size: 12px; }
+
+/* Result line (UI-5) */
+.result { min-height: 24px; display: flex; align-items: center; gap: 8px; }
+.result .glyph { font-size: 14px; }
+.result.ok .glyph { color: var(--success); }
+.result.error .glyph { color: var(--error); }
+.result .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result.error .text { cursor: help; }
+.progress { width: 120px; height: 4px; border-radius: 2px; background: var(--control); overflow: hidden; position: relative; flex: none; }
+.progress::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; background: var(--accent); animation: marquee 1.2s ease-in-out infinite; }
+@keyframes marquee { from { left: -40%; } to { left: 100%; } }
+
+/* Overlays */
+.drop-overlay, .ended { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(15, 108, 189, .08); border: 3px dashed var(--accent); font-size: 16px; font-weight: 600; color: var(--accent-text); pointer-events: none; }
+.ended { background: rgba(255, 255, 255, .96); border: 0; color: var(--text); pointer-events: auto; text-align: center; font-weight: 400; }
+.ended h2 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+
+/* High contrast (UI-1) */
+@media (forced-colors: active) {
+  .nav-item[aria-current="page"]::before, tr[aria-selected="true"] td:first-child { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  tr[aria-selected="true"] td { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .progress::after { background: Highlight; }
+  button.primary { border: 2px solid ButtonText !important; }
+}
+@media (prefers-reduced-motion: reduce) { .progress::after { animation: none; left: 0; width: 100%; opacity: .5; } }
+
+/* --- TidySafe additions (M2) --- */

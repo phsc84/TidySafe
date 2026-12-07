@@ -1,0 +1,65 @@
+# CLAUDE.md — working rules for TidySafe
+
+TidySafe is a deliberately limited, fully local document-filing agent (Go, macOS daemon,
+web UI through an SSH tunnel, PowerShell on the PC). Read this file before changing anything.
+
+## Sources of truth
+
+- **Specification first.** `docs/SPEC.md` (overview, decisions D1–D27, invariants I1–I16,
+  document map) and `docs/SPEC-*.md` by area. Section numbers (§) are global across the files.
+- Implement what the spec says. If the code needs something the spec does not cover, or
+  the spec looks wrong, **stop and propose a spec change** (with a new row in §0) before coding.
+- The current work plan is `docs/IMPLEMENTATION-PLAN.md`. Work milestone by milestone, task by task.
+
+## Non-negotiable rules
+
+1. **Invariants (SPEC §2) are never weakened.** Every change that touches moving files, the
+   journal, the LLM, the UI or the network must keep I1–I16 and their tests (§23.4) green.
+2. **No private data in this public repo (I14).** Never add real documents, policies, rules,
+   journals, IBANs, e-mail addresses or keys, not even in tests. Fixtures are generated at test
+   time with fictitious values (bank code `99999`, allowlisted in `scripts/privacy-allowlist.txt`).
+   `make hooks` installs the pre-commit guard; never bypass it.
+3. **Dependencies:** only the modules in SPEC §4.5. Adding one means updating that table first.
+   No cgo in the release build (`CGO_ENABLED=0`).
+4. **Single mover:** only `executor`, `rulesrepo`, `journal` and `ingest` may import
+   `internal/fsx/mutate` (§5.1, enforced by `internal/archtest`). Only `extract` and `rulesrepo`
+   may use `os/exec`. No package except `llm` makes HTTP requests; nothing imports `net/smtp`.
+5. **Log before act:** every move is preceded by a fsynced `action_intent` (I7). A journal or
+   index failure halts the daemon.
+6. **127.0.0.1 only**, never `localhost`, for the UI bind, Host checks and PC URLs (D2, §18.3).
+7. **Journal records are JCS-canonical with integers only** (no floats, §15.2). Use
+   `journal.Canonicalize`/`EncodeJCS`; never hand-format journal JSON.
+8. **Document text is untrusted** (I4, I5): it never reaches paths (except via the sanitizer,
+   §11), commands or configuration.
+
+## Conventions
+
+- Go 1.27, module `github.com/phsc84/tidysafe`, packages under `internal/` as in SPEC §4.2.
+- English everywhere (code, comments, logs, UI). Comments cite the spec section they implement.
+- Errors: wrap with `%w`, sentinel errors for conditions callers branch on.
+- Time comes from `internal/clock` (tests use `clock.Fake`), never `time.Now()` in logic.
+- Tests: table tests, `t.TempDir()` roots, generated fixtures; fuzz targets per §23.3.
+- PowerShell scripts in `deploy/pc` stay **ASCII-only** (Windows PowerShell 5.1 reads BOM-less
+  files as ANSI) and target Windows PowerShell 5.1 (`powershell.exe`), not pwsh 7.
+- UI styles: `internal/ui/static/app.css` keeps DeskSafe's token block unchanged (§18.7).
+
+## Commands
+
+```sh
+make hooks             # once after cloning: pre-commit privacy guard
+make test              # unit tests
+make check             # privacy guard, vet, staticcheck, govulncheck, go test -race
+make test-integration  # integration and fault-injection tests (tags integration,faultinject)
+make build             # bin/tidysafe for darwin/arm64
+```
+
+TidySafe runs on macOS only (D7). On a Windows PC the code compiles and the portable tests run
+(`go test ./...`); file-locking and filesystem tests skip themselves and must be run on the Mac.
+The authoritative `make check` runs on the Mac.
+
+## Definition of done for every task
+
+- Code matches the spec section it implements; spec updated first if behavior changed.
+- Tests for the new behavior, including the failure paths and the relevant invariant tests.
+- `gofmt`, `go vet` and the tests pass; `scripts/check-private.sh` passes.
+- README status table updated when a component is finished.

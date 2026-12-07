@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------------------
+# TidySafe — keep ALL private runtime data out of the public repository (I14).
+# Example configs are named *.example.yaml and are NOT matched below.
+# ---------------------------------------------------------------------------
+
+# Private configuration
+policy.yaml
+rules.yaml
+# local rules repo if created inside the checkout (NOT internal/rules/, the Go package)
+/rules/
+secrets.yaml
+*.secret
+.tidysafe-root
+STOP
+
+# SSH material and PC anchors
+id_*
+*_tunnel
+*_tunnel.pub
+known_hosts
+anchors.log
+
+# Runtime state, journals, indexes, caches
+/state/
+/audit/
+*.jsonl
+*.db
+*.db-wal
+*.db-shm
+*.db.bak-*
+/cache/
+
+# Documents and images (fixtures are generated at test time; use SVG for UI assets)
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.heic
+
+# Private evaluation sets and reports
+evalset/
+testset/
+eval-report*.json
+
+# Build and tooling output
+/bin/
+/dist/
+coverage.out
+*.test
+*.prof
+
+# OS / editor
+.DS_Store
+.env
+.env.*
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json

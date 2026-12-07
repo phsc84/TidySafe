@@ -1,0 +1,291 @@
+# TidySafe — Specification: Web UI and "Since your last visit"
+
+Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+
+---
+
+## 18. Web UI
+
+### 18.1 Implementation
+
+- `net/http` with Go 1.22+ patterns and `html/template`; templates and static assets are embedded.
+- No external CSS or JS. `app.js` (≤ 5 KB) adds only progressive enhancement (live target preview, select-all, reveal toggle, `/` shortcut). Every action works without JS.
+- Look and shell follow DeskSafe (§18.7).
+
+### 18.2 Routes
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/` | yes | Dashboard |
+| GET | `/since?page=` | yes | Since your last visit (§19) |
+| POST | `/since/seen` | yes | `csrf`, `to_seq` |
+| GET | `/review?reason=&status=open&page=` | yes | Queue (50 per page) |
+| GET | `/review/{id}` | yes | Item |
+| POST | `/review/{id}/approve` | yes | `csrf`, `version`, `create_rule` |
+| POST | `/review/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `dir`, `name`, `learn_scheme`, `create_rule` |
+| POST | `/review/{id}/unfile`, `/reopen` | yes | `csrf`, `version` |
+| POST | `/review/bulk-approve` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` |
+| GET/POST | `/review/{id}/rule` | yes | rule draft, checks / confirm (`accept_archive_changes`) |
+| GET | `/history?from=&to=&event=&method=&file=&page=` | yes | Events |
+| GET | `/files/{file_id}` | yes | Timeline |
+| GET | `/files/{file_id}/preview/{n}.png` | yes | n ≤ 5 |
+| GET | `/files/{file_id}/download` | yes | `Content-Disposition: attachment` |
+| POST | `/files/{file_id}/correct` | yes | `csrf`, `version`: archived file → review with current values pre-filled (§14.1); redirects to the review item |
+| GET | `/rules`, `/rules/{id}` | yes | read-only |
+| GET | `/config` | yes | read-only |
+| GET | `/anchor?seq=` | **no** | `{"seq","hash","ts"}` of the tail, or of record `seq` if given; rate limit 10/min |
+| GET | `/api/summary?after=` | **token** | counts and attention since `after` (§20.7.3); bearer token, rate-limited |
+| GET | `/manifest.webmanifest` | no | web app manifest (§20.7.1) |
+| GET | `/healthz` | **no** | `ok` |
+| GET | `/static/{file}` | no | hashed names, immutable cache |
+
+- POSTs use Post/Redirect/Get (303 + signed one-time flash cookie). Validation errors return 422.
+- `/anchor` and `/healthz` reveal no document data. They are unauthenticated so the PC script needs no password.
+
+### 18.3 Authentication and request checks
+
+- **Basic auth:** `ui.username` plus bcrypt, with a 10-min in-memory verify cache. After 5 failures in 5 min, add a 2 s delay per attempt. Applies to all routes marked *yes*.
+- **API token:** `/api/*` accepts only `Authorization: Bearer <token>` (checked against `api_token_bcrypt`, same cache and delay), never Basic auth or cookies; the UI routes never accept the token. Missing or wrong token → 401 with no body. Rate limit `ui.api.rate_limit_per_hour` → 429. API responses are `application/json`, `Cache-Control: no-store`, and are not affected by halted state (read-only).
+- **Request guard** (`internal/ui/secure.go`, same rules as DeskSafe SEC-3/SEC-4/SEC-5), applied to every request including static files and refusals:
+  - `Host` must be exactly `127.0.0.1:<port>`, otherwise 421. `localhost:<port>` is refused too; the PC scripts and the SSH forward use `127.0.0.1`.
+  - `Origin`, when present, must be exactly `http://127.0.0.1:<port>`, otherwise 403.
+- **CSRF:** `token = base64url(HMAC-SHA256(k, user|path|day))`, with `k` random per process; today and yesterday are accepted. If present, `Sec-Fetch-Site` must be `same-origin` or `none`.
+- **Headers:**
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` — DeskSafe's policy, except `form-action 'self'` (DeskSafe has no forms and uses `'none'`)
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+  - `Cache-Control: no-store` (except static)
+- **Concurrency:** the form `version` must match, otherwise 409 with a re-render and the message "This item changed. Review again."
+
+### 18.4 State-dependent behavior
+
+- **Halted or kill switch:** a red banner on every page shows the reason, since when, and "Resume on the Mac with `tidysafe resume`". POST buttons are disabled and POSTs return 423. **Exception:** `POST /since/seen` stays allowed, because it moves no files.
+- **`dry_run`:** purple badge; virtual items are not resolvable.
+- **`supervised`:** amber badge; bulk approve is available.
+
+### 18.5 Pages
+
+Wireframes are in Appendix J.2.
+
+| Page | Required content |
+|---|---|
+| Shell | DeskSafe shell (§18.7): sidebar with product name, nav (Since [unseen count], Dashboard, Review [open count], History, Rules, Config), mode badge, user and version at the foot; breadcrumb and page title above the content; banner slot |
+| Since | §19.4 |
+| Dashboard | KPI tiles (filed today, open review, duplicates today, deferred now, blocked); attention summary; last run; health (LLM + digest, archive + marker, disk, journal seq/hash, last verify-log); recent actions (10); oldest open review (5) |
+| Review queue | reason chips with counts; table with checkbox (supervised), name, reason, proposal, target, age; empty state |
+| Review item | previews with pager; facts (masked IBANs); reason and failed fields; **proposal source** (rule ID, or "archive match" with a link to the reference file and its date, or LLM with model and confidence; for an ambiguous sender its categories); proposal form, pre-filled and editable (correct before filing, §14.1), including **folder** (with suggestions from existing archive folders) and **file name** (extension fixed); empty = computed, the computed value shown as placeholder (§11.1); option *Use this folder and name scheme for future documents from this sender*; computed target; grounding; actions; *Create rule* → draft editor with checks and accept tick |
+| History | filters; table seq/time/event/actor/file/summary; pagination |
+| File detail | header; how it was classified (method, rule ID or reference file); timeline with expandable masked `data`; preview and download; *Correct* button for archived files; *Confirm* for files the user added via SMB that are not yet references (§12.7) |
+| Rules | id, enabled, priority, category, issuer, conditions summary, hits, last hit, origin |
+| Config | fingerprint components, mode, paths, categories, templates, LLM settings, attention thresholds |
+
+### 18.6 Masking
+
+With `ui.mask_sensitive: true`:
+
+- IBANs render as country, check digits and last 4 (`LI78 •••• •••• •••• 3456`); amounts render as `•••`.
+- `?reveal=1` reveals values for one response only. It is not persisted or logged.
+- Journal `data` shown in the UI passes through the same masker.
+
+### 18.7 Alignment with DeskSafe (look, shell, keyboard)
+
+TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 there), so both tools feel like one family on the PC.
+
+- **Styles:** `internal/ui/static/app.css` starts as a copy of DeskSafe's `web/css/app.css` (origin noted in its header): the RestoreSafe light palette and metrics as CSS custom properties, Segoe UI Variable text, Segoe Fluent Icons from the system (no web fonts), and `forced-colors: active` for high contrast. The page is rendered on the PC, so the Windows fonts are available although the server runs on the Mac. The token block is kept identical to DeskSafe's; TidySafe-specific rules are appended.
+- **Shell:** sidebar (160 px) with the product name, the nav items of §18.5 with glyphs, and at the foot the mode badge, the user and the version; the current page is marked with `aria-current="page"` and the accent bar. Above the content: breadcrumb (`TidySafe › <Page>`, or `Review › rv-000231` on detail pages), title and one-line description, as in DeskSafe.
+- **Components:** cards, info lines, result lines, buttons (one primary per page) and tables reuse DeskSafe's classes and sizes.
+- **Keyboard:** `Alt+0` Since, `Alt+1` Dashboard, `Alt+2` Review, `Alt+3` History, `Alt+4` Rules, `Alt+5` Config, implemented with `accesskey` (works without JS in Chrome and Edge on Windows); `/` focuses the History filter (`app.js`). Visible focus everywhere.
+
+**Deliberately different from DeskSafe:**
+
+| Topic | DeskSafe | TidySafe | Why |
+|---|---|---|---|
+| Lifecycle | process ends with the window | permanent daemon | TidySafe works while nobody looks |
+| Authentication | session token in the URL fragment | Basic auth, CSRF, API token | persistent login through the tunnel |
+| JavaScript | required (JS modules) | optional (server-rendered) | every action moves files and is journaled; forms must work without JS |
+| Port | random per start | fixed (`ui.bind`) | the tunnel, saved password and installed app need a stable origin |
+| Platform | Windows, offline | macOS daemon, PC via tunnel | |
+
+
+---
+
+## 19. "Since your last visit" and attention
+
+### 19.1 Concept
+
+- The journal is the record of everything that happened. The **seen cursor** (`meta.last_seen_seq`) marks how far the user has looked. `/since` shows all *notable* events with `seq > last_seen_seq`, plus all *currently active* attention items regardless of the cursor.
+- **Mark as seen** posts the `to_seq` that was rendered on the page, so events that arrived later stay unseen. It is logged as a `seen` event.
+- Attention items (§19.3) never disappear by being marked as seen. They disappear only when their condition ends.
+
+### 19.2 Notable events
+
+`events.notable = 1` for:
+
+- `action_result` with status `ok` or `recovered_*` (all ops);
+- `review_created` (not virtual) and `review_resolved`;
+- `rule_created`, `mode_changed`, `config_rejected`;
+- `config_loaded` when `policy_sha256` or `rules_sha256` changed;
+- `halted`, `resumed`, `kill_switch`, `attention_changed`;
+- `health` with `ok: false`, `journal_repaired`, `error`;
+- `undo`, `retry`;
+- `ingest_result` (all statuses), `ingest_started`, `ingest_stopped`;
+- `archive_moved`, `archive_removed`, `archive_added` (§12.7), shown as "You moved … → …" with what TidySafe learned;
+- in `dry_run`: `decision` (as "would …").
+
+### 19.3 Attention items
+
+| Kind | Severity | Active while | Link |
+|---|---|---|---|
+| `halted` | critical | `halt.json` present | `/` |
+| `kill_switch` | critical | kill-switch file present | `/` |
+| `chain_mismatch` | critical | set at a startup verification failure until verify succeeds | `/` |
+| `config_rejected` | critical | last load attempt rejected | `/config` |
+| `config_tamper` | critical | policy writable | `/config` |
+| `archive_unavailable` | warning | volume missing/marker mismatch > `attention.archive_unavailable_after` | `/` |
+| `disk_low` | warning | free < `min_free_disk_mb` | `/` |
+| `llm_unavailable` | warning | LLM endpoint unhealthy > `attention.llm_unavailable_after` | `/` |
+| `file_blocked` | warning | ≥ 1 file blocked (count) | `/history?event=action_result` |
+| `rules_repo_has_remote` | warning | detected at the last commit attempt | `/rules` |
+| `rules_commit_failed` | warning | last commit failed | `/rules` |
+| `review_open` | info, or warning if any item is older than `attention.review_older_than` | ≥ 1 open, non-virtual item (count) | `/review` |
+| `deferred` | info | ≥ 1 file deferred > 1 h (count, by reason) | `/history?event=file_deferred` |
+| `ingest_stale` | warning | no ingest heartbeat for > `ingest.stale_after` while `ingest.enabled` (typical cause: admin user logged out, Mac restarted, agent not loaded) | `/` |
+| `icloud_not_downloaded` | warning | ≥ 1 upload file still a cloud placeholder for > `ingest.not_downloaded_after` (count) | `/history?event=ingest_deferred` |
+| `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | `/history?event=ingest_result` |
+
+Transitions emit `attention_changed`. The `attention` table holds the active set.
+
+### 19.4 Page content (`/since`)
+
+1. **Header:** "Since your last visit — <local time of last_seen_at>" · `seq <last_seen_seq+1> … <tail>`.
+2. **Needs your attention:** active items sorted by severity, each with since, detail and link. Empty → "Nothing needs your attention."
+3. **Summary counts** for the range: filed (rule / LLM / user), sent to review, duplicates, resolved by you, rules created, errors.
+4. **Changes:** mode changes, rules created (ID, origin, commit), config changes (old/new short hashes), halts and resumes.
+5. **Activity:** notable events grouped by local day, newest first, max `ui.since.max_rows` per page with pagination. Each row shows time, kind, original name → destination (masked as configured) and method.
+6. **Mark as seen** button (form with `to_seq` = the rendered tail) and the anchor footer `seq · hash`.
+
+If `ui.since.refresh_seconds > 0`, `/since` and `/` carry `<meta http-equiv="refresh" content="N">`, so an open app window stays current. The refresh never posts anything; the seen cursor moves only by the button.
+
+On first install (`last_seen_seq` absent) the range starts at seq 1.
+
+
+---
+
+# Appendices
+
+## Appendix J.2 — UI wireframes
+
+Normative for content and order, not for pixels. An optional HTML mockup `docs/mockups/ui-mockup.html` may render the same pages.
+
+**Shell (all pages, DeskSafe layout, §18.7)**
+
+```
+┌────────────────┬─────────────────────────────────────────────────────────────┐
+│ TidySafe       │ TidySafe › Since                              (breadcrumb)  │
+│                │ Since your last visit                                       │
+│ ◷ Since (7)    │ One-line description                                        │
+│ ⌂ Dashboard    │ ■ Halted since 13:52 — circuit_breaker. Resume on the Mac   │
+│ ☐ Review (4)   │   with `tidysafe resume`. (only when halted or kill switch; │
+│ ☰ History      │   all action buttons disabled)                              │
+│ ⚙ Rules        │ ┌ card ──────────────────────────────────────────────────┐  │
+│ ⓘ Config       │ │ page content (wireframes below)                        │  │
+│                │ └────────────────────────────────────────────────────────┘  │
+│ [LIVE]         │                                                             │
+│ admin   0.9.0  │                                                             │
+└────────────────┴─────────────────────────────────────────────────────────────┘
+```
+
+**Since your last visit (`/since`)**
+
+```
+Since your last visit — Tue 2 Dec 19:40                         seq 980 … 1046
+┌ Needs your attention ──────────────────────────────────────────────────────────────┐
+│ ● warning  4 review items open (1 older than 7 days)                     → Review   │
+│ ● info     2 files deferred > 1 h (llm_unavailable)                      → History  │
+└────────────────────────────────────────────────────────────────────────────────────┘
+┌ Summary ───────────────────────────────────────────────────────────────────────────┐
+│ 12 filed (10 rule · 1 LLM · 1 you)   3 to review   1 duplicate   1 rule created   0 errors │
+└────────────────────────────────────────────────────────────────────────────────────┘
+┌ Changes ───────────────────────────────────────────────────────────────────────────┐
+│ 11:02  Rule r-0007 created from rv-000219 (commit 8e1f2a0)                          │
+│ 09:15  rules.yaml e4b9…0d37 → 51aa…c2f0                                             │
+└────────────────────────────────────────────────────────────────────────────────────┘
+┌ Activity ──────────────────────────────────────────────────────────────────────────┐
+│ Today                                                                               │
+│ 14:31  filed      scan_0042.pdf → Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf  r-0001 │
+│ 14:31  review     IMG_2210.heic  (llm_proposal)                                    LLM    │
+│ 14:30  duplicate  scan_0040.pdf → duplicates/3c9e01aa72d4_scan-0040.pdf                   │
+│ Yesterday                                                                           │
+│ 20:05  resolved   brief_2025.pdf → Versicherungen/2025/…  (you, corrected)                │
+│                                                        ‹ Prev   Page 1/1   Next ›   │
+└────────────────────────────────────────────────────────────────────────────────────┘
+[ Mark as seen up to seq 1046 ]                         Anchor: seq 1046 · 0b5d…e771
+```
+
+**Dashboard (`/`)**
+
+```
+[Filed today 12] [Open review 4] [Duplicates today 1] [Deferred now 2] [Blocked 0]
+┌ Recent actions (10) ─────────────────────┐ ┌ Attention ─────────────────────────┐
+│ time · original → location · method · ok │ │ items as on /since                  │
+└──────────────────────────────────────────┘ ├ Last run ──────────────────────────┤
+                                             │ run_id · 14:31:08 · 6.4 s · counts  │
+                                             ├ Health ────────────────────────────┤
+                                             │ LLM ● digest · Archive ● marker     │
+                                             │ Disk 812 GB · Journal seq/hash      │
+                                             │ verify-log ● 03:00                  │
+                                             ├ Oldest open review (5) ────────────┤
+                                             └────────────────────────────────────┘
+```
+
+**Review queue (`/review`)**
+
+```
+(All 4) (llm_proposal 1) (no_date 1) (rule_conflict 1) (supervised 1)
+[Approve selected]   ← supervised mode only
+☐ Original name   Reason          Proposal                        Target                         Age
+☐ IMG_2210.heic   llm_proposal    versicherung · Versicherung …   Versicherungen/2026/…           2 h
+☐ brief_2026.pdf  no_date         rechnung · Musterwerk · —       incomplete                      1 d
+Empty state: "No open review items. Everything is filed."
+```
+
+**Review item (`/review/{id}`)**
+
+```
+← Review    IMG_2210.heic [llm_proposal] rv-000231
+┌ Preview ───────────────┐ ┌ Facts ─────────────────────────────────────────────┐
+│  page image            │ │ heic · 2 pages · OCR · IBAN LI21 •••• … 7001 · QR ✓ │
+│  ‹ Page 1/2 ›          │ │ Source: LLM · model · confidence 0.78               │
+│  Download original     │ │   (or: archive match → reference file and date)     │
+└────────────────────────┘ ├ Proposal ──────────────────────────────────────────┤
+                           │ Category [versicherung ▾]                          │
+                           │ Issuer   [Versicherung Muster AG]  (error text)     │
+                           │ Date     [2026-11-20]              (error text)     │
+                           │ Grounding ✓ issuer ✓ date ✓ amount                  │
+                           │ Folder   [Versicherungen/2026        ] (empty=auto)│
+                           │ Name     [2026-11-20_Versicherung-Muster] .heic    │
+                           │ Target   archive_root/Versicherungen/2026/2026-11-20_… │
+                           │ ☑ Use this folder and name scheme for future        │
+                           │   documents from this sender (only if changed)      │
+                           │ ☐ Create rule from this resolution                  │
+                           │   ┌ Rule draft r-0008 ───────────────────────────┐  │
+                           │   │ [qr_iban ▾][equals ▾][LI21…7001]        [×]  │  │
+                           │   │ [text_head ▾][contains ▾][Versicherung …][×] │  │
+                           │   │ [+ Condition]  Priority [100]                │  │
+                           │   │ ✓ Origin  ✓ Test set 0/84  ! Archive 2 docs  │  │
+                           │   │ table of affected archived files             │  │
+                           │   │ ☐ I accept these changes                     │  │
+                           │   └──────────────────────────────────────────────┘  │
+                           │ [Approve & file] [Leave unfiled] [Event timeline]   │
+                           └────────────────────────────────────────────────────┘
+Dry-run: purple note "virtual review item — cannot be resolved"; actions hidden.
+```
+
+**History, File detail, Rules, Config**
+
+```
+History:  [From][To][Event ▾][Method ▾][file_id][Filter]  → table seq · time · event · actor · file · summary · pager
+File:     name [status] · file_id · location · category · date · IBAN (masked) · timeline (expandable data) · Preview · Download
+          [Correct]  → moves the file back to review with its values pre-filled; the corrected values teach the sender (§14.1)
+Rules:    id · on · prio · category · issuer · conditions summary · hits · last hit · origin   (read-only note)
+Config:   fingerprint + components · mode · categories table · templates · LLM · attention thresholds
+```
