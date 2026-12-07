@@ -11,7 +11,11 @@ PC: scripts\check.ps1      gofmt, vet, staticcheck, govulncheck, unit tests, fuz
 PC: scripts\mac-test.ps1   cross-compile → scp → ssh: run test binaries + CLI checks (on the Mac)
 ```
 
-## 1. One-time setup
+## 1. One-time setup (all from the PC)
+
+Once per PC (Windows account); TidySafe has a single user, so nobody else needs it. Use the
+built-in Windows `ssh` (PowerShell or Windows Terminal), not PuTTY: the scripts use the Windows
+ssh-agent, and PuTTY would need its own key format and agent (Pageant).
 
 ### 1.1 PC tools
 
@@ -23,23 +27,9 @@ go install golang.org/x/vuln/cmd/govulncheck@latest
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook   # pre-commit privacy guard
 ```
 
-### 1.2 Mac (at the Mac or via Screen Sharing)
+### 1.2 SSH access to the Mac (one command)
 
-1. *System Settings → General → Sharing → Remote Login*: on, *Allow access for*: the admin user
-   (later also `tidysafe-tunnel`, §20.2).
-2. Note the host key fingerprint: `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
-3. Ollama (needs Homebrew, https://brew.sh):
-
-   ```sh
-   brew install ollama && brew services start ollama
-   ollama pull gemma4:12b      # SPEC §23.8 shortlist; qwen3.5:9b is the challenger
-   ```
-
-   Ollama listens on `127.0.0.1:11434` by default; do not set `OLLAMA_HOST` to another address.
-
-### 1.3 PC: SSH access to the Mac (one command)
-
-Once per PC (Windows account); TidySafe has a single user, so nobody else needs it.
+Prerequisite: *Remote Login* is on and allows the admin user (macOS default for administrators).
 Replace `ADMIN` with the Mac admin user's short name:
 
 ```powershell
@@ -51,11 +41,44 @@ The script is safe to re-run; each step is skipped when already done. It asks fo
 1. a UAC confirmation, only if the Windows ssh-agent service is not yet automatic and running;
 2. a new passphrase for the key `~/.ssh/tidysafe_admin` (twice), then once for `ssh-add`; the
    Windows agent keeps the key across reboots, so you never type it again;
-3. `yes` when the Mac's host key fingerprint it shows matches the output of 1.2(2);
+3. `yes` when you accept the Mac's host key fingerprint it shows (see below);
 4. the Mac password of `ADMIN`, once, to install the public key.
 
 It ends with a login test that must pass without a prompt, and adds the host `tidysafe-admin`
 (App. I) to `~/.ssh/config` if it is not there yet.
+
+**Fingerprint.** A real check compares the shown value with the output of
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` **at the Mac's screen**; checking it over
+SSH proves nothing, because it uses the connection being checked. If you skip that, you trust the
+first connection. On the home network with the fixed IP (D16) the risk is small, and the key is
+pinned from then on, so a later change is detected.
+
+### 1.3 Ollama on the Mac (over SSH)
+
+```powershell
+ssh -t tidysafe-admin
+```
+
+Then on the Mac (`-t` gives an interactive session, so password prompts work):
+
+```sh
+brew --version || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install ollama
+brew services start ollama
+ollama pull gemma4:12b      # SPEC §23.8 shortlist; qwen3.5:9b is the challenger
+exit
+```
+
+The Homebrew installer asks for the Mac password (sudo). `brew services start` over SSH
+works while the admin user is logged in at the Mac (D20); if it fails, start Ollama once at the
+Mac or via Screen Sharing. Ollama listens on `127.0.0.1:11434` by default; do not set
+`OLLAMA_HOST` to another address (`mac-test.ps1` checks this).
+
+### When you need the Mac's screen
+
+Only if Remote Login does not allow the admin user (*System Settings → General → Sharing →
+Remote Login → Allow access for*), for the strict fingerprint check, or if Ollama does not start
+over SSH.
 
 ## 2. Run the test (every time)
 
