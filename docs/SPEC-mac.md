@@ -356,7 +356,7 @@ Every command that needs the policy (socket path, kill-switch path, state direct
 
 ### 22.2 Operational log
 
-`log/slog` JSON to `state/log/tidysafe.log`, rotated at 10 MiB × 5. Debug via `TIDYSAFE_DEBUG=1`. It contains no document text, issuers or IBANs: `file_id` and codes only.
+`log/slog` JSON to `state/log/tidysafe.log`, rotated at 10 MiB × 5. Debug via `TIDYSAFE_DEBUG=1`. It contains no document text, issuers or IBANs: `file_id` and codes only. Five files in all: `tidysafe.log` and `tidysafe.log.1` … `.4` (oldest dropped). If the file cannot be opened or written, the daemon logs to stderr (launchd: `log/launchd.err`) and keeps running; the log directory is created only below an existing `state_dir`. A refused start is also printed on stderr.
 
 ### 22.3 Backups and extensions
 

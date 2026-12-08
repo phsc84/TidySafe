@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 
@@ -31,12 +32,17 @@ func cmdDaemon(args []string, stderr io.Writer) int {
 		logger.Error("policy rejected", "error", err.Error())
 		return exitError
 	}
+	// From here on the operational log goes to state/log/tidysafe.log (§22.2).
+	logFile := newRotatingLog(filepath.Join(loaded.Policy.Paths.StateDir, "log"), stderr)
+	defer logFile.Close()
+	logger = slog.New(slog.NewJSONHandler(logFile, &slog.HandlerOptions{Level: logLevel()}))
 	for _, w := range loaded.Warnings {
 		logger.Warn(w)
 	}
 	d, err := pipeline.Start(pipeline.Options{PolicyPath: *policy, Loaded: loaded, Version: version, Logger: logger})
 	if err != nil {
 		logger.Error("daemon did not start", "error", err.Error())
+		fmt.Fprintf(stderr, "tidysafe daemon: %v\n", err) // also where launchd and a terminal see it
 		return exitError
 	}
 	logger.Info("daemon started", "version", version, "mode", loaded.Policy.Runtime.Mode)
