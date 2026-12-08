@@ -56,6 +56,28 @@ table rows 1–13 (§10.6), executor in `dry_run` with memo incl. `refs_version`
 crash recovery (§12.5). **Done when:** 50 generated documents give the expected decisions,
 re-scans add no events, all crash points pass.
 
+Interim rules for M1: a document without a matching rule is decided `review / no_rule` (row 18)
+until the archive match (M2) and the LLM (M3) exist. The executor is built completely (real
+no-replace move, verify, recovery) so the crash points can be tested; the pipeline uses it only
+in `dry_run` until M2 enables `supervised` and `live`. Name rendering (§11 placeholders) comes
+forward from M2 because the dry-run intent needs a target; collisions (`_2` … `_99`) stay in M2.
+Prerequisite on the Mac: `brew install poppler tesseract tesseract-lang` (App. J.1 step 1).
+
+| # | Task | Spec | Notes |
+|---|---|---|---|
+| 1.1 | `internal/scan`: inbox listing (`ReadDir` + `Lstat`), skip reasons `ignored`/`symlink`/`hardlink`/`not_regular` once per (name, identity, reason), stability tracker incl. PDF `%%EOF` | §8.2 | pure tracker, clock injected |
+| 1.2 | Tool runner: `tidysafe internal-exec` (rlimits, `syscall.Exec`), env, `Setpgid`, timeout kills the group, output caps | §9.1 | only `extract` and `rulesrepo` use `os/exec` |
+| 1.3 | Type detection by magic bytes and extension, normalization `N(s)`, `text_head`, IBAN finder | §9.3–§9.5 | fuzz `extract.Normalize`, `extract.IBANs` (§23.3) |
+| 1.4 | Extraction: `pdfinfo`, `pdftotext`, OCR fallback below `pdf_text_min_chars`, images via `tesseract`, HEIC via `sips`, encrypted → `extraction_failed`, text cache (gzip), tool versions | §9.2, §8.3 | needs Poppler and Tesseract on the Mac |
+| 1.5 | `internal/rules`: `rules.yaml` grammar and validation, evaluation with priority/shadowing/conflict, rule dates; `tidysafe rules check`; full S12 | §7.2, §7.3 (1–2), §10.1 | fuzz `rules.Parse` |
+| 1.6 | `internal/dates`: generic extractor (patterns, months de/en, keyword weights, periods, date window) | §10.4 | fuzz `dates.Candidates` |
+| 1.7 | `internal/decide`: decision table rows 1–13 and 18, reasons | §10.6 | pure |
+| 1.8 | `naming.Render`: placeholders of §11, `{account?}`, base-name limit | §11 | collisions in M2 |
+| 1.9 | `internal/executor`: move sequence (§12.3) incl. dry run and memo, rate limit, crash recovery, crash points (`TIDYSAFE_CRASH_AT`, tag `faultinject`) | §12, §13 | I1, I2, I3, I7 tests |
+| 1.10 | Pipeline run loop: `run_started`/`run_finished` with ULID run ids, per-file flow, per-file errors with backoff and circuit breaker, `run --once` (CLI and socket) | §8.1, §8.3, §12.6 | adds `oklog/ulid/v2` |
+| 1.11 | `internal/testutil/docgen`: text PDFs (fpdf, test-only), scanned PDFs, JPEG/PNG/TIFF/HEIC, adversarial documents | §23.2 | |
+| 1.12 | M1 acceptance: 50 generated documents → expected decisions; re-scan adds no events; all crash points pass | §24 | on the Mac |
+
 ## M2 — Filing, archive learning, review UI, ingest
 
 Naming and collisions (§11, §11.1), duplicates, `index-archive` with sender keys and imported
