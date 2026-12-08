@@ -307,11 +307,11 @@ tidysafe undo <seq|file_id>
 tidysafe retry <file_id>
 tidysafe reindex
 tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sender keys, import references (§10.8)
-tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
+tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]   # journal: state_dir/audit, or --audit-dir
 tidysafe rules check [FILE]
 tidysafe secrets set ui-password | api-token [--policy PATH]
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT]
-tidysafe llm-check --provider P --endpoint URL --model NAME [--file TEXT]   # development helper
+tidysafe llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]   # development helper; settings from the policy (default: the example policy), flags override
 tidysafe ingest [--policy PATH]   # ingest agent, runs as the admin user (LaunchAgent, §22.4)
 tidysafe version
 tidysafe internal-exec ...        # hidden

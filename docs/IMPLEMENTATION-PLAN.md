@@ -19,9 +19,9 @@ then `scripts\mac-test.ps1`; no checkout on the Mac, SPEC D28).
 
 Known gaps in the done parts (fix in M0):
 
-- `verify-log` takes `--audit-dir`; switch to `--policy` (state dir from the config) once `config` exists, keep `--audit-dir` as an override for tests.
+- ✅ (done in 0.12) `verify-log` takes `--audit-dir`; switch to `--policy` (state dir from the config) once `config` exists, keep `--audit-dir` as an override for tests.
 - ✅ (done in 0.4) `journal` uses `syscall.Flock`; move to `golang.org/x/sys/unix` when that module is added (§4.5).
-- `llm-check` uses built-in example categories; read them from the policy once `config` exists.
+- ✅ (done in 0.12) `llm-check` uses built-in example categories; read them from the policy once `config` exists.
 
 ## M0 — Foundations (SPEC §24)
 
@@ -40,7 +40,7 @@ Goal: a daemon skeleton that starts, verifies itself and refuses to start when a
 | 0.9 | ✅ `internal/pipeline` skeleton: worker queue, halted state (`halt.json`), kill switch, SIGTERM/SIGHUP, health goroutine | §5.2, §12.6 | done: start (journal, index tail check, `sender.key`, tmp), worker owns all writes, fail-closed halts (journal/index failure, chain_mismatch), `status`/`reload`/`resume`/`reindex`, reload by SIGHUP/socket/file change, health with §19.3 thresholds; `tidysafe daemon`. No scanning yet (M1) |
 | 0.10 | ✅ Startup checks S1–S13 and `tidysafe doctor` (S14, S15 as warnings) | §6.7 | done: `pipeline.RunChecks` (daemon refuses start with all failures listed), `tidysafe doctor`; a failing case per check on the Mac; S3 refuses volumes that ignore ownership; S12 basic until M1; S14/S15 skipped until M4/M2 (§25 question 3) |
 | 0.11 | ✅ CLI skeleton: all commands of §17.2 parse; unimplemented ones exit 2 with "not yet implemented (Mx)" | §17.2, §17.3 | done: `status [--json]`, `stop`, `resume`, `reindex` (plus `daemon`, `doctor`, `secrets`, `verify-log`, `llm-check`, `version`); `run`, `undo`, `retry`, `index-archive`, `rules check`, `eval`, `ingest`, `internal-exec` parse and exit 2 "not yet implemented (Mx)"; exit codes per §17.3 |
-| 0.12 | Fix the known gaps above | — | |
+| 0.12 | ✅ Fix the known gaps above | — | done: `verify-log --policy` (state_dir/audit, `--audit-dir` override); `llm-check` takes categories and LLM settings from `--policy` or the embedded example policy (flags override); journal flock via x/sys already in 0.4 |
 | 0.13 | Operational log file: `log/slog` JSON to `state/log/tidysafe.log`, rotated at 10 MiB × 5 (§22.2) | §22.2 | until then the daemon logs to stderr (launchd: `log/launchd.err`) |
 
 **Done when:** `doctor` is green on the Mac with a test policy; JCS fuzz and round-trip pass;
