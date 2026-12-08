@@ -129,6 +129,7 @@ Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the f
 - Candidates: `(?:^|[^A-Z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)` on the uppercased text.
 - Spaces are removed. Accept only if the country length table matches (CH 21, LI 21, DE 22, AT 20; others 15–34) and mod-97 == 1.
 - The result is sorted and unique.
+- If a candidate of a country with a fixed length (CH, LI, DE, AT) is longer than that length, because OCR or layout glued following characters to it, its prefix of exactly that length is also tried; mod-97 keeps false positives negligible (M1.3).
 
 ### 9.6 QR-bill (M4, optional)
 
