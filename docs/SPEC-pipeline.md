@@ -103,6 +103,8 @@ The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then ca
 
 `Encrypted: yes` → `extraction_failed` (detail `encrypted`).
 
+Details (M1.4): OCR runs for PDFs whose normalized text has fewer than `pdf_text_min_chars` runes; the longer of text layer and OCR text is kept. Images (JPEG, PNG, TIFF) go to `tesseract` directly; HEIC is converted to `page-1.png` with `sips` first (the original is never touched, D5). With OCR disabled, image files and scanned PDFs yield no text. `RLIMIT_CPU` is `extraction.timeout` in seconds and `RLIMIT_FSIZE` 512 MiB. A non-zero exit, a timeout or missing output is `extraction_failed`. The tool versions (`pdftotext -v`, `tesseract --version`) are read at start and recorded in `extraction_done.tools`.
+
 ### 9.3 Type detection
 
 | Type | Magic bytes |
