@@ -206,3 +206,22 @@ func TestSocketForbidden(t *testing.T) {
 		t.Errorf("status as a uid not allowed: exit %d, want 4", rc)
 	}
 }
+
+func TestLaterCommandsPolicyFlag(t *testing.T) {
+	for _, args := range [][]string{
+		{"undo", "--policy", "/p.yaml", "1045"},
+		{"retry", "--policy", "/p.yaml", fid},
+		{"run", "--once", "--policy", "/p.yaml"},
+		{"index-archive", "--policy", "/p.yaml", "--limit", "5"},
+		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
+		{"rules", "check", "--policy", "/p.yaml", "rules.yaml"},
+		{"ingest", "--policy", "/p.yaml"},
+	} {
+		if rc, _, stderr := runCLI(args...); rc != exitUsage || !strings.Contains(stderr, "not yet implemented") {
+			t.Errorf("%v: %d %q", args, rc, stderr)
+		}
+	}
+	if _, _, stderr := runCLI("undo", "1045", "--policy", "/p.yaml"); !strings.Contains(stderr, "options go before the arguments") {
+		t.Errorf("flag after the argument: %q", stderr)
+	}
+}

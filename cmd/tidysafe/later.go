@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 )
 
 // Commands of later milestones (§17.2). They parse their arguments like the final version, so
@@ -42,7 +43,7 @@ func noArgs(rest []string) error {
 
 var laterCommands = map[string]laterCommand{
 	"run": {
-		usage: "tidysafe run --once [--dry-run]", milestone: "M1",
+		usage: "tidysafe run --once [--dry-run] [--policy PATH]", milestone: "M1",
 		flags: func(fs *flag.FlagSet) func() error {
 			once := fs.Bool("once", false, "run one scan now")
 			fs.Bool("dry-run", false, "decide but do not move")
@@ -56,7 +57,7 @@ var laterCommands = map[string]laterCommand{
 		args: noArgs,
 	},
 	"undo": {
-		usage: "tidysafe undo <seq|file_id>", milestone: "M2",
+		usage: "tidysafe undo [--policy PATH] <seq|file_id>", milestone: "M2",
 		args: func(rest []string) error {
 			if len(rest) != 1 || !seqOrFileIDRE.MatchString(rest[0]) {
 				return fmt.Errorf("one seq or file_id is required")
@@ -65,7 +66,7 @@ var laterCommands = map[string]laterCommand{
 		},
 	},
 	"retry": {
-		usage: "tidysafe retry <file_id>", milestone: "M2",
+		usage: "tidysafe retry [--policy PATH] <file_id>", milestone: "M2",
 		args: func(rest []string) error {
 			if len(rest) != 1 || !fileIDOnlyRE.MatchString(rest[0]) {
 				return fmt.Errorf("one file_id (64 hex characters) is required")
@@ -74,7 +75,7 @@ var laterCommands = map[string]laterCommand{
 		},
 	},
 	"index-archive": {
-		usage: "tidysafe index-archive [--limit N] [--rekey]", milestone: "M2",
+		usage: "tidysafe index-archive [--limit N] [--rekey] [--policy PATH]", milestone: "M2",
 		flags: func(fs *flag.FlagSet) func() error {
 			limit := fs.Int("limit", 0, "hash at most N files")
 			fs.Bool("rekey", false, "recompute IBAN sender keys")
@@ -88,7 +89,7 @@ var laterCommands = map[string]laterCommand{
 		args: noArgs,
 	},
 	"eval": {
-		usage:     "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT]",
+		usage:     "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT] [--policy PATH]",
 		milestone: "M4",
 		flags: func(fs *flag.FlagSet) func() error {
 			testset := fs.String("testset", "", "evaluation set directory")
@@ -114,8 +115,7 @@ var laterCommands = map[string]laterCommand{
 	},
 	"ingest": {
 		usage: "tidysafe ingest [--policy PATH]", milestone: "M2",
-		flags: func(fs *flag.FlagSet) func() error { fs.String("policy", defaultPolicy, "policy file"); return nil },
-		args:  noArgs,
+		args: noArgs,
 	},
 }
 
@@ -128,8 +128,17 @@ func cmdLater(name string, args []string, stderr io.Writer) int {
 	if lc.flags != nil {
 		validate = lc.flags(fs)
 	}
+	if fs.Lookup("policy") == nil { // every command that talks to the daemon needs the policy (C18)
+		fs.String("policy", defaultPolicy, "policy file")
+	}
 	if err := fs.Parse(args); err != nil {
 		return usageErr(stderr, lc.usage)
+	}
+	for _, a := range fs.Args() {
+		if strings.HasPrefix(a, "-") {
+			fmt.Fprintf(stderr, "tidysafe %s: options go before the arguments (%s)\n", name, a)
+			return usageErr(stderr, lc.usage)
+		}
 	}
 	if validate != nil {
 		if err := validate(); err != nil {
@@ -144,10 +153,17 @@ func cmdLater(name string, args []string, stderr io.Writer) int {
 	return notYet(stderr, name, lc.milestone)
 }
 
-// cmdRules: `tidysafe rules check [FILE]` (rule engine, M1).
+// cmdRules: `tidysafe rules check [--policy PATH] [FILE]` (rule engine, M1).
 func cmdRules(args []string, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "check" || len(args) > 2 {
-		return usageErr(stderr, "tidysafe rules check [FILE]")
+	const use = "tidysafe rules check [--policy PATH] [FILE]"
+	if len(args) == 0 || args[0] != "check" {
+		return usageErr(stderr, use)
+	}
+	fs := flag.NewFlagSet("rules check", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.String("policy", defaultPolicy, "policy file")
+	if err := fs.Parse(args[1:]); err != nil || fs.NArg() > 1 {
+		return usageErr(stderr, use)
 	}
 	return notYet(stderr, "rules check", "M1")
 }
