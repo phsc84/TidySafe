@@ -319,6 +319,8 @@ tidysafe internal-exec ...        # hidden
 
 `tidysafe stop` creates the kill-switch file (`O_EXCL`, 0640, timestamp and user) without needing the daemon. `tidysafe resume` removes it, then sends `resume`.
 
+Every command that needs the policy (socket path, kill-switch path, state directory) accepts `--policy PATH` (default `/usr/local/etc/tidysafe/policy.yaml`). Commands of later milestones parse their arguments as above and exit 2 with "not yet implemented (Mx)" until then. Answers of the daemon map to §17.3: not reachable → 3, `forbidden` → 4, `halted`, `kill_switch` and `conflict` → 6, `bad_request` and `not_implemented` → 2, others → 1.
+
 `eval --thinking` overrides `classification.llm.disable_thinking` (`on` = thinking enabled) and `--max-tokens` overrides `classification.llm.max_tokens` for that run only; both are recorded in the eval report.
 
 ### 17.3 Exit codes

@@ -1,0 +1,166 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"regexp"
+)
+
+// Commands of later milestones (§17.2). They parse their arguments like the final version, so
+// scripts and the PC side can rely on the syntax, and then exit 2 with the milestone (§17.3).
+
+var (
+	seqOrFileIDRE = regexp.MustCompile(`^([1-9][0-9]{0,15}|[0-9a-f]{64})$`)
+	fileIDOnlyRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+func notYet(stderr io.Writer, cmd, milestone string) int {
+	fmt.Fprintf(stderr, "tidysafe %s: not yet implemented (%s)\n", cmd, milestone)
+	return exitUsage
+}
+
+func usageErr(stderr io.Writer, line string) int {
+	fmt.Fprintln(stderr, "usage: "+line)
+	return exitUsage
+}
+
+// laterCommand describes one not-yet-implemented command.
+type laterCommand struct {
+	usage     string
+	milestone string
+	flags     func(fs *flag.FlagSet) func() error // registers flags; returns a validator
+	args      func(rest []string) error           // validates positional arguments
+}
+
+func noArgs(rest []string) error {
+	if len(rest) != 0 {
+		return fmt.Errorf("unexpected arguments %v", rest)
+	}
+	return nil
+}
+
+var laterCommands = map[string]laterCommand{
+	"run": {
+		usage: "tidysafe run --once [--dry-run]", milestone: "M1",
+		flags: func(fs *flag.FlagSet) func() error {
+			once := fs.Bool("once", false, "run one scan now")
+			fs.Bool("dry-run", false, "decide but do not move")
+			return func() error {
+				if !*once {
+					return fmt.Errorf("--once is required")
+				}
+				return nil
+			}
+		},
+		args: noArgs,
+	},
+	"undo": {
+		usage: "tidysafe undo <seq|file_id>", milestone: "M2",
+		args: func(rest []string) error {
+			if len(rest) != 1 || !seqOrFileIDRE.MatchString(rest[0]) {
+				return fmt.Errorf("one seq or file_id is required")
+			}
+			return nil
+		},
+	},
+	"retry": {
+		usage: "tidysafe retry <file_id>", milestone: "M2",
+		args: func(rest []string) error {
+			if len(rest) != 1 || !fileIDOnlyRE.MatchString(rest[0]) {
+				return fmt.Errorf("one file_id (64 hex characters) is required")
+			}
+			return nil
+		},
+	},
+	"index-archive": {
+		usage: "tidysafe index-archive [--limit N] [--rekey]", milestone: "M2",
+		flags: func(fs *flag.FlagSet) func() error {
+			limit := fs.Int("limit", 0, "hash at most N files")
+			fs.Bool("rekey", false, "recompute IBAN sender keys")
+			return func() error {
+				if *limit < 0 {
+					return fmt.Errorf("--limit must not be negative")
+				}
+				return nil
+			}
+		},
+		args: noArgs,
+	},
+	"eval": {
+		usage:     "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT]",
+		milestone: "M4",
+		flags: func(fs *flag.FlagSet) func() error {
+			testset := fs.String("testset", "", "evaluation set directory")
+			fs.String("model", "", "model to evaluate")
+			thinking := fs.String("thinking", "", "on or off")
+			maxTokens := fs.Int("max-tokens", 0, "override classification.llm.max_tokens")
+			fs.Bool("no-rules", false, "skip the rule engine")
+			fs.Bool("no-archive", false, "skip the archive match")
+			fs.String("json", "", "write the report as JSON")
+			return func() error {
+				switch {
+				case *testset == "":
+					return fmt.Errorf("--testset is required")
+				case *thinking != "" && *thinking != "on" && *thinking != "off":
+					return fmt.Errorf("--thinking must be on or off")
+				case *maxTokens < 0:
+					return fmt.Errorf("--max-tokens must not be negative")
+				}
+				return nil
+			}
+		},
+		args: noArgs,
+	},
+	"ingest": {
+		usage: "tidysafe ingest [--policy PATH]", milestone: "M2",
+		flags: func(fs *flag.FlagSet) func() error { fs.String("policy", defaultPolicy, "policy file"); return nil },
+		args:  noArgs,
+	},
+}
+
+// cmdLater parses a later command and reports its milestone.
+func cmdLater(name string, args []string, stderr io.Writer) int {
+	lc := laterCommands[name]
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var validate func() error
+	if lc.flags != nil {
+		validate = lc.flags(fs)
+	}
+	if err := fs.Parse(args); err != nil {
+		return usageErr(stderr, lc.usage)
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			fmt.Fprintf(stderr, "tidysafe %s: %v\n", name, err)
+			return usageErr(stderr, lc.usage)
+		}
+	}
+	if err := lc.args(fs.Args()); err != nil {
+		fmt.Fprintf(stderr, "tidysafe %s: %v\n", name, err)
+		return usageErr(stderr, lc.usage)
+	}
+	return notYet(stderr, name, lc.milestone)
+}
+
+// cmdRules: `tidysafe rules check [FILE]` (rule engine, M1).
+func cmdRules(args []string, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "check" || len(args) > 2 {
+		return usageErr(stderr, "tidysafe rules check [FILE]")
+	}
+	return notYet(stderr, "rules check", "M1")
+}
+
+// cmdInternalExec is the hidden tool runner of §9.1 (`internal-exec --cpu S --fsize B --nofile N -- TOOL ARGS`).
+func cmdInternalExec(args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("internal-exec", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.Int("cpu", 0, "")
+	fs.Int64("fsize", 0, "")
+	fs.Int("nofile", 0, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() == 0 {
+		return usageErr(stderr, "tidysafe internal-exec --cpu SEC --fsize BYTES --nofile N -- TOOL [ARGS...]")
+	}
+	return notYet(stderr, "internal-exec", "M1")
+}

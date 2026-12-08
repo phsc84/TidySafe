@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/llm"
 )
@@ -59,6 +60,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdDaemon(args[1:], stderr)
 	case "doctor":
 		return cmdDoctor(args[1:], stdout, stderr)
+	case "status":
+		return cmdStatus(args[1:], stdout, stderr)
+	case "stop":
+		return cmdStop(args[1:], stdout, stderr, clock.System{})
+	case "resume":
+		return cmdResume(args[1:], stdout, stderr)
+	case "reindex":
+		return cmdReindex(args[1:], stdout, stderr)
+	case "run", "undo", "retry", "index-archive", "eval", "ingest":
+		return cmdLater(args[0], args[1:], stderr)
+	case "rules":
+		return cmdRules(args[1:], stderr)
+	case "internal-exec":
+		return cmdInternalExec(args[1:], stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -70,13 +85,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `usage:
-  tidysafe version
-  tidysafe verify-log --audit-dir DIR [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
-  tidysafe llm-check --provider ollama|openai_compat --endpoint URL --model NAME [--file TEXT.txt]
-  tidysafe secrets set ui-password|api-token [--policy PATH]
-  tidysafe daemon [--policy PATH]
-  tidysafe doctor [--policy PATH]
+	fmt.Fprint(w, `usage: tidysafe COMMAND [ARGS]   (SPEC §17.2; --policy PATH defaults to `+defaultPolicy+`)
+
+  daemon [--policy PATH]                 run the daemon (LaunchDaemon)
+  doctor [--policy PATH]                 run the startup checks (as: sudo -u tidysafe tidysafe doctor)
+  status [--json]                        state, mode, attention items
+  stop | resume                          set / remove the kill switch (resume also leaves the halted state)
+  reindex                                rebuild the index from the journal
+  verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
+  secrets set ui-password | api-token
+  llm-check [--provider P] [--endpoint URL] --model NAME [--file TEXT]   development helper
+  version
+
+  not yet implemented: run --once [--dry-run] (M1), rules check [FILE] (M1), undo <seq|file_id> (M2),
+  retry <file_id> (M2), index-archive [--limit N] [--rekey] (M2), ingest (M2), eval --testset DIR … (M4)
 `)
 }
 
