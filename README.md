@@ -11,11 +11,19 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 |---|---|
 | Audit journal (`internal/journal`): JCS encoding, hash chain, fsync, lock, torn-tail repair, `verify-log` with anchors | done, tested |
 | LLM layer (`internal/llm`): provider interface, `ollama` and `openai_compat` backends, classifier, strict output validation | done, tested |
-| CLI: `version`, `verify-log`, `llm-check` | done |
-| Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`) | done; Mac run pending (`docs/SMOKE-TEST-MAC.md`) |
+| Config (`internal/config`): strict `policy.yaml` loader, all constraints of §7.1, fingerprint (§8.5) | done, tested |
+| Secrets (`internal/secrets`): `secrets.yaml` (bcrypt), API token, `sender.key` | done, tested on the Mac |
+| Filesystem (`internal/fsx`, `fsx/mutate`): identity, root confinement, no-replace rename, mkdir, volume and marker checks, S5 probe | done, tested on the Mac |
+| Index (`internal/index`): SQLite projection of the journal, catch-up, `reindex`, tail check | done, tested (replay == live on 10k events) |
+| Control socket (`internal/control`): NDJSON, peer UID check, client | done, tested on the Mac |
+| Daemon (`internal/pipeline`): worker, halted state, kill switch, reload, health, startup checks S1–S13 | done for M0 (no scanning yet), tested on the Mac |
+| CLI: `daemon`, `doctor`, `status`, `stop`, `resume`, `reindex`, `verify-log`, `secrets`, `llm-check`, `version`; later commands parse | done for M0 |
+| Architecture rules (`internal/archtest`) | done, tested |
+| Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
 | UI request guard (`internal/ui/secure.go`) and styles (`internal/ui/static/app.css`, from DeskSafe) | guard done, tested; pages next |
 | PC scripts (`deploy/pc`): start (tunnel + app window), notifier (toasts), installer | written, test on Windows |
-| Config loader, startup checks, index, executor, pipeline, UI pages, archive match and reconciliation, ingest agent | next: see `docs/IMPLEMENTATION-PLAN.md` |
+| **M0 foundations** | **done (2026-12-08)** |
+| Scan, extraction, rules, dry run (M1); executor, UI pages, archive match and reconciliation, ingest agent (M2); … | next: see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## Getting started
 

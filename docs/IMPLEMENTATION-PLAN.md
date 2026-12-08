@@ -43,6 +43,8 @@ Goal: a daemon skeleton that starts, verifies itself and refuses to start when a
 | 0.12 | ✅ Fix the known gaps above | — | done: `verify-log --policy` (state_dir/audit, `--audit-dir` override); `llm-check` takes categories and LLM settings from `--policy` or the embedded example policy (flags override); journal flock via x/sys already in 0.4 |
 | 0.13 | ✅ Operational log file: `log/slog` JSON to `state/log/tidysafe.log`, rotated at 10 MiB × 5 (§22.2) | §22.2 | done: rotating writer in `cmd/tidysafe` (5 files × 10 MiB), stderr fallback, used by `tidysafe daemon` |
 
+**✅ M0 done (2026-12-08).** Acceptance on the Mac: `doctor` all green (S1–S13; S14/S15 skipped until M4/M2) on a complete test installation with `gemma4:12b`; the daemon started, answered `status`, honored `stop`/`resume`, stopped on SIGTERM; `verify-log` OK; log file written. JCS and sanitizer fuzzing green; replay == live on 10k events; `check.ps1` and `mac-test.ps1` green. Open before the first real installation: the archive volume ignores ownership (§25-style decision, see SPEC C17, S3).
+
 **Done when:** `doctor` is green on the Mac with a test policy; JCS fuzz and round-trip pass;
 reindex equals live on 10k synthetic events; `scripts/check.ps1` and `scripts/mac-test.ps1` are green (SPEC §23.6, D28).
 
