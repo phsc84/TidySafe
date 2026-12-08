@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,12 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/index"
+	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/rulesrepo"
 	"github.com/phsc84/tidysafe/internal/secrets"
 )
@@ -201,7 +199,8 @@ func RunChecks(env CheckEnv) []CheckResult {
 		return fmt.Sprintf("%s via %s, digest %s", info.Model, info.Provider, shortDigest(info.Digest)), nil
 	})
 	add("S12", "rules file valid", OnRefuse, func() (string, error) {
-		return "basic checks; full validation with the rule engine (M1)", checkRulesFile(filepath.Join(p.Paths.RulesRepo, RulesFile))
+		n, err := checkRulesFile(filepath.Join(p.Paths.RulesRepo, RulesFile), p)
+		return fmt.Sprintf("%d rules", n), err
 	})
 	add("S13", "ui.bind is 127.0.0.1 with a fixed port", OnRefuse, func() (string, error) {
 		host, port, err := net.SplitHostPort(p.UI.Bind)
@@ -259,33 +258,29 @@ func toolOK(path string) error {
 	return notWritable(path)
 }
 
-// checkRulesFile: regular file, strict YAML with version 1 and a rules list (§7.2). The rule
-// engine (M1) adds the full validation of §7.3.
-func checkRulesFile(path string) error {
+// checkRulesFile is S12: a regular file that the rule engine accepts against the policy's
+// categories (§7.2, §7.3 1–2). It returns the number of rules.
+func checkRulesFile(path string, p *config.Policy) (int, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("rules file: %w", err)
+		return 0, fmt.Errorf("rules file: %w", err)
 	}
 	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("rules file %s is not a regular file", path)
+		return 0, fmt.Errorf("rules file %s is not a regular file", path)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("rules file: %w", err)
+		return 0, fmt.Errorf("rules file: %w", err)
 	}
-	var doc struct {
-		Version int         `yaml:"version"`
-		Rules   []yaml.Node `yaml:"rules"`
+	cats := map[string]bool{}
+	for id := range p.Categories {
+		cats[id] = true
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	dec.KnownFields(true)
-	if err := dec.Decode(&doc); err != nil {
-		return fmt.Errorf("rules file %s: %w", path, err)
+	c, err := rules.Parse(b, cats)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", path, err)
 	}
-	if doc.Version != 1 {
-		return fmt.Errorf("rules file %s: version must be 1, got %d", path, doc.Version)
-	}
-	return nil
+	return len(c.File.Rules), nil
 }
 
 // CheckError lists the checks that refused the start.

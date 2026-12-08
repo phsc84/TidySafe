@@ -62,7 +62,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "run", "undo", "retry", "index-archive", "eval", "ingest":
 		return cmdLater(args[0], args[1:], stderr)
 	case "rules":
-		return cmdRules(args[1:], stderr)
+		return cmdRules(args[1:], stdout, stderr)
 	case "internal-exec":
 		return cmdInternalExec(args[1:], stderr)
 	case "help", "-h", "--help":
@@ -91,7 +91,8 @@ func usage(w io.Writer) {
                                          --policy, else from the example policy
   version
 
-  not yet implemented: run --once [--dry-run] (M1), rules check [FILE] (M1), undo <seq|file_id> (M2),
+  rules check [FILE]                     validate rules.yaml (default: rules_repo/rules.yaml)
+  not yet implemented: run --once [--dry-run] (M1), undo <seq|file_id> (M2),
   retry <file_id> (M2), index-archive [--limit N] [--rekey] (M2), ingest (M2), eval --testset DIR … (M4)
 `)
 }

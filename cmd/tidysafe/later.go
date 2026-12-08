@@ -4,9 +4,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 
+	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/rules"
 	"strings"
 )
 
@@ -155,19 +159,53 @@ func cmdLater(name string, args []string, stderr io.Writer) int {
 	return notYet(stderr, name, lc.milestone)
 }
 
-// cmdRules: `tidysafe rules check [--policy PATH] [FILE]` (rule engine, M1).
-func cmdRules(args []string, stderr io.Writer) int {
+// cmdRules: `tidysafe rules check [--policy PATH] [FILE]` validates a rules file against the
+// policy's categories (§7.2, §7.3 1–2). FILE defaults to rules_repo/rules.yaml.
+func cmdRules(args []string, stdout, stderr io.Writer) int {
 	const use = "tidysafe rules check [--policy PATH] [FILE]"
 	if len(args) == 0 || args[0] != "check" {
 		return usageErr(stderr, use)
 	}
 	fs := flag.NewFlagSet("rules check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.String("policy", defaultPolicy, "policy file")
+	policy := fs.String("policy", defaultPolicy, "policy file")
 	if err := fs.Parse(args[1:]); err != nil || fs.NArg() > 1 {
 		return usageErr(stderr, use)
 	}
-	return notYet(stderr, "rules check", "M1")
+	p, rc := loadPolicy(*policy, stderr, "rules check")
+	if rc != exitOK {
+		return rc
+	}
+	path := filepath.Join(p.Paths.RulesRepo, "rules.yaml")
+	if fs.NArg() == 1 {
+		path = fs.Arg(0)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "tidysafe rules check: %v\n", err)
+		return exitError
+	}
+	c, err := rules.Parse(data, categorySet(p))
+	if err != nil {
+		fmt.Fprintf(stderr, "tidysafe rules check: %s: %v\n", path, err)
+		return exitError
+	}
+	enabled := 0
+	for _, r := range c.File.Rules {
+		if *r.Enabled {
+			enabled++
+		}
+	}
+	fmt.Fprintf(stdout, "OK: %s has %d rules (%d enabled)\n", path, len(c.File.Rules), enabled)
+	return exitOK
+}
+
+func categorySet(p *config.Policy) map[string]bool {
+	m := map[string]bool{}
+	for id := range p.Categories {
+		m[id] = true
+	}
+	return m
 }
 
 // cmdInternalExec is the hidden tool runner of §9.1 (`internal-exec --cpu S --fsize B --nofile N

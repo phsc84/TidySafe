@@ -49,8 +49,6 @@ func TestLaterCommandsParse(t *testing.T) {
 		{[]string{"eval", "--testset", "/x", "--thinking", "maybe"}, "on or off"},
 		{[]string{"ingest"}, "not yet implemented (M2)"},
 		{[]string{"ingest", "--policy", "/p.yaml"}, "not yet implemented (M2)"},
-		{[]string{"rules", "check"}, "not yet implemented (M1)"},
-		{[]string{"rules", "check", "rules.yaml"}, "not yet implemented (M1)"},
 		{[]string{"rules"}, "usage: tidysafe rules check"},
 		{[]string{"internal-exec"}, "usage: tidysafe internal-exec"},
 		{[]string{"explode"}, `unknown command "explode"`},
@@ -213,7 +211,6 @@ func TestLaterCommandsPolicyFlag(t *testing.T) {
 		{"run", "--once", "--policy", "/p.yaml"},
 		{"index-archive", "--policy", "/p.yaml", "--limit", "5"},
 		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
-		{"rules", "check", "--policy", "/p.yaml", "rules.yaml"},
 		{"ingest", "--policy", "/p.yaml"},
 	} {
 		if rc, _, stderr := runCLI(args...); rc != exitUsage || !strings.Contains(stderr, "not yet implemented") {
@@ -222,5 +219,26 @@ func TestLaterCommandsPolicyFlag(t *testing.T) {
 	}
 	if _, _, stderr := runCLI("undo", "1045", "--policy", "/p.yaml"); !strings.Contains(stderr, "options go before the arguments") {
 		t.Errorf("flag after the argument: %q", stderr)
+	}
+}
+
+func TestRulesCheck(t *testing.T) {
+	dir := t.TempDir()
+	policy := filepath.Join(dir, "policy.yaml")
+	os.WriteFile(policy, configs.PolicyExample, 0o640)
+	good := filepath.Join(dir, "rules.yaml")
+	os.WriteFile(good, configs.RulesExample, 0o640)
+	rc, out, stderr := runCLI("rules", "check", "--policy", policy, good)
+	if rc != exitOK || !strings.Contains(out, "OK:") || !strings.Contains(out, "rules (") {
+		t.Errorf("valid rules: %d %q %q", rc, out, stderr)
+	}
+	bad := filepath.Join(dir, "bad.yaml")
+	os.WriteFile(bad, []byte(strings.Replace(string(configs.RulesExample), "category: rechnung", "category: nope", 1)), 0o640)
+	rc, _, stderr = runCLI("rules", "check", "--policy", policy, bad)
+	if rc != exitError || !strings.Contains(stderr, `"nope" is not a category`) {
+		t.Errorf("invalid rules: %d %q", rc, stderr)
+	}
+	if rc, _, _ := runCLI("rules", "check", "--policy", policy, filepath.Join(dir, "missing.yaml")); rc != exitError {
+		t.Errorf("missing file: exit %d", rc)
 	}
 }
