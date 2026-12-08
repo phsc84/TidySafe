@@ -66,7 +66,7 @@ Prerequisite on the Mac: `brew install poppler tesseract tesseract-lang` (App. J
 | # | Task | Spec | Notes |
 |---|---|---|---|
 | 1.1 | ✅ `internal/scan`: inbox listing (`ReadDir` + `Lstat`), skip reasons `ignored`/`symlink`/`hardlink`/`not_regular` once per (name, identity, reason), stability tracker incl. PDF `%%EOF` | §8.2 | done: `List`, `SkipLog`, `Tracker` (clock passed in), `PDFComplete`; tested on the Mac |
-| 1.2 | Tool runner: `tidysafe internal-exec` (rlimits, `syscall.Exec`), env, `Setpgid`, timeout kills the group, output caps | §9.1 | only `extract` and `rulesrepo` use `os/exec` |
+| 1.2 | ✅ Tool runner: `tidysafe internal-exec` (rlimits, `syscall.Exec`), env, `Setpgid`, timeout kills the group, output caps | §9.1 | done: `extract.Runner` + `ExecWithLimits`, `tidysafe internal-exec`; rlimits, fixed env, group kill on timeout and output caps tested on the Mac |
 | 1.3 | Type detection by magic bytes and extension, normalization `N(s)`, `text_head`, IBAN finder | §9.3–§9.5 | fuzz `extract.Normalize`, `extract.IBANs` (§23.3) |
 | 1.4 | Extraction: `pdfinfo`, `pdftotext`, OCR fallback below `pdf_text_min_chars`, images via `tesseract`, HEIC via `sips`, encrypted → `extraction_failed`, text cache (gzip), tool versions | §9.2, §8.3 | needs Poppler and Tesseract on the Mac |
 | 1.5 | `internal/rules`: `rules.yaml` grammar and validation, evaluation with priority/shadowing/conflict, rule dates; `tidysafe rules check`; full S12 | §7.2, §7.3 (1–2), §10.1 | fuzz `rules.Parse` |

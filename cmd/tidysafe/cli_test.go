@@ -52,7 +52,6 @@ func TestLaterCommandsParse(t *testing.T) {
 		{[]string{"rules", "check"}, "not yet implemented (M1)"},
 		{[]string{"rules", "check", "rules.yaml"}, "not yet implemented (M1)"},
 		{[]string{"rules"}, "usage: tidysafe rules check"},
-		{[]string{"internal-exec", "--cpu", "60", "--fsize", "1", "--nofile", "64", "--", "/usr/bin/true"}, "not yet implemented (M1)"},
 		{[]string{"internal-exec"}, "usage: tidysafe internal-exec"},
 		{[]string{"explode"}, `unknown command "explode"`},
 		{[]string{}, "usage: tidysafe COMMAND"},

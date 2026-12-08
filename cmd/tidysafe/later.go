@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+
+	"github.com/phsc84/tidysafe/internal/extract"
 	"strings"
 )
 
@@ -168,15 +170,19 @@ func cmdRules(args []string, stderr io.Writer) int {
 	return notYet(stderr, "rules check", "M1")
 }
 
-// cmdInternalExec is the hidden tool runner of §9.1 (`internal-exec --cpu S --fsize B --nofile N -- TOOL ARGS`).
+// cmdInternalExec is the hidden tool runner of §9.1 (`internal-exec --cpu S --fsize B --nofile N
+// -- TOOL ARGS`): it sets the rlimits and execs the tool; it only returns on an error.
 func cmdInternalExec(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("internal-exec", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.Int("cpu", 0, "")
-	fs.Int64("fsize", 0, "")
-	fs.Int("nofile", 0, "")
-	if err := fs.Parse(args); err != nil || fs.NArg() == 0 {
+	cpu := fs.Int("cpu", 0, "")
+	fsize := fs.Int64("fsize", 0, "")
+	nofile := fs.Int("nofile", 0, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() == 0 || *cpu < 0 || *fsize < 0 || *nofile < 0 {
 		return usageErr(stderr, "tidysafe internal-exec --cpu SEC --fsize BYTES --nofile N -- TOOL [ARGS...]")
 	}
-	return notYet(stderr, "internal-exec", "M1")
+	rest := fs.Args()
+	err := extract.ExecWithLimits(*cpu, *fsize, *nofile, rest[0], rest[1:])
+	fmt.Fprintf(stderr, "tidysafe internal-exec: %v\n", err)
+	return exitError
 }
