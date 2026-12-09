@@ -257,6 +257,7 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 
 - Period `(vom|from) D1 (bis|to|-) D2` → D2 scores 85 for `statement` templates and 70 otherwise.
 - Candidates without a keyword are never chosen. Several top-scored candidates with different dates → `date_ambiguous`.
+- Keywords match as whole words (no letter directly before or after), so `per` does not match in "Super" and `datum` not inside `rechnungsdatum`, where the longer keyword applies with its own weight. Distance is counted in runes between the end of the keyword and the start of the date (M1.6).
 
 ### 10.5 Grounding
 

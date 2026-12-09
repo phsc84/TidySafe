@@ -1,0 +1,222 @@
+package dates
+
+import (
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// Keyword weights of §10.4 (matched case-insensitively as whole words).
+var keywords = []struct {
+	word   []rune
+	weight int
+}{
+	{[]rune("rechnungsdatum"), 100}, {[]rune("invoice date"), 100},
+	{[]rune("belegdatum"), 90}, {[]rune("auszugsdatum"), 90}, {[]rune("abrechnungsdatum"), 90}, {[]rune("statement date"), 90},
+	{[]rune("stichtag"), 60}, {[]rune("datum der rechnung"), 60},
+	{[]rune("datum"), 50}, {[]rune("date"), 50},
+	{[]rune("per"), 30}, {[]rune("vom"), 30},
+}
+
+// MaxKeywordDistance: a keyword must end at most this many runes before the date (§10.4).
+const MaxKeywordDistance = 30
+
+// Period end scores (§10.4).
+const (
+	PeriodEndStatement = 85
+	PeriodEndOther     = 70
+)
+
+var months = map[string]int{
+	"januar": 1, "jänner": 1, "jan": 1, "january": 1,
+	"februar": 2, "feb": 2, "february": 2,
+	"märz": 3, "maerz": 3, "mär": 3, "mrz": 3, "mar": 3, "march": 3,
+	"april": 4, "apr": 4,
+	"mai": 5, "may": 5,
+	"juni": 6, "jun": 6, "june": 6,
+	"juli": 7, "jul": 7, "july": 7,
+	"august": 8, "aug": 8,
+	"september": 9, "sept": 9, "sep": 9,
+	"oktober": 10, "okt": 10, "october": 10, "oct": 10,
+	"november": 11, "nov": 11,
+	"dezember": 12, "dez": 12, "december": 12, "dec": 12,
+}
+
+var (
+	numericRE = regexp.MustCompile(`\b(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})\b`)
+	isoRE     = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
+	monthRE   = regexp.MustCompile(`(?i)\b(\d{1,2})\.?\s+(` + monthAlternatives() + `)\.?\s+(\d{4})\b`)
+	periodSep = map[string]bool{"bis": true, "to": true, "-": true, "–": true}
+)
+
+func monthAlternatives() string {
+	names := make([]string, 0, len(months))
+	for m := range months {
+		names = append(names, regexp.QuoteMeta(m))
+	}
+	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) }) // longest first
+	return strings.Join(names, "|")
+}
+
+// Candidate is a date found in the text with its score (§10.4).
+type Candidate struct {
+	Date    Date
+	Score   int    // weight − distance of the best keyword; 0 without keyword
+	Keyword string // "" without keyword
+	Start   int    // rune offset in the text
+	end     int
+}
+
+// Result of the generic extractor.
+type Result struct {
+	Date       Date
+	Found      bool
+	Ambiguous  bool        // several top-scored candidates with different dates → date_ambiguous
+	Candidates []Candidate // in text order, inside the window
+}
+
+// Candidates finds all dates in the normalized text that lie inside the window, scored by the
+// keyword rules of §10.4, in text order. statement selects the period-end score for statement
+// templates.
+func Candidates(text string, w Window, statement bool) []Candidate {
+	runes := []rune(text)
+	lower := make([]rune, len(runes))
+	for i, r := range runes {
+		lower[i] = unicode.ToLower(r)
+	}
+	// Byte offset → rune offset, for the regexp positions.
+	byteToRune := make(map[int]int, len(text)+1)
+	ri := 0
+	for bi := range text {
+		byteToRune[bi] = ri
+		ri++
+	}
+	byteToRune[len(text)] = ri
+
+	var cs []Candidate
+	add := func(d Date, start, end int) {
+		if !w.Contains(d) {
+			return // outside the window or not a real date: discarded (§10.4)
+		}
+		c := Candidate{Date: d, Start: byteToRune[start], end: byteToRune[end]}
+		c.Score, c.Keyword = bestKeyword(lower, c.Start)
+		cs = append(cs, c)
+	}
+	for _, m := range numericRE.FindAllStringSubmatchIndex(text, -1) {
+		d, _ := strconv.Atoi(text[m[2]:m[3]])
+		mo, _ := strconv.Atoi(text[m[4]:m[5]])
+		y, _ := strconv.Atoi(text[m[6]:m[7]])
+		if m[7]-m[6] == 2 {
+			y = expandYear(y, w.Today.Y)
+		}
+		add(Date{y, mo, d}, m[0], m[1])
+	}
+	for _, m := range isoRE.FindAllStringSubmatchIndex(text, -1) {
+		y, _ := strconv.Atoi(text[m[2]:m[3]])
+		mo, _ := strconv.Atoi(text[m[4]:m[5]])
+		d, _ := strconv.Atoi(text[m[6]:m[7]])
+		add(Date{y, mo, d}, m[0], m[1])
+	}
+	for _, m := range monthRE.FindAllStringSubmatchIndex(text, -1) {
+		d, _ := strconv.Atoi(text[m[2]:m[3]])
+		mo := months[strings.ToLower(text[m[4]:m[5]])]
+		y, _ := strconv.Atoi(text[m[6]:m[7]])
+		add(Date{y, mo, d}, m[0], m[1])
+	}
+	sort.SliceStable(cs, func(i, j int) bool { return cs[i].Start < cs[j].Start })
+
+	// Periods: "(vom|from) D1 (bis|to|-) D2" → D2 gets the period-end score (§10.4).
+	periodScore := PeriodEndOther
+	if statement {
+		periodScore = PeriodEndStatement
+	}
+	for i := 0; i+1 < len(cs); i++ {
+		a, b := cs[i], cs[i+1]
+		before := strings.TrimSpace(string(lower[max(0, a.Start-6):a.Start]))
+		between := strings.TrimSpace(string(lower[a.end:b.Start]))
+		if (strings.HasSuffix(before, "vom") || strings.HasSuffix(before, "from")) && periodSep[between] && periodScore > b.Score {
+			cs[i+1].Score, cs[i+1].Keyword = periodScore, "period_end"
+		}
+	}
+	return cs
+}
+
+// expandYear maps a two-digit year: yy ≤ current yy + 1 → 2000+yy, else 1900+yy (§10.4).
+func expandYear(yy, currentYear int) int {
+	if yy <= currentYear%100+1 {
+		return 2000 + yy
+	}
+	return 1900 + yy
+}
+
+// bestKeyword returns the highest weight − distance of a keyword that ends at most 30 runes
+// before start, and that keyword. Keywords must stand as whole words.
+func bestKeyword(lower []rune, start int) (int, string) {
+	best, word := 0, ""
+	from := max(0, start-MaxKeywordDistance-20) // 20 = longest keyword
+	for _, kw := range keywords {
+		n := len(kw.word)
+		for end := start; end >= from+n && end >= n; end-- {
+			dist := start - end
+			if dist > MaxKeywordDistance {
+				break
+			}
+			if !equalRunes(lower[end-n:end], kw.word) || !boundary(lower, end-n-1) || !boundary(lower, end) {
+				continue
+			}
+			if score := kw.weight - dist; score > best {
+				best, word = score, string(kw.word)
+			}
+			break // the nearest occurrence of this keyword scores highest
+		}
+	}
+	return best, word
+}
+
+func equalRunes(a, b []rune) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// boundary reports whether position i is outside the text or not a letter.
+func boundary(r []rune, i int) bool { return i < 0 || i >= len(r) || !unicode.IsLetter(r[i]) }
+
+// Generic is the generic extractor (§10.4): only candidates with a keyword count; the top score
+// wins; several top-scored candidates with different dates are ambiguous.
+func Generic(text string, w Window, statement bool) Result {
+	res := Result{Candidates: Candidates(text, w, statement)}
+	top := 0
+	for _, c := range res.Candidates {
+		if c.Score > top {
+			top = c.Score
+		}
+	}
+	if top == 0 {
+		return res // candidates without a keyword are never chosen
+	}
+	for _, c := range res.Candidates {
+		if c.Score != top {
+			continue
+		}
+		switch {
+		case !res.Found:
+			res.Date, res.Found = c.Date, true
+		case c.Date != res.Date:
+			res.Ambiguous = true
+		}
+	}
+	if res.Ambiguous {
+		res.Found = false
+		res.Date = Date{}
+	}
+	return res
+}
