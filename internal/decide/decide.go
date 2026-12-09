@@ -1,0 +1,166 @@
+// Package decide is the decision table of SPEC §10.6. It is pure (§5.1): the pipeline gathers
+// the facts (scan, stability, memo, size, type, duplicate check, extraction, rules, dates) and
+// Decide applies the rows in order; the first matching row wins.
+//
+// M1 implements rows 1–13 and row 18: without the archive match (M2) and the LLM (M3), a
+// document that no rule matches goes to review with reason no_rule.
+package decide
+
+import (
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/naming"
+	"github.com/phsc84/tidysafe/internal/rules"
+)
+
+// Decision kinds (§5.3).
+const (
+	File      = "file"
+	Review    = "review"
+	Duplicate = "duplicate"
+	Defer     = "defer"
+	Skip      = "skip"
+)
+
+// Reasons of §10.6 used in M1.
+const (
+	ReasonNotStable        = "not_stable"
+	ReasonBlocked          = "blocked"
+	ReasonMemoized         = "memoized"
+	ReasonTooLarge         = "too_large"
+	ReasonUnsupportedType  = "unsupported_type"
+	ReasonDuplicateArchive = "duplicate_of_archive"
+	ReasonDuplicateReview  = "duplicate_of_review"
+	ReasonDuplicateDups    = "duplicate_of_duplicates"
+	ReasonExtractionFailed = "extraction_failed"
+	ReasonRuleConflict     = "rule_conflict"
+	ReasonDateAmbiguous    = "date_ambiguous"
+	ReasonNoDate           = "no_date"
+	ReasonInvalidIssuer    = "invalid_issuer"
+	ReasonRuleMatch        = "rule_match"
+	ReasonNoRule           = "no_rule"
+	ReasonSupervised       = "supervised"
+)
+
+// Date sources (§5.3).
+const (
+	DateFromRule    = "rule"
+	DateFromGeneric = "generic"
+)
+
+// Where a known file_id lives (row 7).
+const (
+	InArchive    = "archive"
+	InReview     = "review"
+	InDuplicates = "duplicates"
+)
+
+// Proposal is what a classification suggests (§5.3).
+type Proposal struct {
+	Method     string `json:"method"` // "rule" in M1
+	RuleID     string `json:"rule_id,omitempty"`
+	Category   string `json:"category"`
+	Issuer     string `json:"issuer"`
+	IssuerText string `json:"issuer_text,omitempty"` // matched text_head phrase (§10.8)
+	Date       string `json:"date,omitempty"`        // YYYY-MM-DD
+	DateSource string `json:"date_source,omitempty"`
+}
+
+// Decision is the outcome for one file (§5.3).
+type Decision struct {
+	Kind     string    `json:"decision"`
+	Reason   string    `json:"reason"`
+	Proposal *Proposal `json:"proposal,omitempty"`
+	Fields   []string  `json:"fields,omitempty"` // what is missing or doubtful (review)
+	Detail   string    `json:"detail,omitempty"` // a code, e.g. "encrypted"
+}
+
+// Input are the facts the rows test, gathered by the pipeline.
+type Input struct {
+	SkipReason     string // row 1: scan.Reason* or ""
+	Stable         bool   // row 2
+	Blocked        bool   // row 3
+	Memoized       bool   // row 4
+	TooLarge       bool   // row 5
+	TypeOK         bool   // row 6: magic type supported and matching the extension
+	KnownIn        string // row 7: InArchive, InReview, InDuplicates or ""
+	ExtractionFail string // row 8: "" or a detail code ("encrypted", "tool", ...)
+
+	Rules     *rules.Result // rows 9–13; nil if rules were not evaluated
+	RuleDates []dates.Date  // the winner's dates inside the window (§10.1)
+	Generic   dates.Result  // the generic extractor (§10.4)
+	Mode      string        // runtime.mode
+}
+
+// Decide applies §10.6; the first matching row wins.
+func Decide(in Input) Decision {
+	switch {
+	case in.SkipReason != "": // 1
+		return Decision{Kind: Skip, Reason: in.SkipReason}
+	case !in.Stable: // 2
+		return Decision{Kind: Defer, Reason: ReasonNotStable}
+	case in.Blocked: // 3
+		return Decision{Kind: Skip, Reason: ReasonBlocked}
+	case in.Memoized: // 4
+		return Decision{Kind: Skip, Reason: ReasonMemoized}
+	case in.TooLarge: // 5
+		return Decision{Kind: Review, Reason: ReasonTooLarge}
+	case !in.TypeOK: // 6
+		return Decision{Kind: Review, Reason: ReasonUnsupportedType}
+	case in.KnownIn != "": // 7
+		reason := map[string]string{InArchive: ReasonDuplicateArchive, InReview: ReasonDuplicateReview, InDuplicates: ReasonDuplicateDups}[in.KnownIn]
+		return Decision{Kind: Duplicate, Reason: reason}
+	case in.ExtractionFail != "": // 8
+		return Decision{Kind: Review, Reason: ReasonExtractionFailed, Detail: in.ExtractionFail}
+	}
+	if in.Rules == nil || (in.Rules.Winner == nil && !in.Rules.Conflict) {
+		return Decision{Kind: Review, Reason: ReasonNoRule} // 18 (M1: no archive match, no LLM yet)
+	}
+	if in.Rules.Conflict { // 9
+		return Decision{Kind: Review, Reason: ReasonRuleConflict}
+	}
+	w := in.Rules.Winner
+	p := &Proposal{Method: "rule", RuleID: w.ID, Category: w.Set.Category, Issuer: w.Set.Issuer, IssuerText: in.Rules.ContainsHit}
+	date, src, ambiguous := ResolveDate(in.RuleDates, in.Generic)
+	if ambiguous { // 10
+		return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: p, Fields: []string{"date"}}
+	}
+	if src == "" { // 11
+		return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: p, Fields: []string{"date"}}
+	}
+	p.Date, p.DateSource = date.String(), src
+	if _, err := naming.Sanitize(w.Set.Issuer); err != nil { // 12
+		return Decision{Kind: Review, Reason: ReasonInvalidIssuer, Proposal: p, Fields: []string{"issuer"}}
+	}
+	if in.Mode == "supervised" { // 13 in supervised: review with the full proposal (§13)
+		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: p}
+	}
+	return Decision{Kind: File, Reason: ReasonRuleMatch, Proposal: p} // 13
+}
+
+// ResolveDate applies the order of §10.4 for a rule match: the rule's dates (already inside the
+// window) first, then the generic extractor. It returns the date and its source ("" if none),
+// or ambiguous.
+func ResolveDate(ruleDates []dates.Date, generic dates.Result) (dates.Date, string, bool) {
+	switch {
+	case len(ruleDates) > 1:
+		return dates.Date{}, "", true
+	case len(ruleDates) == 1:
+		return ruleDates[0], DateFromRule, false
+	case generic.Ambiguous:
+		return dates.Date{}, "", true
+	case generic.Found:
+		return generic.Date, DateFromGeneric, false
+	}
+	return dates.Date{}, "", false
+}
+
+// InWindow filters dates to the window (rule dates, §10.4: discarded at every stage).
+func InWindow(ds []dates.Date, w dates.Window) []dates.Date {
+	var out []dates.Date
+	for _, d := range ds {
+		if w.Contains(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}

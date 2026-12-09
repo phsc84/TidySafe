@@ -306,6 +306,7 @@ The first matching row wins.
 
 - In `supervised`, rows 13 and 17 go to review with reason `supervised` and the full proposal (§13).
 - For an archive match the date comes from the generic extractor (§10.4) only; the reference is never a source for the date.
+- Details (M1.7): review decisions of rows 10–12 keep the rule's proposal (the review form is pre-filled) and name the missing field in `fields` (`date` or `issuer`); a rule match decides `file` in `dry_run` as in `live` (the executor records `status: dry_run`, §13); `supervised` applies only after rows 10–12 have passed. Until the archive match (M2) and the LLM (M3) exist, a document without a rule match is decided by row 18 (`no_rule`).
 - Executor reasons: `rate_limited`, `archive_unavailable`, `disk_low`, `halted` (defer); `name_exhausted`, `content_changed`, `action_failed` (review).
 - Mode and user reasons: `supervised`, `undone` (review); `user_resolved` (file).
 
