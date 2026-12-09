@@ -136,7 +136,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description required, ≤ 300; label passes the sanitizer unchanged (§11; it is inserted into file names); template is a key of `name_templates` |
 | `categories.<id>.precedence` | int | — | 1–999, unique; lower = preferred when several categories fit (§7.5) |
 | `categories.<id>.signal_terms` | []string | `[]` | ≤ 30 terms of ≤ 60 chars; matched case-folded in `text_head` (§7.5, §10.8) |
-| `name_templates.<id>` | string | — | known placeholders (§11) |
+| `name_templates.<id>` | string | — | known placeholders (§11); the text outside placeholders has no `/`, `\` or NUL, and the template does not start with `.` |
 | `classification.testset_dir` | path | "" | |
 | `classification.archive_match.enabled` | bool | true | §10.8 |
 | `classification.archive_match.min_issuer_chars` | int | 5 | 3–40 |

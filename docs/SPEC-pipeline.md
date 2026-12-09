@@ -392,6 +392,8 @@ An empty result → `invalid_issuer`.
 
 **Review and duplicates names:** `file_id[:12] + "_" + sanitize(stem(original)) + "." + ext`, ≤ 120 bytes.
 
+Details (M1.8): the 110-byte base includes the collision suffix; the issuer is shortened rune by rune until the name fits, and a name that does not fit even then is an error. Every rendered folder segment and the file name must be a single visible path segment (no `/`, NUL, `.`, `..` or leading dot); this is checked again after rendering, independent of the policy validation. If the stem of the original name sanitizes to nothing, the review name is `file_id[:12] + "." + ext`.
+
 ### 11.1 Folder and file name set by the user
 
 When filing from review (§14.1), the user may replace the computed folder, the computed file name, or both. Empty fields mean "use the computed value".

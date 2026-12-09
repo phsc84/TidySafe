@@ -201,6 +201,10 @@ func validate(c *Policy) (warnings []string, out []string) {
 	}
 	for id, tpl := range c.NameTemplates {
 		checkTemplate(&p, "name_templates."+id, tpl, nameplaceholders)
+		// A file name is one path segment: no separator or NUL, not hidden (§11, I3).
+		if strings.ContainsAny(placeholderRE.ReplaceAllString(tpl, ""), "/\\\x00") || strings.HasPrefix(tpl, ".") {
+			p.add("name_templates."+id, "%q must not contain a slash, a backslash or NUL and must not start with a dot", tpl)
+		}
 	}
 	if len(c.Categories) == 0 {
 		p.add("categories", "must not be empty")

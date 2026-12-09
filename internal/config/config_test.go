@@ -168,6 +168,8 @@ func TestConstraints(t *testing.T) {
 		{"signal term long", "signal_terms: [Police,", "signal_terms: [" + strings.Repeat("p", 61) + ",", "signal_terms"},
 		{"signal terms many", "signal_terms: [Police,", "signal_terms: [" + strings.Repeat("a,", 30) + "Police,", "at most 30"},
 		{"name template placeholder", `  document:  "{date}_{issuer}_{label}"`, `  document:  "{date}_{issuer}_{amount}"`, "unknown placeholder {amount}"},
+		{"name template slash", `  document:  "{date}_{issuer}_{label}"`, `  document:  "{date}/../{issuer}"`, "must not contain a slash"},
+		{"name template dot", `  document:  "{date}_{issuer}_{label}"`, `  document:  ".{date}_{issuer}"`, "must not start with a dot"},
 		{"min issuer chars", "min_issuer_chars: 5", "min_issuer_chars: 2", "min_issuer_chars"},
 		{"lookback", "ambiguity_lookback_days: 760", "ambiguity_lookback_days: 30", "ambiguity_lookback_days"},
 		{"llm provider", "    provider: ollama ", "    provider: openai ", "classification.llm.provider"},
