@@ -1,0 +1,337 @@
+package executor
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/clock"
+	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal"
+)
+
+const archiveID = "00000000-0000-4000-8000-000000000001"
+
+var t0 = time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+func requireDarwin(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("the executor needs macOS (renamex_np, APFS; SPEC D7); run on the Mac")
+	}
+}
+
+// env is a temp installation with the four roots, the archive marker and a journal.
+type env struct {
+	t     *testing.T
+	root  string
+	roots map[string]string
+	audit string
+	j     *journal.Journal
+	x     *Executor
+	gate  string
+	clk   *clock.Fake
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	requireDarwin(t)
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	return setupEnv(t, root)
+}
+
+func setupEnv(t *testing.T, root string) *env {
+	t.Helper()
+	e := &env{t: t, root: root, roots: map[string]string{}, audit: filepath.Join(root, "audit"), clk: clock.NewFake(t0)}
+	for name, dir := range map[string]string{RootInbox: "inbox", RootReview: "review", RootDuplicates: "duplicates", RootArchive: "archive"} {
+		e.roots[name] = filepath.Join(root, dir)
+		os.MkdirAll(e.roots[name], 0o750)
+	}
+	os.WriteFile(filepath.Join(e.roots[RootArchive], fsx.MarkerName), []byte(archiveID+"\n"), 0o640)
+	j, _, err := journal.Open(e.audit, e.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.j = j
+	t.Cleanup(func() { e.j.Close() })
+	e.x = New(e.roots, archiveID, 1, 60, j.Append, func() string { return e.gate }, e.clk)
+	return e
+}
+
+// put writes a file into a root and returns its location, identity and file_id.
+func (e *env) put(root, name, content string) (Loc, fsx.Identity, string) {
+	e.t.Helper()
+	p := filepath.Join(e.roots[root], name)
+	if err := os.WriteFile(p, []byte(content), 0o640); err != nil {
+		e.t.Fatal(err)
+	}
+	info, err := fsx.Lstat(p)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	sum, _ := FileSHA256(p)
+	return Loc{Root: root, Path: name}, info.Identity, sum
+}
+
+func (e *env) events() []journal.Record {
+	e.t.Helper()
+	var out []journal.Record
+	journal.Replay(e.audit, 0, func(r journal.Record) error { out = append(out, r); return nil })
+	return out
+}
+
+func names(recs []journal.Record) string {
+	var s []string
+	for _, r := range recs {
+		s = append(s, r.Event)
+	}
+	return strings.Join(s, ",")
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+func fileReq(src Loc, id fsx.Identity, fileID, mode string) MoveRequest {
+	return MoveRequest{Op: OpFile, FileID: fileID, Src: src, Expect: id, DstDir: "Rechnungen/2026",
+		Names: []string{"2026-11-03_Muster_Rechnung.pdf", "2026-11-03_Muster_Rechnung_2.pdf"}, Mode: mode}
+}
+
+func TestMoveLive(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootInbox, "scan.pdf", "%PDF-1.4 invoice")
+	res, err := e.x.Move(fileReq(src, id, fid, "live"))
+	if err != nil || res.Status != StatusOK || res.Dst.Path != "Rechnungen/2026/2026-11-03_Muster_Rechnung.pdf" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	dst := filepath.Join(e.roots[RootArchive], "Rechnungen", "2026", "2026-11-03_Muster_Rechnung.pdf")
+	if exists(filepath.Join(e.roots[RootInbox], "scan.pdf")) || !exists(dst) {
+		t.Error("not moved")
+	}
+	if got, _ := os.ReadFile(dst); string(got) != "%PDF-1.4 invoice" {
+		t.Error("content changed (I2)")
+	}
+	// I7: the intent precedes the move's result, mkdirs are logged.
+	if got := names(e.events()); got != "mkdir,mkdir,action_intent,action_result" {
+		t.Errorf("events = %s", got)
+	}
+	r := e.events()[3]
+	if r.Data["status"] != StatusOK || r.Data["rehash_ok"] != true {
+		t.Errorf("result: %v", r.Data)
+	}
+}
+
+func TestDryRunChangesNothing(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootInbox, "scan.pdf", "dry")
+	res, err := e.x.Move(fileReq(src, id, fid, "dry_run"))
+	if err != nil || res.Status != StatusDryRun || res.Dst.Path != "Rechnungen/2026/2026-11-03_Muster_Rechnung.pdf" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if !exists(filepath.Join(e.roots[RootInbox], "scan.pdf")) || exists(filepath.Join(e.roots[RootArchive], "Rechnungen")) {
+		t.Error("dry run moved a file or created a folder")
+	}
+	if got := names(e.events()); got != "action_intent,action_result" || e.events()[1].Data["status"] != StatusDryRun {
+		t.Errorf("events = %s", got)
+	}
+}
+
+func TestPreconditionsWriteNothing(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootInbox, "scan.pdf", "x")
+	check := func(name, want string) {
+		t.Helper()
+		res, err := e.x.Move(fileReq(src, id, fid, "live"))
+		if err != nil || res.Status != StatusDeferred || res.Reason != want {
+			t.Errorf("%s: %+v %v, want deferred/%s", name, res, err, want)
+		}
+	}
+	e.gate = ReasonHalted
+	check("halted", ReasonHalted)
+	e.gate = ReasonKillSwitch
+	check("kill switch", ReasonKillSwitch)
+	e.gate = ""
+	e.x.FreeMB = func() (uint64, error) { return 0, nil }
+	check("disk", ReasonDiskLow)
+	e.x.FreeMB = func() (uint64, error) { return 100000, nil }
+	os.WriteFile(filepath.Join(e.roots[RootArchive], fsx.MarkerName), []byte("other"), 0o640)
+	check("marker", ReasonArchiveUnavailable)
+	if len(e.events()) != 0 {
+		t.Errorf("a refused precondition wrote %s", names(e.events()))
+	}
+	if !exists(filepath.Join(e.roots[RootInbox], "scan.pdf")) {
+		t.Error("file moved")
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	e := newEnv(t)
+	e.x.Rate = NewRateLimiter(1)
+	a, ida, fa := e.put(RootInbox, "a.pdf", "a")
+	b, idb, fb := e.put(RootInbox, "b.pdf", "b")
+	if res, _ := e.x.Move(fileReq(a, ida, fa, "live")); res.Status != StatusOK {
+		t.Fatalf("first: %+v", res)
+	}
+	if res, _ := e.x.Move(fileReq(b, idb, fb, "dry_run")); res.Status != StatusDryRun {
+		t.Errorf("dry run is not rate-limited: %+v", res)
+	}
+	if res, _ := e.x.Move(fileReq(b, idb, fb, "live")); res.Status != StatusDeferred || res.Reason != ReasonRateLimited {
+		t.Errorf("second in the hour: %+v", res)
+	}
+	e.clk.Advance(61 * time.Minute)
+	if res, _ := e.x.Move(fileReq(b, idb, fb, "live")); res.Status != StatusOK {
+		t.Errorf("after an hour: %+v", res)
+	}
+}
+
+func TestSourceCheck(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootInbox, "scan.pdf", "old")
+	os.WriteFile(filepath.Join(e.roots[RootInbox], "scan.pdf"), []byte("new content"), 0o640)
+	if res, _ := e.x.Move(fileReq(src, id, fid, "live")); res.Status != StatusRejected || res.Reason != ReasonContentChanged {
+		t.Errorf("changed inbox file: %+v", res)
+	}
+	src, id, fid = e.put(RootInbox, "linked.pdf", "x")
+	os.Link(filepath.Join(e.roots[RootInbox], "linked.pdf"), filepath.Join(e.root, "other-link"))
+	if res, _ := e.x.Move(fileReq(src, id, fid, "live")); res.Status != StatusRejected {
+		t.Errorf("hard-linked file: %+v (I3)", res)
+	}
+	rsrc, rid, rfid := e.put(RootReview, "rv.pdf", "r")
+	rid.Size++
+	req := MoveRequest{Op: OpResolve, FileID: rfid, Src: rsrc, Expect: rid, DstDir: "R", Names: []string{"x.pdf"}, Mode: "live", Actor: journal.ActorUser, ActorID: "ui:admin"}
+	if res, _ := e.x.Move(req); res.Status != StatusRejected || res.Reason != ReasonActionFailed {
+		t.Errorf("user op with a changed file: %+v", res)
+	}
+	if len(e.events()) != 0 {
+		t.Errorf("rejected moves wrote %s", names(e.events()))
+	}
+}
+
+// TestClosedActionSet: only the five ops with their roots exist (I1).
+func TestClosedActionSet(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootReview, "x.pdf", "x")
+	for _, req := range []MoveRequest{
+		{Op: OpFile, Src: src},                    // file must come from the inbox
+		{Op: "delete", Src: Loc{Root: RootInbox}}, // no such op
+		{Op: OpUndo, Src: Loc{Root: RootInbox}},   // undo comes from the archive
+		{Op: OpToDuplicates, Src: Loc{Root: RootArchive}},
+	} {
+		req.Expect, req.FileID, req.Names, req.Mode = id, fid, []string{"y.pdf"}, "live"
+		if _, err := e.x.Move(req); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("%s from %s: %v, want ErrNotAllowed", req.Op, req.Src.Root, err)
+		}
+	}
+	if _, err := e.x.Move(MoveRequest{Op: OpResolve, Src: Loc{Root: RootReview, Path: "../inbox/x.pdf"}, Names: []string{"y.pdf"}, Expect: id}); err == nil {
+		t.Error("a path leaving its root was accepted (I3)")
+	}
+}
+
+func TestCollisionsNeverOverwrite(t *testing.T) {
+	e := newEnv(t)
+	os.MkdirAll(filepath.Join(e.roots[RootArchive], "Rechnungen", "2026"), 0o750)
+	existing := filepath.Join(e.roots[RootArchive], "Rechnungen", "2026", "2026-11-03_MUSTER_Rechnung.PDF") // differs only in case
+	os.WriteFile(existing, []byte("keep me"), 0o640)
+	src, id, fid := e.put(RootInbox, "scan.pdf", "new")
+	res, err := e.x.Move(fileReq(src, id, fid, "live"))
+	if err != nil || res.Status != StatusOK || !strings.HasSuffix(res.Dst.Path, "_Rechnung_2.pdf") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if b, _ := os.ReadFile(existing); string(b) != "keep me" {
+		t.Error("existing file overwritten (I2)")
+	}
+	src2, id2, fid2 := e.put(RootInbox, "scan2.pdf", "third")
+	if res, _ := e.x.Move(fileReq(src2, id2, fid2, "live")); res.Status != StatusFailed || res.Reason != ReasonNameExhausted {
+		t.Errorf("all names taken: %+v", res)
+	}
+	if !exists(filepath.Join(e.roots[RootInbox], "scan2.pdf")) {
+		t.Error("file moved although no name was free")
+	}
+}
+
+func TestVerifyFailure(t *testing.T) {
+	e := newEnv(t)
+	src, id, _ := e.put(RootInbox, "scan.pdf", "content")
+	res, err := e.x.Move(fileReq(src, id, strings.Repeat("0", 64), "live")) // wrong file_id
+	if !errors.Is(err, ErrVerify) || res.Status != StatusFailed {
+		t.Fatalf("%+v %v", res, err)
+	}
+	last := e.events()[len(e.events())-1]
+	if last.Event != "action_result" || last.Data["status"] != StatusFailed {
+		t.Errorf("last event %s %v", last.Event, last.Data)
+	}
+	if !exists(filepath.Join(e.roots[RootArchive], filepath.FromSlash(res.Dst.Path))) {
+		t.Error("the file must stay where it is for inspection")
+	}
+}
+
+func TestRecover(t *testing.T) {
+	e := newEnv(t)
+	intent := func(name string, srcRoot, dstRoot string) (Loc, Loc, fsx.Identity, string) {
+		src, id, fid := e.put(srcRoot, name, "doc "+name)
+		dst := Loc{Root: dstRoot, Path: name}
+		e.j.Append(journal.Event{Event: "action_intent", Actor: "daemon", FileID: fid,
+			Data: map[string]any{"op": OpFile, "src": src, "dst": dst, "mode": "live", "expect": identityData(id)}})
+		return src, dst, id, fid
+	}
+	move := func(a, b Loc) {
+		pa, _ := e.x.abs(a)
+		pb, _ := e.x.abs(b)
+		os.Rename(pa, pb)
+	}
+	// ok: moved, result missing
+	s1, d1, _, _ := intent("ok.pdf", RootInbox, RootArchive)
+	move(s1, d1)
+	// not moved
+	intent("stay.pdf", RootInbox, RootArchive)
+	// conflict: the file is in both places
+	s3, d3, _, _ := intent("both.pdf", RootInbox, RootArchive)
+	p3, _ := e.x.abs(s3)
+	q3, _ := e.x.abs(d3)
+	b, _ := os.ReadFile(p3)
+	os.WriteFile(q3, b, 0o640)
+	// missing: neither
+	s4, _, _, _ := intent("gone.pdf", RootInbox, RootArchive)
+	p4, _ := e.x.abs(s4)
+	os.Remove(p4)
+	// a finished intent is not pending
+	s5, id5, f5 := e.put(RootInbox, "done.pdf", "done")
+	e.x.Move(fileReq(s5, id5, f5, "dry_run"))
+
+	pending, err := PendingIntents(e.events())
+	if err != nil || len(pending) != 4 {
+		t.Fatalf("pending = %d, %v", len(pending), err)
+	}
+	res, err := e.x.Recover(pending)
+	if !errors.Is(err, ErrRecoveryHalt) || !strings.Contains(err.Error(), StatusRecoveredConflict) {
+		t.Errorf("err = %v, want halt with the first halting status", err)
+	}
+	var got []string
+	for _, r := range res {
+		got = append(got, r.Status)
+	}
+	if strings.Join(got, ",") != "recovered_ok,recovered_not_moved,recovered_conflict,recovered_missing" {
+		t.Errorf("statuses = %v", got)
+	}
+	if again, _ := PendingIntents(e.events()); len(again) != 0 {
+		t.Errorf("still pending after recovery: %d", len(again))
+	}
+}
+
+func TestNames(t *testing.T) {
+	ns, err := Names(func(s string) (string, error) { return "a" + s + ".pdf", nil })
+	if err != nil || len(ns) != 99 || ns[0] != "a.pdf" || ns[1] != "a_2.pdf" || ns[98] != "a_99.pdf" {
+		t.Errorf("%v %v", ns[:3], err)
+	}
+	r := NewRateLimiter(2)
+	r.Seed([]time.Time{t0.Add(-59 * time.Minute), t0.Add(-70 * time.Minute)})
+	if !r.Allow(t0) {
+		t.Error("one move in the last hour, limit 2")
+	}
+	r.Record(t0)
+	if r.Allow(t0) {
+		t.Error("limit reached")
+	}
+}

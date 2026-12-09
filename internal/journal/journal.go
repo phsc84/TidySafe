@@ -170,6 +170,7 @@ func (j *Journal) writeLine(month string, line []byte) error {
 		}
 		j.f, j.month = f, month
 	}
+	crashMidWrite(j.f, line) // fault injection only (build tag faultinject, §23.1)
 	n, err := j.f.Write(line)
 	if err != nil {
 		return err

@@ -456,6 +456,13 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 9. **Verify:** `Lstat(dst)` is regular with the same `(dev, ino, size)`, and a re-hash equals `file_id`. On failure, move the file on to review (`content_changed`) with its own intent and result.
 10. Append `action_result{status: ok}` and project it into the index.
 
+Details (M1.9):
+- A failed precondition (step 1) or source check (step 2) writes nothing to the journal; the caller defers the file or sends it to review.
+- In `dry_run` no folder is created: step 3 only checks the folder chain, and the name of step 4 is chosen against the existing folder (a missing folder is empty). Dry runs do not count against the rate limit.
+- Step 4 takes the first of the candidates `name`, `name_2` … `name_99` whose case-folded NFC key is not in the folder; none free → `name_exhausted`. The duplicate check against an identical file of the same name comes with M2.
+- A verification failure in step 9 records `action_result{status: failed, error.code: verify_failed}` and halts the daemon (`recovery_conflict`); the file stays where it is for inspection. (Moving it on would be an archive→review move outside I1.)
+- `expect.dev` and `expect.ino` are journal integers and must be below 2^53 (§15.2); APFS inode numbers are counters far below that. A larger value fails the journal write, which halts the daemon.
+
 ### 12.4 Rate limit
 
 A sliding 60-min window over `action_result{status: ok}` of rate-limited ops, initialized from the index.
