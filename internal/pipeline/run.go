@@ -1,0 +1,652 @@
+package pipeline
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/executor"
+	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/naming"
+	"github.com/phsc84/tidysafe/internal/rules"
+	"github.com/phsc84/tidysafe/internal/scan"
+)
+
+// movesEnabled: in M1 every move is a dry run, whatever runtime.mode says; supervised and live
+// moves come with M2 (IMPLEMENTATION-PLAN M1 interim rules).
+const movesEnabled = false
+
+// backoff before retrying a file after an unexpected error (§12.6).
+var backoff = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
+
+// runner holds the worker-owned state of the run loop.
+type runner struct {
+	tracker   *scan.Tracker
+	skips     *scan.SkipLog
+	deferred  map[string]bool // name + reason already logged (file_deferred once, §15.5)
+	failures  map[string]*failure
+	extractor *extract.Extractor
+	exec      *executor.Executor
+	rules     *rules.Compiled
+	senderKey []byte
+	n         int // per-file tmp dir counter
+}
+
+type failure struct {
+	attempts int
+	next     time.Time
+}
+
+// RunCounts are the counts of run_finished (§15.5).
+type RunCounts struct {
+	Filed     int `json:"filed"`
+	Review    int `json:"review"`
+	Duplicate int `json:"duplicate"`
+	Deferred  int `json:"deferred"`
+	Skipped   int `json:"skipped"`
+	Errors    int `json:"errors"`
+}
+
+// RunResult answers run_once (§17.1).
+type RunResult struct {
+	RunID  string    `json:"run_id"`
+	Counts RunCounts `json:"counts"`
+}
+
+// initRun sets up the run loop at start: rules, extractor, executor, rate limit, recovery.
+func (d *Daemon) initRun() error {
+	p := d.cfg.Policy
+	var err error
+	self := d.opts.Self
+	if self == "" {
+		if self, err = os.Executable(); err != nil {
+			return fmt.Errorf("pipeline: %w", err)
+		}
+		if real, err := filepath.EvalSymlinks(self); err == nil {
+			self = real
+		}
+	}
+	x := &extract.Extractor{
+		Runner: &extract.Runner{Self: self, Timeout: p.Extraction.Timeout.D(), CPUSeconds: int(p.Extraction.Timeout.D().Seconds()),
+			FileSizeBytes: extract.ToolFileSize},
+		Opts: extractOptions(p),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	x.Versions = x.DetectVersions(ctx, filepath.Join(d.stateDir, "tmp"))
+	cancel()
+	roots := map[string]string{executor.RootInbox: p.Paths.Inbox, executor.RootReview: p.Paths.Review,
+		executor.RootDuplicates: p.Paths.Duplicates, executor.RootArchive: p.Paths.ArchiveRoot}
+	ex := executor.New(roots, p.Paths.ArchiveRootID, uint64(p.Runtime.MinFreeDiskMB), p.Runtime.MaxMovesPerHour,
+		d.appendForExecutor, d.gate, d.clk)
+	if d.opts.CheckVolume != nil { // tests
+		ex.CheckVolume = d.opts.CheckVolume
+	}
+	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
+		deferred: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey}
+	if err := d.loadRules(); err != nil {
+		return err
+	}
+	if p.Runtime.Mode != config.ModeDryRun && !movesEnabled {
+		d.log.Warn("runtime.mode is " + p.Runtime.Mode + ", but moves come with M2: every move is a dry run")
+	}
+	return nil
+}
+
+func extractOptions(p *config.Policy) extract.Options {
+	t := p.Paths.Tools
+	return extract.Options{
+		Tools:      extract.Tools{Pdfinfo: t.Pdfinfo, Pdftotext: t.Pdftotext, Pdftoppm: t.Pdftoppm, Tesseract: t.Tesseract, Sips: t.Sips},
+		OCREnabled: p.Extraction.OCR.Enabled, Languages: p.Extraction.OCR.Languages, MaxPages: p.Extraction.OCR.MaxPages,
+		DPI: p.Extraction.OCR.DPI, PDFTextMinChars: p.Extraction.PDFTextMinChars, TextHeadChars: p.Extraction.TextHeadChars,
+	}
+}
+
+// loadRules parses rules_repo/rules.yaml (S12 has validated it at start) and records its hash.
+func (d *Daemon) loadRules() error {
+	path := filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("pipeline: rules: %w", err)
+	}
+	cats := map[string]bool{}
+	for id := range d.cfg.Policy.Categories {
+		cats[id] = true
+	}
+	c, err := rules.Parse(b, cats)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(b)
+	d.run.rules, d.rulesSHA256, d.rulesStamp = c, hex.EncodeToString(sum[:]), statStamp(path)
+	return nil
+}
+
+// gate is the executor's step-1 check: halted or kill switch (§12.3).
+func (d *Daemon) gate() string {
+	switch {
+	case d.halted != nil:
+		return executor.ReasonHalted
+	case killSwitchPresent(d.cfg.Policy.Runtime.KillSwitchFile):
+		return executor.ReasonKillSwitch
+	}
+	return ""
+}
+
+func (d *Daemon) appendForExecutor(ev journal.Event) (journal.Record, error) {
+	if ev.Actor == journal.ActorDaemon {
+		ev.RunID = d.currentRun
+	}
+	return d.appendAs(ev)
+}
+
+// recentMoves seeds the rate limiter: ok results of rate-limited ops within the last hour (§12.4).
+func (d *Daemon) recentMoves() []time.Time {
+	since := d.clk.Now().Add(-time.Hour).UTC().Format(journal.TimeLayout)
+	rows, err := d.ix.DB().Query(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ?
+		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, since)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []time.Time
+	for rows.Next() {
+		var ts string
+		if rows.Scan(&ts) == nil {
+			if t, err := time.Parse(journal.TimeLayout, ts); err == nil {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// startRecovery seeds the rate limiter and runs crash recovery after config_loaded (§8.1).
+func (d *Daemon) startRecovery() {
+	if d.indexBroken || d.journalBroken {
+		return // halted already; recovery runs after reindex and restart
+	}
+	d.run.exec.Rate.Seed(d.recentMoves())
+	d.recover()
+}
+
+// recover runs §12.5 for every intent without a result (read from the index).
+func (d *Daemon) recover() {
+	rows, err := d.ix.DB().Query(`SELECT seq, actor, COALESCE(actor_id, ''), COALESCE(file_id, ''), data FROM events
+		WHERE event = 'action_intent' AND seq NOT IN (
+			SELECT CAST(json_extract(data, '$.intent_seq') AS INTEGER) FROM events WHERE event = 'action_result')`)
+	if err != nil {
+		d.log.Error("recovery query failed", "error", err.Error())
+		return
+	}
+	var recs []journal.Record
+	for rows.Next() {
+		var r journal.Record
+		var actorID, fileID, data string
+		if rows.Scan(&r.Seq, &r.Actor, &actorID, &fileID, &data) != nil {
+			continue
+		}
+		r.Event = "action_intent"
+		r.FileID, r.ActorID = &fileID, &actorID
+		dec := json.NewDecoder(strings.NewReader(data))
+		dec.UseNumber()
+		dec.Decode(&r.Data)
+		recs = append(recs, r)
+	}
+	rows.Close()
+	pending, err := executor.PendingIntents(recs)
+	if err != nil || len(pending) == 0 {
+		return
+	}
+	results, err := d.run.exec.Recover(pending)
+	for _, r := range results {
+		d.log.Info("recovered intent", "intent_seq", r.Intent.Seq, "status", r.Status)
+	}
+	if errors.Is(err, executor.ErrRecoveryHalt) {
+		reason := HaltRecoveryMissing
+		if strings.Contains(err.Error(), executor.StatusRecoveredConflict) {
+			reason = HaltRecoveryConflict
+		}
+		d.halt(reason, err.Error())
+	}
+}
+
+// runScan is one pass over the inbox (§8.1). Runs that do nothing write no events: run_started
+// is appended before the first event of a run, run_finished only if a run started.
+func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
+	var res RunResult
+	if d.halted != nil || d.journalBroken || d.indexBroken {
+		return res
+	}
+	d.checkKillSwitch()
+	if d.killSwitch {
+		return res
+	}
+	if st := statStamp(filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)); st != d.rulesStamp {
+		if err := d.loadRules(); err != nil {
+			d.appendEvent("config_rejected", "", map[string]any{"file": RulesFile, "error": err.Error()})
+		} else {
+			d.logConfigLoaded("rules_change")
+		}
+	}
+	p := d.cfg.Policy
+	start := d.clk.Now()
+	runID := ulid.MustNew(ulid.Timestamp(start), rand.Reader).String()
+	d.pendingRun, d.pendingTrigger, d.currentRun = runID, trigger, ""
+	defer func() { d.pendingRun, d.currentRun = "", "" }()
+
+	listing, err := scan.List(p.Paths.Inbox, p.IgnoreRE)
+	if err != nil {
+		d.log.Error("inbox scan failed", "error", err.Error())
+		return res
+	}
+	for _, s := range d.run.skips.New(listing.Skips) {
+		d.runEvent("file_skipped", "", map[string]any{"original_name": s.Name, "reason": s.Reason})
+		res.Counts.Skipped++
+	}
+	d.run.tracker.Retain(listing.Files)
+	processed := 0
+	for _, e := range listing.Files {
+		if processed >= p.Runtime.MaxFilesPerRun || d.halted != nil {
+			break
+		}
+		d.checkKillSwitch()
+		if d.killSwitch {
+			break
+		}
+		outcome := d.processFile(e, forceDryRun)
+		switch outcome {
+		case decide.File:
+			res.Counts.Filed++
+		case decide.Review:
+			res.Counts.Review++
+		case decide.Duplicate:
+			res.Counts.Duplicate++
+		case decide.Defer:
+			res.Counts.Deferred++
+		case "error":
+			res.Counts.Errors++
+		case "":
+			continue // silent (memoized, blocked, waiting for a retry)
+		default:
+			res.Counts.Skipped++
+		}
+		processed++
+	}
+	if d.currentRun != "" {
+		d.runEvent("run_finished", "", map[string]any{"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "counts": res.Counts})
+		res.RunID = d.currentRun
+	}
+	return res
+}
+
+// runEvent appends a daemon event of the current run, starting the run first if needed.
+func (d *Daemon) runEvent(event, fileID string, data map[string]any) (journal.Record, error) {
+	if d.currentRun == "" && d.pendingRun != "" {
+		d.currentRun = d.pendingRun
+		if _, err := d.appendAs(journal.Event{Event: "run_started", Actor: journal.ActorDaemon, RunID: d.currentRun,
+			Data: map[string]any{"trigger": d.pendingTrigger}}); err != nil {
+			return journal.Record{}, err
+		}
+	}
+	return d.appendAs(journal.Event{Event: event, Actor: journal.ActorDaemon, RunID: d.currentRun, FileID: fileID, Data: data})
+}
+
+// processFile is the per-file flow of §8.3. It returns the decision kind, "error" or "" (silent).
+func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
+	p := d.cfg.Policy
+	now := d.clk.Now()
+	if f := d.run.failures[e.Name]; f != nil && now.Before(f.next) {
+		return "" // waiting for the next retry (§12.6)
+	}
+	path := filepath.Join(p.Paths.Inbox, e.Name)
+	complete, _ := scan.PDFComplete(path)
+	if !d.run.tracker.Observe(e.Name, e.Info.Identity, now) || !complete {
+		key := e.Name + "\x00" + decide.ReasonNotStable
+		if !d.run.deferred[key] {
+			d.run.deferred[key] = true
+			d.runEvent("file_deferred", "", map[string]any{"original_name": e.Name, "reason": decide.ReasonNotStable})
+			return decide.Defer
+		}
+		return ""
+	}
+	kind, err := d.handleStable(e, path, forceDryRun)
+	if errors.Is(err, errChangedSinceScan) {
+		return "" // seen again at the next scan with its new identity
+	}
+	if err != nil {
+		return d.fileError(e, err)
+	}
+	delete(d.run.failures, e.Name)
+	d.errorCount = 0 // a successful file resets the circuit breaker (§8.3)
+	if kind != decide.Defer && kind != "" {
+		d.run.tracker.Forget(e.Name)
+	}
+	return kind
+}
+
+// fileError applies §12.6: backoff 1 s, 5 s, 30 s; then one to_review (action_failed); then
+// blocked. Consecutive errors trip the circuit breaker.
+func (d *Daemon) fileError(e scan.Entry, err error) string {
+	d.log.Error("file processing failed", "name_len", len(e.Name), "error", err.Error())
+	f := d.run.failures[e.Name]
+	if f == nil {
+		f = &failure{}
+		d.run.failures[e.Name] = f
+	}
+	f.attempts++
+	if f.attempts <= len(backoff) {
+		f.next = d.clk.Now().Add(backoff[f.attempts-1])
+	}
+	d.errorCount++
+	if d.errorCount >= d.cfg.Policy.Runtime.CircuitBreaker.ConsecutiveErrors {
+		d.halt(HaltCircuitBreaker, fmt.Sprintf("%d consecutive errors", d.errorCount))
+	}
+	return "error"
+}
+
+// handleStable reads, classifies, decides and moves one stable file.
+func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (string, error) {
+	p := d.cfg.Policy
+	d.run.n++
+	work := filepath.Join(d.stateDir, "tmp", d.pendingRun, strconv.Itoa(d.run.n))
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(work)
+
+	tooLarge := e.Info.Identity.Size > int64(p.Runtime.MaxFileSizeMB)<<20
+	fileID, ftype, err := copyAndHash(path, e.Info, work, !tooLarge)
+	if err != nil {
+		return "", err
+	}
+	in := decide.Input{Stable: true, Mode: p.Runtime.Mode, TooLarge: tooLarge,
+		TypeOK: ftype != "" && extract.ExtensionMatches(e.Name, ftype) && typeAllowed(p, ftype)}
+	status, _ := d.fileStatus(fileID)
+	in.Blocked = status == "blocked"
+	in.KnownIn = map[string]string{"archived": decide.InArchive, "review": decide.InReview, "duplicate": decide.InDuplicates}[status]
+	mode := d.moveMode(forceDryRun)
+	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
+	if in.Blocked || in.Memoized {
+		return "", nil // rows 3 and 4: silent, so re-scans add no events
+	}
+
+	if _, err := d.runEvent("file_detected", fileID, map[string]any{"original_name": e.Name, "size": e.Info.Identity.Size, "type": string(ftype)}); err != nil {
+		return "", err
+	}
+	var facts extract.Facts
+	if !in.TooLarge && in.TypeOK && in.KnownIn == "" {
+		start := d.clk.Now()
+		facts, err = d.run.extractor.Extract(context.Background(), work, "src."+ftype.Ext(), ftype)
+		switch {
+		case errors.Is(err, extract.ErrEncrypted):
+			in.ExtractionFail = "encrypted"
+		case errors.Is(err, extract.ErrFailed):
+			in.ExtractionFail = "tool"
+		case err != nil:
+			return "", err
+		}
+		if in.ExtractionFail == "" {
+			if err := extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), fileID, facts.Text); err != nil {
+				return "", err
+			}
+			if _, err := d.runEvent("extraction_done", fileID, map[string]any{
+				"page_count": facts.PageCount, "ocr_used": facts.OCRUsed, "text_chars": len([]rune(facts.Text)),
+				"iban_count": len(facts.IBANs), "qr_bill_found": false, "sender_keys": d.senderKeys(facts.IBANs),
+				"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "tools": facts.Tools}); err != nil {
+				return "", err
+			}
+			d.classify(&in, e.Name, fileID, facts)
+		}
+	}
+	dec := decide.Decide(in)
+	if err := d.logDecision(fileID, dec, facts, mode); err != nil {
+		return "", err
+	}
+	return dec.Kind, d.execute(e, fileID, ftype, dec, facts, mode)
+}
+
+func typeAllowed(p *config.Policy, t extract.FileType) bool {
+	for _, ft := range p.FileTypes {
+		if ft == string(t) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) moveMode(forceDryRun bool) string {
+	if forceDryRun || !movesEnabled {
+		return config.ModeDryRun
+	}
+	return d.cfg.Policy.Runtime.Mode
+}
+
+// classify evaluates the rules and the dates (§10.1, §10.4) and journals classification.
+func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts) {
+	p := d.cfg.Policy
+	res := d.run.rules.Evaluate(rules.Doc{Text: f.Text, TextHead: f.TextHead, Filename: name, IBANs: f.IBANs})
+	in.Rules = &res
+	w := dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears,
+		FutureDays: p.Extraction.DateWindow.FutureDays}
+	statement := false
+	if res.Winner != nil {
+		in.RuleDates = decide.InWindow(res.Winner.Dates(f.Text), w)
+		if c, ok := p.Categories[res.Winner.Set.Category]; ok {
+			statement = c.Template == "statement"
+		}
+		d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "rule",
+			"matched_rules": res.Matched, "shadowed_rules": res.Shadowed, "rule_id": res.Winner.ID,
+			"category": res.Winner.Set.Category, "issuer": res.Winner.Set.Issuer, "fingerprint": d.fingerprint})
+	}
+	in.Generic = dates.Generic(f.Text, w, statement)
+}
+
+func (d *Daemon) logDecision(fileID string, dec decide.Decision, f extract.Facts, mode string) error {
+	data := map[string]any{"decision": dec.Kind, "reason": dec.Reason, "fields": nonNil(dec.Fields), "mode": mode,
+		"date": "", "date_source": "", "account": "", "issuer_text": ""}
+	if dec.Detail != "" {
+		data["detail"] = dec.Detail
+	}
+	if p := dec.Proposal; p != nil {
+		data["date"], data["date_source"], data["issuer_text"] = p.Date, p.DateSource, p.IssuerText
+		data["account"] = strings.TrimPrefix(accountLabel(f.IBANs, d.cfg.Policy.Accounts), "_")
+	}
+	_, err := d.runEvent("decision", fileID, data)
+	return err
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func accountLabel(ibans []string, accounts map[string]string) string {
+	label, n := "", 0
+	for _, i := range ibans {
+		if l, ok := accounts[i]; ok {
+			label, n = l, n+1
+		}
+	}
+	if n != 1 {
+		return ""
+	}
+	return label
+}
+
+// execute hands the decision to the executor (§13): file → archive, review → review/,
+// duplicate → duplicates/. Review decisions get a review item (virtual in dry run, §14.1).
+func (d *Daemon) execute(e scan.Entry, fileID string, ftype extract.FileType, dec decide.Decision, f extract.Facts, mode string) error {
+	p := d.cfg.Policy
+	req := executor.MoveRequest{FileID: fileID, Src: executor.Loc{Root: executor.RootInbox, Path: e.Name}, Expect: e.Info.Identity, Mode: mode}
+	ext := string(ftype.Ext())
+	if ftype == "" {
+		ext = strings.TrimPrefix(strings.ToLower(filepath.Ext(e.Name)), ".")
+	}
+	switch dec.Kind {
+	case decide.File:
+		pr := dec.Proposal
+		cat := p.Categories[pr.Category]
+		date, _ := parseDate(pr.Date)
+		names, err := executor.Names(func(suffix string) (string, error) {
+			_, n, err := naming.Target(naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
+				Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Accounts: p.Accounts, Ext: ext, Suffix: suffix})
+			return n, err
+		})
+		if err != nil {
+			return err
+		}
+		dir, _, _ := naming.Target(naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
+			Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, Ext: ext})
+		req.Op, req.DstDir, req.Names = executor.OpFile, dir, names
+	case decide.Review:
+		req.Op, req.Names = executor.OpToReview, []string{naming.ReviewName(fileID, e.Name, ext)}
+	case decide.Duplicate:
+		req.Op, req.Names = executor.OpToDuplicates, []string{naming.ReviewName(fileID, e.Name, ext)}
+	default:
+		return nil
+	}
+	res, err := d.run.exec.Move(req)
+	if errors.Is(err, executor.ErrVerify) {
+		d.halt(HaltRecoveryConflict, "verify_failed")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if dec.Kind == decide.Review && (res.Status == executor.StatusOK || res.Status == executor.StatusDryRun) {
+		return d.reviewCreated(fileID, dec, res.Status == executor.StatusDryRun)
+	}
+	return nil
+}
+
+func parseDate(s string) (dates.Date, error) {
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return dates.Date{}, err
+	}
+	return dates.FromTime(t), nil
+}
+
+// reviewCreated journals a review item (§14.1): IDs rv- + 6 digits, virtual in dry run.
+func (d *Daemon) reviewCreated(fileID string, dec decide.Decision, virtual bool) error {
+	var max sql.NullString
+	d.ix.DB().QueryRow(`SELECT MAX(id) FROM review_items`).Scan(&max)
+	n := 0
+	if max.Valid {
+		n, _ = strconv.Atoi(strings.TrimPrefix(max.String, "rv-"))
+	}
+	var proposal any
+	if dec.Proposal != nil {
+		proposal = dec.Proposal
+	}
+	_, err := d.runEvent("review_created", fileID, map[string]any{"review_id": fmt.Sprintf("rv-%06d", n+1),
+		"reason": dec.Reason, "fields": nonNil(dec.Fields), "proposal": proposal, "virtual": virtual})
+	return err
+}
+
+// fileStatus returns files.status for a file_id ("" if unknown).
+func (d *Daemon) fileStatus(fileID string) (string, error) {
+	var s string
+	err := d.ix.DB().QueryRow(`SELECT status FROM files WHERE file_id = ?`, fileID).Scan(&s)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return s, err
+}
+
+// memoized: a dry-run decision exists for this file, fingerprint and refs_version (§8.3, §10.8).
+func (d *Daemon) memoized(fileID string) bool {
+	var refs sql.NullString
+	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'refs_version'`).Scan(&refs)
+	rv, _ := strconv.ParseInt(refs.String, 10, 64)
+	var n int
+	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM dryrun_memo WHERE file_id = ? AND fingerprint = ? AND refs_version = ?`,
+		fileID, d.fingerprint, rv).Scan(&n)
+	return n > 0
+}
+
+// senderKeys computes the IBAN sender key (§10.8): exactly one IBAN that is not an own account,
+// stored as hex(HMAC-SHA256(sender_key, "iban:" + IBAN)). QR-bill keys come with M4.
+func (d *Daemon) senderKeys(ibans []string) []map[string]any {
+	var foreign []string
+	for _, i := range ibans {
+		if _, own := d.cfg.Policy.Accounts[i]; !own {
+			foreign = append(foreign, i)
+		}
+	}
+	if len(foreign) != 1 {
+		return []map[string]any{}
+	}
+	m := hmac.New(sha256.New, d.run.senderKey)
+	m.Write([]byte("iban:" + foreign[0]))
+	return []map[string]any{{"kind": "iban", "hash": hex.EncodeToString(m.Sum(nil))}}
+}
+
+// errChangedSinceScan: the file at the inbox path is not the one the scan saw (replaced or
+// still written). It is treated as not stable: the next scan looks again.
+var errChangedSinceScan = errors.New("pipeline: file changed since the scan")
+
+// copyAndHash opens the inbox file without following links (O_NOFOLLOW), checks that it is still
+// the file the scan saw, and hashes it while copying it to work/src.<ext> (§8.3). Too large files
+// are only hashed. It returns the file_id and the type from the magic bytes ("" if unsupported).
+func copyAndHash(path string, seen fsx.Info, work string, copyIt bool) (string, extract.FileType, error) {
+	f, err := openNoFollow(path)
+	if err != nil {
+		return "", "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", "", err
+	}
+	info, err := fsx.InfoOf(fi)
+	if err != nil {
+		return "", "", err
+	}
+	if info.Identity != seen.Identity || !info.Regular() {
+		return "", "", errChangedSinceScan
+	}
+	head := make([]byte, 16)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	ftype := extract.DetectType(head)
+	h := sha256.New()
+	h.Write(head)
+	var w io.Writer = h
+	if copyIt && ftype != "" {
+		dst, err := os.OpenFile(filepath.Join(work, "src."+ftype.Ext()), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return "", "", err
+		}
+		defer dst.Close()
+		if _, err := dst.Write(head); err != nil {
+			return "", "", err
+		}
+		w = io.MultiWriter(h, dst)
+	}
+	if _, err := io.Copy(w, f); err != nil {
+		return "", "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), ftype, nil
+}

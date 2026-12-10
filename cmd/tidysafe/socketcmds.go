@@ -241,3 +241,35 @@ func cmdReindex(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "index rebuilt from the journal up to seq %d (the old index is kept as tidysafe.db.bak-<time>)\n", r.LastSeq)
 	return exitOK
 }
+
+// cmdRunOnce: `tidysafe run --once [--dry-run]` asks the daemon for one scan now (§17.2).
+func cmdRunOnce(args []string, stdout, stderr io.Writer) int {
+	fl, policy := newFlags("run", stderr)
+	once := fl.Bool("once", false, "run one scan now")
+	dry := fl.Bool("dry-run", false, "decide and journal, but move nothing")
+	if err := fl.Parse(args); err != nil || fl.NArg() != 0 || !*once {
+		fmt.Fprintln(stderr, "usage: tidysafe run --once [--dry-run] [--policy PATH]")
+		return exitUsage
+	}
+	p, rc := loadPolicy(*policy, stderr, "run")
+	if rc != exitOK {
+		return rc
+	}
+	res, rc := call(p, "run_once", map[string]any{"dry_run": *dry}, stderr)
+	if rc != exitOK {
+		return rc
+	}
+	var r pipeline.RunResult
+	if err := json.Unmarshal(res, &r); err != nil {
+		fmt.Fprintf(stderr, "tidysafe run: %v\n", err)
+		return exitError
+	}
+	if r.RunID == "" {
+		fmt.Fprintln(stdout, "nothing to do (no new or changed files, or the daemon is halted or stopped)")
+		return exitOK
+	}
+	c := r.Counts
+	fmt.Fprintf(stdout, "run %s: filed %d, review %d, duplicate %d, deferred %d, skipped %d, errors %d\n",
+		r.RunID, c.Filed, c.Review, c.Duplicate, c.Deferred, c.Skipped, c.Errors)
+	return exitOK
+}

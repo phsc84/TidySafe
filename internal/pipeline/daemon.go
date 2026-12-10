@@ -1,6 +1,6 @@
 // Package pipeline is the daemon: the worker that owns the journal and the index (§5.2), the
 // halted state and kill switch (§12.6, I9, I10), reload (§7.4), health (§5.2) and the commands of
-// the control socket. M0 has no scanning yet; the run loop only checks its state on each tick.
+// the control socket. The run loop (§8.1, run.go) scans the inbox on every tick.
 package pipeline
 
 import (
@@ -36,6 +36,8 @@ type Options struct {
 	NoSocket       bool          // tests that call Handle directly
 	NoHealthLoop   bool          // tests that apply probes themselves
 	SkipChecks     bool          // tests of the worker mechanics only; never in production
+	Self           string        // tidysafe binary for internal-exec; "" = os.Executable (tests set the test binary)
+	CheckVolume    func() error  // replaces the executor's volume check (tests on non-archive volumes)
 }
 
 // journalWriter is the part of *journal.Journal the daemon uses (replaceable in tests).
@@ -72,6 +74,15 @@ type Daemon struct {
 	configBad     bool
 	health        map[string]componentState
 	errorCount    int // consecutive per-file errors (circuit breaker, §12.6); reset by resume
+
+	// Run loop state (§8.1–§8.3), worker-owned.
+	run            *runner
+	rulesStamp     stamp
+	rulesSHA256    string
+	senderKey      []byte
+	pendingRun     string // run id of the current scan, before its first event
+	pendingTrigger string
+	currentRun     string // run id once run_started was journaled
 
 	queue   chan job
 	srv     *control.Server
@@ -146,9 +157,11 @@ func Start(opts Options) (*Daemon, error) {
 	if err := cleanTmp(d.stateDir); err != nil {
 		return nil, err
 	}
-	if _, _, err := secrets.EnsureSenderKey(d.stateDir, os.Getuid(), nil); err != nil {
+	key, _, err := secrets.EnsureSenderKey(d.stateDir, os.Getuid(), nil)
+	if err != nil {
 		return nil, err // §10.8: created at first start, checked afterwards
 	}
+	d.senderKey = key
 	j, repair, err := journal.Open(d.auditDir, d.clk)
 	if err != nil {
 		return nil, fmt.Errorf("pipeline: journal: %w", err) // S7: without a journal nothing starts
@@ -183,6 +196,10 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.policyStamp = statStamp(opts.PolicyPath)
 	d.appendEvent("daemon_started", "", map[string]any{"tidysafe_version": opts.Version, "go_version": runtime.Version(), "pid": os.Getpid()})
+	if err := d.initRun(); err != nil {
+		d.closeStores()
+		return nil, err
+	}
 	if err := d.logConfigLoaded("start"); err != nil {
 		d.closeStores()
 		return nil, err
@@ -200,6 +217,9 @@ func Start(opts Options) (*Daemon, error) {
 		d.log.Warn("daemon is halted", "reason", d.halted.Reason)
 	}
 	d.checkKillSwitch()
+	if d.halted == nil {
+		d.startRecovery() // §8.1, §12.5: open intents before the first scan
+	}
 
 	if !opts.NoSocket {
 		srv, err := control.Listen(p.Control.Socket, p.Control.AllowedUIDs, d.Handle)
@@ -309,6 +329,7 @@ func (d *Daemon) tick() {
 	if st := statStamp(d.opts.PolicyPath); st != d.policyStamp {
 		d.reload("file_change")
 	}
+	d.runScan("timer", false)
 }
 
 func (d *Daemon) healthLoop(ctx context.Context) {
@@ -393,7 +414,7 @@ func (d *Daemon) checkKillSwitch() {
 func (d *Daemon) logConfigLoaded(trigger string) error {
 	l := d.cfg.Policy.Classification.LLM
 	fp, err := config.Fingerprint(config.FingerprintInput{
-		PolicySHA256: d.cfg.SHA256, RulesSHA256: "", Provider: l.Provider, Model: l.Model,
+		PolicySHA256: d.cfg.SHA256, RulesSHA256: d.rulesSHA256, Provider: l.Provider, Model: l.Model,
 		ModelDigest: d.modelDigest, PromptSHA256: llm.PromptSHA256, TidysafeVersion: d.opts.Version,
 	})
 	if err != nil {
@@ -401,7 +422,7 @@ func (d *Daemon) logConfigLoaded(trigger string) error {
 	}
 	d.fingerprint = fp
 	d.appendEvent("config_loaded", "", map[string]any{
-		"policy_sha256": d.cfg.SHA256, "rules_sha256": "", "rules_git_head": "", "mode": d.cfg.Policy.Runtime.Mode,
+		"policy_sha256": d.cfg.SHA256, "rules_sha256": d.rulesSHA256, "rules_git_head": "", "mode": d.cfg.Policy.Runtime.Mode,
 		"model": l.Model, "model_digest": d.modelDigest, "prompt_sha256": llm.PromptSHA256, "fingerprint": fp, "trigger": trigger,
 	})
 	return nil

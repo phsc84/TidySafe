@@ -32,6 +32,12 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 		fn = func() (any, error) { return d.resume(c.Peer) }
 	case "reindex":
 		fn = d.reindex
+	case "run_once":
+		dry := false
+		if a, ok := c.Args.(*control.RunOnceArgs); ok {
+			dry = a.DryRun
+		}
+		fn = func() (any, error) { return d.runScan("run_once", dry), nil }
 	default:
 		return nil, control.Errorf(control.CodeNotImplemented, "%s comes with a later milestone", c.Name)
 	}
