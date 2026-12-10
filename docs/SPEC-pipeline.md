@@ -49,6 +49,14 @@ processFile(c):
 
 Unexpected errors count as per-file errors for the circuit breaker. A successful file resets the counter.
 
+Details (M1.10):
+- `run_started` is appended before the first event of a run and `run_finished` only if the run started, so a scan with nothing to do writes nothing (otherwise every tick would add two events, and re-scans could not be event-free).
+- Rows 3 and 4 (blocked, memoized) are silent. `file_skipped` is logged once per (name, identity, reason) and `file_deferred` once per name and reason. A file whose identity changed between the scan and the open is tried again at the next scan without an event.
+- A review decision journals `review_created` after its move (virtual in `dry_run`, §14.1); review IDs continue from the highest in the index.
+- The IBAN sender key (§10.8) is computed at extraction and journaled in `extraction_done`; the QR-bill key follows with M4.
+- A changed `rules.yaml` is reloaded before the next scan (`config_loaded`, trigger `rules_change`); an invalid one keeps the old rules and logs `config_rejected`.
+- M1 interim: every move is a dry run whatever `runtime.mode` says (supervised and live moves come with M2), and after the three backoff steps a failing file keeps being retried every 30 s until the circuit breaker halts; the step to review and `blocked` (§12.6) comes with M2.
+
 ### 8.4 File state machine (`files.status`)
 
 ```

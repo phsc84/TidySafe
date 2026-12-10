@@ -31,9 +31,7 @@ func TestLaterCommandsParse(t *testing.T) {
 		args []string
 		want string // substring of stderr; exit code is always 2 (§17.3 usage)
 	}{
-		{[]string{"run", "--once"}, "not yet implemented (M1)"},
-		{[]string{"run", "--once", "--dry-run"}, "not yet implemented (M1)"},
-		{[]string{"run"}, "--once is required"},
+		{[]string{"run"}, "usage: tidysafe run --once"},
 		{[]string{"run", "--twice"}, "usage: tidysafe run"},
 		{[]string{"undo", "1045"}, "not yet implemented (M2)"},
 		{[]string{"undo", fid}, "not yet implemented (M2)"},
@@ -173,6 +171,11 @@ func TestSocketCommands(t *testing.T) {
 			return nil, control.Errorf(control.CodeConflict, "journal and index disagree; run tidysafe reindex first")
 		case "reindex":
 			return map[string]any{"last_seq": 42}, nil
+		case "run_once":
+			if a := c.Args.(*control.RunOnceArgs); a.DryRun {
+				return pipeline.RunResult{}, nil // nothing to do
+			}
+			return pipeline.RunResult{RunID: "01RUN", Counts: pipeline.RunCounts{Filed: 2, Review: 1}}, nil
 		}
 		return nil, control.Errorf(control.CodeNotImplemented, "")
 	})
@@ -194,6 +197,12 @@ func TestSocketCommands(t *testing.T) {
 	if rc, out, _ := runCLI("reindex", "--policy", policy); rc != exitOK || !strings.Contains(out, "up to seq 42") {
 		t.Errorf("reindex: %d %q", rc, out)
 	}
+	if rc, out, _ := runCLI("run", "--once", "--policy", policy); rc != exitOK || !strings.Contains(out, "filed 2, review 1") {
+		t.Errorf("run --once: %d %q", rc, out)
+	}
+	if rc, out, _ := runCLI("run", "--once", "--dry-run", "--policy", policy); rc != exitOK || !strings.Contains(out, "nothing to do") {
+		t.Errorf("run --once --dry-run: %d %q", rc, out)
+	}
 }
 
 func TestSocketForbidden(t *testing.T) {
@@ -208,7 +217,6 @@ func TestLaterCommandsPolicyFlag(t *testing.T) {
 	for _, args := range [][]string{
 		{"undo", "--policy", "/p.yaml", "1045"},
 		{"retry", "--policy", "/p.yaml", fid},
-		{"run", "--once", "--policy", "/p.yaml"},
 		{"index-archive", "--policy", "/p.yaml", "--limit", "5"},
 		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
 		{"ingest", "--policy", "/p.yaml"},

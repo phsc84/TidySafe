@@ -198,3 +198,7 @@ func CheckSameAPFS(paths ...string) error {
 	}
 	return nil
 }
+
+// InfoOf converts a FileInfo (e.g. from an open file's Stat) into Info, so an opened file can be
+// compared with the Lstat result it was chosen by (§8.3).
+func InfoOf(fi fs.FileInfo) (Info, error) { return infoOf(fi) }

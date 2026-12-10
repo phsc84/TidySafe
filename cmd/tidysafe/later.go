@@ -48,20 +48,6 @@ func noArgs(rest []string) error {
 }
 
 var laterCommands = map[string]laterCommand{
-	"run": {
-		usage: "tidysafe run --once [--dry-run] [--policy PATH]", milestone: "M1",
-		flags: func(fs *flag.FlagSet) func() error {
-			once := fs.Bool("once", false, "run one scan now")
-			fs.Bool("dry-run", false, "decide but do not move")
-			return func() error {
-				if !*once {
-					return fmt.Errorf("--once is required")
-				}
-				return nil
-			}
-		},
-		args: noArgs,
-	},
 	"undo": {
 		usage: "tidysafe undo [--policy PATH] <seq|file_id>", milestone: "M2",
 		args: func(rest []string) error {
