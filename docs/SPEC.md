@@ -52,6 +52,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C24 | **Naming details** (M1.8): name templates without path characters, the base limit includes the suffix, issuer shortened to fit, segments re-checked after rendering, review name without a usable stem. | §7.1, §11 |
 | C25 | **Executor details** (M1.9): no journal record for refused preconditions, no folders in dry run, dry runs not rate-limited, candidate names up to `_99`, verification failure halts instead of moving on, inode range. | §12.3 |
 | C26 | **Run loop details** (M1.10): run events only for runs that do something, silent memo/blocked rows, once-only skip and defer events, review items in dry run, IBAN sender keys at extraction, rules reload, M1 interim for moves and error escalation. | §8.1, §8.3, §12.6 |
+| C27 | **Test fixtures without fpdf** (M1.11): `docgen` writes its own small PDFs (WinAnsi Helvetica plus a ToUnicode map, so bidi, zero-width and other non-Latin characters reach the text layer, which fpdf cannot do without a bundled font) and a baseline TIFF; `go-pdf/fpdf` is removed from the allowed modules. Scans and HEIC use the real tools through an injected runner, so `os/exec` stays in `extract`. | §4.5, §23.2 |
 
 Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
 
@@ -302,7 +303,6 @@ Go ≥ 1.27, pinned in `go.mod` (`go 1.27`), the same version as DeskSafe. `tidy
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
 | `github.com/makiuchi-d/gozxing` | QR decode (M4) | Apache-2.0 |
-| `github.com/go-pdf/fpdf` | **test only** fixtures | MIT |
 
 Adding a module requires updating this table. `make check` runs `govulncheck`.
 

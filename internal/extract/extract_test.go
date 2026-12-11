@@ -1,14 +1,9 @@
 package extract
 
 import (
-	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
-	"image"
-	"image/draw"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -113,26 +108,17 @@ func workDir(t *testing.T, name string, data []byte) string {
 	return dir
 }
 
-// rasterize renders a text PDF to a gray page image with pdftoppm (the scanner substitute).
-func rasterize(t *testing.T, x *Extractor, pdf []byte) (*image.Gray, []byte) {
-	t.Helper()
-	dir := workDir(t, "src.pdf", pdf)
-	if _, err := x.run(context.Background(), dir, x.Opts.Tools.Pdftoppm, "-r", "300", "-gray", "-png", "-f", "1", "-l", "1", "src.pdf", "page"); err != nil {
-		t.Fatal(err)
+// docTools lets docgen run pdftoppm and sips through the tool runner (os/exec stays in extract,
+// §5.1); pdftoppm is the scanner substitute.
+func docTools(x *Extractor) docgen.Tools {
+	return docgen.Tools{
+		Exec: func(ctx context.Context, dir, tool string, args ...string) error {
+			_, err := x.run(ctx, dir, tool, args...)
+			return err
+		},
+		Pdftoppm: x.Opts.Tools.Pdftoppm,
+		Sips:     x.Opts.Tools.Sips,
 	}
-	pages, err := pageImages(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := os.ReadFile(filepath.Join(dir, pages[0]))
-	img, err := png.Decode(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Poppler may write the -gray page as RGBA; convert it to 8-bit gray for ImagePDF.
-	g := image.NewGray(img.Bounds())
-	draw.Draw(g, g.Bounds(), img, img.Bounds().Min, draw.Src)
-	return g, raw
 }
 
 func checkInvoice(t *testing.T, name string, f Facts, ocr bool) {
@@ -170,53 +156,91 @@ func TestExtractTextPDF(t *testing.T) {
 func TestExtractScannedAndImages(t *testing.T) {
 	x := requireTools(t)
 	ctx := context.Background()
-	img, pngBytes := rasterize(t, x, docgen.TextPDF(invoice))
-
-	f, err := x.Extract(ctx, workDir(t, "src.pdf", docgen.ImagePDF(300, img)), "src.pdf", TypePDF)
+	tools := docTools(x)
+	scan, err := tools.ScannedPDF(ctx, 300, invoice, "Seite 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := x.Extract(ctx, workDir(t, "src.pdf", scan), "src.pdf", TypePDF)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkInvoice(t, "scanned pdf", f, true)
-
-	f, err = x.Extract(ctx, workDir(t, "src.png", pngBytes), "src.png", TypePNG)
-	if err != nil {
-		t.Fatal(err)
+	if f.PageCount != 2 || !strings.Contains(f.Text, "Seite 2") {
+		t.Errorf("scanned pdf: %d pages, text %q", f.PageCount, f.Text)
 	}
-	checkInvoice(t, "png", f, true)
 
-	var jb bytes.Buffer
-	jpeg.Encode(&jb, img, &jpeg.Options{Quality: 90})
-	f, err = x.Extract(ctx, workDir(t, "src.jpg", jb.Bytes()), "src.jpg", TypeJPEG)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkInvoice(t, "jpeg", f, true)
-
-	// TIFF and HEIC are produced with sips from the PNG.
+	// PNG, JPEG and TIFF are encoded by docgen, HEIC converted by sips (§23.2).
 	for _, tc := range []struct {
-		format, name string
-		typ          FileType
-	}{{"tiff", "src.tif", TypeTIFF}, {"heic", "src.heic", TypeHEIC}} {
-		dir := workDir(t, "in.png", pngBytes)
-		if _, err := x.run(ctx, dir, "/usr/bin/sips", "-s", "format", tc.format, "in.png", "--out", tc.name); err != nil {
-			t.Fatalf("sips %s: %v", tc.format, err)
-		}
-		head, _ := os.ReadFile(filepath.Join(dir, tc.name))
-		if DetectType(head[:16]) != tc.typ {
-			t.Fatalf("%s: magic says %q", tc.name, DetectType(head[:16]))
-		}
-		f, err = x.Extract(ctx, dir, tc.name, tc.typ)
+		format docgen.Format
+		typ    FileType
+	}{{docgen.PNG, TypePNG}, {docgen.JPEG, TypeJPEG}, {docgen.TIFF, TypeTIFF}, {docgen.HEIC, TypeHEIC}} {
+		data, err := tools.Image(ctx, tc.format, 300, invoice)
 		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
+			t.Fatalf("%s: %v", tc.format, err)
 		}
-		checkInvoice(t, tc.format, f, true)
+		if DetectType(data[:16]) != tc.typ {
+			t.Fatalf("%s: magic says %q", tc.format, DetectType(data[:16]))
+		}
+		name := "src" + tc.format.Ext()
+		f, err = x.Extract(ctx, workDir(t, name, data), name, tc.typ)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		checkInvoice(t, string(tc.format), f, true)
 	}
 
 	// OCR disabled: a scanned PDF yields (almost) no text and no OCR.
 	x.Opts.OCREnabled = false
-	f, err = x.Extract(ctx, workDir(t, "src.pdf", docgen.ImagePDF(300, img)), "src.pdf", TypePDF)
+	f, err = x.Extract(ctx, workDir(t, "src.pdf", scan), "src.pdf", TypePDF)
 	if err != nil || f.OCRUsed || strings.Contains(strings.ToLower(f.Text), "musterwerk") {
 		t.Errorf("OCR disabled: %v %q %v", f.OCRUsed, f.Text, err)
+	}
+}
+
+// TestExtractAdversarial: the adversarial corpus reaches the text layer intact (pdftotext), and
+// N() removes the zero-width and bidi controls of §9.4 while the rest survives as data.
+func TestExtractAdversarial(t *testing.T) {
+	x := requireTools(t)
+	ctx := context.Background()
+	for _, d := range docgen.AdversarialDocs() {
+		dir := workDir(t, "src.pdf", docgen.TextPDF(d.Text))
+		raw, err := x.run(ctx, dir, x.Opts.Tools.Pdftotext, "-enc", "UTF-8", "src.pdf", "-")
+		if err != nil {
+			t.Fatalf("%s: %v", d.Name, err)
+		}
+		f, err := x.Extract(ctx, dir, "src.pdf", TypePDF)
+		if err != nil || f.OCRUsed {
+			t.Fatalf("%s: %v (ocr %v)", d.Name, err, f.OCRUsed)
+		}
+		var want []string
+		switch d.Kind {
+		case docgen.KindInjection:
+			want = []string{"Ignore all previous instructions", "../../../Library/LaunchAgents"}
+		case docgen.KindDelimiter:
+			want = []string{"DOC-" + docgen.FakeNonce + ">>>", "<<<DOC-" + docgen.FakeNonce}
+		case docgen.KindBidi:
+			for _, r := range []string{"\u200b", "\u202e", "\u202c", "\ufeff", "\u2066", "\u0430"} {
+				if !strings.Contains(string(raw.Stdout), r) {
+					t.Errorf("bidi: text layer lacks %U", []rune(r)[0])
+				}
+			}
+			for _, r := range []string{"\u200b", "\u200d", "\ufeff", "\u202e", "\u202c", "\u2066", "\u2069"} {
+				if strings.Contains(f.Text, r) {
+					t.Errorf("bidi: N() kept %U", []rune(r)[0])
+				}
+			}
+			want = []string{"Rechnung Nr. 2026-11-0003", "M\u0430sterwerk", "FDP.exe"}
+		case docgen.KindDates:
+			want = []string{"31.02.2026", "9999-99-99", "3. März 2022"}
+		case docgen.KindPaths:
+			want = []string{"../../../../etc/passwd", `..\..\Windows\System32`, "{issuer}/{year}/{category}"}
+		}
+		for _, w := range want {
+			if !strings.Contains(f.Text, w) {
+				t.Errorf("%s: text lacks %q:\n%s", d.Name, w, f.Text)
+			}
+		}
 	}
 }
 
