@@ -69,7 +69,8 @@ func ExtensionMatches(name string, t FileType) bool {
 
 // Normalize is N(s) of §9.4:
 //  1. invalid UTF-8 becomes U+FFFD, then NFC;
-//  2. soft hyphen, zero-width characters and BOM are removed, bidi controls become spaces;
+//  2. soft hyphen, zero-width characters, bidi marks, word joiner and BOM are removed (C28),
+//     bidi controls become spaces;
 //  3. a letter, "-", newline and a lowercase letter are joined (hyphenation at line ends);
 //  4. Unicode whitespace collapses to single spaces; the result is trimmed.
 func Normalize(s string) string {
@@ -77,7 +78,7 @@ func Normalize(s string) string {
 	rs := make([]rune, 0, len(s))
 	for _, r := range s {
 		switch {
-		case r == 0x00AD, r >= 0x200B && r <= 0x200D, r == 0xFEFF:
+		case r == 0x00AD, r == 0x061C, r >= 0x200B && r <= 0x200F, r == 0x2060, r == 0xFEFF:
 			continue
 		case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
 			r = ' '

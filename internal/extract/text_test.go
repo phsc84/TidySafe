@@ -52,20 +52,21 @@ func TestExtensionMatches(t *testing.T) {
 
 func TestNormalize(t *testing.T) {
 	tests := map[string]string{
-		"  Rechnung\t\n Nr.  42 ": "Rechnung Nr. 42",
-		"Rech-\nnung":             "Rechnung",
-		"Rech- \nnung":            "Rech- nung", // only "-" directly before the newline
-		"CH-\nBank":               "CH- Bank",   // uppercase after the break: a real hyphen
-		"2026-\n11":               "2026- 11",   // digit before: not a hyphenation
-		"Ver-\nsi-\nche-\nrung":   "Versicherung",
-		"Mu\u0308ller":            "Müller",
-		"Rech\u00ADnung\u200B":    "Rechnung",
-		"\uFEFFStart":             "Start",
-		"evil\u202Etxt.exe":       "evil txt.exe",
-		"a\u2067b":                "a b",
-		"bad \xff byte":           "bad \uFFFD byte",
-		"no\u00A0break\u2003em":   "no break em",
-		"":                        "",
+		"  Rechnung\t\n Nr.  42 ":              "Rechnung Nr. 42",
+		"Rech-\nnung":                          "Rechnung",
+		"Rech- \nnung":                         "Rech- nung", // only "-" directly before the newline
+		"CH-\nBank":                            "CH- Bank",   // uppercase after the break: a real hyphen
+		"2026-\n11":                            "2026- 11",   // digit before: not a hyphenation
+		"Ver-\nsi-\nche-\nrung":                "Versicherung",
+		"Mu\u0308ller":                         "Müller",
+		"Rech\u00ADnung\u200B":                 "Rechnung",
+		"\uFEFFStart":                          "Start",
+		"Konto\u200Ein\u200Fha\u2060ber\u061C": "Kontoinhaber",
+		"evil\u202Etxt.exe":                    "evil txt.exe",
+		"a\u2067b":                             "a b",
+		"bad \xff byte":                        "bad \uFFFD byte",
+		"no\u00A0break\u2003em":                "no break em",
+		"":                                     "",
 	}
 	for in, want := range tests {
 		if got := Normalize(in); got != want {
@@ -128,7 +129,7 @@ func FuzzNormalize(f *testing.F) {
 			t.Fatalf("whitespace not collapsed: %q", n)
 		}
 		for _, r := range n {
-			if r != ' ' && unicode.IsSpace(r) || r == 0x00AD || r == 0xFEFF || (r >= 0x200B && r <= 0x200D) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+			if r != ' ' && unicode.IsSpace(r) || r == 0x00AD || r == 0x061C || r == 0x2060 || r == 0xFEFF || (r >= 0x200B && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
 				t.Fatalf("forbidden rune %U in %q", r, n)
 			}
 		}
