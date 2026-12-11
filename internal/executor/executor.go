@@ -46,6 +46,9 @@ const (
 	StatusFailed    = "failed"
 	StatusDeferred  = "deferred" // precondition not met; nothing written (§12.3 step 1)
 	StatusRejected  = "rejected" // source check failed; nothing written (§12.3 step 2)
+	// StatusDuplicate: an identical file already holds a candidate name in the archive folder
+	// (§11, duplicate flow); nothing written.
+	StatusDuplicate = "duplicate"
 )
 
 // Executor reasons (§10.6).
@@ -168,17 +171,8 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	}
 
 	// 1. Preconditions: nothing is written when they fail.
-	if r := x.Gate(); r != "" {
+	if r := x.Precheck(req.Op, req.Mode); r != "" {
 		return MoveResult{Status: StatusDeferred, Reason: r}, nil
-	}
-	if rateLimited[req.Op] && req.Mode != "dry_run" && !x.Rate.Allow(x.Clock.Now()) {
-		return MoveResult{Status: StatusDeferred, Reason: ReasonRateLimited}, nil
-	}
-	if free, err := x.FreeMB(); err != nil || free < x.MinFreeMB {
-		return MoveResult{Status: StatusDeferred, Reason: ReasonDiskLow}, nil
-	}
-	if err := x.CheckVolume(); err != nil {
-		return MoveResult{Status: StatusDeferred, Reason: ReasonArchiveUnavailable}, nil
 	}
 
 	// 2. Source check: regular, one link, the identity the decision was made on (I3).
@@ -224,7 +218,10 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	tried := map[string]bool{}
 	for attempt := 0; attempt < 3; attempt++ {
 		// 4. Name: the first candidate not present in the folder (case-insensitive, §11).
-		name, ok := freeName(dstDirPath, req.Names, tried)
+		name, ok, dup := freeName(dstDirPath, req.Names, tried, dstRoot == RootArchive, req.FileID)
+		if dup {
+			return MoveResult{Status: StatusDuplicate}, nil
+		}
 		if !ok {
 			return MoveResult{Status: StatusFailed, Reason: ReasonNameExhausted}, nil
 		}
@@ -311,21 +308,59 @@ var fold = cases.Fold()
 func nameKey(name string) string { return fold.String(norm.NFC.String(name)) }
 
 // freeName returns the first candidate whose case-folded NFC key is not in the folder (§11).
-// A missing folder is empty (dry run).
-func freeName(dir string, candidates []string, tried map[string]bool) (string, bool) {
-	taken := map[string]bool{}
+// A missing folder is empty (dry run). With checkDup, a taken candidate that holds a regular
+// file with the hash fileID means the document is already there: dup (§11, duplicate flow).
+func freeName(dir string, candidates []string, tried map[string]bool, checkDup bool, fileID string) (name string, ok, dup bool) {
+	taken := map[string]string{} // key → entry name
 	if entries, err := os.ReadDir(dir); err == nil {
 		for _, e := range entries {
-			taken[nameKey(e.Name())] = true
+			taken[nameKey(e.Name())] = e.Name()
 		}
 	}
 	for _, c := range candidates {
 		k := nameKey(c)
-		if !taken[k] && !tried[k] {
-			return c, true
+		if tried[k] {
+			continue
+		}
+		existing, isTaken := taken[k]
+		if !isTaken {
+			return c, true, false
+		}
+		if checkDup && sameContent(filepath.Join(dir, existing), fileID) {
+			return "", false, true
 		}
 	}
-	return "", false
+	return "", false, false
+}
+
+// sameContent reports whether path is a regular file whose SHA-256 is fileID.
+func sameContent(path, fileID string) bool {
+	info, err := fsx.Lstat(path)
+	if err != nil || !info.Regular() {
+		return false
+	}
+	sum, err := FileSHA256(path)
+	return err == nil && sum == fileID
+}
+
+// Precheck returns why a move of op in mode may not happen now ("" = go), §12.3 step 1: halted
+// or kill switch, the rate limit (real moves of rate-limited ops), free disk, volume and marker.
+// The pipeline asks before it processes a file, so a file that cannot move now is deferred
+// without a new decision each scan.
+func (x *Executor) Precheck(op, mode string) string {
+	if r := x.Gate(); r != "" {
+		return r
+	}
+	if rateLimited[op] && mode != "dry_run" && !x.Rate.Allow(x.Clock.Now()) {
+		return ReasonRateLimited
+	}
+	if free, err := x.FreeMB(); err != nil || free < x.MinFreeMB {
+		return ReasonDiskLow
+	}
+	if err := x.CheckVolume(); err != nil {
+		return ReasonArchiveUnavailable
+	}
+	return ""
 }
 
 // FileSHA256 hashes a file (file_id, §1.3).

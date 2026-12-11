@@ -251,6 +251,52 @@ func TestCollisionsNeverOverwrite(t *testing.T) {
 	}
 }
 
+// TestIdenticalFileAtTarget: §11 "same key and identical hash → duplicate flow", also when the
+// identical file holds a later candidate; nothing is written and nothing moves.
+func TestIdenticalFileAtTarget(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(e.roots[RootArchive], "Rechnungen", "2026")
+	os.MkdirAll(dir, 0o750)
+	os.WriteFile(filepath.Join(dir, "2026-11-03_Muster_Rechnung.pdf"), []byte("other"), 0o640)
+	os.WriteFile(filepath.Join(dir, "2026-11-03_MUSTER_Rechnung_2.PDF"), []byte("same"), 0o640)
+	src, id, fid := e.put(RootInbox, "scan.pdf", "same")
+	for _, mode := range []string{"dry_run", "live"} {
+		res, err := e.x.Move(fileReq(src, id, fid, mode))
+		if err != nil || res.Status != StatusDuplicate {
+			t.Errorf("%s: %+v %v, want duplicate", mode, res, err)
+		}
+	}
+	if len(e.events()) != 0 || !exists(filepath.Join(e.roots[RootInbox], "scan.pdf")) {
+		t.Errorf("duplicate flow wrote %s or moved the file", names(e.events()))
+	}
+	// Into review/ and duplicates/ the names carry the file_id: no content check there.
+	os.WriteFile(filepath.Join(e.roots[RootReview], "r.pdf"), []byte("same"), 0o640)
+	req := MoveRequest{Op: OpToReview, FileID: fid, Src: src, Expect: id, Names: []string{"r.pdf", "r_2.pdf"}, Mode: "live"}
+	if res, err := e.x.Move(req); err != nil || res.Status != StatusOK || res.Dst.Path != "r_2.pdf" {
+		t.Errorf("to_review: %+v %v", res, err)
+	}
+}
+
+func TestPrecheck(t *testing.T) {
+	e := newEnv(t)
+	e.x.Rate = NewRateLimiter(1)
+	e.x.Rate.Record(e.clk.Now())
+	for _, tc := range []struct{ op, mode, want string }{
+		{OpFile, "live", ReasonRateLimited},
+		{OpToReview, "supervised", ReasonRateLimited},
+		{OpFile, "dry_run", ""}, // dry runs are not rate-limited
+		{OpResolve, "live", ""}, // user ops are not rate-limited
+	} {
+		if got := e.x.Precheck(tc.op, tc.mode); got != tc.want {
+			t.Errorf("%s/%s: %q, want %q", tc.op, tc.mode, got, tc.want)
+		}
+	}
+	e.gate = ReasonHalted
+	if got := e.x.Precheck(OpFile, "dry_run"); got != ReasonHalted {
+		t.Errorf("halted: %q", got)
+	}
+}
+
 func TestVerifyFailure(t *testing.T) {
 	e := newEnv(t)
 	src, id, _ := e.put(RootInbox, "scan.pdf", "content")

@@ -90,6 +90,27 @@ references, **archive match** (§10.8), **archive reconciliation** and the SMB s
 on the Mac a file dropped on the PC reaches the inbox and `_ingested/`, and SMB moves are
 recognized and learned.
 
+Order: moves first (references only exist once files are filed), then the review actions that
+make references, then the archive match and the two ways the archive teaches (import,
+reconciliation), then the UI on top of the finished commands, then ingest. Steps on the target
+Mac (SMB share and ACL, iCloud, the archive volume's ownership, SPEC C17/S3) are collected in
+2.11 and 2.12.
+
+| # | Task | Spec | Notes |
+|---|---|---|---|
+| 2.1 | ✅ Real moves in `supervised` and `live`: `file`, `to_review`, `to_duplicates`; preconditions before a decision; archive-move failures → review; identical file at the target → duplicates | §12.1, §12.3, §13, §11 | done: `Executor.Precheck`, duplicate flow in `freeName`, run loop outcomes (C29); live, supervised, rate limit, collisions, blocked folder, missing marker tested on the Mac |
+| 2.2 | Per-file errors after the backoff: one `to_review` (`action_failed`), then `blocked` + attention `file_blocked`; `tidysafe retry` (socket + CLI); review items whose file vanished → `vanished` | §12.6, §8.4, §14.1, §17.2 | |
+| 2.3 | Review store and actions (pipeline commands, used by CLI tests now and the UI later): `approve`, `file` with folder/name override and scheme learning, `unfile`, `reopen`, bulk approve, `version` conflicts, `resolve` op, approvals; `undo` (CLI) and *Correct* | §14.1, §11.1, §12.1, §17.2 | references and `refs_version` per §10.8 |
+| 2.4 | Archive match: sender keys incl. `issuer_text`, references, sender group and lookback, ambiguity, signal terms, learned patterns; rows 14–17; classification fields | §10.8, §10.6 | |
+| 2.5 | `tidysafe index-archive [--limit] [--rekey]`: hash the archive, sender keys, imported references | §10.8, §17.2 | |
+| 2.6 | Archive reconciliation: scan, matching table, events, learning, safety (marker, `max_missing_ratio`), interval and start | §12.7 | SMB setup itself in 2.11 |
+| 2.7 | UI server and shell: Basic auth (cache, delay), CSRF, PRG flash, templates and embedded static, DeskSafe shell, banner and 423 while halted, `/healthz`, Dashboard | §18.1–§18.5, §18.7 | |
+| 2.8 | UI review: queue, item (previews, masked facts, proposal source, form with folder/name), approve/file/unfile/reopen/bulk; 409/422/423 | §18.2, §18.5, §18.6 | |
+| 2.9 | UI history, file detail (timeline, preview, download, *Correct*, *Confirm*), rules, config | §18.2, §18.5 | |
+| 2.10 | Ingest agent: socket commands (hello, intent, result, deferred, heartbeat), agent algorithm, dataless files, reconciliation of open intents, LaunchAgent template | §22.4, I16 | |
+| 2.11 | On the target Mac: SMB share of `archive_root` with the ACL (§22.5), iCloud setup (§22.4.4), archive volume ownership decision (C17/S3), privacy prompt | §22.4, §22.5 | with the user |
+| 2.12 | M2 acceptance: handler tests incl. 401/403/409/421/423; I1–I3, I7–I10, I12, I13, I16; a file dropped on the PC reaches the inbox and `_ingested/`; SMB moves recognized and learned | §24 | on the Mac |
+
 ## M3 — LLM in the pipeline, rules from review
 
 Wire `internal/llm` into the pipeline (rows 18–27), grounding (§10.5), approvals and the auto-file
