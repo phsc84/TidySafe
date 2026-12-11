@@ -40,11 +40,11 @@ var AllowedModules = map[string]bool{
 	"modernc.org/sqlite":            true,
 	"github.com/oklog/ulid/v2":      true,
 	"github.com/makiuchi-d/gozxing": true,
-	"github.com/go-pdf/fpdf":        true, // test only (§4.5); see testOnlyModules
 }
 
-// testOnlyModules may be imported from _test.go files and internal/testutil only.
-var testOnlyModules = map[string]bool{"github.com/go-pdf/fpdf": true}
+// testOnlyModules may be imported from _test.go files and internal/testutil only. §4.5 lists
+// none at present (docgen writes its own PDFs, C27); the rule stays for future ones.
+var testOnlyModules = map[string]bool{}
 
 // Package sets of SPEC §5.1, as paths below internal/.
 var (

@@ -10,6 +10,9 @@ import (
 
 const testModule = "example.org/m"
 
+// testOnly stands for a test-only module of §4.5 (none is listed at present).
+const testOnly = "example.org/testonly"
+
 // writeTree creates a module in a temp dir: go.mod plus files (slash path -> content).
 func writeTree(t *testing.T, gomod string, files map[string]string) string {
 	t.Helper()
@@ -74,12 +77,15 @@ func TestRules(t *testing.T) {
 		{"ui may serve http", map[string]string{"internal/ui/s.go": "package ui\n\nimport \"net/http\"\n\nvar _ = http.ListenAndServe\nvar _ http.Handler\n"}, "", nil},
 		{"ui must not be an http client", map[string]string{"internal/ui/s.go": "package ui\n\nimport \"net/http\"\n\nvar _ = http.Get\n"}, "", []string{"http-client"}},
 		{"llm may be an http client", map[string]string{"internal/llm/c.go": "package llm\n\nimport \"net/http\"\n\nvar _ = http.DefaultClient\n"}, "", nil},
-		{"test-only module in prod", map[string]string{"internal/extract/x.go": src("extract", "github.com/go-pdf/fpdf")}, "", []string{"test-only-module"}},
-		{"test-only module in testutil", map[string]string{"internal/testutil/docgen/g.go": src("docgen", "github.com/go-pdf/fpdf")}, "", nil},
+		{"test-only module in prod", map[string]string{"internal/extract/x.go": src("extract", testOnly)}, "", []string{"test-only-module"}},
+		{"test-only module in testutil", map[string]string{"internal/testutil/docgen/g.go": src("docgen", testOnly)}, "", nil},
 		{"module not allowed", map[string]string{}, "module " + testModule + "\n\ngo 1.27\n\nrequire (\n\tgithub.com/evil/thing v1.0.0\n\tgolang.org/x/sys v0.1.0\n\tgithub.com/some/indirect v1.0.0 // indirect\n)\n", []string{"module-not-allowed"}},
 		{"single-line require", map[string]string{}, "module " + testModule + "\n\ngo 1.27\n\nrequire github.com/evil/thing v1.0.0\n", []string{"module-not-allowed"}},
 		{"hidden and bin dirs skipped", map[string]string{".git/x.go": src("x", "net/smtp"), "bin/x.go": src("x", "net/smtp")}, "", nil},
 	}
+	// §4.5 lists no test-only module at present; register one for these cases.
+	AllowedModules[testOnly], testOnlyModules[testOnly] = true, true
+	t.Cleanup(func() { delete(AllowedModules, testOnly); delete(testOnlyModules, testOnly) })
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			root := writeTree(t, tc.gomod, tc.files)

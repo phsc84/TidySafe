@@ -21,8 +21,8 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 `internal/testutil/docgen` generates:
 
-- text PDFs (fpdf) and scanned PDFs (rasterize, then re-embed);
-- JPEG, PNG and TIFF; HEIC (darwin);
+- text PDFs (own minimal writer: Helvetica, WinAnsi plus a ToUnicode map for other characters, C27) and scanned PDFs (rasterize with `pdftoppm`, then re-embed as images);
+- PNG, JPEG and TIFF (pure Go); HEIC (darwin, `sips`). The tools run through an injected runner (`extract.Runner` in tests), so `docgen` does not import `os/exec` (§5.1);
 - adversarial documents: injection text, fake `DOC-…>>>` delimiters, bidi and zero-width characters, many dates, path strings.
 
 `testutil/fakellm` scripts responses in both API dialects: valid, invalid JSON, schema violation, slow, 500, overflow `prompt_eval_count`, missing model.
