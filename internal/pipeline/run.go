@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,10 +31,6 @@ import (
 	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/scan"
 )
-
-// movesEnabled: in M1 every move is a dry run, whatever runtime.mode says; supervised and live
-// moves come with M2 (IMPLEMENTATION-PLAN M1 interim rules).
-const movesEnabled = false
 
 // backoff before retrying a file after an unexpected error (§12.6).
 var backoff = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
@@ -104,9 +101,6 @@ func (d *Daemon) initRun() error {
 		deferred: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey}
 	if err := d.loadRules(); err != nil {
 		return err
-	}
-	if p.Runtime.Mode != config.ModeDryRun && !movesEnabled {
-		d.log.Warn("runtime.mode is " + p.Runtime.Mode + ", but moves come with M2: every move is a dry run")
 	}
 	return nil
 }
@@ -320,13 +314,7 @@ func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
 	path := filepath.Join(p.Paths.Inbox, e.Name)
 	complete, _ := scan.PDFComplete(path)
 	if !d.run.tracker.Observe(e.Name, e.Info.Identity, now) || !complete {
-		key := e.Name + "\x00" + decide.ReasonNotStable
-		if !d.run.deferred[key] {
-			d.run.deferred[key] = true
-			d.runEvent("file_deferred", "", map[string]any{"original_name": e.Name, "reason": decide.ReasonNotStable})
-			return decide.Defer
-		}
-		return ""
+		return d.deferOnce(e.Name, decide.ReasonNotStable)
 	}
 	kind, err := d.handleStable(e, path, forceDryRun)
 	if errors.Is(err, errChangedSinceScan) {
@@ -339,8 +327,27 @@ func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
 	d.errorCount = 0 // a successful file resets the circuit breaker (§8.3)
 	if kind != decide.Defer && kind != "" {
 		d.run.tracker.Forget(e.Name)
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) { // moved: a later file of that name is new
+			for k := range d.run.deferred {
+				if strings.HasPrefix(k, e.Name+"\x00") {
+					delete(d.run.deferred, k)
+				}
+			}
+		}
 	}
 	return kind
+}
+
+// deferOnce journals file_deferred once per name and reason (§15.5) and returns the outcome:
+// Defer the first time, silent afterwards.
+func (d *Daemon) deferOnce(name, reason string) string {
+	key := name + "\x00" + reason
+	if d.run.deferred[key] {
+		return ""
+	}
+	d.run.deferred[key] = true
+	d.runEvent("file_deferred", "", map[string]any{"original_name": name, "reason": reason})
+	return decide.Defer
 }
 
 // fileError applies §12.6: backoff 1 s, 5 s, 30 s; then one to_review (action_failed); then
@@ -388,6 +395,11 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	if in.Blocked || in.Memoized {
 		return "", nil // rows 3 and 4: silent, so re-scans add no events
 	}
+	// Executor preconditions (§12.3 step 1) before any decision: a file that cannot move now
+	// (rate limit, disk, archive volume) waits without being decided again at every scan.
+	if r := d.run.exec.Precheck(executor.OpFile, mode); r != "" {
+		return d.deferOnce(e.Name, r), nil
+	}
 
 	if _, err := d.runEvent("file_detected", fileID, map[string]any{"original_name": e.Name, "size": e.Info.Identity.Size, "type": string(ftype)}); err != nil {
 		return "", err
@@ -421,7 +433,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	if err := d.logDecision(fileID, dec, facts, mode); err != nil {
 		return "", err
 	}
-	return dec.Kind, d.execute(e, fileID, ftype, dec, facts, mode)
+	return d.execute(e, fileID, ftype, dec, facts, mode)
 }
 
 func typeAllowed(p *config.Policy, t extract.FileType) bool {
@@ -434,7 +446,7 @@ func typeAllowed(p *config.Policy, t extract.FileType) bool {
 }
 
 func (d *Daemon) moveMode(forceDryRun bool) string {
-	if forceDryRun || !movesEnabled {
+	if forceDryRun {
 		return config.ModeDryRun
 	}
 	return d.cfg.Policy.Runtime.Mode
@@ -494,9 +506,62 @@ func accountLabel(ibans []string, accounts map[string]string) string {
 	return label
 }
 
-// execute hands the decision to the executor (§13): file → archive, review → review/,
-// duplicate → duplicates/. Review decisions get a review item (virtual in dry run, §14.1).
-func (d *Daemon) execute(e scan.Entry, fileID string, ftype extract.FileType, dec decide.Decision, f extract.Facts, mode string) error {
+// execute hands the decision to the executor (§12.1, §13): file → archive, review → review/,
+// duplicate → duplicates/, and returns the outcome kind. Review decisions get a review item
+// (virtual in dry run, §14.1). Executor outcomes (§10.6): a deferred move waits (file_deferred
+// once); a changed source is seen again at the next scan; name_exhausted and action_failed
+// send the file to review with the proposal; an identical file already at the target sends it
+// to duplicates (§11).
+func (d *Daemon) execute(e scan.Entry, fileID string, ftype extract.FileType, dec decide.Decision, f extract.Facts, mode string) (string, error) {
+	req, err := d.moveRequest(e, fileID, ftype, dec, f, mode)
+	if err != nil || req.Op == "" {
+		return dec.Kind, err
+	}
+	res, err := d.move(req)
+	if err != nil {
+		return "", err
+	}
+	switch res.Status {
+	case executor.StatusOK, executor.StatusDryRun:
+		if dec.Kind == decide.Review {
+			return dec.Kind, d.reviewCreated(fileID, dec, res.Status == executor.StatusDryRun)
+		}
+		return dec.Kind, nil
+	case executor.StatusDeferred:
+		return d.deferOnce(e.Name, res.Reason), nil
+	case executor.StatusRejected:
+		if res.Reason == executor.ReasonContentChanged {
+			return "", nil // the file changed after the scan: decided again with its new identity
+		}
+	case "": // halted by a verification failure
+		return "", nil
+	}
+	if req.Op != executor.OpFile {
+		return "", fmt.Errorf("pipeline: %s: %s %s", req.Op, res.Status, res.Reason) // per-file error (§12.6)
+	}
+	// The archive move did not happen: duplicates or review, with their own intent and result.
+	if res.Status == executor.StatusDuplicate {
+		return d.execute(e, fileID, ftype, decide.Decision{Kind: decide.Duplicate, Reason: decide.ReasonDuplicateArchive}, f, mode)
+	}
+	reason := res.Reason
+	if reason == "" {
+		reason = executor.ReasonActionFailed
+	}
+	return d.execute(e, fileID, ftype, decide.Decision{Kind: decide.Review, Reason: reason, Proposal: dec.Proposal}, f, mode)
+}
+
+// move runs the executor; a verification failure halts (§12.3 step 9) and yields an empty status.
+func (d *Daemon) move(req executor.MoveRequest) (executor.MoveResult, error) {
+	res, err := d.run.exec.Move(req)
+	if errors.Is(err, executor.ErrVerify) {
+		d.halt(HaltRecoveryConflict, "verify_failed")
+		return executor.MoveResult{}, nil
+	}
+	return res, err
+}
+
+// moveRequest builds the executor request for a decision; Op is "" when nothing moves.
+func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType, dec decide.Decision, f extract.Facts, mode string) (executor.MoveRequest, error) {
 	p := d.cfg.Policy
 	req := executor.MoveRequest{FileID: fileID, Src: executor.Loc{Root: executor.RootInbox, Path: e.Name}, Expect: e.Info.Identity, Mode: mode}
 	ext := string(ftype.Ext())
@@ -514,7 +579,7 @@ func (d *Daemon) execute(e scan.Entry, fileID string, ftype extract.FileType, de
 			return n, err
 		})
 		if err != nil {
-			return err
+			return req, err
 		}
 		dir, _, _ := naming.Target(naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
 			Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, Ext: ext})
@@ -523,21 +588,8 @@ func (d *Daemon) execute(e scan.Entry, fileID string, ftype extract.FileType, de
 		req.Op, req.Names = executor.OpToReview, []string{naming.ReviewName(fileID, e.Name, ext)}
 	case decide.Duplicate:
 		req.Op, req.Names = executor.OpToDuplicates, []string{naming.ReviewName(fileID, e.Name, ext)}
-	default:
-		return nil
 	}
-	res, err := d.run.exec.Move(req)
-	if errors.Is(err, executor.ErrVerify) {
-		d.halt(HaltRecoveryConflict, "verify_failed")
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if dec.Kind == decide.Review && (res.Status == executor.StatusOK || res.Status == executor.StatusDryRun) {
-		return d.reviewCreated(fileID, dec, res.Status == executor.StatusDryRun)
-	}
-	return nil
+	return req, nil
 }
 
 func parseDate(s string) (dates.Date, error) {

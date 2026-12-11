@@ -55,7 +55,8 @@ Details (M1.10):
 - A review decision journals `review_created` after its move (virtual in `dry_run`, §14.1); review IDs continue from the highest in the index.
 - The IBAN sender key (§10.8) is computed at extraction and journaled in `extraction_done`; the QR-bill key follows with M4.
 - A changed `rules.yaml` is reloaded before the next scan (`config_loaded`, trigger `rules_change`); an invalid one keeps the old rules and logs `config_rejected`.
-- M1 interim: every move is a dry run whatever `runtime.mode` says (supervised and live moves come with M2), and after the three backoff steps a failing file keeps being retried every 30 s until the circuit breaker halts; the step to review and `blocked` (§12.6) comes with M2.
+- Moves (M2.1): `supervised` and `live` move for real (§13). Before a stable file is processed, the executor preconditions (§12.3 step 1) are checked; if one fails (`rate_limited`, `disk_low`, `archive_unavailable`) the file is deferred (`file_deferred` once per name and reason) without a decision, so a waiting file adds no events. If the archive move itself fails, the file goes to review with the executor reason (`name_exhausted`, `action_failed`) and the proposal; an identical file at the target sends it to duplicates (§11). A source that changed after the scan is decided again at the next scan. The once-only deferral is forgotten when the file has left the inbox.
+- M1 interim, until M2.2: after the three backoff steps a failing file keeps being retried every 30 s until the circuit breaker halts; the step to review and `blocked` (§12.6) comes with M2.
 
 ### 8.4 File state machine (`files.status`)
 
@@ -467,7 +468,7 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 Details (M1.9):
 - A failed precondition (step 1) or source check (step 2) writes nothing to the journal; the caller defers the file or sends it to review.
 - In `dry_run` no folder is created: step 3 only checks the folder chain, and the name of step 4 is chosen against the existing folder (a missing folder is empty). Dry runs do not count against the rate limit.
-- Step 4 takes the first of the candidates `name`, `name_2` … `name_99` whose case-folded NFC key is not in the folder; none free → `name_exhausted`. The duplicate check against an identical file of the same name comes with M2.
+- Step 4 takes the first of the candidates `name`, `name_2` … `name_99` whose case-folded NFC key is not in the folder; none free → `name_exhausted`. A taken candidate in an archive folder that holds a file with the same hash is the duplicate flow (status `duplicate`, nothing written; M2.1).
 - A verification failure in step 9 records `action_result{status: failed, error.code: verify_failed}` and halts the daemon (`recovery_conflict`); the file stays where it is for inspection. (Moving it on would be an archive→review move outside I1.)
 - `expect.dev` and `expect.ino` are journal integers and must be below 2^53 (§15.2); APFS inode numbers are counters far below that. A larger value fails the journal write, which halts the daemon.
 
