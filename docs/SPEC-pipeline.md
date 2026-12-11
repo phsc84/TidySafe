@@ -128,7 +128,7 @@ Extension aliases: `jpg`/`jpeg`, `tif`/`tiff`. The extension MUST match the dete
 ### 9.4 Normalization `N(s)`
 
 1. UTF-8 decode (invalid → U+FFFD), then NFC.
-2. Remove U+00AD and U+200B–U+200D, U+FEFF. Replace bidi controls U+202A–U+202E and U+2066–U+2069 with spaces.
+2. Remove U+00AD, U+061C, U+200B–U+200F, U+2060 and U+FEFF (soft hyphen, zero-width characters, bidi marks, word joiner, BOM; C28). Replace bidi controls U+202A–U+202E and U+2066–U+2069 with spaces.
 3. `(\p{L})-\n(\p{Ll})` → `$1$2`.
 4. Collapse Unicode whitespace to single spaces; trim.
 

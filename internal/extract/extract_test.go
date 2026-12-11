@@ -225,7 +225,7 @@ func TestExtractAdversarial(t *testing.T) {
 					t.Errorf("bidi: text layer lacks %U", []rune(r)[0])
 				}
 			}
-			for _, r := range []string{"\u200b", "\u200d", "\ufeff", "\u202e", "\u202c", "\u2066", "\u2069"} {
+			for _, r := range []string{"\u200b", "\u200d", "\ufeff", "\u202e", "\u202c", "\u2066", "\u2069", "\u200e", "\u200f", "\u2060", "\u061c"} {
 				if strings.Contains(f.Text, r) {
 					t.Errorf("bidi: N() kept %U", []rune(r)[0])
 				}
