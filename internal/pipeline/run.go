@@ -590,17 +590,15 @@ func parseDate(s string) (dates.Date, error) {
 
 // reviewCreated journals a review item (§14.1): IDs rv- + 6 digits, virtual in dry run.
 func (d *Daemon) reviewCreated(fileID string, dec decide.Decision, virtual bool) error {
-	var max sql.NullString
-	d.ix.DB().QueryRow(`SELECT MAX(id) FROM review_items`).Scan(&max)
-	n := 0
-	if max.Valid {
-		n, _ = strconv.Atoi(strings.TrimPrefix(max.String, "rv-"))
+	reviewID, err := d.nextReviewID()
+	if err != nil {
+		return err
 	}
 	var proposal any
 	if dec.Proposal != nil {
 		proposal = dec.Proposal
 	}
-	_, err := d.runEvent("review_created", fileID, map[string]any{"review_id": fmt.Sprintf("rv-%06d", n+1),
+	_, err = d.runEvent("review_created", fileID, map[string]any{"review_id": reviewID,
 		"reason": dec.Reason, "fields": nonNil(dec.Fields), "proposal": proposal, "virtual": virtual})
 	return err
 }

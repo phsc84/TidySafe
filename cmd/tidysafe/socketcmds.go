@@ -301,3 +301,31 @@ func cmdRetry(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "unblocked: %s is processed again at the next scan\n", r.Name)
 	return exitOK
 }
+
+// cmdUndo: `tidysafe undo [--policy PATH] <seq|file_id>` moves an archived file back to review
+// and opens a review item with its current values (§12.1, §14.1, §17.2).
+func cmdUndo(args []string, stdout, stderr io.Writer) int {
+	const use = "usage: tidysafe undo [--policy PATH] <seq|file_id>"
+	fl, policy := newFlags("undo", stderr)
+	if err := fl.Parse(args); err != nil || fl.NArg() != 1 {
+		fmt.Fprintln(stderr, use)
+		return exitUsage
+	}
+	if !seqOrFileIDRE.MatchString(fl.Arg(0)) {
+		fmt.Fprintln(stderr, "tidysafe undo: one seq or file_id is required")
+		fmt.Fprintln(stderr, use)
+		return exitUsage
+	}
+	p, rc := loadPolicy(*policy, stderr, "undo")
+	if rc != exitOK {
+		return rc
+	}
+	res, rc := call(p, "undo", control.UndoArgs{Target: fl.Arg(0)}, stderr)
+	if rc != exitOK {
+		return rc
+	}
+	var r pipeline.UndoResult
+	json.Unmarshal(res, &r)
+	fmt.Fprintf(stdout, "moved back to review: %s\n", r.ReviewID)
+	return exitOK
+}

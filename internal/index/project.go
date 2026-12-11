@@ -477,6 +477,7 @@ func (p *projector) reviewResolved() error {
 		Values   struct {
 			Category string `json:"category"`
 			Issuer   string `json:"issuer"`
+			Date     string `json:"date"`
 		} `json:"values"`
 		DirPattern  string `json:"dir_pattern"`
 		NamePattern string `json:"name_pattern"`
@@ -522,10 +523,18 @@ func (p *projector) reviewResolved() error {
 	if status != "resolved" {
 		return nil
 	}
-	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, issuer_text = ?, dir_pattern = ?, name_pattern = ?, method = 'user', last_seq = ?
-		WHERE file_id = ?`, nullIf(d.Values.Category), nullIf(d.Values.Issuer), nullIf(d.IssuerText),
-		nullIf(d.DirPattern), nullIf(d.NamePattern), p.rec.Seq, fileID); err != nil {
+	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, issuer_text = ?, doc_date = COALESCE(?, doc_date), dir_pattern = ?, name_pattern = ?,
+		method = 'user', last_seq = ? WHERE file_id = ?`, nullIf(d.Values.Category), nullIf(d.Values.Issuer), nullIf(d.IssuerText),
+		nullIf(d.Values.Date), nullIf(d.DirPattern), nullIf(d.NamePattern), p.rec.Seq, fileID); err != nil {
 		return err
+	}
+	// A resolved archived file is now a user reference: the reference set changed (§10.8).
+	if _, st, _, err := p.fileMethodStatus(fileID); err != nil {
+		return err
+	} else if st == "archived" {
+		if err := p.bumpRefs(); err != nil {
+			return err
+		}
 	}
 	// Approvals (§14.1): +1 when the resolution equals an LLM proposal, or a rule or archive
 	// proposal while in supervised mode.

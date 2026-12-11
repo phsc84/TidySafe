@@ -33,11 +33,10 @@ func TestLaterCommandsParse(t *testing.T) {
 	}{
 		{[]string{"run"}, "usage: tidysafe run --once"},
 		{[]string{"run", "--twice"}, "usage: tidysafe run"},
-		{[]string{"undo", "1045"}, "not yet implemented (M2)"},
-		{[]string{"undo", fid}, "not yet implemented (M2)"},
-		{[]string{"undo"}, "one seq or file_id"},
+		{[]string{"undo", "1", "--policy", "/p.yaml"}, "usage: tidysafe undo"},
+		{[]string{"undo"}, "usage: tidysafe undo"},
 		{[]string{"undo", "0"}, "one seq or file_id"},
-		{[]string{"undo", "1", "2"}, "one seq or file_id"},
+		{[]string{"undo", "1", "2"}, "usage: tidysafe undo"},
 		{[]string{"retry"}, "usage: tidysafe retry"},
 		{[]string{"retry", "1045"}, "one file_id"},
 		{[]string{"retry", fid, "x"}, "usage: tidysafe retry"},
@@ -216,7 +215,6 @@ func TestSocketForbidden(t *testing.T) {
 
 func TestLaterCommandsPolicyFlag(t *testing.T) {
 	for _, args := range [][]string{
-		{"undo", "--policy", "/p.yaml", "1045"},
 		{"index-archive", "--policy", "/p.yaml", "--limit", "5"},
 		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
 		{"ingest", "--policy", "/p.yaml"},
@@ -225,7 +223,7 @@ func TestLaterCommandsPolicyFlag(t *testing.T) {
 			t.Errorf("%v: %d %q", args, rc, stderr)
 		}
 	}
-	if _, _, stderr := runCLI("undo", "1045", "--policy", "/p.yaml"); !strings.Contains(stderr, "options go before the arguments") {
+	if _, _, stderr := runCLI("undo", "1045", "--policy", "/p.yaml"); !strings.Contains(stderr, "usage: tidysafe undo") {
 		t.Errorf("flag after the argument: %q", stderr)
 	}
 }

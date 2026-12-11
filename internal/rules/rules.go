@@ -350,3 +350,7 @@ func compileDate(d *DateSpec) error {
 	d.re = re
 	return nil
 }
+
+// ValidIssuer reports whether s is a valid issuer label (§7.3 (2)); the review form uses the
+// same rule (§14.1).
+func ValidIssuer(s string) bool { return issuerRE.MatchString(s) }

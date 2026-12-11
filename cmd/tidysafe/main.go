@@ -63,7 +63,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdRunOnce(args[1:], stdout, stderr)
 	case "retry":
 		return cmdRetry(args[1:], stdout, stderr)
-	case "undo", "index-archive", "eval", "ingest":
+	case "undo":
+		return cmdUndo(args[1:], stdout, stderr)
+	case "index-archive", "eval", "ingest":
 		return cmdLater(args[0], args[1:], stderr)
 	case "rules":
 		return cmdRules(args[1:], stdout, stderr)
@@ -98,7 +100,8 @@ func usage(w io.Writer) {
   rules check [FILE]                     validate rules.yaml (default: rules_repo/rules.yaml)
   run --once [--dry-run]                 scan the inbox now
   retry <file_id>                        unblock a file blocked after repeated errors
-  not yet implemented: undo <seq|file_id> (M2),
+  undo <seq|file_id>                     move an archived file back to review
+  not yet implemented:
   index-archive [--limit N] [--rekey] (M2), ingest (M2), eval --testset DIR … (M4)
 `)
 }

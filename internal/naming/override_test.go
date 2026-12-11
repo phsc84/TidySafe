@@ -1,0 +1,79 @@
+package naming
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/phsc84/tidysafe/internal/dates"
+)
+
+func TestCheckDirOverride(t *testing.T) {
+	ok := map[string]string{
+		"Wohnen/Strom/2026":     "Wohnen/Strom/2026",
+		"Steuern (privat)/2025": "Steuern (privat)/2025",
+		"Ärzte & Spital":        "Ärzte & Spital",
+		"Ärzte":                "Ärzte", // NFC
+		"a/b/c/d/e/f":           "a/b/c/d/e/f",
+		"Bank_Konto-1.alt":      "Bank_Konto-1.alt",
+		strings.Repeat("x", 64): strings.Repeat("x", 64),
+	}
+	for in, want := range ok {
+		if got, err := CheckDirOverride(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"", "..", "../etc", "a/../b", ".hidden", "a/.b", "-x", "/abs", "a/", "a//b",
+		"a/b/c/d/e/f/g", strings.Repeat("x", 65), "a:b", "a\\b", "a\x00b", "a*b", "C:"} {
+		if _, err := CheckDirOverride(bad); !errors.Is(err, ErrBadOverride) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestCheckNameOverride(t *testing.T) {
+	for _, good := range []string{"2026-11-03_Musterwerk_Strom", "Vertrag (Kopie)", "a", strings.Repeat("b", 110)} {
+		if _, err := CheckNameOverride(good); err != nil {
+			t.Errorf("%q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"", ".x", "a/b", "a.pdf/x", strings.Repeat("b", 111), "a:b", "ä" + strings.Repeat("b", 109)} {
+		if _, err := CheckNameOverride(bad); !errors.Is(err, ErrBadOverride) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if n := OverrideNames("abc", "pdf"); len(n) != 99 || n[0] != "abc.pdf" || n[1] != "abc_2.pdf" || n[98] != "abc_99.pdf" {
+		t.Errorf("names: %v", n)
+	}
+	if n := OverrideNames(strings.Repeat("b", 108), "pdf"); len(n) != 9 { // "", _2 … _9 fit; _10 does not
+		t.Errorf("long base: %d candidates", len(n))
+	}
+}
+
+func TestSchemePatterns(t *testing.T) {
+	d := dates.Date{Y: 2026, M: 11, D: 3}
+	for in, want := range map[string]string{
+		"Wohnen/Strom/2026": "Wohnen/Strom/{year}",
+		"Bank/2026/11":      "Bank/{year}/{month}",
+		"Bank/11/2026":      "Bank/11/{year}",
+		"2026/2026":         "{year}/{year}",
+		"Wohnen/Strom":      "Wohnen/Strom",
+		"Bank/2026/12":      "Bank/{year}/12",
+	} {
+		if got := DirPattern(in, d); got != want {
+			t.Errorf("DirPattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+	p := SchemeParams{Date: d, Issuer: "Musterwerk Energie", Label: "Rechnung", AccountLabel: "Privat"}
+	for in, want := range map[string]string{
+		"2026-11-03_Musterwerk_Strom":                   "{date}_Musterwerk_Strom",
+		"2026-11-03_Musterwerk-Energie_Strom":           "{date}_{issuer}_Strom",
+		"Rechnung_2026-11-03_Musterwerk-Energie_Privat": "{label}_{date}_{issuer}{account?}",
+		"Vertrag":               "Vertrag",
+		"2026-11-03_2026-11-03": "{date}_2026-11-03",
+	} {
+		if got := NamePattern(in, p); got != want {
+			t.Errorf("NamePattern(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
