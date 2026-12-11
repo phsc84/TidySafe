@@ -365,6 +365,8 @@ The match is journaled in `classification` (`method: archive`, `ref_file_id`, `r
 
 **`refs_version`** (`meta`) is the `seq` of the last event that changed the reference set (a file archived with a reference method, undone or corrected). The dry-run memo includes it, so a memoized document is re-evaluated after the archive has learned something.
 
+Details (M2.4): the archive match runs only when no rule matched and there is no rule conflict. An ambiguous sender (step 4) is not journaled until the LLM gets the hint (M3). A signal-term conflict is journaled as `classification` with `archive_signal_conflict: true` and changes nothing in `files`. References without `doc_date` stay in the group but sort last. A learned pattern is used if it renders to a safe target, otherwise the category default (per field).
+
 **Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only hashed for duplicate detection. This lets the system start from the user's existing archive.
 
 ---

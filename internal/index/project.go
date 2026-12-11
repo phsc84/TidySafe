@@ -306,9 +306,13 @@ func (p *projector) classification() error {
 		RuleID   string `json:"rule_id"`
 		Category string `json:"category"`
 		Issuer   string `json:"issuer"`
+		Conflict bool   `json:"archive_signal_conflict"`
 	}
 	if err := p.decode(&d); err != nil {
 		return err
+	}
+	if d.Conflict { // a rejected archive match classifies nothing (§10.6 row 14)
+		return nil
 	}
 	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, method = ?, last_seq = ? WHERE file_id = ?`,
 		nullIf(d.Category), nullIf(d.Issuer), nullIf(d.Method), p.rec.Seq, id); err != nil {

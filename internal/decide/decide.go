@@ -2,8 +2,8 @@
 // the facts (scan, stability, memo, size, type, duplicate check, extraction, rules, dates) and
 // Decide applies the rows in order; the first matching row wins.
 //
-// M1 implements rows 1–13 and row 18: without the archive match (M2) and the LLM (M3), a
-// document that no rule matches goes to review with reason no_rule.
+// Rows 1–13 and 15–18 are implemented: until the LLM (M3), a document that neither a rule nor
+// the archive match (§10.8) classifies goes to review with reason no_rule.
 package decide
 
 import (
@@ -38,6 +38,7 @@ const (
 	ReasonInvalidIssuer    = "invalid_issuer"
 	ReasonRuleMatch        = "rule_match"
 	ReasonNoRule           = "no_rule"
+	ReasonArchiveMatch     = "archive_match"
 	ReasonSupervised       = "supervised"
 )
 
@@ -63,6 +64,9 @@ type Proposal struct {
 	IssuerText string `json:"issuer_text,omitempty"` // matched text_head phrase (§10.8)
 	Date       string `json:"date,omitempty"`        // YYYY-MM-DD
 	DateSource string `json:"date_source,omitempty"`
+	// Learned scheme of the archive-match reference (§11.1), used instead of the category defaults.
+	DirPattern  string `json:"dir_pattern,omitempty"`
+	NamePattern string `json:"name_pattern,omitempty"`
 }
 
 // Decision is the outcome for one file (§5.3).
@@ -88,6 +92,7 @@ type Input struct {
 	Rules     *rules.Result // rows 9–13; nil if rules were not evaluated
 	RuleDates []dates.Date  // the winner's dates inside the window (§10.1)
 	Generic   dates.Result  // the generic extractor (§10.4)
+	Archive   *Proposal     // archive match (§10.8): category, issuer, patterns; nil = none
 	Mode      string        // runtime.mode
 }
 
@@ -113,7 +118,23 @@ func Decide(in Input) Decision {
 		return Decision{Kind: Review, Reason: ReasonExtractionFailed, Detail: in.ExtractionFail}
 	}
 	if in.Rules == nil || (in.Rules.Winner == nil && !in.Rules.Conflict) {
-		return Decision{Kind: Review, Reason: ReasonNoRule} // 18 (M1: no archive match, no LLM yet)
+		if in.Archive == nil {
+			return Decision{Kind: Review, Reason: ReasonNoRule} // 18 (no LLM until M3)
+		}
+		// 15–17: the date comes from the generic extractor only (§10.6).
+		p := *in.Archive
+		p.Method = "archive"
+		switch {
+		case in.Generic.Ambiguous: // 15
+			return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: &p, Fields: []string{"date"}}
+		case !in.Generic.Found: // 16
+			return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: &p, Fields: []string{"date"}}
+		}
+		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+		if in.Mode == "supervised" {
+			return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
+		}
+		return Decision{Kind: File, Reason: ReasonArchiveMatch, Proposal: &p} // 17
 	}
 	if in.Rules.Conflict { // 9
 		return Decision{Kind: Review, Reason: ReasonRuleConflict}
