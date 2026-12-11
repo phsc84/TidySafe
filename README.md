@@ -24,7 +24,8 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | UI request guard (`internal/ui/secure.go`) and styles (`internal/ui/static/app.css`, from DeskSafe) | guard done, tested; pages next |
 | PC scripts (`deploy/pc`): start (tunnel + app window), notifier (toasts), installer | written, test on Windows |
 | **M0 foundations** | **done (2026-12-08)** |
-| Scan, extraction, rules, dry run (M1); executor, UI pages, archive match and reconciliation, ingest agent (M2); … | next: see `docs/IMPLEMENTATION-PLAN.md` |
+| **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |
+| Executor live, UI pages, archive match and reconciliation, ingest agent (M2); … | next: see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## Getting started
 
