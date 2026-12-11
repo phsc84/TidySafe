@@ -56,7 +56,7 @@ Details (M1.10):
 - The IBAN sender key (§10.8) is computed at extraction and journaled in `extraction_done`; the QR-bill key follows with M4.
 - A changed `rules.yaml` is reloaded before the next scan (`config_loaded`, trigger `rules_change`); an invalid one keeps the old rules and logs `config_rejected`.
 - Moves (M2.1): `supervised` and `live` move for real (§13). Before a stable file is processed, the executor preconditions (§12.3 step 1) are checked; if one fails (`rate_limited`, `disk_low`, `archive_unavailable`) the file is deferred (`file_deferred` once per name and reason) without a decision, so a waiting file adds no events. If the archive move itself fails, the file goes to review with the executor reason (`name_exhausted`, `action_failed`) and the proposal; an identical file at the target sends it to duplicates (§11). A source that changed after the scan is decided again at the next scan. The once-only deferral is forgotten when the file has left the inbox.
-- M1 interim, until M2.2: after the three backoff steps a failing file keeps being retried every 30 s until the circuit breaker halts; the step to review and `blocked` (§12.6) comes with M2.
+- Errors (M2.2): the failure after the third backoff step hashes the inbox file directly (the working copy may be what fails), journals `file_detected` if needed and moves it `to_review` with reason `action_failed` (in `dry_run`: a virtual item, the file stays). The next failure blocks it: `action_result{op: to_review, status: failed, error.code: blocked}` with the step's `intent_seq` (0 if there was none). A blocked file is silent (also after a restart, by its inbox name) until `tidysafe retry`; a file that cannot even be hashed is retried every 30 s until the circuit breaker halts. The attention item `file_blocked` is evaluated with the other attention items (M4) from `files.status`. At each scan, open non-virtual review items whose file is missing are closed (`review_resolved`, action `vanished`, actor daemon).
 
 ### 8.4 File state machine (`files.status`)
 
@@ -791,7 +791,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 - Setting a location frees it in any other row (`root`, `rel_path` → NULL), so a file that disappeared without an event (e.g. removed from the inbox by hand) cannot block `idx_files_loc`. `archive_removed` also clears the location.
 - `action_result` `ok` of op `file` for a file with `method = llm` sets `method = llm_auto` (§10.8). `refs_version` is bumped when a file with a reference method becomes or stops being `archived`, on every `archive_moved` and on `archive_removed` with `was_reference`.
 - The dry-run memo key takes `fingerprint` and `refs_version` from `meta` at the time of the decision; `config_loaded` stores `policy_sha256`, `rules_sha256`, `mode` and `fingerprint` in `meta` (its `notable` flag compares with the previous values), and `mode_changed` updates `meta.mode` (used for approvals).
-- `review_resolved` actions: `approve`, `file` (→ `resolved`), `unfile`, `reopen`, `vanished`; the item's `rel_path` comes from the file's review location.
+- `review_resolved` actions: `approve`, `file` (→ `resolved`), `unfile`, `reopen`, `vanished`; the item's `rel_path` comes from the file's review location. `vanished` also sets the file to `gone` and clears its location (§8.4; M2.2).
 - `stats_daily` uses the UTC day of the record (`ts[:10]`) with keys `run_<count>` (from `run_finished.counts`), `ingested` (ok, recovered_ok), `duplicate_skipped`, `ingest_failed`.
 
 
