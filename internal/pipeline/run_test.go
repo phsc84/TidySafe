@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -232,8 +233,12 @@ func TestCircuitBreaker(t *testing.T) {
 	if h, _ := st["halted"].(map[string]any); h["reason"] != HaltCircuitBreaker {
 		t.Errorf("after 5 consecutive errors: %v", st["halted"])
 	}
-	// Backoff: right after a failure the file is not tried again.
-	if n := len(eventsNamed(e.events(), "file_detected")); n != 0 {
-		t.Errorf("file_detected %d (the error happens before)", n)
+	// After the backoff (attempt 4) one step to review: in dry run a virtual item; attempt 5
+	// blocks the file (§12.6).
+	if rv := eventsNamed(e.events(), "review_created"); len(rv) != 1 || rv[0].Data["reason"] != "action_failed" || rv[0].Data["virtual"] != true {
+		t.Errorf("step to review: %v", rv)
+	}
+	if n := e.count("action_result", func(r journal.Record) bool { return fmt.Sprint(r.Data["error"]) == "map[code:blocked]" }); n != 1 {
+		t.Errorf("blocked results: %d", n)
 	}
 }

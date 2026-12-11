@@ -273,3 +273,31 @@ func cmdRunOnce(args []string, stdout, stderr io.Writer) int {
 		r.RunID, c.Filed, c.Review, c.Duplicate, c.Deferred, c.Skipped, c.Errors)
 	return exitOK
 }
+
+// cmdRetry: `tidysafe retry [--policy PATH] <file_id>` unblocks a file blocked after repeated
+// errors (§12.6, §17.2); the daemon processes it at the next scan.
+func cmdRetry(args []string, stdout, stderr io.Writer) int {
+	const use = "usage: tidysafe retry [--policy PATH] <file_id>"
+	fl, policy := newFlags("retry", stderr)
+	if err := fl.Parse(args); err != nil || fl.NArg() != 1 {
+		fmt.Fprintln(stderr, use)
+		return exitUsage
+	}
+	if !fileIDOnlyRE.MatchString(fl.Arg(0)) {
+		fmt.Fprintln(stderr, "tidysafe retry: one file_id (64 hex characters) is required")
+		fmt.Fprintln(stderr, use)
+		return exitUsage
+	}
+	p, rc := loadPolicy(*policy, stderr, "retry")
+	if rc != exitOK {
+		return rc
+	}
+	res, rc := call(p, "retry", control.RetryArgs{FileID: fl.Arg(0)}, stderr)
+	if rc != exitOK {
+		return rc
+	}
+	var r pipeline.RetryResult
+	json.Unmarshal(res, &r)
+	fmt.Fprintf(stdout, "unblocked: %s is processed again at the next scan\n", r.Name)
+	return exitOK
+}

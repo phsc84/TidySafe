@@ -393,13 +393,6 @@ func snapshot(t *testing.T, dir string) string {
 	return strings.Join(lines, "\n")
 }
 
-func fileIDOf(r journal.Record) string {
-	if r.FileID == nil {
-		return ""
-	}
-	return *r.FileID
-}
-
 // truncated cuts a PDF before its xref table, as an interrupted copy would: no %%EOF.
 func truncated(pdf []byte) []byte {
 	return pdf[:bytes.LastIndex(pdf, []byte("xref\n"))]

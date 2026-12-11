@@ -57,15 +57,6 @@ var laterCommands = map[string]laterCommand{
 			return nil
 		},
 	},
-	"retry": {
-		usage: "tidysafe retry [--policy PATH] <file_id>", milestone: "M2",
-		args: func(rest []string) error {
-			if len(rest) != 1 || !fileIDOnlyRE.MatchString(rest[0]) {
-				return fmt.Errorf("one file_id (64 hex characters) is required")
-			}
-			return nil
-		},
-	},
 	"index-archive": {
 		usage: "tidysafe index-archive [--limit N] [--rekey] [--policy PATH]", milestone: "M2",
 		flags: func(fs *flag.FlagSet) func() error {

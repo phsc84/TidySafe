@@ -38,8 +38,9 @@ func TestLaterCommandsParse(t *testing.T) {
 		{[]string{"undo"}, "one seq or file_id"},
 		{[]string{"undo", "0"}, "one seq or file_id"},
 		{[]string{"undo", "1", "2"}, "one seq or file_id"},
-		{[]string{"retry", fid}, "not yet implemented (M2)"},
+		{[]string{"retry"}, "usage: tidysafe retry"},
 		{[]string{"retry", "1045"}, "one file_id"},
+		{[]string{"retry", fid, "x"}, "usage: tidysafe retry"},
 		{[]string{"index-archive", "--limit", "10", "--rekey"}, "not yet implemented (M2)"},
 		{[]string{"index-archive", "--limit", "-1"}, "must not be negative"},
 		{[]string{"eval", "--testset", "/x", "--thinking", "on", "--max-tokens", "4096", "--no-rules", "--json", "r.json"}, "not yet implemented (M4)"},
@@ -216,7 +217,6 @@ func TestSocketForbidden(t *testing.T) {
 func TestLaterCommandsPolicyFlag(t *testing.T) {
 	for _, args := range [][]string{
 		{"undo", "--policy", "/p.yaml", "1045"},
-		{"retry", "--policy", "/p.yaml", fid},
 		{"index-archive", "--policy", "/p.yaml", "--limit", "5"},
 		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
 		{"ingest", "--policy", "/p.yaml"},

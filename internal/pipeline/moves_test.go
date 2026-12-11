@@ -10,6 +10,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
@@ -244,4 +245,11 @@ func TestRunArchiveUnavailable(t *testing.T) {
 	if r := d.runOnce(t); r.Counts.Filed != 1 {
 		t.Errorf("marker back: %+v", r.Counts)
 	}
+}
+
+func fileIDOf(r journal.Record) string {
+	if r.FileID == nil {
+		return ""
+	}
+	return *r.FileID
 }

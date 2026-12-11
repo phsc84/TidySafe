@@ -49,8 +49,12 @@ type runner struct {
 }
 
 type failure struct {
-	attempts int
-	next     time.Time
+	attempts  int
+	next      time.Time
+	fileID    string // known once the file was hashed for the step to review
+	escalated bool   // the one to_review (action_failed) has been done
+	intentSeq int64  // its intent, referenced by the blocked result
+	blocked   bool
 }
 
 // RunCounts are the counts of run_finished (§15.5).
@@ -256,6 +260,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		d.runEvent("file_skipped", "", map[string]any{"original_name": s.Name, "reason": s.Reason})
 		res.Counts.Skipped++
 	}
+	d.closeVanished()
 	d.run.tracker.Retain(listing.Files)
 	processed := 0
 	for _, e := range listing.Files {
@@ -308,8 +313,11 @@ func (d *Daemon) runEvent(event, fileID string, data map[string]any) (journal.Re
 func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
 	p := d.cfg.Policy
 	now := d.clk.Now()
-	if f := d.run.failures[e.Name]; f != nil && now.Before(f.next) {
-		return "" // waiting for the next retry (§12.6)
+	if f := d.run.failures[e.Name]; f != nil && (f.blocked || now.Before(f.next)) {
+		return "" // waiting for the next retry, or blocked until `tidysafe retry` (§12.6)
+	}
+	if d.blockedInInbox(e.Name) {
+		return "" // blocked before a restart (row 3, silent)
 	}
 	path := filepath.Join(p.Paths.Inbox, e.Name)
 	complete, _ := scan.PDFComplete(path)
@@ -348,26 +356,6 @@ func (d *Daemon) deferOnce(name, reason string) string {
 	d.run.deferred[key] = true
 	d.runEvent("file_deferred", "", map[string]any{"original_name": name, "reason": reason})
 	return decide.Defer
-}
-
-// fileError applies §12.6: backoff 1 s, 5 s, 30 s; then one to_review (action_failed); then
-// blocked. Consecutive errors trip the circuit breaker.
-func (d *Daemon) fileError(e scan.Entry, err error) string {
-	d.log.Error("file processing failed", "name_len", len(e.Name), "error", err.Error())
-	f := d.run.failures[e.Name]
-	if f == nil {
-		f = &failure{}
-		d.run.failures[e.Name] = f
-	}
-	f.attempts++
-	if f.attempts <= len(backoff) {
-		f.next = d.clk.Now().Add(backoff[f.attempts-1])
-	}
-	d.errorCount++
-	if d.errorCount >= d.cfg.Policy.Runtime.CircuitBreaker.ConsecutiveErrors {
-		d.halt(HaltCircuitBreaker, fmt.Sprintf("%d consecutive errors", d.errorCount))
-	}
-	return "error"
 }
 
 // handleStable reads, classifies, decides and moves one stable file.

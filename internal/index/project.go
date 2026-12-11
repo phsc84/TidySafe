@@ -516,6 +516,9 @@ func (p *projector) reviewResolved() error {
 		WHERE id = ?`, status, version, p.rec.TS, actorID, string(resolution), d.ReviewID); err != nil {
 		return err
 	}
+	if status == "vanished" { // §8.4: the file left review/ without an action → gone
+		return p.exec(`UPDATE files SET status = 'gone', root = NULL, rel_path = NULL, last_seq = ? WHERE file_id = ? AND root = 'review'`, p.rec.Seq, fileID)
+	}
 	if status != "resolved" {
 		return nil
 	}

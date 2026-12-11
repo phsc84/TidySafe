@@ -32,6 +32,12 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 		fn = func() (any, error) { return d.resume(c.Peer) }
 	case "reindex":
 		fn = d.reindex
+	case "retry":
+		a, _ := c.Args.(*control.RetryArgs)
+		if a == nil {
+			return nil, control.Errorf(control.CodeBadRequest, "retry needs a file_id")
+		}
+		fn = func() (any, error) { return d.retry(a.FileID, c.Peer) }
 	case "run_once":
 		dry := false
 		if a, ok := c.Args.(*control.RunOnceArgs); ok {
