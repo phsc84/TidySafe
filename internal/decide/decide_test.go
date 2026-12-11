@@ -106,3 +106,39 @@ func TestProposalAndDates(t *testing.T) {
 		t.Errorf("InWindow = %v", got)
 	}
 }
+
+func TestArchiveRows(t *testing.T) {
+	arch := &Proposal{Category: "versicherung", Issuer: "Anna Beispiel", IssuerText: "anna beispiel", DirPattern: "Privat/{year}"}
+	base := func() Input {
+		return Input{Stable: true, TypeOK: true, Rules: &rules.Result{}, Archive: arch,
+			Generic: dates.Result{Date: nov3, Found: true}, Mode: "live"}
+	}
+	tests := []struct {
+		name         string
+		mut          func(*Input)
+		kind, reason string
+	}{
+		{"17 archive match", func(*Input) {}, File, ReasonArchiveMatch},
+		{"15 ambiguous", func(i *Input) { i.Generic = dates.Result{Ambiguous: true} }, Review, ReasonDateAmbiguous},
+		{"16 no date", func(i *Input) { i.Generic = dates.Result{} }, Review, ReasonNoDate},
+		{"supervised", func(i *Input) { i.Mode = "supervised" }, Review, ReasonSupervised},
+		{"18 without match", func(i *Input) { i.Archive = nil }, Review, ReasonNoRule},
+		{"rule wins over archive", func(i *Input) { i.Rules = winner("Musterwerk") }, File, ReasonRuleMatch},
+		{"conflict before archive", func(i *Input) { i.Rules = &rules.Result{Conflict: true} }, Review, ReasonRuleConflict},
+	}
+	for _, tc := range tests {
+		in := base()
+		tc.mut(&in)
+		d := Decide(in)
+		if d.Kind != tc.kind || d.Reason != tc.reason {
+			t.Errorf("%s: %s/%s, want %s/%s", tc.name, d.Kind, d.Reason, tc.kind, tc.reason)
+		}
+	}
+	d := Decide(base())
+	if p := d.Proposal; p.Method != "archive" || p.Date != "2026-11-03" || p.DateSource != DateFromGeneric || p.DirPattern != "Privat/{year}" || p.IssuerText != "anna beispiel" {
+		t.Errorf("proposal: %+v", p)
+	}
+	if arch.Method != "" || arch.Date != "" {
+		t.Error("Decide changed the caller's proposal")
+	}
+}

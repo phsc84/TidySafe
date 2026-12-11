@@ -182,11 +182,11 @@ func TestFileWithCorrectionAndScheme(t *testing.T) {
 		t.Errorf("mkdir: %d", n)
 	}
 
-	// Without learn_scheme nothing is stored.
-	e.inbox("brief2.pdf", docgen.TextPDF(strings.Replace(letterText, "01.11.2026", "02.11.2026", 1)))
+	// Without learn_scheme nothing is stored (another sender: Anna is matched by the archive now).
+	e.inbox("brief2.pdf", docgen.TextPDF("Bruno Muster\nGrüsse aus Bern\nDatum: 02.11.2026"))
 	d.settle(t, e)
 	it2 := d.items(t)[1]
-	if _, err := d.resolve(t, it2.id, ActionFile, &ResolveValues{Category: "rechnung", Issuer: "Anna Beispiel", Date: "2026-11-02", Dir: "Privat/Briefe/2026"}, 1); err != nil {
+	if _, err := d.resolve(t, it2.id, ActionFile, &ResolveValues{Category: "rechnung", Issuer: "Bruno Muster", Date: "2026-11-02", Dir: "Privat/Briefe/2026"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if f := d.fileRow(t, it2.fileID); f["dir_pattern"] != "" || f["name_pattern"] != "" {

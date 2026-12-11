@@ -456,6 +456,10 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "rule",
 			"matched_rules": res.Matched, "shadowed_rules": res.Shadowed, "rule_id": res.Winner.ID,
 			"category": res.Winner.Set.Category, "issuer": res.Winner.Set.Issuer, "fingerprint": d.fingerprint})
+	} else if !res.Conflict {
+		if in.Archive = d.archiveMatch(fileID, name, f); in.Archive != nil {
+			statement = p.Categories[in.Archive.Category].Template == "statement"
+		}
 	}
 	in.Generic = dates.Generic(f.Text, w, statement)
 }
@@ -561,16 +565,34 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 		pr := dec.Proposal
 		cat := p.Categories[pr.Category]
 		date, _ := parseDate(pr.Date)
+		params := naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
+			Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Accounts: p.Accounts, Ext: ext}
+		// A learned scheme of the archive-match reference replaces the defaults; a pattern that
+		// no longer renders safely is ignored (§10.8 step 6, §11.1).
+		if pr.DirPattern != "" {
+			q := params
+			q.DirTemplate = pr.DirPattern
+			if _, _, err := naming.Target(q); err == nil {
+				params = q
+			}
+		}
+		if pr.NamePattern != "" {
+			q := params
+			q.NameTemplate = pr.NamePattern
+			if _, _, err := naming.Target(q); err == nil {
+				params = q
+			}
+		}
 		names, err := executor.Names(func(suffix string) (string, error) {
-			_, n, err := naming.Target(naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
-				Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Accounts: p.Accounts, Ext: ext, Suffix: suffix})
+			q := params
+			q.Suffix = suffix
+			_, n, err := naming.Target(q)
 			return n, err
 		})
 		if err != nil {
 			return req, err
 		}
-		dir, _, _ := naming.Target(naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
-			Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, Ext: ext})
+		dir, _, _ := naming.Target(params)
 		req.Op, req.DstDir, req.Names = executor.OpFile, dir, names
 	case decide.Review:
 		req.Op, req.Names = executor.OpToReview, []string{naming.ReviewName(fileID, e.Name, ext)}
