@@ -1,8 +1,10 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -38,6 +40,27 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			return nil, control.Errorf(control.CodeBadRequest, "retry needs a file_id")
 		}
 		fn = func() (any, error) { return d.retry(a.FileID, c.Peer) }
+	case "resolve":
+		a, _ := c.Args.(*control.ResolveArgs)
+		if a == nil {
+			return nil, control.Errorf(control.CodeBadRequest, "resolve needs arguments")
+		}
+		var v *ResolveValues
+		if len(a.Values) > 0 {
+			v = &ResolveValues{}
+			dec := json.NewDecoder(bytes.NewReader(a.Values))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(v); err != nil {
+				return nil, control.Errorf(control.CodeBadRequest, "values: unknown or invalid field")
+			}
+		}
+		fn = func() (any, error) { return wrapField(d.Resolve(a.ReviewID, a.Action, v, a.Version, c.Peer.ActorID())) }
+	case "undo":
+		a, _ := c.Args.(*control.UndoArgs)
+		if a == nil {
+			return nil, control.Errorf(control.CodeBadRequest, "undo needs a target")
+		}
+		fn = func() (any, error) { return d.Undo(a.Target, "cli", c.Peer.ActorID()) }
 	case "run_once":
 		dry := false
 		if a, ok := c.Args.(*control.RunOnceArgs); ok {
@@ -234,3 +257,13 @@ func restartOnly(old, new *config.Policy) error {
 
 // Reload re-reads the policy; call it through Do (worker only).
 func (d *Daemon) Reload(trigger string) error { return d.reload(trigger) }
+
+// wrapField turns form validation errors into bad_request for the socket (the UI maps
+// FieldErrors to 422 itself).
+func wrapField(r ResolveResult, err error) (any, error) {
+	var fe FieldErrors
+	if errors.As(err, &fe) {
+		return nil, control.Errorf(control.CodeBadRequest, "%s", fe.Error())
+	}
+	return r, err
+}

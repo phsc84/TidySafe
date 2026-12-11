@@ -48,15 +48,6 @@ func noArgs(rest []string) error {
 }
 
 var laterCommands = map[string]laterCommand{
-	"undo": {
-		usage: "tidysafe undo [--policy PATH] <seq|file_id>", milestone: "M2",
-		args: func(rest []string) error {
-			if len(rest) != 1 || !seqOrFileIDRE.MatchString(rest[0]) {
-				return fmt.Errorf("one seq or file_id is required")
-			}
-			return nil
-		},
-	},
 	"index-archive": {
 		usage: "tidysafe index-archive [--limit N] [--rekey] [--policy PATH]", milestone: "M2",
 		flags: func(fs *flag.FlagSet) func() error {

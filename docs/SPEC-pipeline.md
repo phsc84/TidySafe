@@ -568,6 +568,7 @@ Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7).
 - **Correcting a filed document:** the UI action *Correct* on an archived file (§18.2) moves it back to review (`undo`, I1(c)) and opens its review item with the current values pre-filled. After the user files it again, the corrected values are the latest reference. Blocked while halted or the kill switch is present.
 - **Approvals:** `+1` for (issuer_cf, category) when a resolution equals a proposal of method `llm`, or a rule or archive proposal in `supervised`.
 - **Vanished:** at each scan, open items whose file is missing are closed as `vanished` (`actor: daemon`).
+- Details (M2.3): `approve`, `file`, `undo` and *Correct* move first and journal `review_resolved` or `undo` only after a successful move, so a refused or failed move leaves the item unchanged (409 with the reason; an identical file at the target is refused as well). Before a user move the file is checked at its index location (regular, one link, same hash), so a file the user moved or edited is not moved (`action_failed`). Moves are refused in `dry_run` and while halted or with the kill switch; `unfile` and `reopen` move nothing and stay allowed. `values.dir`/`values.name` in the event are what the user entered (empty = computed). `approve` keeps the proposal's `issuer_text` (nothing new was entered); `file` uses the rule of §10.8. `undo` takes a seq of any event of the file or a `file_id`; the new item has reason `undone` and the file's current values as proposal. Resolving sets `files.doc_date` from `values.date`, and resolving a file that is then archived bumps `refs_version` (it became a user reference).
 
 ### 14.2 Rule draft (deterministic)
 
@@ -769,7 +770,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 | `decision` | `files.doc_date`, `files.issuer_text`; dry-run → `dryrun_memo` |
 | `action_result` ok/recovered_ok | location and status by op; `archived_seq`; `meta.refs_version = seq` when a reference is added or removed (§10.8) |
 | `action_result` failed with `error.code = blocked` | `files.status = blocked` |
-| `review_created` / `review_resolved` | `review_items`; on resolve also `files.category/issuer/issuer_text/dir_pattern/name_pattern/method = user`; approvals per §14.1 |
+| `review_created` / `review_resolved` | `review_items`; on resolve also `files.category/issuer/issuer_text/doc_date/dir_pattern/name_pattern/method = user` and `refs_version` if the file is archived; approvals per §14.1 |
 | `retry` | `files.status = inbox` |
 | `archive_moved` | `files.root/rel_path`; learning per §12.7 (`category`, `dir_pattern`, `name_pattern`, `method = user`); `refs_version` |
 | `archive_removed` | `files.status = gone`; `refs_version` if it was a reference |
