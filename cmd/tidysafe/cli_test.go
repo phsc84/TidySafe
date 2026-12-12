@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -45,8 +47,7 @@ func TestLaterCommandsParse(t *testing.T) {
 		{[]string{"eval", "--testset", "/x", "--thinking", "on", "--max-tokens", "4096", "--no-rules", "--json", "r.json"}, "not yet implemented (M4)"},
 		{[]string{"eval"}, "--testset is required"},
 		{[]string{"eval", "--testset", "/x", "--thinking", "maybe"}, "on or off"},
-		{[]string{"ingest"}, "not yet implemented (M2)"},
-		{[]string{"ingest", "--policy", "/p.yaml"}, "not yet implemented (M2)"},
+		{[]string{"ingest", "x"}, "usage: tidysafe ingest"},
 		{[]string{"rules"}, "usage: tidysafe rules check"},
 		{[]string{"internal-exec"}, "usage: tidysafe internal-exec"},
 		{[]string{"explode"}, `unknown command "explode"`},
@@ -247,7 +248,6 @@ func TestSocketForbidden(t *testing.T) {
 func TestLaterCommandsPolicyFlag(t *testing.T) {
 	for _, args := range [][]string{
 		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
-		{"ingest", "--policy", "/p.yaml"},
 	} {
 		if rc, _, stderr := runCLI(args...); rc != exitUsage || !strings.Contains(stderr, "not yet implemented") {
 			t.Errorf("%v: %d %q", args, rc, stderr)
@@ -276,5 +276,36 @@ func TestRulesCheck(t *testing.T) {
 	}
 	if rc, _, _ := runCLI("rules", "check", "--policy", policy, filepath.Join(dir, "missing.yaml")); rc != exitError {
 		t.Errorf("missing file: exit %d", rc)
+	}
+}
+
+func TestIngestCommand(t *testing.T) {
+	if rc, _, stderr := runCLI("ingest", "--policy", filepath.Join(t.TempDir(), "missing.yaml")); rc != exitError || stderr == "" {
+		t.Errorf("missing policy: %d %q", rc, stderr)
+	}
+	if runtime.GOOS != "darwin" {
+		return // signals and policy paths need the Mac (SPEC D7)
+	}
+	policy, _ := installation(t, "127.0.0.1:8484") // ingest is disabled there: the agent waits
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	done := make(chan int, 1)
+	go func() { done <- cmdIngest([]string{"--policy", policy}, w); w.Close() }()
+	log := bufio.NewScanner(r)
+	for log.Scan() && !strings.Contains(log.Text(), "ingest is disabled") {
+	}
+	if self, err := os.FindProcess(os.Getpid()); err != nil || self.Signal(syscall.SIGTERM) != nil {
+		t.Fatal("SIGTERM not sent")
+	}
+	select {
+	case rc := <-done:
+		if rc != exitOK {
+			t.Errorf("SIGTERM: exit %d", rc)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the agent does not stop")
 	}
 }

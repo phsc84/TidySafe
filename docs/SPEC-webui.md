@@ -181,6 +181,8 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 | `icloud_not_downloaded` | warning | ≥ 1 upload file still a cloud placeholder for > `ingest.not_downloaded_after` (count) | `/history?event=ingest_deferred` |
 | `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | `/history?event=ingest_result` |
 
+`ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. `icloud_not_downloaded` and `ingest_failed` come with M4.
+
 Transitions emit `attention_changed`. The `attention` table holds the active set.
 
 ### 19.4 Page content (`/since`)

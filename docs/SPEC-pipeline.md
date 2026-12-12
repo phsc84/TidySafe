@@ -25,7 +25,7 @@ loop:
 
 ### 8.2 Scan and stability
 
-- `os.ReadDir(inbox)` plus `Lstat` per entry.
+- `os.ReadDir(inbox)` plus `Lstat` per entry. Names are handled in NFC. Temp files of the ingest agent (`.tidysafe-ingest-*`, §22.4.3) are never listed.
 - Skip reasons `ignored`, `symlink`, `hardlink`, `not_regular` are logged once per (name, identity, reason).
 - Stability tracker (in memory): `name → {Identity, unchangedSince}`. A file is stable when its identity is unchanged for `stable_after` and, for PDFs, the last 1024 bytes contain `%%EOF`.
 
@@ -51,6 +51,7 @@ Unexpected errors count as per-file errors for the circuit breaker. A successful
 
 Details (M1.10):
 - `run_started` is appended before the first event of a run and `run_finished` only if the run started, so a scan with nothing to do writes nothing (otherwise every tick would add two events, and re-scans could not be event-free).
+- Between two files only the commands of the ingest agent are drained (M2.10); they move nothing and do not depend on the scan. Other commands wait for the end of the scan.
 - Rows 3 and 4 (blocked, memoized) are silent. `file_skipped` is logged once per (name, identity, reason) and `file_deferred` once per name and reason. A file whose identity changed between the scan and the open is tried again at the next scan without an event.
 - A review decision journals `review_created` after its move (virtual in `dry_run`, §14.1); review IDs continue from the highest in the index.
 - The IBAN sender key (§10.8) is computed at extraction and journaled in `extraction_done`; the QR-bill key follows with M4.

@@ -67,7 +67,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdUndo(args[1:], stdout, stderr)
 	case "index-archive":
 		return cmdIndexArchive(args[1:], stdout, stderr)
-	case "eval", "ingest":
+	case "ingest":
+		return cmdIngest(args[1:], stderr)
+	case "eval":
 		return cmdLater(args[0], args[1:], stderr)
 	case "rules":
 		return cmdRules(args[1:], stdout, stderr)
@@ -104,7 +106,8 @@ func usage(w io.Writer) {
   retry <file_id>                        unblock a file blocked after repeated errors
   undo <seq|file_id>                     move an archived file back to review
   index-archive [--limit N] [--rekey]    hash the files already in the archive and learn from them
+  ingest                                 bring uploads from iCloud into the inbox (LaunchAgent of the admin user)
   not yet implemented:
-  ingest (M2), eval --testset DIR … (M4)
+  eval --testset DIR … (M4)
 `)
 }

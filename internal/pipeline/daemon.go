@@ -96,7 +96,10 @@ type Daemon struct {
 	started    time.Time
 	diskFreeMB uint64
 
+	ingest ingestState // what the daemon knows about the ingest agent (§22.4)
+
 	queue   chan job
+	quick   chan job // ingest commands: also served between two files of a scan (§8.1)
 	srv     *control.Server
 	stopped chan struct{}
 }
@@ -153,7 +156,7 @@ func Start(opts Options) (*Daemon, error) {
 		opts: opts, cfg: opts.Loaded, clk: opts.Clock, log: opts.Logger, prober: opts.Prober,
 		stateDir: p.Paths.StateDir, auditDir: filepath.Join(p.Paths.StateDir, "audit"),
 		dbPath: filepath.Join(p.Paths.StateDir, "tidysafe.db"),
-		health: map[string]componentState{}, queue: make(chan job, 64), stopped: make(chan struct{}),
+		health: map[string]componentState{}, queue: make(chan job, 64), quick: make(chan job, 64), stopped: make(chan struct{}),
 	}
 	// state_dir itself is never created (S2, App. J.1 step 3); its subdirectories are.
 	if fi, err := os.Stat(d.stateDir); err == nil && fi.IsDir() {
@@ -206,6 +209,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 
 	d.started = d.clk.Now()
+	d.ingest = ingestState{lastSign: d.started, deferred: map[string]bool{}}
 
 	d.modelDigest = p.Classification.LLM.ModelDigest
 	if info, err := d.prober.LLM(context.Background()); err == nil && d.modelDigest == "" {
@@ -285,6 +289,8 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 				return
 			case jb := <-d.queue:
 				d.runJob(jb)
+			case jb := <-d.quick:
+				d.runJob(jb)
 			case <-tick.C:
 				d.tick()
 			}
@@ -323,9 +329,26 @@ func (d *Daemon) runJob(jb job) {
 
 // submit runs fn in the worker and waits for its result (§5.2).
 func (d *Daemon) submit(ctx context.Context, fn func() (any, error)) (any, error) {
+	return d.submitTo(ctx, d.queue, fn)
+}
+
+// runQuick runs the ingest commands that are waiting, so the agent does not time out during a
+// long scan. They move nothing and do not depend on the scan. Worker only.
+func (d *Daemon) runQuick() {
+	for {
+		select {
+		case jb := <-d.quick:
+			d.runJob(jb)
+		default:
+			return
+		}
+	}
+}
+
+func (d *Daemon) submitTo(ctx context.Context, queue chan job, fn func() (any, error)) (any, error) {
 	jb := job{fn: fn, reply: make(chan jobResult, 1)}
 	select {
-	case d.queue <- jb:
+	case queue <- jb:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	default:
@@ -354,6 +377,8 @@ func (d *Daemon) tick() {
 	}
 	d.runScan("timer", false)
 	d.syncTick()
+	d.runQuick() // a waiting heartbeat counts before the check
+	d.ingestTick()
 }
 
 func (d *Daemon) healthLoop(ctx context.Context) {

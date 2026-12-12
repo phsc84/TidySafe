@@ -271,6 +271,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 	d.run.tracker.Retain(listing.Files)
 	processed := 0
 	for _, e := range listing.Files {
+		d.runQuick()
 		if processed >= p.Runtime.MaxFilesPerRun || d.halted != nil {
 			break
 		}

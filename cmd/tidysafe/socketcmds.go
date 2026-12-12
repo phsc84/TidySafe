@@ -136,6 +136,16 @@ func printStatus(w io.Writer, st pipeline.StatusResult) {
 	if len(counts) > 0 {
 		fmt.Fprintf(w, "files:        %s\n", strings.Join(counts, ", "))
 	}
+	if in := st.Ingest; in != nil {
+		switch {
+		case !in.Running:
+			fmt.Fprintln(w, "uploads:      ingest agent not running")
+		case !in.SourceOK:
+			fmt.Fprintln(w, "uploads:      ingest agent running, but it cannot read the upload folder")
+		default:
+			fmt.Fprintf(w, "uploads:      ingest agent running, %d waiting, %d not downloaded\n", in.Pending, in.NotDownloaded)
+		}
+	}
 	fmt.Fprintf(w, "journal:      seq %d, %d unseen notable events\n", st.LastSeq, st.UnseenNotable)
 	fmt.Fprintf(w, "fingerprint:  %.12s\n", st.Fingerprint)
 	if len(st.Attention) == 0 {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/phsc84/tidysafe/internal/fsx"
 )
 
@@ -25,7 +27,7 @@ const (
 
 // Entry is an eligible file: a regular file with one link that matches no ignore pattern.
 type Entry struct {
-	Name string // directory entry name, as stored (inbox is not recursive, §1.2)
+	Name string // directory entry name in NFC (inbox is not recursive, §1.2)
 	Info fsx.Info
 }
 
@@ -52,7 +54,10 @@ func List(inbox string, ignore []*regexp.Regexp) (Listing, error) {
 	}
 	var l Listing
 	for _, e := range entries {
-		name := e.Name()
+		name := norm.NFC.String(e.Name()) // relative paths are NFC (§5.3); APFS finds the file either way
+		if strings.HasPrefix(name, fsx.IngestTempPrefix) {
+			continue // being written by the ingest agent (§22.4.3)
+		}
 		info, lerr := fsx.Lstat(filepath.Join(inbox, name))
 		if lerr != nil {
 			if os.IsNotExist(lerr) {

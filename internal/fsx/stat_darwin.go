@@ -9,6 +9,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// sfDataless is SF_DATALESS of <sys/stat.h>: the file's content is not on this Mac.
+const sfDataless = 0x40000000
+
 func infoOf(fi fs.FileInfo) (Info, error) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
@@ -21,8 +24,9 @@ func infoOf(fi fs.FileInfo) (Info, error) {
 			Size:    st.Size,
 			MTimeNs: st.Mtimespec.Nano(),
 		},
-		Mode:  fi.Mode(),
-		Nlink: uint64(st.Nlink),
+		Mode:     fi.Mode(),
+		Nlink:    uint64(st.Nlink),
+		Dataless: st.Flags&sfDataless != 0,
 	}, nil
 }
 

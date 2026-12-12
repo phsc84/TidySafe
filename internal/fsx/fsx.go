@@ -32,6 +32,13 @@ var (
 // MarkerName is the archive marker file below archive_root (§6.2, S4).
 const MarkerName = ".tidysafe-root"
 
+// Names of the ingest agent's temp files in the inbox: prefix, ULID, suffix (§22.4.3). The scan
+// never lists them; the agent removes only names of this form (I16).
+const (
+	IngestTempPrefix = ".tidysafe-ingest-"
+	IngestTempSuffix = ".part"
+)
+
 // Identity identifies a file version (§5.3): device, inode, size and modification time.
 type Identity struct {
 	Dev     uint64
@@ -45,6 +52,7 @@ type Info struct {
 	Identity Identity
 	Mode     fs.FileMode
 	Nlink    uint64
+	Dataless bool // iCloud placeholder (SF_DATALESS): reading it would wait for a download (§22.4.3)
 }
 
 // Regular reports a regular file that is not a symlink.

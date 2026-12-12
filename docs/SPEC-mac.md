@@ -96,7 +96,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S14 (`doctor` only) | `sshd -T -C user=tidysafe-tunnel,host=pc,addr=127.0.0.1` shows `allowtcpforwarding local`, `permitopen 127.0.0.1:<port>`, `passwordauthentication no`, `permittty no`, `forcecommand /usr/bin/false`. `authorized_keys` lines all start with the restriction prefix (§20.2). Requires sudo; skipped otherwise. | doctor warning |
 | S15 (`doctor` only, run as the admin user) | Ingest: `ingest.source` exists and is readable by the admin user (iCloud Drive access granted), `_ingested/` is creatable, the inbox is writable via group `tidysafe`, and the LaunchAgent `local.tidysafe.ingest` is loaded (`launchctl print gui/<uid>/local.tidysafe.ingest`) | doctor warning |
 
-**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 is reported by the health probe. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Its only writes are the S5 probe files, which it removes again. S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 need external programs (`sshd -T`, `launchctl`), which §5.1 allows only in `extract` and `rulesrepo` (§25 open question 3); doctor shows them as skipped until M4 and M2. Doctor exits 1 if any check fails.
+**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 is reported by the health probe. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Its only writes are the S5 probe files, which it removes again. S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 need external programs (`sshd -T`, `launchctl`), which §5.1 allows only in `extract` and `rulesrepo` (§25 open question 3); doctor shows them as skipped until that is decided. Doctor exits 1 if any check fails.
 
 
 ---
@@ -282,11 +282,11 @@ Precedence is applied in three places:
 | `reindex` | — | last_seq |
 | `index_archive` | `limit?`, `rekey?`, `after?` | hashed, duplicates_found, moved, removed, added, imported, rekeyed, skipped, errors, `next` |
 | `resolve` | `review_id`, `action`, `values?`, `version` | seq |
-| `ingest_hello` | `version` | open ingest intents without result, effective ingest config |
+| `ingest_hello` | `version`, `source_ok` | `open[]` (ingest intents without result: `intent_seq`, `src_name`, `dst_name`, `size`, `file_id`, `duplicate`, `known`), `config` (`inbox`, `source`, `done_subdir`); refused with `halted`/`kill_switch` |
 | `ingest_intent` | `src_name`, `size`, `file_id`, `dst_name` | `accepted` (bool), `intent_seq`, `known`; refused with `halted`/`kill_switch` |
-| `ingest_result` | `intent_seq`, `status`, `dst_name?`, `done_path?`, `error?` | seq |
+| `ingest_result` | `intent_seq`, `status`, `dst_name?`, `done_path?`, `error?` (a short code) | seq |
 | `ingest_deferred` | `src_name`, `reason` | — (deduplicated by the daemon) |
-| `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | — (not journaled; kept in memory) |
+| `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | `hello` (bool: say hello again); not journaled, kept in memory |
 
 Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`, `not_implemented` (a known command of a later milestone).
 
@@ -295,6 +295,7 @@ Details (M0.8, `internal/control`):
 - Requests and `args` are decoded strictly (unknown keys → `bad_request`); identifiers are validated (`seq`, `file_id` 64 hex, `rv-` + 6 digits). Error messages contain codes and identifiers only; an unexpected handler error is reported as `internal` without its text.
 - The socket is created with mode 0660 in the 0750 `tidysafe:tidysafe` directory (§6.2), so the admin user can connect through group `tidysafe`; the UID check is the authorization. At start a stale socket (nobody answers) is replaced, a live one means another daemon runs (refuse start), and any other file at the path is never removed.
 - `index_archive` (M2.5) works for about 20 s per call, in path order, and answers with `next`, the path to pass as `after` in the next call (empty = done). Between two calls the worker serves the inbox and other commands. `limit` counts newly hashed files. The CLI repeats the call until the archive is done and adds up the counts; it can be interrupted and started again at any time. `moved` and `removed` count what the reconciliation (§12.7) found at the start of the first call.
+- Ingest commands (M2.10) answer `conflict` while `ingest.enabled` is false, and `ingest_intent` before the first hello. Names must be single path segments. `ingest_result` is accepted once per intent, also while halted, because it reports what has already happened. `status` shows `ingest` {running, source_ok, pending, not_downloaded}, null if disabled.
 - Read and write deadlines are 10 s each; the handler gets 60 s (§5.2) before `timeout`.
 
 ### 17.2 Commands
@@ -423,6 +424,15 @@ every scan_interval (and heartbeat every heartbeat_interval):
 - **Reconciliation** of an intent without a result:
   - inbox file with that hash exists → ensure the original is in `_ingested/` (move it if it is still in the root with the same hash) → `recovered_ok`;
   - otherwise → remove the own temp, if any → `recovered_not_copied` (the original stays and is retried).
+- **Details** (M2.10, `internal/ingest`):
+  - **Paths come from the agent's own policy**, never from the daemon. The hello answer is only compared; if the folders differ (policy changed, daemon not restarted), the agent does nothing. It follows policy changes without a restart.
+  - **Hello** is repeated when the daemon asks for it in the heartbeat answer (daemon restarted, agent was stale, `ingest` settings changed), when `source_ok` changes, and after any command that failed. So an intent whose result did not arrive is reconciled in the next round.
+  - **`known`**: the index has the file, and it is still at that place with this hash. Otherwise the upload is copied, and the duplicate flow (§11) decides. In `open[]`, `known` is evaluated again: a copy that the daemon has already moved out of the inbox counts as copied (`recovered_ok`); `duplicate` says that the intent was journaled as known (→ `duplicate_skipped`).
+  - **Names:** `dst_name` is the name in NFC with `\` replaced by `_`. If the collision name would exceed 255 bytes, it is `<file_id[:8]>.<ext>`. If both names are taken: `failed`, `name_exhausted`.
+  - **The original is moved only if it is unchanged** since it was hashed. If a newer version has arrived meanwhile, it stays and is taken as an upload of its own (`ok` without `done_path`). The month folder uses `ui.timezone`.
+  - **Failures** (`copy`, `name_exhausted`, `move_original`) are retried after 1 min, 5 min, 30 min, then every 2 h. Changed content waits for `stable_after` again. A PDF without `%%EOF` that does not change any more is reported once as `not_stable`.
+  - **One agent per upload folder:** each round holds an flock on the folder (no lock file). A second agent does nothing.
+  - SIGTERM: the file in progress is finished. The log (stderr) contains no file names.
 - **Daemon down:** `ingest_intent` cannot be journaled, so the agent does nothing and retries. I7 holds for the agent too.
 - **Mode:** ingest runs in all modes (`dry_run` included), because it only transports files into the inbox. It obeys the halted state and the kill switch.
 
