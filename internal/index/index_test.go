@@ -217,6 +217,13 @@ func TestImportProjection(t *testing.T) {
 	if refs() != fmt.Sprint(imported.Seq) {
 		t.Errorf("refs_version = %s, want %d", refs(), imported.Seq)
 	}
+	// An import by the sender's learned scheme keeps the scheme (§12.7).
+	imported = c.d("classification", a, map[string]any{"method": "imported", "rule_id": "", "category": "rechnung", "issuer": "Musterwerk",
+		"date": "2025-03-01", "issuer_text": "musterwerk ag", "dir_pattern": "R/{year}", "name_pattern": "{date}_{issuer}"})
+	step(want, imported)
+	if got := q1(t, ix, `SELECT dir_pattern||'|'||name_pattern FROM files WHERE file_id=?`, a); got != "R/{year}|{date}_{issuer}" {
+		t.Errorf("imported scheme = %s", got)
+	}
 	// A copy in the archive and a duplicate from the inbox leave the row alone.
 	step(want, c.d("archive_added", a, map[string]any{"to": at("archive_root", "Alt/a.pdf"), "copy_of": at("archive_root", "R/2025/a.pdf"), "trigger": "index_archive"}))
 	step(want,

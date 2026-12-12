@@ -25,7 +25,8 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | PC scripts (`deploy/pc`): start (tunnel + app window), notifier (toasts), installer | written, test on Windows |
 | **M0 foundations** | **done (2026-12-08)** |
 | **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |
-| Executor live, UI pages, archive match and reconciliation, ingest agent (M2); … | next: see `docs/IMPLEMENTATION-PLAN.md` |
+| Executor live, review actions, archive match, `index-archive`, archive reconciliation (M2.1–2.6) | done, tested on the Mac |
+| UI pages, ingest agent (M2); … | next: see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## Getting started
 

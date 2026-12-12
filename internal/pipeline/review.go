@@ -327,6 +327,11 @@ func (d *Daemon) checkedIdentity(loc executor.Loc, fileID string) (fsx.Identity,
 	return info.Identity, nil
 }
 
+// cachedAccountLabel is the own account a document names, from its cached text ("" if none).
+func (d *Daemon) cachedAccountLabel(fileID string) string {
+	return accountLabel(extract.IBANs(d.cachedText(fileID)), d.cfg.Policy.Accounts)
+}
+
 // cachedText reads the normalized text from the cache (§8.3); "" if there is none.
 func (d *Daemon) cachedText(fileID string) string {
 	f, err := os.Open(filepath.Join(d.stateDir, "cache", "text", fileID+".txt.gz"))

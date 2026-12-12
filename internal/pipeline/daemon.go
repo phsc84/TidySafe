@@ -327,13 +327,15 @@ func (d *Daemon) Do(ctx context.Context, fn func() (any, error)) (any, error) {
 	return d.submit(ctx, fn)
 }
 
-// tick is the scan-interval step: state checks only in M0 (§8.1).
+// tick is the scan-interval step (§8.1): state checks, the inbox scan, then the archive
+// reconciliation when it is due (§12.7).
 func (d *Daemon) tick() {
 	d.checkKillSwitch()
 	if st := statStamp(d.opts.PolicyPath); st != d.policyStamp {
 		d.reload("file_change")
 	}
 	d.runScan("timer", false)
+	d.syncTick()
 }
 
 func (d *Daemon) healthLoop(ctx context.Context) {

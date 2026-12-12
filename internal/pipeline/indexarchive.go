@@ -42,7 +42,7 @@ const MethodImported = "imported"
 const indexSlice = 20 * time.Second
 
 // IndexArchiveResult answers index_archive (§17.1). Next is the path to continue after, "" when
-// the whole archive was looked at. Moved and Removed come with the reconciliation (§12.7).
+// the whole archive was looked at. Moved and Removed are what the reconciliation found (§12.7).
 type IndexArchiveResult struct {
 	Hashed          int    `json:"hashed"`
 	DuplicatesFound int    `json:"duplicates_found"`
@@ -62,16 +62,40 @@ type archiveFile struct {
 	info     fsx.Info
 }
 
-// knownFile is the index's view of an archive path.
+// archiveWalk is what a scan of archive_root found.
+type archiveWalk struct {
+	files    []archiveFile   // in path order
+	unstable map[string]bool // paths changed within stable_after
+	skipped  int             // unstable files, symlinks, special files and unusable names
+	failed   int             // unreadable folders and files
+}
+
+// knownFile is a file as the index and the journal events know it.
 type knownFile struct {
-	fileID, method string
-	copy           bool // recorded copy of a file tracked elsewhere
+	fileID, path, method string // path "" = the index has no location
+	copy                 bool   // recorded copy of a file tracked elsewhere
+	ino                  uint64 // 0 = not recorded
+	size                 int64
+}
+
+// same: f is the recorded file, by inode and size (§12.7). The device number is left out: it can
+// change whenever the disk is mounted, and the archive is one volume (S3).
+func (k knownFile) same(f archiveFile) bool {
+	return k.ino != 0 && k.ino == f.info.Identity.Ino && k.size == f.info.Identity.Size
+}
+
+// archiveIndex is the index's view of the archive: one entry per tracked file, and the recorded
+// copies by path (the index has one row per content, so copies exist only as events).
+type archiveIndex struct {
+	entries []knownFile
+	copies  map[string]knownFile
 }
 
 // importTarget says what an archived file is, from its folder and name.
 type importTarget struct {
-	category string
-	parsed   naming.Parsed
+	category                string
+	parsed                  naming.Parsed
+	dirPattern, namePattern string // the sender's learned scheme, if the file follows it
 }
 
 // indexArchive handles one slice: the files after a.After in path order, until the time is up,
@@ -84,26 +108,44 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 	if err := d.importGate(); err != nil {
 		return nil, err
 	}
-	known, err := d.knownArchive()
+	if a.After == "" {
+		if err := d.syncForImport(&res); err != nil {
+			return nil, err
+		}
+	}
+	ix, err := d.loadArchive()
 	if err != nil {
 		return nil, err
 	}
-	files, skipped, failed, err := d.walkArchive()
+	tracked := map[string]knownFile{}
+	for _, e := range ix.entries {
+		tracked[e.path] = e
+	}
+	schemes, err := d.learnedSchemes()
+	if err != nil {
+		return nil, err
+	}
+	w, err := d.walkArchive()
 	if err != nil {
 		return nil, control.Errorf(control.CodeConflict, "cannot read the archive (%s)", executor.ReasonArchiveUnavailable)
 	}
 	if a.After == "" { // counted once per import, not once per call
-		res.Skipped, res.Errors = skipped, failed
+		res.Skipped, res.Errors = w.skipped, w.failed
 	}
 	start := d.clk.Now()
 	worked := false
 	last := a.After
-	for _, f := range files {
+	for _, f := range w.files {
 		if f.rel <= a.After {
 			continue
 		}
-		k, isKnown := known[f.rel]
-		target := d.importTarget(f.rel)
+		k, isKnown := tracked[f.rel]
+		if !isKnown {
+			if c := ix.copies[f.rel]; c.same(f) { // else another file took the place of the copy
+				k, isKnown = c, true
+			}
+		}
+		target := d.importTarget(f.rel, schemes)
 		retry := isKnown && !k.copy && k.method == "" && target != nil // tracked, but not imported yet
 		rekey := isKnown && !k.copy && k.method != "" && a.Rekey
 		if isKnown && !retry && !rekey {
@@ -121,7 +163,7 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 		if rekey {
 			err = d.rekeyFile(f, k.fileID, &res)
 		} else {
-			err = d.importFile(f, k.fileID, target, &res)
+			err = d.importFile(f, k.fileID, target, TriggerIndexArchive, &res)
 		}
 		if d.halted != nil { // the journal or the index failed (I7)
 			return nil, d.gateErr()
@@ -160,44 +202,61 @@ func (d *Daemon) importGate() error {
 	return nil
 }
 
-// knownArchive returns the archive paths the index already has: tracked files and recorded
-// copies (the index has one row per content, so copies exist only as events).
-func (d *Daemon) knownArchive() (map[string]knownFile, error) {
-	known := map[string]knownFile{}
-	for _, q := range []string{
-		`SELECT json_extract(data, '$.to.path'), file_id, '', 1 FROM events
-			WHERE event = 'archive_added' AND json_extract(data, '$.copy_of') IS NOT NULL`,
-		`SELECT rel_path, file_id, COALESCE(method, ''), 0 FROM files WHERE status = 'archived' AND root = 'archive_root'`,
-	} {
-		rows, err := d.ix.DB().Query(q)
-		if err != nil {
-			return nil, err
+// loadArchive reads the tracked files with their recorded identity (inode and size: from the
+// intent of the move into the archive, archive_added or archive_moved) and the recorded copies.
+func (d *Daemon) loadArchive() (archiveIndex, error) {
+	ix := archiveIndex{copies: map[string]knownFile{}}
+	identity := map[string]knownFile{}
+	rows, err := d.ix.DB().Query(`SELECT file_id, COALESCE(json_extract(data, '$.to.path'), ''), json_extract(data, '$.copy_of') IS NOT NULL,
+			COALESCE(json_extract(data, '$.ino'), json_extract(data, '$.expect.ino'), 0),
+			COALESCE(json_extract(data, '$.size'), json_extract(data, '$.expect.size'), 0)
+		FROM events WHERE event IN ('archive_added', 'archive_moved')
+			OR (event = 'action_intent' AND json_extract(data, '$.op') IN ('file', 'resolve')) ORDER BY seq`)
+	if err != nil {
+		return ix, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k knownFile
+		if err := rows.Scan(&k.fileID, &k.path, &k.copy, &k.ino, &k.size); err != nil {
+			return ix, err
 		}
-		for rows.Next() {
-			var p string
-			var k knownFile
-			if err := rows.Scan(&p, &k.fileID, &k.method, &k.copy); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			known[p] = k
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
+		if k.copy {
+			ix.copies[k.path] = k
+		} else {
+			identity[k.fileID] = k
 		}
 	}
-	return known, nil
+	if err := rows.Err(); err != nil {
+		return ix, err
+	}
+	rows.Close()
+	files, err := d.ix.DB().Query(`SELECT file_id, COALESCE(rel_path, ''), COALESCE(method, '') FROM files
+		WHERE status = 'archived' ORDER BY file_id`)
+	if err != nil {
+		return ix, err
+	}
+	defer files.Close()
+	for files.Next() {
+		var k knownFile
+		if err := files.Scan(&k.fileID, &k.path, &k.method); err != nil {
+			return ix, err
+		}
+		k.ino, k.size = identity[k.fileID].ino, identity[k.fileID].size
+		ix.entries = append(ix.entries, k)
+	}
+	return ix, files.Err()
 }
 
 // walkArchive lists the regular files below archive_root in path order (§12.7 Scan). Ignored
 // names are left out silently; symlinks, special files, unusable names and files changed within
 // stable_after count as skipped, unreadable folders as failed.
-func (d *Daemon) walkArchive() (files []archiveFile, skipped, failed int, err error) {
+func (d *Daemon) walkArchive() (archiveWalk, error) {
+	w := archiveWalk{unstable: map[string]bool{}}
 	p := d.cfg.Policy
 	root := p.Paths.ArchiveRoot
 	now := d.clk.Now()
-	err = filepath.WalkDir(root, func(abs string, e fs.DirEntry, werr error) error {
+	err := filepath.WalkDir(root, func(abs string, e fs.DirEntry, werr error) error {
 		if abs == root {
 			return werr
 		}
@@ -208,7 +267,7 @@ func (d *Daemon) walkArchive() (files []archiveFile, skipped, failed int, err er
 			return nil
 		}
 		if werr != nil {
-			failed++
+			w.failed++
 			if e.IsDir() {
 				return fs.SkipDir
 			}
@@ -223,20 +282,24 @@ func (d *Daemon) walkArchive() (files []archiveFile, skipped, failed int, err er
 			return nil // moved away since the folder was read
 		}
 		if rerr != nil || lerr != nil {
-			failed++
+			w.failed++
 			return nil
 		}
 		rel = norm.NFC.String(filepath.ToSlash(rel))
 		age := now.Sub(time.Unix(0, info.Identity.MTimeNs)).Abs()
-		if !info.Regular() || fsx.CheckRel(rel) != nil || age < p.Runtime.StableAfter.D() {
-			skipped++
+		unusable := !info.Regular() || fsx.CheckRel(rel) != nil
+		if unusable || age < p.Runtime.StableAfter.D() {
+			w.skipped++
+			if !unusable {
+				w.unstable[rel] = true
+			}
 			return nil
 		}
-		files = append(files, archiveFile{abs: abs, rel: rel, info: info})
+		w.files = append(w.files, archiveFile{abs: abs, rel: rel, info: info})
 		return nil
 	})
-	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
-	return files, skipped, failed, err
+	sort.Slice(w.files, func(i, j int) bool { return w.files[i].rel < w.files[j].rel })
+	return w, err
 }
 
 func (d *Daemon) ignoredInArchive(name string) bool {
@@ -254,36 +317,58 @@ func (d *Daemon) ignoredInArchive(name string) bool {
 }
 
 // importTarget: the folder matches exactly one category's dir and the name parses with that
-// category's template (§10.8); nil otherwise. The date may be older than the date window, but
+// category's template (§10.8), or folder and name follow the learned scheme of one of the
+// sender's references (§12.7); nil otherwise. The date may be older than the date window, but
 // not later than its end: a mistyped year would stay the sender's latest reference for good.
-func (d *Daemon) importTarget(rel string) *importTarget {
+func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 	p := d.cfg.Policy
-	var found []string
-	for id, c := range p.Categories {
-		if naming.DirMatches(c.Dir, path.Dir(rel)) {
-			found = append(found, id)
+	dir, base := path.Dir(rel), baseName(rel)
+	latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays))
+	parse := func(category, tpl string) (naming.Parsed, bool) {
+		parsed, ok := naming.ParseName(tpl, category, p.Categories[category].Label, p.Accounts, base)
+		return parsed, ok && parsed.Date.String() <= latest.String()
+	}
+	cats := d.categoriesOf(dir)
+	if len(cats) > 1 {
+		return nil
+	}
+	if len(cats) == 1 {
+		if parsed, ok := parse(cats[0], p.NameTemplates[p.Categories[cats[0]].Template]); ok {
+			return &importTarget{category: cats[0], parsed: parsed}
 		}
 	}
-	if len(found) != 1 {
-		return nil
+	var found *importTarget
+	for _, s := range schemes {
+		c, ok := p.Categories[s.category]
+		if !ok {
+			continue
+		}
+		dirTpl, nameTpl := c.Dir, p.NameTemplates[c.Template]
+		if s.dirPattern != "" {
+			dirTpl = s.dirPattern
+		}
+		if s.namePattern != "" {
+			nameTpl = s.namePattern
+		}
+		if !naming.DirMatches(dirTpl, dir) {
+			continue
+		}
+		parsed, ok := parse(s.category, nameTpl)
+		if label, err := naming.Sanitize(s.issuer); !ok || err != nil || parsed.Issuer != label {
+			continue // another sender's scheme
+		}
+		if found != nil && found.category != s.category {
+			return nil
+		}
+		found = &importTarget{category: s.category, parsed: parsed, dirPattern: s.dirPattern, namePattern: s.namePattern}
 	}
-	cat := p.Categories[found[0]]
-	base := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
-	parsed, ok := naming.ParseName(p.NameTemplates[cat.Template], found[0], cat.Label, p.Accounts, base)
-	if !ok {
-		return nil
-	}
-	latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays))
-	if parsed.Date.String() > latest.String() {
-		return nil
-	}
-	return &importTarget{category: found[0], parsed: parsed}
+	return found
 }
 
 // importFile hashes one file, records it (archive_added) and, with a target, extracts it and
 // makes it a reference (extraction_done, classification "imported"). knownID is set for a file
 // that is already tracked but was not imported yet.
-func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget, res *IndexArchiveResult) error {
+func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget, trigger string, res *IndexArchiveResult) error {
 	p := d.cfg.Policy
 	work, done, err := d.indexWork()
 	if err != nil {
@@ -320,8 +405,8 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 			res.Skipped++
 			return nil
 		}
-		data := map[string]any{"to": executor.Loc{Root: executor.RootArchive, Path: f.rel}, "size": f.info.Identity.Size,
-			"type": string(ftype), "copy_of": nil, "queued_for_extraction": readable && copyOf == nil, "trigger": TriggerIndexArchive}
+		data := map[string]any{"to": executor.Loc{Root: executor.RootArchive, Path: f.rel}, "ino": f.info.Identity.Ino, "size": f.info.Identity.Size,
+			"type": string(ftype), "copy_of": nil, "queued_for_extraction": readable && copyOf == nil, "trigger": trigger}
 		if copyOf != nil {
 			data["copy_of"] = *copyOf
 		}
@@ -344,7 +429,8 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	if _, err := d.appendEvent("classification", fileID, map[string]any{"original_name": path.Base(f.rel), "method": MethodImported,
 		"matched_rules": []string{}, "shadowed_rules": []string{}, "rule_id": "", "category": target.category,
 		"issuer": target.parsed.Issuer, "date": target.parsed.Date.String(),
-		"issuer_text": d.importedIssuerText(target.parsed.Issuer, text), "fingerprint": d.fingerprint}); err != nil {
+		"issuer_text": d.importedIssuerText(target.parsed.Issuer, text), "fingerprint": d.fingerprint,
+		"dir_pattern": target.dirPattern, "name_pattern": target.namePattern}); err != nil {
 		return err
 	}
 	res.Imported++

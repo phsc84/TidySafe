@@ -103,6 +103,9 @@ func addIndexed(sum *pipeline.IndexArchiveResult, r pipeline.IndexArchiveResult)
 func printIndexed(w io.Writer, r pipeline.IndexArchiveResult, rekey bool) {
 	fmt.Fprintf(w, "archive: %d files hashed, %d added to the index (%d of them copies), %d imported as references, %d skipped, %d errors\n",
 		r.Hashed, r.Added, r.DuplicatesFound, r.Imported, r.Skipped, r.Errors)
+	if r.Moved+r.Removed > 0 {
+		fmt.Fprintf(w, "changed by you: %d files moved or renamed, %d deleted or replaced\n", r.Moved, r.Removed)
+	}
 	if rekey {
 		fmt.Fprintf(w, "sender keys recomputed: %d files changed\n", r.Rekeyed)
 	}

@@ -314,8 +314,10 @@ func (p *projector) classification() error {
 		Issuer   string `json:"issuer"`
 		Conflict bool   `json:"archive_signal_conflict"`
 		// method imported only: there is no decision event.
-		Date       string `json:"date"`
-		IssuerText string `json:"issuer_text"`
+		Date        string `json:"date"`
+		IssuerText  string `json:"issuer_text"`
+		DirPattern  string `json:"dir_pattern"`
+		NamePattern string `json:"name_pattern"`
 	}
 	if err := p.decode(&d); err != nil {
 		return err
@@ -328,7 +330,8 @@ func (p *projector) classification() error {
 		return err
 	}
 	if d.Method == "imported" { // an archived file became a reference (§10.8 Existing archive)
-		if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ? WHERE file_id = ?`, nullIf(d.Date), nullIf(d.IssuerText), id); err != nil {
+		if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, dir_pattern = ?, name_pattern = ? WHERE file_id = ?`,
+			nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.DirPattern), nullIf(d.NamePattern), id); err != nil {
 			return err
 		}
 		return p.bumpRefs()

@@ -215,7 +215,7 @@ func TestIndexArchiveCommand(t *testing.T) {
 		calls = append(calls, a)
 		switch {
 		case a.After == "":
-			return pipeline.IndexArchiveResult{Hashed: 2, Added: 2, Imported: 1, Skipped: 1, Next: "m.pdf"}, nil
+			return pipeline.IndexArchiveResult{Hashed: 2, Added: 2, Imported: 1, Skipped: 1, Moved: 2, Removed: 1, Next: "m.pdf"}, nil
 		case !timedOut:
 			timedOut = true
 			return nil, control.Errorf(control.CodeTimeout, "")
@@ -226,6 +226,7 @@ func TestIndexArchiveCommand(t *testing.T) {
 	})
 	rc, out, stderr := runCLI("index-archive", "--rekey", "--policy", policy)
 	if rc != exitOK || !strings.Contains(out, "5 files hashed, 5 added to the index (1 of them copies), 2 imported as references, 1 skipped, 0 errors") ||
+		!strings.Contains(out, "2 files moved or renamed, 1 deleted or replaced") ||
 		!strings.Contains(out, "4 files changed") || len(calls) != 3 || calls[2].After != "m.pdf" || !calls[2].Rekey {
 		t.Errorf("index-archive: %d %q %q %+v", rc, out, stderr, calls)
 	}

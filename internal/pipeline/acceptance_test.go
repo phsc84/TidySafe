@@ -211,6 +211,7 @@ func TestM1Acceptance(t *testing.T) {
 		}
 	}
 	dupID := fmt.Sprintf("%x", sha256.Sum256(dup.data))
+	e.archive("Rechnungen/2026/x.pdf", dup.data)
 	d.do(func() {
 		d.appendEvent("archive_added", dupID, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Rechnungen/2026/x.pdf"}, "size": len(dup.data)})
 	})
@@ -344,7 +345,7 @@ func TestM1Acceptance(t *testing.T) {
 	if after := snapshot(t, inbox); after != inboxBefore {
 		t.Errorf("inbox changed:\n%s\n---\n%s", inboxBefore, after)
 	}
-	for dir, n := range map[string]int{"archive": 2, "review": 0, "duplicates": 0} { // archive: marker + probe dir
+	for dir, n := range map[string]int{"archive": 3, "review": 0, "duplicates": 0} { // archive: marker, probe dir, Rechnungen
 		if entries, _ := os.ReadDir(filepath.Join(e.root, dir)); len(entries) != n {
 			t.Errorf("%s has %d entries, want %d", dir, len(entries), n)
 		}
