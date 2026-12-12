@@ -218,8 +218,8 @@ func TestIndexArchiveRefused(t *testing.T) {
 	}
 }
 
-// A file that fails to extract stays tracked and is tried again; one the user moved or replaced
-// is left to the reconciliation (§12.7).
+// A file that fails to extract stays tracked and is tried again; files the user replaced or
+// moved are recorded by the reconciliation the command starts with (§12.7).
 func TestIndexArchiveRetryMovedReplaced(t *testing.T) {
 	e := newEnv(t)
 	d := e.startProcessing(t)
@@ -232,14 +232,14 @@ func TestIndexArchiveRetryMovedReplaced(t *testing.T) {
 		t.Errorf("tried again: %+v", r)
 	}
 	e.archive(name, docgen.TextPDF(oldInvoice)) // replaced
-	if r := d.mustIndex(t, control.IndexArchiveArgs{}); r != (IndexArchiveResult{Skipped: 1}) {
+	if r := d.mustIndex(t, control.IndexArchiveArgs{}); r != (IndexArchiveResult{Hashed: 1, Added: 1, Imported: 1, Removed: 1}) {
 		t.Errorf("replaced: %+v", r)
 	}
 	a := e.archive("Alt/a.txt", []byte("a"))
 	d.mustIndex(t, control.IndexArchiveArgs{})
 	n := len(e.events())
 	os.Rename(a, filepath.Join(filepath.Dir(p), "a.txt"))
-	if r := d.mustIndex(t, control.IndexArchiveArgs{}); r.Added != 0 || r.Skipped != 2 || len(e.events()) != n {
+	if r := d.mustIndex(t, control.IndexArchiveArgs{}); r != (IndexArchiveResult{Moved: 1}) || len(e.events()) != n+1 {
 		t.Errorf("moved: %+v, %d events", r, len(e.events())-n)
 	}
 }

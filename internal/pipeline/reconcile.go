@@ -1,0 +1,509 @@
+package pipeline
+
+import (
+	"errors"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/executor"
+	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/naming"
+)
+
+// Archive reconciliation (M2.6, §12.7): the user moves, renames, adds and deletes files in
+// archive_root via SMB. TidySafe compares the archive with the index, journals what changed and
+// learns from moves. It never changes a file or folder of the archive (I1, I2).
+
+// TriggerSync marks archive_added events found by the reconciliation (notable, §19.2).
+const TriggerSync = "archive_sync"
+
+// detailManyMissing is the detail of archive_unavailable when more than max_missing_ratio of
+// the archived files are missing.
+const detailManyMissing = "many_files_missing"
+
+// How a file was moved (archive_moved.how).
+const (
+	howRename     = "rename"
+	howCopyDelete = "copy_delete"
+)
+
+var errManyMissing = errors.New("pipeline: too many archived files are missing at once")
+
+// syncState is the worker-owned state of the reconciliation.
+type syncState struct {
+	next    time.Time             // next pass; zero: at the first scan interval after the start
+	pending bool                  // the last pass stopped early: continue at the next scan interval
+	hashes  map[string]hashedFile // by path: content already read, valid for that identity only
+	tried   map[string]bool       // tracked files whose import was tried since the start
+}
+
+type hashedFile struct {
+	identity fsx.Identity
+	fileID   string
+}
+
+type syncMove struct {
+	entry knownFile
+	to    archiveFile
+	how   string
+}
+
+// syncPlan is the outcome of comparing the archive with the index.
+type syncPlan struct {
+	needHash []archiveFile // content needed before anything can be said; the rest is then empty
+	moves    []syncMove
+	removed  []knownFile   // deleted or replaced
+	missing  int           // removed entries without any file at their path
+	added    []archiveFile // not in the index yet (new files, copies, replacements)
+}
+
+// planSync is the matching table of §12.7. hashes has the content of the files read so far, by
+// path. Only files that can decide a question are asked for: a file at a known path that is not
+// the recorded one, and a new file with the size of a missing one.
+func planSync(ix archiveIndex, w archiveWalk, hashes map[string]string) syncPlan {
+	entryAt := map[string]int{}
+	for i, e := range ix.entries {
+		if e.path != "" {
+			entryAt[e.path] = i
+		}
+	}
+	found := make([]bool, len(ix.entries))
+	for rel := range w.unstable {
+		if i, ok := entryAt[rel]; ok {
+			found[i] = true // still being written: looked at in a later pass
+		}
+	}
+	copies := map[string]archiveFile{} // file_id → a recorded copy that is still there
+	var open []archiveFile
+	for _, f := range w.files {
+		if i, ok := entryAt[f.rel]; ok {
+			if ix.entries[i].same(f) || hashes[f.rel] == ix.entries[i].fileID {
+				found[i] = true
+				continue
+			}
+		} else if c, ok := ix.copies[f.rel]; ok && c.same(f) {
+			if _, seen := copies[c.fileID]; !seen {
+				copies[c.fileID] = f
+			}
+			continue
+		}
+		open = append(open, f)
+	}
+
+	var p syncPlan
+	// take turns open files into moves of the entries that match finds for them.
+	take := func(how string, match func(archiveFile) (int, bool)) {
+		var rest []archiveFile
+		for _, f := range open {
+			if i, ok := match(f); ok && !found[i] {
+				found[i] = true
+				p.moves = append(p.moves, syncMove{entry: ix.entries[i], to: f, how: how})
+				continue
+			}
+			rest = append(rest, f)
+		}
+		open = rest
+	}
+	byIno, byID := map[uint64]int{}, map[string]int{}
+	for i, e := range ix.entries {
+		byID[e.fileID] = i
+		if e.ino != 0 && !found[i] {
+			byIno[e.ino] = i
+		}
+	}
+	take(howRename, func(f archiveFile) (int, bool) {
+		i, ok := byIno[f.info.Identity.Ino]
+		return i, ok && ix.entries[i].same(f)
+	})
+
+	sizes, anySize := map[int64]bool{}, false
+	for i, e := range ix.entries {
+		if !found[i] {
+			sizes[e.size] = true
+			anySize = anySize || e.ino == 0 // identity not recorded
+		}
+	}
+	var needHash []archiveFile
+	for _, f := range open {
+		if _, ok := hashes[f.rel]; ok {
+			continue
+		}
+		i, known := entryAt[f.rel]
+		if (known && !found[i]) || anySize || sizes[f.info.Identity.Size] {
+			needHash = append(needHash, f)
+		}
+	}
+	if len(needHash) > 0 {
+		return syncPlan{needHash: needHash}
+	}
+	take(howCopyDelete, func(f archiveFile) (int, bool) {
+		i, ok := byID[hashes[f.rel]]
+		return i, ok
+	})
+
+	present := map[string]bool{}
+	for _, f := range w.files {
+		present[f.rel] = true
+	}
+	for i, e := range ix.entries {
+		if found[i] {
+			continue
+		}
+		if f, ok := copies[e.fileID]; ok { // the original was deleted, the copy stays
+			p.moves = append(p.moves, syncMove{entry: e, to: f, how: howCopyDelete})
+			continue
+		}
+		p.removed = append(p.removed, e)
+		if !present[e.path] {
+			p.missing++
+		}
+	}
+	p.added = open
+	return p
+}
+
+// syncTick runs the reconciliation when it is due: at the first scan interval after the start,
+// every archive_sync.interval, and again at the next scan interval while work is left. It runs
+// after the inbox scan, so new documents come first.
+func (d *Daemon) syncTick() {
+	as := d.cfg.Policy.ArchiveSync
+	now := d.clk.Now()
+	if !as.Enabled || (!d.run.sync.pending && now.Before(d.run.sync.next)) {
+		return
+	}
+	if d.importGate() != nil {
+		return // halted, kill switch, disk or archive volume: tried again at the next scan interval
+	}
+	d.run.sync.next = now.Add(as.Interval.D())
+	pending, err := d.syncArchive()
+	d.run.sync.pending = pending && err == nil
+	if err != nil && d.halted == nil {
+		code := errorCode(err) // no paths in the log (§22.2)
+		if errors.Is(err, errManyMissing) {
+			code = detailManyMissing
+		}
+		d.log.Warn("archive reconciliation stopped", "error", code)
+	}
+}
+
+// syncArchive is one pass of at most about IndexSlice: first moves and deletions, then the new
+// files one by one. pending means that work is left.
+func (d *Daemon) syncArchive() (pending bool, err error) {
+	start := d.clk.Now()
+	var res IndexArchiveResult
+	scanned, queue, pending, err := d.syncMoves(d.opts.IndexSlice, &res)
+	if err != nil {
+		return false, err
+	}
+	for i, q := range queue {
+		if (i > 0 && d.clk.Now().Sub(start) >= d.opts.IndexSlice) || d.importGate() != nil {
+			pending = true
+			break
+		}
+		if q.knownID != "" {
+			d.run.sync.tried[q.knownID] = true
+		}
+		err := d.importFile(q.file, q.knownID, q.target, TriggerSync, &res)
+		if d.halted != nil { // the journal or the index failed (I7)
+			return false, d.gateErr()
+		}
+		if err != nil {
+			d.log.Warn("archive file not indexed", "error", errorCode(err))
+		}
+	}
+	if res.Moved+res.Removed+res.Added > 0 {
+		d.appendEvent("archive_sync_done", "", map[string]any{"scanned": scanned, "moved": res.Moved, "removed": res.Removed,
+			"added": res.Added, "duration_ms": d.clk.Now().Sub(start).Milliseconds()})
+	}
+	return pending, nil
+}
+
+// queuedFile is a file to import: new, or tracked (knownID) and not a reference yet.
+type queuedFile struct {
+	file    archiveFile
+	knownID string
+	target  *importTarget
+}
+
+// syncMoves compares the archive with the index and records moves and deletions. It returns the
+// files left to import. Reading file contents stops after budget (0 = no limit). pending means
+// the archive is changing right now or the time was up; a later pass continues.
+func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scanned int, queue []queuedFile, pending bool, err error) {
+	ix, err := d.loadArchive()
+	if err != nil {
+		return 0, nil, false, err
+	}
+	w, err := d.walkArchive()
+	if err != nil {
+		return 0, nil, false, err
+	}
+	scanned = len(w.files)
+	hashes := d.cachedHashes(w)
+	start, read := d.clk.Now(), 0
+	plan := planSync(ix, w, hashes)
+	for len(plan.needHash) > 0 {
+		for _, f := range plan.needHash {
+			if budget != 0 && read > 0 && d.clk.Now().Sub(start) >= budget {
+				return scanned, nil, true, nil // the hashes are kept for the next pass
+			}
+			id, _, herr := copyAndHash(f.abs, f.info, "", false)
+			read++
+			switch {
+			case errors.Is(herr, errChangedSinceScan) || errors.Is(herr, fs.ErrNotExist):
+				return scanned, nil, true, nil
+			case herr != nil:
+				w.failed++ // it could be any of the missing files: no deletion is recorded
+				hashes[f.rel] = "unreadable"
+			default:
+				hashes[f.rel] = id
+				d.run.sync.hashes[f.rel] = hashedFile{f.info.Identity, id}
+			}
+		}
+		plan = planSync(ix, w, hashes)
+	}
+
+	// Safety (§12.7): an emptied or wrong share must not look like mass deletion.
+	if float64(plan.missing) > d.cfg.Policy.ArchiveSync.MaxMissingRatio*float64(len(ix.entries)) {
+		if len(w.unstable) > 0 {
+			return scanned, nil, true, nil // files are being copied: they may be the missing ones
+		}
+		if d.attentionDetail("archive_unavailable") == "" {
+			d.setAttention("archive_unavailable", true, "warning", detailManyMissing)
+		}
+		return scanned, nil, false, errManyMissing
+	}
+	keep := map[string]bool{} // paths whose old entry is not settled yet
+	if len(plan.removed) > 0 {
+		if w.failed > 0 || len(w.unstable) > 0 {
+			pending = len(w.unstable) > 0
+			for _, e := range plan.removed {
+				keep[e.path] = true
+			}
+			plan.removed = nil
+		} else if same, err := d.sameFiles(w); err != nil || !same {
+			return scanned, nil, true, err // a file moved while the folders were read
+		}
+	}
+	if d.attentionDetail("archive_unavailable") == detailManyMissing {
+		d.setAttention("archive_unavailable", false, "warning", "")
+	}
+
+	// Deletions first: a move to the path of a deleted file then finds it free.
+	for _, e := range plan.removed {
+		_, err := d.appendEvent("archive_removed", e.fileID, map[string]any{"from": archiveLoc(e.path), "was_reference": isReference(e.method)})
+		if err := d.recorded(err); err != nil {
+			return scanned, nil, false, err
+		}
+		res.Removed++
+	}
+	for _, m := range plan.moves {
+		learned, err := d.learnFromMove(m)
+		if err != nil {
+			return scanned, nil, false, err
+		}
+		_, err = d.appendEvent("archive_moved", m.entry.fileID, map[string]any{"from": archiveLoc(m.entry.path), "to": archiveLoc(m.to.rel),
+			"how": m.how, "ino": m.to.info.Identity.Ino, "size": m.to.info.Identity.Size, "learned": learned})
+		if err := d.recorded(err); err != nil {
+			return scanned, nil, false, err
+		}
+		res.Moved++
+	}
+
+	schemes, err := d.learnedSchemes()
+	if err != nil {
+		return scanned, nil, false, err
+	}
+	for _, f := range plan.added {
+		if !keep[f.rel] {
+			queue = append(queue, queuedFile{file: f, target: d.importTarget(f.rel, schemes)})
+		}
+	}
+	more, err := d.notImported(w, schemes)
+	return scanned, append(queue, more...), pending, err
+}
+
+// recorded is the result of appending an event: the append error, or the halt if only the
+// index failed (I7).
+func (d *Daemon) recorded(err error) error {
+	if err == nil && d.halted != nil {
+		return d.gateErr()
+	}
+	return err
+}
+
+// notImported lists tracked files that are not references although their folder and name say
+// what they are: moved there by the user, or not extracted yet. Each is tried once per start;
+// `tidysafe index-archive` tries again.
+func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, error) {
+	ix, err := d.loadArchive() // with the moves just recorded
+	if err != nil {
+		return nil, err
+	}
+	open := map[string]string{}
+	for _, e := range ix.entries {
+		if e.method == "" && e.path != "" && !d.run.sync.tried[e.fileID] {
+			open[e.path] = e.fileID
+		}
+	}
+	var out []queuedFile
+	for _, f := range w.files {
+		if id, ok := open[f.rel]; ok {
+			if t := d.importTarget(f.rel, schemes); t != nil {
+				out = append(out, queuedFile{file: f, knownID: id, target: t})
+			}
+		}
+	}
+	return out, nil
+}
+
+// cachedHashes returns the contents read in earlier passes that are still valid, and forgets
+// the others.
+func (d *Daemon) cachedHashes(w archiveWalk) map[string]string {
+	hashes, keep := map[string]string{}, map[string]hashedFile{}
+	for _, f := range w.files {
+		if h, ok := d.run.sync.hashes[f.rel]; ok && h.identity == f.info.Identity {
+			hashes[f.rel], keep[f.rel] = h.fileID, h
+		}
+	}
+	d.run.sync.hashes = keep
+	return hashes
+}
+
+// sameFiles reads the folders again and compares the paths: a file that is moved while the
+// folders are read can be missing in both places, and must not be recorded as deleted.
+func (d *Daemon) sameFiles(w archiveWalk) (bool, error) {
+	again, err := d.walkArchive()
+	if err != nil || again.failed > 0 || len(again.unstable) > 0 {
+		return false, err
+	}
+	return slices.EqualFunc(again.files, w.files, func(a, b archiveFile) bool { return a.rel == b.rel }), nil
+}
+
+// archiveLoc is a location in the archive; nil if the index has none.
+func archiveLoc(rel string) any {
+	if rel == "" {
+		return nil
+	}
+	return executor.Loc{Root: executor.RootArchive, Path: rel}
+}
+
+// isReference: the method makes an archived file a reference (§10.8, refWhere).
+func isReference(method string) bool {
+	return slices.Contains([]string{"rule", "user", "archive", MethodImported}, method)
+}
+
+// attentionDetail returns the detail of an active attention item ("-" if it has none), "" if
+// the item is not active.
+func (d *Daemon) attentionDetail(kind string) string {
+	var s string
+	if err := d.ix.DB().QueryRow(`SELECT COALESCE(detail, '-') FROM attention WHERE kind = ?`, kind).Scan(&s); err != nil {
+		return ""
+	}
+	return s
+}
+
+// learnFromMove turns a move or rename into a correction (§12.7 What TidySafe learns): nil if
+// learning is off or the document was only tracked (no category, issuer and date to learn with).
+// A part the user did not change (folder or name) keeps its scheme.
+func (d *Daemon) learnFromMove(m syncMove) (any, error) {
+	p := d.cfg.Policy
+	if !p.ArchiveSync.Learn || m.entry.method == "" {
+		return nil, nil
+	}
+	var cat, issuer, docDate, dirPattern, namePattern string
+	if err := d.ix.DB().QueryRow(`SELECT COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(doc_date, ''),
+		COALESCE(dir_pattern, ''), COALESCE(name_pattern, '') FROM files WHERE file_id = ?`, m.entry.fileID).
+		Scan(&cat, &issuer, &docDate, &dirPattern, &namePattern); err != nil {
+		return nil, err
+	}
+	date, err := parseDate(docDate)
+	if err != nil || cat == "" || issuer == "" {
+		return nil, nil
+	}
+	after := cat
+	if dir := path.Dir(m.to.rel); dir != path.Dir(m.entry.path) {
+		dirPattern = ""
+		cats := d.categoriesOf(dir)
+		switch {
+		case slices.Contains(cats, cat): // a folder of its own category
+		case len(cats) == 1:
+			after = cats[0]
+		default:
+			if checked, err := naming.CheckDirOverride(dir); err == nil {
+				dirPattern = naming.DirPattern(checked, date)
+			}
+		}
+	}
+	if base := baseName(m.to.rel); base != baseName(m.entry.path) {
+		namePattern = ""
+		c := p.Categories[after]
+		label, _ := naming.Sanitize(issuer)
+		parsed, ok := naming.ParseName(p.NameTemplates[c.Template], after, c.Label, p.Accounts, base)
+		if !ok || parsed.Issuer != label || parsed.Date != date { // not the category's own scheme
+			if checked, err := naming.CheckNameOverride(base); err == nil {
+				namePattern = naming.NamePattern(checked, naming.SchemeParams{Date: date, Issuer: issuer, Label: c.Label,
+					AccountLabel: d.cachedAccountLabel(m.entry.fileID)})
+			}
+		}
+	}
+	return map[string]any{"category_before": cat, "category_after": after, "dir_pattern": dirPattern, "name_pattern": namePattern}, nil
+}
+
+// categoriesOf returns the categories whose dir is the folder, for any year and month.
+func (d *Daemon) categoriesOf(dir string) []string {
+	var out []string
+	for id, c := range d.cfg.Policy.Categories {
+		if naming.DirMatches(c.Dir, dir) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func baseName(rel string) string { return strings.TrimSuffix(path.Base(rel), path.Ext(rel)) }
+
+// scheme is the folder and name scheme a sender's reference has learned (§11.1).
+type scheme struct {
+	category, issuer, dirPattern, namePattern string
+}
+
+// learnedSchemes lists the distinct learned schemes of the references.
+func (d *Daemon) learnedSchemes() ([]scheme, error) {
+	rows, err := d.ix.DB().Query(`SELECT DISTINCT COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, '')
+		FROM files f WHERE ` + refWhere + ` AND (f.dir_pattern IS NOT NULL OR f.name_pattern IS NOT NULL)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []scheme
+	for rows.Next() {
+		var s scheme
+		if err := rows.Scan(&s.category, &s.issuer, &s.dirPattern, &s.namePattern); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// syncForImport is the reconciliation part of `tidysafe index-archive` (first call only): moves
+// and deletions are recorded before the import looks at the new files.
+func (d *Daemon) syncForImport(res *IndexArchiveResult) error {
+	if !d.cfg.Policy.ArchiveSync.Enabled {
+		return nil
+	}
+	_, _, _, err := d.syncMoves(0, res)
+	switch {
+	case d.halted != nil:
+		return d.gateErr()
+	case errors.Is(err, errManyMissing):
+		return control.Errorf(control.CodeConflict, "too many archived files are missing at once (%s); nothing was recorded", executor.ReasonArchiveUnavailable)
+	case err != nil:
+		return control.Errorf(control.CodeConflict, "cannot read the archive (%s)", executor.ReasonArchiveUnavailable)
+	}
+	return nil
+}

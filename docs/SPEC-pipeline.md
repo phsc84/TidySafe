@@ -375,7 +375,7 @@ Details (M2.5):
 - **Name:** the whole base name equals the template, with an optional suffix `_2` … `_99`; `{issuer}` is a sanitized label, `{account?}` a label of `policy.accounts`, `{date}` a calendar date that agrees with `{year}`/`{month}` in the name. Templates without `{date}` or `{issuer}` cannot be imported. The date may be older than the date window but not later than its end, because a mistyped year would stay the latest reference.
 - **Events:** `archive_added` for every file; then, for a conforming file of a supported type and size, `extraction_done` and `classification` with `method: imported`, `category`, `issuer`, `date` and `issuer_text`.
 - `issuer_text` is the issuer as written in `text_head`: the words of the label with 1–4 other characters between them (`Muster-Co-AG` finds `Muster & Co. AG`), with the word boundaries and minimum length of above. If it does not occur, only an IBAN key can match.
-- **Copies:** content that is already tracked in the archive or in review gets `archive_added` with `copy_of` and no import. If the tracked file is no longer at its place, the file was moved; it is skipped and left to §12.7, like a known path with new content.
+- **Copies:** content that is already tracked in the archive or in review gets `archive_added` with `copy_of` and no import. If the tracked file is no longer at its place, the file was moved; that is recorded by §12.7, like a known path with new content (with `archive_sync.enabled: false` both are skipped).
 - **Again:** a second run skips what the index has. A conforming file whose extraction failed is tried again.
 - **`--rekey`** recomputes the IBAN sender keys of the archived files from the text cache (or by a new extraction) and journals `extraction_done` with `rekey: true` where they changed.
 
@@ -546,6 +546,19 @@ Every event carries `from`/`to` (Loc), `file_id` and the effect on learning (bel
 - If `.tidysafe-root` is missing or a large part of the index is missing at once (more than `archive_sync.max_missing_ratio`, default 0.2, of the archived files), reconciliation records nothing and raises `archive_unavailable`. A wrongly mounted or emptied share must not look like mass deletion.
 - An archived file the executor is about to `undo`/`correct` is re-checked by identity (§12.3 step 2); if the user moved it meanwhile, the operation fails with `action_failed` and reconciliation updates the location on its next run.
 
+Details (M2.6):
+- **When:** after the inbox scan of the first scan interval following the start, then every `interval`, in every mode. Refused like `index-archive` (halted, kill switch, disk, archive volume) and then tried again at the next scan interval. A pass reads file contents and imports new files for about 20 s and continues at the next scan interval. `index-archive` begins with the moves and deletions of a pass and then imports with its own `trigger`.
+- **Identity:** inode and size. They come from `expect` of the move into the archive, or from `ino` and `size` of `archive_added`/`archive_moved`. The device number is not compared: it can change whenever the disk is mounted, and the archive is one volume (S3). Files without a recorded or with another inode (restored from a backup) are compared by hash; an equal hash at the same path is unchanged and not journaled. An edit in place that keeps the size is not noticed.
+- **Hashing:** only files at a known path that are not the recorded one, and new files with the size of a missing one; every other new file is hashed when it is added.
+- **Order:** deletions, moves, then additions. If an entry lost its location to another file (§16.3), it counts as missing and is matched the same way.
+- **Copies** have no index row. A recorded copy is recognized by path, inode and size; deleting it records nothing, and when the original is deleted the copy becomes the document (`archive_moved`, `copy_delete`).
+- **Deletions** are recorded only if nothing in the archive is changing (a file within `stable_after` could be the missing one), every folder was readable, and reading the folders a second time gives the same paths. Otherwise they wait for the next pass.
+- **`max_missing_ratio`** counts files with nothing left at their path and no match. Above it, the attention item `archive_unavailable` has the detail `many_files_missing` and ends with the first pass that is below again; `index-archive` answers `conflict`. The ratio also applies to very small archives (one of three files is 33 %). If the user really deleted that many files, the admin sets `max_missing_ratio` to 1 until the next pass.
+- A missing marker or volume is raised by the health check after its threshold (§19.3); reconciliation records nothing meanwhile.
+- **Learning from a move:** only the part that changed is learned; an unchanged folder or name keeps its scheme. A folder that is a category's `dir` for **any** year and month gives that category and no `dir_pattern` (a file put into last year's folder must not pin the sender to it). If several categories share the folder, the category stays. A name that follows the category's template gives no `name_pattern`. Folders and names outside the rules of §11.1 (more than 6 levels, other characters, the top level of the archive) are recorded but not learned.
+- **Only tracked** documents (no category) have nothing to learn from (`learned: null`). They are imported when their folder and name say what they are, after a move as after an addition; each is tried once per daemon start, and again by `index-archive`.
+- **Import by a learned scheme:** folder and name match the `dir_pattern`/`name_pattern` of a reference (the category default where one is not set) and the issuer is that reference's. The imported reference keeps the patterns, so that it does not reset the sender's scheme when it is the latest one.
+
 ---
 
 ## 13. Operating modes
@@ -680,7 +693,7 @@ Append(ev):
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
 | `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; IBAN kinds only), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
-| `classification` | daemon | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`; imported (§10.8): `date`, `issuer_text`; llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
+| `classification` | daemon | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`; imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |
@@ -690,10 +703,10 @@ Append(ev):
 | `rule_proposed` | user | `review_id`, `draft`, `origin_ok`, `testset_changes`, `archive_changes_count` |
 | `rule_created` | user | `rule_id`, `origin`, `commit`, `rules_sha256` |
 | `undo` | user | `target_seq`, `review_id`, `via` (`cli`/`ui`) |
-| `archive_moved` | daemon | `from`, `to` (Loc), `how` (`rename`/`copy_delete`), `learned` {category_before, category_after, dir_pattern, name_pattern} |
-| `archive_removed` | daemon | `from` (Loc), `was_reference` |
-| `archive_added` | daemon | `to` (Loc), `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for) |
-| `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable) |
+| `archive_moved` | daemon | `from` (Loc, or null if the index had no location), `to` (Loc), `how` (`rename`/`copy_delete`), `ino`, `size`, `learned` {category_before, category_after, dir_pattern, name_pattern} or null |
+| `archive_removed` | daemon | `from` (Loc or null), `was_reference` |
+| `archive_added` | daemon | `to` (Loc), `ino`, `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for, `archive_sync` for a file found by reconciliation) |
+| `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable; only after a pass that recorded something) |
 | `retry` | user | — |
 | `health` | daemon | `component` (`llm`/`archive`/`disk`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `marker_mismatch`, `volume_mismatch`, `low`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
@@ -778,7 +791,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 | any | insert into `events` with `notable` per §19.2 |
 | `file_detected` | upsert `files` (`inbox`) |
 | `extraction_done` | replace `sender_keys` of the file |
-| `classification` | `files.category/issuer/method`; `rule_hits` += 1; `imported`: also `doc_date`, `issuer_text` and `refs_version` |
+| `classification` | `files.category/issuer/method`; `rule_hits` += 1; `imported`: also `doc_date`, `issuer_text`, `dir_pattern`, `name_pattern` and `refs_version` |
 | `decision` | `files.doc_date`, `files.issuer_text`; dry-run → `dryrun_memo` |
 | `action_result` ok/recovered_ok | location and status by op; `archived_seq`; `meta.refs_version = seq` when a reference is added or removed (§10.8) |
 | `action_result` failed with `error.code = blocked` | `files.status = blocked` |
