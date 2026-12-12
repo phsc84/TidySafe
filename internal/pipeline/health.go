@@ -86,6 +86,7 @@ func runProbes(ctx context.Context, p Prober) probeResult {
 type componentState struct {
 	known     bool
 	ok        bool
+	detail    string
 	downSince time.Time
 	attention bool // attention item raised
 }
@@ -121,6 +122,7 @@ func (d *Daemon) applyHealth(r probeResult) {
 	if llmOK && r.llmInfo.Digest != "" {
 		d.modelDigest = r.llmInfo.Digest
 	}
+	d.diskFreeMB = r.freeMB
 	freeOK := r.diskErr == nil && r.freeMB >= uint64(d.cfg.Policy.Runtime.MinFreeDiskMB)
 	diskDetail := healthCode(r.diskErr)
 	if r.diskErr == nil && !freeOK {
@@ -139,7 +141,7 @@ func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.T
 			st.downSince = now
 		}
 	}
-	st.known, st.ok = true, ok
+	st.known, st.ok, st.detail = true, ok, detail
 	switch {
 	case ok && st.attention:
 		d.setAttention(kind, false, "warning", "")

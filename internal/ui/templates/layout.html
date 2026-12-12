@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+<title>{{.Title}} – TidySafe</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{asset "app.css"}}">
+</head>
+<body>
+<div class="shell">
+  <nav class="sidebar" aria-label="Pages">
+    <div class="brand">TidySafe</div>
+    <div class="nav">
+      {{range .Nav}}<a class="nav-item" href="{{.Path}}" accesskey="{{.Key}}" title="Alt+{{.Key}}"{{if .Current}} aria-current="page"{{end}}>
+        <span class="glyph" aria-hidden="true">{{.Glyph}}</span>{{.Name}}{{if .Count}} <span class="nav-count">{{.Count}}</span>{{end}}</a>
+      {{end}}
+    </div>
+    <div class="sidebar-foot foot">
+      <span class="badge {{.ModeClass}}">{{.Mode}}</span>
+      <span class="user">{{.User}}</span>
+      <span class="version">{{.Version}}</span>
+    </div>
+  </nav>
+  <main>
+    <section class="page home">
+      <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="/">TidySafe</a><span class="crumb-sep">›</span><span class="crumb">{{.Crumb}}</span></nav>
+      <h1>{{.Title}}</h1>
+      <p class="desc">{{.Desc}}</p>
+      {{with .Stopped}}<p class="banner" role="alert"><strong>{{.}}</strong> Resume on the Mac with <code>tidysafe resume</code>.</p>{{end}}
+      {{with .Flash}}<p class="flash" role="status">{{.Text}}</p>{{end}}
+      {{block "content" .}}{{end}}
+    </section>
+  </main>
+</div>
+</body>
+</html>

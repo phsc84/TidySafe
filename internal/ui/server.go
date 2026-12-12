@@ -1,0 +1,251 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/clock"
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/pipeline"
+	"github.com/phsc84/tidysafe/internal/secrets"
+)
+
+// Backend is what the UI needs from the daemon. Pages never wait for the worker: the state
+// comes from a snapshot and the data from the read-only index (§5.2).
+type Backend interface {
+	View() pipeline.View
+	Read(func(*sql.DB) error) error
+}
+
+// Options configure the UI server.
+type Options struct {
+	Backend Backend
+	Bind    string                        // ui.bind (S13)
+	Secrets func() (*secrets.File, error) // reads secrets.yaml; called for every request with credentials
+	Version string
+	Clock   clock.Clock
+	Logger  *slog.Logger
+}
+
+// Server serves the web UI.
+type Server struct {
+	b       Backend
+	clk     clock.Clock
+	log     *slog.Logger
+	version string
+	auth    *basicAuth
+	key     []byte // CSRF tokens and flash cookies; random per process
+	assets  map[string]asset
+	pages   map[string]*template.Template
+	mux     *http.ServeMux
+	handler http.Handler
+}
+
+// New builds the server; Serve runs it.
+func New(o Options) (*Server, error) {
+	g, err := NewGuard(o.Bind, staticPrefix)
+	if err != nil {
+		return nil, err
+	}
+	assets, urls, err := loadAssets()
+	if err != nil {
+		return nil, err
+	}
+	pages, err := loadTemplates(urls)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{b: o.Backend, clk: o.Clock, log: o.Logger, version: o.Version, auth: newBasicAuth(o.Clock, o.Secrets),
+		key: newKey(), assets: assets, pages: pages, mux: http.NewServeMux()}
+	s.handler = g.Wrap(s.mux)
+
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	s.mux.HandleFunc("GET /static/{file}", s.static)
+	s.get("/{$}", s.dashboard)
+	for _, n := range navItems { // pages of later tasks (2.8, 2.9, M4)
+		if n.Path != "/" {
+			s.get(n.Path, func(w http.ResponseWriter, r *http.Request, user string) {
+				s.message(w, r, user, http.StatusOK, n.Name, "This page is not built yet.")
+			})
+		}
+	}
+	s.mux.Handle("/", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
+		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no page at this address.")
+	}))
+	return s, nil
+}
+
+// Handler returns the complete handler, request guard included.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// Serve answers requests on ln until ctx is cancelled; running requests get 5 s to finish.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	srv := &http.Server{Handler: s.handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 90 * time.Second, // commands wait up to 60 s for the worker (§5.2)
+		IdleTimeout:  2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelWarn)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if srv.Shutdown(sctx) != nil {
+			srv.Close()
+		}
+	}()
+	err := srv.Serve(ln)
+	if !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	<-done
+	return nil
+}
+
+// userHandler is a handler behind Basic auth.
+type userHandler func(w http.ResponseWriter, r *http.Request, user string)
+
+func (s *Server) get(path string, h userHandler) { s.mux.Handle("GET "+path, s.authed(h)) }
+
+// post registers a form action (§18.3, §18.4): Basic auth, same-origin, CSRF token, and 423
+// while halted or under the kill switch, unless the action moves no files (whileLocked).
+func (s *Server) post(path string, whileLocked bool, h userHandler) {
+	s.mux.Handle("POST "+path, s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
+		if f := r.Header.Get("Sec-Fetch-Site"); f != "" && f != "same-origin" && f != "none" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			s.message(w, r, user, http.StatusBadRequest, "Form not accepted", "The form could not be read. Nothing was changed.")
+			return
+		}
+		if !s.csrfOK(r, user) {
+			s.message(w, r, user, http.StatusForbidden, "Form expired", "Nothing was changed. Go back, reload the page and try again.")
+			return
+		}
+		if !whileLocked && locked(s.b.View()) {
+			s.message(w, r, user, http.StatusLocked, "TidySafe is stopped", "Nothing was changed. Resume TidySafe on the Mac first.")
+			return
+		}
+		h(w, r, user)
+	}))
+}
+
+// authed asks for the UI password (§18.3).
+func (s *Server) authed(h userHandler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, pw, ok := r.BasicAuth(); ok {
+			want := s.b.View().Policy.UI.Username
+			good, err := s.auth.check(r.Context(), want, user, pw)
+			if r.Context().Err() != nil {
+				return // the browser gave up
+			}
+			if err != nil {
+				s.log.Error("cannot read the UI password", "error", err.Error())
+				http.Error(w, "the password cannot be checked; see the log on the Mac", http.StatusInternalServerError)
+				return
+			}
+			if good {
+				h(w, r, want)
+				return
+			}
+			s.log.Warn("UI login refused")
+		}
+		w.Header().Set("WWW-Authenticate", authRealm)
+		http.Error(w, "login required", http.StatusUnauthorized)
+	})
+}
+
+// locked: no action that moves files is possible (§18.4).
+func locked(v pipeline.View) bool { return v.Halted != nil || v.KillSwitch }
+
+// navItem is one entry of the sidebar (§18.5, §18.7); Key is its Alt shortcut.
+type navItem struct {
+	Name, Path, Glyph, Key string
+	Count                  int
+	Current                bool
+}
+
+var navItems = []navItem{
+	{Name: "Since", Path: "/since", Glyph: "", Key: "0"},
+	{Name: "Dashboard", Path: "/", Glyph: "", Key: "1"},
+	{Name: "Review", Path: "/review", Glyph: "", Key: "2"},
+	{Name: "History", Path: "/history", Glyph: "", Key: "3"},
+	{Name: "Rules", Path: "/rules", Glyph: "", Key: "4"},
+	{Name: "Config", Path: "/config", Glyph: "", Key: "5"},
+}
+
+// page is the data of the shell; Body belongs to the page's own template.
+type page struct {
+	Title, Desc string
+	Crumb       string // last part of the breadcrumb
+	Nav         []navItem
+	Refresh     int    // seconds, 0 = none
+	Stopped     string // banner of §18.4, "" while running
+	Flash       *flash
+	Mode        string // badge text
+	ModeClass   string
+	User        string
+	Version     string
+	Body        any
+}
+
+var modeBadges = map[string][2]string{
+	config.ModeDryRun:     {"DRY RUN", "dry-run"},
+	config.ModeSupervised: {"SUPERVISED", "supervised"},
+	config.ModeLive:       {"LIVE", "live"},
+}
+
+// render fills the shell and writes the page. path is the nav entry to mark as current.
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl, path, user string, p page) {
+	v := s.b.View()
+	p.User, p.Version, p.Flash = user, s.version, s.takeFlash(w, r)
+	p.Mode, p.ModeClass = modeBadges[v.Policy.Runtime.Mode][0], modeBadges[v.Policy.Runtime.Mode][1]
+	switch {
+	case v.Halted != nil:
+		p.Stopped = "Halted since " + localTime(v.Halted.Since, v.Policy.Location) + " — " + v.Halted.Reason + "."
+	case v.KillSwitch:
+		p.Stopped = "The kill switch is on."
+	}
+	unseen, review := 0, 0
+	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
+		unseen = count(db, `SELECT COUNT(*) FROM events WHERE notable = 1
+			AND seq > COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_seen_seq'), 0)`)
+		review = count(db, openReview)
+		return nil
+	})
+	for _, n := range navItems {
+		n.Current = n.Path == path
+		n.Count = map[string]int{"/since": unseen, "/review": review}[n.Path]
+		p.Nav = append(p.Nav, n)
+	}
+	var buf bytes.Buffer
+	if err := s.pages[tpl].Execute(&buf, p); err != nil {
+		s.log.Error("page not rendered", "page", tpl, "error", err.Error())
+		http.Error(w, "the page could not be built; see the log on the Mac", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(buf.Bytes())
+}
+
+// message shows a page that only says something.
+func (s *Server) message(w http.ResponseWriter, r *http.Request, user string, status int, title, text string) {
+	s.render(w, r, status, "message", r.URL.Path, user, page{Title: title, Crumb: title, Desc: text})
+}
+
+func count(db *sql.DB, q string, args ...any) int {
+	var n int
+	db.QueryRow(q, args...).Scan(&n)
+	return n
+}
+
+const openReview = `SELECT COUNT(*) FROM review_items WHERE status = 'open' AND virtual = 0`

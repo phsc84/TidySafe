@@ -1,0 +1,91 @@
+package pipeline
+
+import (
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/index"
+)
+
+// What the web UI reads (§5.2): a snapshot of the worker's state and the read-only index. Both
+// answer at once, also while the worker extracts a document.
+
+// View is the worker's state after its last step. It is never changed once published.
+type View struct {
+	Policy      *config.Policy
+	Halted      *HaltState
+	KillSwitch  bool // looked up when View is called
+	IndexOK     bool
+	Started     time.Time // journal and index were checked against each other
+	ModelDigest string
+	Waiting     int // inbox files deferred in the last scan
+	Health      map[string]ComponentHealth
+	DiskFreeMB  uint64
+}
+
+// ComponentHealth is the last probe of "llm", "archive" or "disk".
+type ComponentHealth struct {
+	Known, OK bool
+	Detail    string
+}
+
+// ErrNoIndex: the index is being rebuilt, or the daemon is stopping.
+var ErrNoIndex = errors.New("pipeline: index not available")
+
+// publish makes the worker's state visible to View. Worker only.
+func (d *Daemon) publish() {
+	v := &View{Policy: d.cfg.Policy, IndexOK: !d.indexBroken, Started: d.started, ModelDigest: d.modelDigest,
+		Health: map[string]ComponentHealth{}, DiskFreeMB: d.diskFreeMB}
+	if d.halted != nil {
+		h := *d.halted
+		v.Halted = &h
+	}
+	if d.run != nil {
+		v.Waiting = len(d.run.waiting)
+	}
+	for c, st := range d.health {
+		v.Health[c] = ComponentHealth{Known: st.known, OK: st.ok, Detail: st.detail}
+	}
+	d.view.Store(v)
+}
+
+// View returns the last published state. Any goroutine may call it.
+func (d *Daemon) View() View {
+	v := *d.view.Load()
+	v.KillSwitch = killSwitchPresent(v.Policy.Runtime.KillSwitchFile)
+	return v
+}
+
+// Read runs fn with the read-only index. Any goroutine may call it. fn must not wait for the
+// worker: a reindex waits for fn.
+func (d *Daemon) Read(fn func(*sql.DB) error) error {
+	d.readMu.RLock()
+	defer d.readMu.RUnlock()
+	if d.readDB == nil {
+		return ErrNoIndex
+	}
+	return fn(d.readDB)
+}
+
+func (d *Daemon) openRead() {
+	db, err := index.OpenReadOnly(d.dbPath)
+	if err != nil {
+		d.log.Error("read-only index not opened", "error", err.Error())
+		return
+	}
+	d.readMu.Lock()
+	d.readDB = db
+	d.readMu.Unlock()
+}
+
+// closeRead waits for running readers. The database files may be renamed afterwards.
+func (d *Daemon) closeRead() {
+	d.readMu.Lock()
+	defer d.readMu.Unlock()
+	if d.readDB != nil {
+		d.readDB.Close()
+		d.readDB = nil
+	}
+}

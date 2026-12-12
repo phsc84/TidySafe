@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/clock"
@@ -84,6 +87,13 @@ type Daemon struct {
 	pendingRun     string // run id of the current scan, before its first event
 	pendingTrigger string
 	currentRun     string // run id once run_started was journaled
+
+	// What other goroutines read (view.go).
+	view       atomic.Pointer[View]
+	readMu     sync.RWMutex
+	readDB     *sql.DB
+	started    time.Time
+	diskFreeMB uint64
 
 	queue   chan job
 	srv     *control.Server
@@ -194,6 +204,8 @@ func Start(opts Options) (*Daemon, error) {
 		d.log.Info("index caught up with the journal", "records", res.Replayed)
 	}
 
+	d.started = d.clk.Now()
+
 	d.modelDigest = p.Classification.LLM.ModelDigest
 	if info, err := d.prober.LLM(context.Background()); err == nil && d.modelDigest == "" {
 		d.modelDigest = info.Digest // S11 at start; the health goroutine keeps probing
@@ -224,6 +236,8 @@ func Start(opts Options) (*Daemon, error) {
 	if d.halted == nil {
 		d.startRecovery() // §8.1, §12.5: open intents before the first scan
 	}
+	d.openRead()
+	d.publish()
 
 	if !opts.NoSocket {
 		srv, err := control.Listen(p.Control.Socket, p.Control.AllowedUIDs, d.Handle)
@@ -237,6 +251,7 @@ func Start(opts Options) (*Daemon, error) {
 }
 
 func (d *Daemon) closeStores() {
+	d.closeRead()
 	if d.ix != nil {
 		d.ix.Close()
 	}
@@ -301,6 +316,7 @@ func (d *Daemon) runJob(jb job) {
 		}
 	}()
 	v, err := jb.fn()
+	d.publish() // before the answer: the next page shows the result
 	jb.reply <- jobResult{v: v, err: err}
 }
 
@@ -330,6 +346,7 @@ func (d *Daemon) Do(ctx context.Context, fn func() (any, error)) (any, error) {
 // tick is the scan-interval step (§8.1): state checks, the inbox scan, then the archive
 // reconciliation when it is due (§12.7).
 func (d *Daemon) tick() {
+	defer d.publish()
 	d.checkKillSwitch()
 	if st := statStamp(d.opts.PolicyPath); st != d.policyStamp {
 		d.reload("file_change")
@@ -398,6 +415,7 @@ func (d *Daemon) halt(reason, detail string) {
 		d.log.Error("cannot write halt.json", "error", err.Error())
 	}
 	d.log.Error("halted", "reason", reason, "detail", detail)
+	d.publish()
 }
 
 // Halted returns the halted state (nil when not halted). Worker only.
