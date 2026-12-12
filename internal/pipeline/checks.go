@@ -217,7 +217,7 @@ func RunChecks(env CheckEnv) []CheckResult {
 func DoctorOnlyChecks() []CheckResult {
 	return []CheckResult{
 		{ID: "S14", Title: "sshd restrictions for tidysafe-tunnel", Status: CheckSkip, OnFail: OnWarning, Detail: "comes with the tunnel setup (M4)"},
-		{ID: "S15", Title: "ingest: upload folder, inbox access, LaunchAgent loaded", Status: CheckSkip, OnFail: OnWarning, Detail: "comes with the ingest agent (M2)"},
+		{ID: "S15", Title: "ingest: upload folder, inbox access, LaunchAgent loaded", Status: CheckSkip, OnFail: OnWarning, Detail: "needs launchctl (SPEC §25 question 3); tidysafe status shows whether the agent runs"},
 	}
 }
 

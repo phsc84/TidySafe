@@ -55,6 +55,9 @@ func List(inbox string, ignore []*regexp.Regexp) (Listing, error) {
 	var l Listing
 	for _, e := range entries {
 		name := norm.NFC.String(e.Name()) // relative paths are NFC (§5.3); APFS finds the file either way
+		if strings.HasPrefix(name, fsx.IngestTempPrefix) {
+			continue // being written by the ingest agent (§22.4.3)
+		}
 		info, lerr := fsx.Lstat(filepath.Join(inbox, name))
 		if lerr != nil {
 			if os.IsNotExist(lerr) {

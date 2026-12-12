@@ -73,10 +73,6 @@ var laterCommands = map[string]laterCommand{
 		},
 		args: noArgs,
 	},
-	"ingest": {
-		usage: "tidysafe ingest [--policy PATH]", milestone: "M2",
-		args: noArgs,
-	},
 }
 
 // cmdLater parses a later command and reports its milestone.

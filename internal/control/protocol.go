@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 )
 
 // MaxRequestBytes is the request size limit (§17.1).
@@ -97,7 +99,8 @@ type (
 		Version  int64           `json:"version"`
 	}
 	IngestHelloArgs struct {
-		Version string `json:"version"`
+		Version  string `json:"version"`
+		SourceOK bool   `json:"source_ok"` // the agent can read ingest.source
 	}
 	IngestIntentArgs struct {
 		SrcName string `json:"src_name"`
@@ -106,11 +109,11 @@ type (
 		DstName string `json:"dst_name"`
 	}
 	IngestResultArgs struct {
-		IntentSeq int64           `json:"intent_seq"`
-		Status    string          `json:"status"`
-		DstName   string          `json:"dst_name,omitempty"`
-		DonePath  string          `json:"done_path,omitempty"`
-		Error     json.RawMessage `json:"error,omitempty"`
+		IntentSeq int64  `json:"intent_seq"`
+		Status    string `json:"status"`
+		DstName   string `json:"dst_name,omitempty"`
+		DonePath  string `json:"done_path,omitempty"` // relative to ingest.source
+		Error     string `json:"error,omitempty"`     // a short code
 	}
 	IngestDeferredArgs struct {
 		SrcName string `json:"src_name"`
@@ -121,6 +124,67 @@ type (
 		NotDownloaded int `json:"not_downloaded"`
 	}
 )
+
+// Statuses of ingest_result (§15.5).
+const (
+	IngestOK                 = "ok"
+	IngestDuplicateSkipped   = "duplicate_skipped"
+	IngestContentChanged     = "content_changed"
+	IngestFailed             = "failed"
+	IngestRecoveredOK        = "recovered_ok"
+	IngestRecoveredNotCopied = "recovered_not_copied"
+)
+
+// Reasons of ingest_deferred (§15.5).
+const (
+	IngestNotDownloaded = "not_downloaded"
+	IngestNotStable     = "not_stable"
+	IngestTooLarge      = "too_large"
+	IngestUnsupported   = "unsupported"
+)
+
+// Answers to the ingest agent (§17.1, §22.4.3).
+type (
+	IngestHelloResult struct {
+		Open   []IngestOpen `json:"open"` // intents without a result, oldest first
+		Config IngestConfig `json:"config"`
+	}
+	// IngestOpen is an ingest_intent without ingest_result.
+	IngestOpen struct {
+		IntentSeq int64  `json:"intent_seq"`
+		SrcName   string `json:"src_name"`
+		DstName   string `json:"dst_name"`
+		Size      int64  `json:"size"`
+		FileID    string `json:"file_id"`
+		Duplicate bool   `json:"duplicate"` // known when the intent was journaled: nothing was to be copied
+		Known     bool   `json:"known"`     // TidySafe has a file with this content now
+	}
+	// IngestConfig is what daemon and agent must agree on. The agent works with its own policy
+	// and compares; it never takes a path from the daemon.
+	IngestConfig struct {
+		Inbox      string `json:"inbox"`
+		Source     string `json:"source"`
+		DoneSubdir string `json:"done_subdir"`
+	}
+	IngestIntentResult struct {
+		Accepted  bool  `json:"accepted"`
+		IntentSeq int64 `json:"intent_seq"`
+		Known     bool  `json:"known"`
+	}
+	IngestHeartbeatResult struct {
+		Hello bool `json:"hello"` // the daemon does not know the agent (restart, changed policy): say hello
+	}
+)
+
+var (
+	errorCodeRE = regexp.MustCompile(`^[a-z_]{0,32}$`)
+	versionRE   = regexp.MustCompile(`^[A-Za-z0-9._+-]{0,64}$`)
+)
+
+// validFileName accepts one path segment of at most 1024 bytes.
+func validFileName(s string) bool {
+	return s != "" && s != "." && s != ".." && len(s) <= 1024 && utf8.ValidString(s) && !strings.ContainsAny(s, "/\x00")
+}
 
 var (
 	fileIDRE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -172,17 +236,56 @@ var commands = map[string]commandSpec{
 		}
 		return nil
 	}},
-	"ingest_hello": {newArgs: func() any { return &IngestHelloArgs{} }},
-	"ingest_intent": {newArgs: func() any { return &IngestIntentArgs{} }, validate: func(a any) error {
-		r := a.(*IngestIntentArgs)
-		if !fileIDRE.MatchString(r.FileID) || r.Size < 0 || r.SrcName == "" || r.DstName == "" {
-			return errors.New("src_name, size, file_id and dst_name are required")
+	"ingest_hello": {newArgs: func() any { return &IngestHelloArgs{} }, validate: func(a any) error {
+		if !versionRE.MatchString(a.(*IngestHelloArgs).Version) {
+			return errors.New("invalid version")
 		}
 		return nil
 	}},
-	"ingest_result":    {newArgs: func() any { return &IngestResultArgs{} }},
-	"ingest_deferred":  {newArgs: func() any { return &IngestDeferredArgs{} }},
-	"ingest_heartbeat": {newArgs: func() any { return &IngestHeartbeatArgs{} }},
+	"ingest_intent": {newArgs: func() any { return &IngestIntentArgs{} }, validate: func(a any) error {
+		r := a.(*IngestIntentArgs)
+		if !fileIDRE.MatchString(r.FileID) || r.Size < 0 || !validFileName(r.SrcName) || !validFileName(r.DstName) {
+			return errors.New("size, file_id and the file names src_name and dst_name are required")
+		}
+		return nil
+	}},
+	"ingest_result": {newArgs: func() any { return &IngestResultArgs{} }, validate: func(a any) error {
+		r := a.(*IngestResultArgs)
+		switch r.Status {
+		case IngestOK, IngestDuplicateSkipped, IngestContentChanged, IngestFailed, IngestRecoveredOK, IngestRecoveredNotCopied:
+		default:
+			return errors.New("unknown status")
+		}
+		switch {
+		case r.IntentSeq < 1:
+			return errors.New("intent_seq is required")
+		case r.DstName != "" && !validFileName(r.DstName):
+			return errors.New("dst_name must be a file name")
+		case len(r.DonePath) > 4096 || !utf8.ValidString(r.DonePath):
+			return errors.New("invalid done_path")
+		case !errorCodeRE.MatchString(r.Error):
+			return errors.New("error must be a short code")
+		}
+		return nil
+	}},
+	"ingest_deferred": {newArgs: func() any { return &IngestDeferredArgs{} }, validate: func(a any) error {
+		r := a.(*IngestDeferredArgs)
+		switch r.Reason {
+		case IngestNotDownloaded, IngestNotStable, IngestTooLarge, IngestUnsupported:
+		default:
+			return errors.New("unknown reason")
+		}
+		if !validFileName(r.SrcName) {
+			return errors.New("src_name must be a file name")
+		}
+		return nil
+	}},
+	"ingest_heartbeat": {newArgs: func() any { return &IngestHeartbeatArgs{} }, validate: func(a any) error {
+		if r := a.(*IngestHeartbeatArgs); r.Pending < 0 || r.NotDownloaded < 0 {
+			return errors.New("counts must not be negative")
+		}
+		return nil
+	}},
 }
 
 // Commands returns the names of all known commands.

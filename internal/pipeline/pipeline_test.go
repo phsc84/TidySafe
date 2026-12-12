@@ -287,8 +287,8 @@ func TestStartStatusStop(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(e.root, "state", "sender.key")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("sender.key: %v", err)
 	}
-	if _, err := d.cmd(t, "ingest_hello"); code(err) != control.CodeNotImplemented {
-		t.Errorf("ingest_hello: %v, want not_implemented", err)
+	if _, err := d.cmd(t, "explode"); code(err) != control.CodeNotImplemented {
+		t.Errorf("unknown command: %v, want not_implemented", err)
 	}
 	d.stop()
 	if e.count("daemon_started", nil) != 1 || e.count("config_loaded", dataIs("trigger", "start")) != 1 ||

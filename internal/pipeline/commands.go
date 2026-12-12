@@ -73,6 +73,12 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			dry = a.DryRun
 		}
 		fn = func() (any, error) { return d.runScan("run_once", dry), nil }
+	case "ingest_hello", "ingest_intent", "ingest_result", "ingest_deferred", "ingest_heartbeat":
+		fn, err := d.ingestCommand(c)
+		if err != nil {
+			return nil, err
+		}
+		return d.submitTo(ctx, d.quick, fn)
 	default:
 		return nil, control.Errorf(control.CodeNotImplemented, "%s comes with a later milestone", c.Name)
 	}
@@ -92,6 +98,7 @@ type StatusResult struct {
 	LastHash      string          `json:"last_hash"`
 	Fingerprint   string          `json:"fingerprint"`
 	IndexOK       bool            `json:"index_ok"`
+	Ingest        *IngestStatus   `json:"ingest"` // null if ingest is disabled
 }
 
 // AttentionItem is one active attention row.
@@ -108,7 +115,7 @@ func (d *Daemon) status() (any, error) {
 	s := StatusResult{
 		Mode: d.cfg.Policy.Runtime.Mode, Halted: d.halted, KillSwitch: d.killSwitch,
 		Counts: map[string]int{}, Attention: []AttentionItem{}, LastSeq: seq, LastHash: hash,
-		Fingerprint: d.fingerprint, IndexOK: !d.indexBroken,
+		Fingerprint: d.fingerprint, IndexOK: !d.indexBroken, Ingest: d.ingestStatus(),
 	}
 	if d.indexBroken {
 		return s, nil // the index cannot be trusted; journal tail and halt state are still exact
@@ -208,16 +215,16 @@ func (d *Daemon) reindex() (any, error) {
 	}
 	wasBroken := d.indexBroken
 	d.indexBroken = false
-	if wasBroken || d.chainMismatchActive() {
+	if wasBroken || d.attentionActive("chain_mismatch") {
 		d.setAttention("chain_mismatch", false, "critical", "")
 	}
 	seq, _, _ = d.ix.Tail()
 	return map[string]any{"last_seq": seq}, nil
 }
 
-func (d *Daemon) chainMismatchActive() bool {
+func (d *Daemon) attentionActive(kind string) bool {
 	var n int
-	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = 'chain_mismatch'`).Scan(&n)
+	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, kind).Scan(&n)
 	return n > 0
 }
 
@@ -239,6 +246,9 @@ func (d *Daemon) reload(trigger string) error {
 		return control.Errorf(control.CodeBadRequest, "policy rejected; the previous policy stays active: %v", err)
 	}
 	oldMode := d.cfg.Policy.Runtime.Mode
+	if d.cfg.Policy.Ingest != l.Policy.Ingest {
+		d.ingest.hello = false // the agent compares its settings again (§22.4.3)
+	}
 	d.cfg = l
 	if err := d.logConfigLoaded(trigger); err != nil {
 		return err

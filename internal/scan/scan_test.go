@@ -134,3 +134,15 @@ func TestList(t *testing.T) {
 		t.Error("missing inbox accepted")
 	}
 }
+
+func TestListOmitsIngestTemp(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("file identities need macOS (SPEC D7)")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, fsx.IngestTempPrefix+strings.Repeat("0", 26)+fsx.IngestTempSuffix), []byte("half"), 0o640)
+	l, err := List(dir, nil)
+	if err != nil || len(l.Files)+len(l.Skips) != 0 {
+		t.Errorf("a temp file of the ingest agent is listed: %+v %v", l, err)
+	}
+}
