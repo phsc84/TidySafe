@@ -1,0 +1,7 @@
+{{define "field-error"}}{{with .}}<span class="field-error">{{.}}</span>{{end}}{{end}}
+{{define "preview"}}{{$b := .}}{{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
+      {{range .Pages}}<img id="page-{{.}}" src="/files/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">
+      {{end}}
+    </div>
+    {{if gt (len .Pages) 1}}<p class="pager">Page {{range .Pages}}<a href="#page-{{.}}">{{.}}</a> {{end}}<span class="muted">{{.MorePages}}</span></p>{{end}}
+    {{else}}<p class="empty">There is no preview for this file.</p>{{end}}{{end}}

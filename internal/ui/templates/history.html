@@ -1,0 +1,19 @@
+{{define "content"}}{{with .Body}}
+<form class="filters" method="get" action="/history">
+  <label>From <input type="date" name="from" value="{{.From}}"></label>
+  <label>To <input type="date" name="to" value="{{.To}}"></label>
+  <label>Event <select name="event">{{range .Events}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>Filed by <select name="method">{{range .Methods}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>File ID <input name="file" value="{{.File}}" maxlength="64" autocomplete="off" spellcheck="false" data-shortcut="/" title="Press / to go here"></label>
+  <button class="primary">Filter</button>{{if or .Filtered .Error}} <a href="/history">Show all</a>{{end}}
+</form>
+{{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>
+{{else if .Rows}}<div class="table-host auto"><table class="events">
+  <thead><tr><th class="w-seq num">Seq</th><th class="w-time">Time</th><th class="w-event">Event</th><th class="w-actor">Actor</th><th>File</th><th class="w-text">Summary</th></tr></thead>
+  <tbody>
+  {{range .Rows}}<tr><td class="num muted">{{.Seq}}</td><td>{{.When}}</td><td title="{{.Event}}">{{.Event}}</td><td class="muted" title="{{.Actor}}">{{.Actor}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/files/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td title="{{.Text}}">{{.Text}}</td></tr>
+  {{end}}</tbody>
+</table></div>
+<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} events</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
+{{else}}<p class="empty">{{if .Filtered}}No event matches the filter.{{else}}Nothing happened yet.{{end}}</p>{{end}}
+{{end}}{{end}}

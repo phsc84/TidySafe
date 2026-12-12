@@ -182,6 +182,15 @@ func (d *Daemon) Resolve(reviewID, action string, values *ResolveValues, version
 	return d.fileFromReview(it, action, v, actorID)
 }
 
+// checkIssuer validates an issuer label entered by the user (§7.3 (2), §11).
+func checkIssuer(issuer string, errs FieldErrors) {
+	if !rules.ValidIssuer(issuer) {
+		errs["issuer"] = "1–40 letters, digits, space and . _ & - only"
+	} else if _, err := naming.Sanitize(issuer); err != nil {
+		errs["issuer"] = "needs at least one letter or digit"
+	}
+}
+
 // fileFromReview validates the values, moves review → archive (op resolve) and journals
 // review_resolved with the learned scheme and issuer_text (§14.1, §11.1, §10.8).
 func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, actorID string) (ResolveResult, error) {
@@ -191,11 +200,7 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	if !ok {
 		errs["category"] = "unknown category"
 	}
-	if !rules.ValidIssuer(v.Issuer) {
-		errs["issuer"] = "1–40 letters, digits, space and . _ & - only"
-	} else if _, err := naming.Sanitize(v.Issuer); err != nil {
-		errs["issuer"] = "needs at least one letter or digit"
-	}
+	checkIssuer(v.Issuer, errs)
 	date, err := parseDate(v.Date)
 	w := dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears,
 		FutureDays: p.Extraction.DateWindow.FutureDays}

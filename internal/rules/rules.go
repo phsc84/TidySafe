@@ -354,3 +354,40 @@ func compileDate(d *DateSpec) error {
 // ValidIssuer reports whether s is a valid issuer label (§7.3 (2)); the review form uses the
 // same rule (§14.1).
 func ValidIssuer(s string) bool { return issuerRE.MatchString(s) }
+
+// String describes a match expression in words, for the rules page (§18.5):
+// `text contains "a" and (qr_iban equals "b" or not filename matches "c")`.
+func (n *Node) String() string { return n.describe(false) }
+
+func (n *Node) describe(nested bool) string {
+	if n == nil {
+		return ""
+	}
+	kids, word := n.All, " and "
+	if n.Any != nil {
+		kids, word = n.Any, " or "
+	}
+	switch {
+	case kids != nil:
+		parts := make([]string, len(kids))
+		for i, k := range kids {
+			parts[i] = k.describe(len(kids) > 1)
+		}
+		s := strings.Join(parts, word)
+		if nested && len(kids) > 1 {
+			s = "(" + s + ")"
+		}
+		return s
+	case n.Not != nil:
+		return "not " + n.Not.describe(true)
+	}
+	vals := make([]string, len(n.Value))
+	for i, v := range n.Value {
+		vals[i] = `"` + v + `"`
+	}
+	op := map[string]string{"contains_any": "contains any of", "regex": "matches"}[n.Op]
+	if op == "" {
+		op = n.Op
+	}
+	return n.Field + " " + op + " " + strings.Join(vals, ", ")
+}

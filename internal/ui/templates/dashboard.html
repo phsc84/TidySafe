@@ -7,7 +7,7 @@
   <section class="card panel" aria-labelledby="h-recent">
     <h2 id="h-recent">Recent actions</h2>
     {{if .Recent}}<ul class="rows">
-      {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><strong>{{.Kind}}</strong> {{.Name}}{{with .Target}} → {{.}}{{end}}</span><span class="how">{{.Method}}</span></li>
+      {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><strong>{{.Kind}}</strong> {{if .FileID}}<a href="/files/{{.FileID}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Target}} → {{.}}{{end}}</span><span class="how">{{.Method}}</span></li>
       {{end}}
     </ul>{{else}}<p class="empty">Nothing has been filed yet.</p>{{end}}
   </section>

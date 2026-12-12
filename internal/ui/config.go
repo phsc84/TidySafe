@@ -1,0 +1,278 @@
+package ui
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/rules"
+)
+
+// Rules and Config: read-only pages about the configuration in force (§18.5).
+
+type ruleRow struct {
+	ID, Category, Issuer, Conditions, LastHit, Origin, OriginLink string
+	Enabled                                                       bool
+	Priority, Hits                                                int
+}
+
+type rulesBody struct {
+	Refused string
+	Rows    []ruleRow
+}
+
+type ruleBody struct {
+	ruleRow
+	Facts  []fact
+	Recent []matchedRow
+	Masked bool
+}
+
+type matchedRow struct{ ID, Name, When string }
+
+// refusedRules: rules.yaml was refused and nothing was loaded since.
+const refusedRules = `json_extract(e.data, '$.file') = 'rules.yaml'
+	AND e.seq > COALESCE((SELECT MAX(seq) FROM events WHERE event = 'config_loaded'), 0)`
+
+// refusedPolicy: policy.yaml was refused and the problem is still there (§19.3).
+const refusedPolicy = `json_extract(e.data, '$.file') <> 'rules.yaml' AND EXISTS (SELECT 1 FROM attention WHERE kind = 'config_rejected')`
+
+func rulePriority(r rules.Rule) int {
+	if r.Priority == nil {
+		return 0
+	}
+	return *r.Priority
+}
+
+func newRuleRow(db *sql.DB, p *config.Policy, show func(string) string, r rules.Rule) (ruleRow, error) {
+	row := ruleRow{ID: r.ID, Category: r.Set.Category, Issuer: show(r.Set.Issuer), Conditions: show(r.Match.String()), LastHit: "never",
+		Enabled: r.Enabled != nil && *r.Enabled, Priority: rulePriority(r), Origin: orDash(r.Meta.CreatedBy)}
+	if c, ok := p.Categories[r.Set.Category]; ok {
+		row.Category = c.Label
+	}
+	if r.Meta.Origin != "" {
+		row.Origin = show(r.Meta.Origin)
+		if reviewIDRE.MatchString(r.Meta.Origin) {
+			row.OriginLink = "/review/" + r.Meta.Origin
+		}
+	}
+	err := each(db, `SELECT hits, COALESCE(last_hit, '') FROM rule_hits WHERE rule_id = ?`, func(rows *sql.Rows) error {
+		var last string
+		err := rows.Scan(&row.Hits, &last)
+		row.LastHit = localTime(last, p.Location)
+		return err
+	}, r.ID)
+	return row, err
+}
+
+func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) {
+	v := s.b.View()
+	show := masker(v.Policy, r)
+	list := append([]rules.Rule(nil), v.Rules...)
+	sort.SliceStable(list, func(i, j int) bool { // the order of evaluation (§10.1)
+		a, b := rulePriority(list[i]), rulePriority(list[j])
+		return a < b || a == b && list[i].ID < list[j].ID
+	})
+	var b rulesBody
+	if err := s.b.Read(func(db *sql.DB) error {
+		for _, rule := range list {
+			row, err := newRuleRow(db, v.Policy, show, rule)
+			if err != nil {
+				return err
+			}
+			b.Rows = append(b.Rows, row)
+		}
+		var err error
+		b.Refused, err = lastRefusal(db, v.Policy, show, refusedRules)
+		return err
+	}); err != nil {
+		s.unavailable(w, r, user, "Rules", err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "rules", "/rules", user, page{Title: "Rules", Crumb: "Rules",
+		Desc: "Rules go before everything TidySafe has learned. They are changed in rules.yaml on the Mac.", Body: b})
+}
+
+func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
+	v := s.b.View()
+	p := v.Policy
+	var rule *rules.Rule
+	for i := range v.Rules {
+		if v.Rules[i].ID == r.PathValue("id") {
+			rule = &v.Rules[i]
+		}
+	}
+	if rule == nil {
+		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no rule with this ID.")
+		return
+	}
+	mask := masker(p, r)
+	var b ruleBody
+	show := func(t string) string {
+		out := mask(t)
+		b.Masked = b.Masked || out != t
+		return out
+	}
+	if err := s.b.Read(func(db *sql.DB) error {
+		var err error
+		if b.ruleRow, err = newRuleRow(db, p, show, *rule); err != nil {
+			return err
+		}
+		return each(db, `SELECT e.file_id, MAX(e.ts), COALESCE(f.original_name, '') FROM events e LEFT JOIN files f ON f.file_id = e.file_id
+			WHERE e.event = 'classification' AND json_extract(e.data, '$.rule_id') = ? GROUP BY e.file_id ORDER BY MAX(e.seq) DESC LIMIT 10`,
+			func(rows *sql.Rows) error {
+				var id, ts, name string
+				err := rows.Scan(&id, &ts, &name)
+				b.Recent = append(b.Recent, matchedRow{ID: id, Name: show(name), When: localTime(ts, p.Location)})
+				return err
+			}, rule.ID)
+	}); err != nil {
+		s.unavailable(w, r, user, "Rules", err)
+		return
+	}
+	b.Facts = []fact{{"Enabled", yesNo(b.Enabled)}, {"Priority", strconv.Itoa(b.Priority) + " (lower goes first)"}, {"Conditions", b.Conditions},
+		{"Files as", b.Category + " · " + b.Issuer}}
+	if d := rule.Date; d != nil {
+		b.Facts = append(b.Facts, fact{"Date", show(d.Regex) + " as " + d.Format})
+	}
+	if rule.Meta.Note != "" {
+		b.Facts = append(b.Facts, fact{"Note", show(rule.Meta.Note)})
+	}
+	if rule.Meta.CreatedAt != "" {
+		b.Facts = append(b.Facts, fact{"Created", rule.Meta.CreatedAt})
+	}
+	b.Facts = append(b.Facts, fact{"Hits", strconv.Itoa(b.Hits)}, fact{"Last hit", b.LastHit})
+	s.render(w, r, http.StatusOK, "rule", "/rules", user, page{Title: "Rule " + rule.ID, Crumb: rule.ID, Parent: &navItem{Name: "Rules", Path: "/rules"},
+		Desc: "Read-only. Rules are changed in rules.yaml on the Mac.", Body: b})
+}
+
+// --- config ---
+
+type configSection struct {
+	ID, Title string
+	Rows      []fact
+}
+
+type categoryRow struct {
+	ID, Label, Dir, Name, Signals string
+	Precedence                    int
+}
+
+type configBody struct {
+	Refused    string
+	Sections   []configSection
+	Categories []categoryRow
+	Masked     bool
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+// dur is a duration without zero parts: "15m", not "15m0s".
+func dur(d config.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string) {
+	v := s.b.View()
+	p := v.Policy
+	mask := masker(p, r)
+	var b configBody
+	show := func(t string) string {
+		out := mask(t)
+		b.Masked = b.Masked || out != t
+		return out
+	}
+	if err := s.b.Read(func(db *sql.DB) error {
+		var err error
+		b.Refused, err = lastRefusal(db, p, show, refusedPolicy)
+		return err
+	}); err != nil {
+		s.unavailable(w, r, user, "Config", err)
+		return
+	}
+	b.Sections = configSections(p, v.Fingerprint, v.FingerprintOf, show)
+	for id, c := range p.Categories {
+		b.Categories = append(b.Categories, categoryRow{ID: id, Label: c.Label, Dir: c.Dir, Name: p.NameTemplates[c.Template],
+			Precedence: c.Precedence, Signals: orDash(strings.Join(c.SignalTerms, ", "))})
+	}
+	sort.Slice(b.Categories, func(i, j int) bool {
+		x, y := b.Categories[i], b.Categories[j]
+		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
+	})
+	s.render(w, r, http.StatusOK, "config", "/config", user, page{Title: "Config", Crumb: "Config",
+		Desc: "The configuration in force. It is changed in policy.yaml on the Mac.", Body: b})
+}
+
+// configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only
+// the path of their file is.
+func configSections(p *config.Policy, fingerprint string, in config.FingerprintInput, show func(string) string) []configSection {
+	rt, ex, am, l := p.Runtime, p.Extraction, p.Classification.ArchiveMatch, p.Classification.LLM
+	ing, as, at := p.Ingest, p.ArchiveSync, p.Attention
+	num := strconv.Itoa
+	list := func(s []string) string { return orDash(strings.Join(s, ", ")) }
+
+	var accounts []string
+	for iban, label := range p.Accounts {
+		accounts = append(accounts, label+": "+show(iban))
+	}
+	sort.Strings(accounts)
+	auto := "never"
+	if l.AutoFile.Enabled {
+		auto = fmt.Sprintf("from confidence %g and %d approvals, in %s", l.AutoFile.MinConfidence, l.AutoFile.MinPriorApprovals, list(l.AutoFile.Categories))
+	}
+	compares := "never"
+	if as.Enabled {
+		compares = "every " + dur(as.Interval)
+	}
+	ingest := []fact{{"Enabled", yesNo(ing.Enabled)}}
+	if ing.Enabled {
+		ingest = append(ingest, fact{"Folder", show(ing.Source)}, fact{"Uploaded files go to", ing.DoneSubdir},
+			fact{"Scan", "every " + dur(ing.ScanInterval) + ", files unchanged for " + dur(ing.StableAfter)},
+			fact{"Agent missing after", dur(ing.StaleAfter)})
+	}
+	return []configSection{
+		{"runtime", "Mode and limits", []fact{{"Mode", rt.Mode},
+			{"Scan", "every " + dur(rt.ScanInterval) + ", files unchanged for " + dur(rt.StableAfter)},
+			{"Files per run", num(rt.MaxFilesPerRun)}, {"Moves per hour", num(rt.MaxMovesPerHour)}, {"Largest file", num(rt.MaxFileSizeMB) + " MB"},
+			{"Stops after", num(rt.CircuitBreaker.ConsecutiveErrors) + " errors in a row"}, {"Free disk", "at least " + num(rt.MinFreeDiskMB) + " MB"},
+			{"File types", list(p.FileTypes)}}},
+		{"fingerprint", "Fingerprint", []fact{{"Fingerprint", orDash(fingerprint)}, {"policy.yaml", orDash(in.PolicySHA256)},
+			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},
+			{"Model digest", orDash(in.ModelDigest)}, {"Prompt", orDash(in.PromptSHA256)}, {"TidySafe", orDash(in.TidysafeVersion)}}},
+		{"paths", "Paths", []fact{{"Inbox", show(p.Paths.Inbox)}, {"Review", show(p.Paths.Review)}, {"Duplicates", show(p.Paths.Duplicates)},
+			{"Archive", show(p.Paths.ArchiveRoot)}, {"State", show(p.Paths.StateDir)}, {"Rules", show(p.Paths.RulesRepo)},
+			{"Kill switch", show(rt.KillSwitchFile)}, {"Secrets", show(p.Secrets.File)}}},
+		{"archive", "Learning from the archive", []fact{{"Files like the last one", yesNo(am.Enabled)},
+			{"Issuer in the text", "at least " + num(am.MinIssuerChars) + " characters"}, {"Looks back", num(am.AmbiguityLookbackDays) + " days"},
+			{"Compares the archive", compares}, {"Learns from your moves", yesNo(as.Learn)},
+			{"Missing at once", fmt.Sprintf("at most %g %%", as.MaxMissingRatio*100)}}},
+		{"llm", "Language model", []fact{{"Enabled", yesNo(l.Enabled)}, {"Server", l.Provider + " at " + l.Endpoint}, {"Model", orDash(l.Model)},
+			{"Limits", fmt.Sprintf("%d characters in, %d tokens out, %s", l.MaxInputChars, l.MaxTokens, dur(l.Timeout))},
+			{"Context", num(l.NumCtx) + " tokens"}, {"Temperature, seed", fmt.Sprintf("%g, %d", l.Temperature, l.Seed)},
+			{"Thinking", map[bool]string{true: "off", false: "as the model does"}[l.DisableThinking]}, {"Files on its own", auto}}},
+		{"reading", "Reading documents", []fact{{"OCR", yesNo(ex.OCR.Enabled)}, {"OCR languages", list(ex.OCR.Languages)}, {"OCR pages", num(ex.OCR.MaxPages)},
+			{"Dates", fmt.Sprintf("%d years back, %d days ahead", ex.DateWindow.PastYears, ex.DateWindow.FutureDays)},
+			{"Own accounts", orDash(strings.Join(accounts, "; "))}}},
+		{"attention", "Attention", []fact{{"Archive not available", "after " + dur(at.ArchiveUnavailableAfter)},
+			{"Language model not available", "after " + dur(at.LLMUnavailableAfter)}, {"Review items", "older than " + dur(at.ReviewOlderThan)}}},
+		{"ingest", "Uploads", ingest},
+		{"ui", "Web UI", []fact{{"Address", p.UI.Bind}, {"Time zone", p.UI.Timezone}, {"Hides IBANs", yesNo(p.UI.MaskSensitive)},
+			{"Refresh", num(p.UI.Since.RefreshSeconds) + " s"}}},
+	}
+}

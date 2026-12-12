@@ -1,15 +1,9 @@
-{{define "field-error"}}{{with .}}<span class="field-error">{{.}}</span>{{end}}{{end}}
-{{define "content"}}{{with .Body}}{{$b := .}}
+{{define "content"}}{{with .Body}}
 <div class="columns item">
   <section class="card panel" aria-labelledby="h-preview">
     <h2 id="h-preview">Preview</h2>
-    {{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
-      {{range .Pages}}<img id="page-{{.}}" src="/files/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">
-      {{end}}
-    </div>
-    {{if gt (len .Pages) 1}}<p class="pager">Page {{range .Pages}}<a href="#page-{{.}}">{{.}}</a> {{end}}<span class="muted">{{.MorePages}}</span></p>{{end}}
-    {{else}}<p class="empty">There is no preview for this file.</p>{{end}}
-    <p><a href="/files/{{.FileID}}/download">Download original</a></p>
+    {{template "preview" .Preview}}
+    <p><a href="/files/{{.FileID}}/download">Download original</a> · <a href="/files/{{.FileID}}">Event timeline</a></p>
   </section>
   <div class="stack">
     <section class="card panel" aria-labelledby="h-facts">
@@ -18,7 +12,7 @@
       {{if .Check}}<p>Please check: {{range $i, $f := .Check}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
       <dl class="health">
         {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
-        {{end}}<dt>Proposal</dt><dd>{{.Source}}{{if .RefID}}: <a href="/files/{{.RefID}}/download">{{.RefName}}</a>{{end}}</dd>
+        {{end}}<dt>Proposal</dt><dd>{{.Source}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.RefName}}</a>{{end}}</dd>
       </dl>
       {{if .Masked}}<p><a href="/review/{{.ID}}?reveal=1">Show the full IBAN</a></p>{{end}}
     </section>

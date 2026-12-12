@@ -1,0 +1,10 @@
+{{define "content"}}{{with .Body}}
+{{with .Refused}}<p class="flash error" role="alert">The changed rules.yaml was refused; the rules below stay in force. <span class="problem">{{.}}</span></p>{{end}}
+{{if .Rows}}<div class="table-host auto"><table class="list">
+  <thead><tr><th class="w-id">ID</th><th class="w-on">On</th><th class="w-on num">Prio</th><th class="w-rule">Category</th><th class="w-rule">Issuer</th><th>Conditions</th><th class="w-on num">Hits</th><th class="w-event">Last hit</th><th class="w-rule">Origin</th></tr></thead>
+  <tbody>
+  {{range .Rows}}<tr{{if not .Enabled}} class="off"{{end}}><td><a href="/rules/{{.ID}}">{{.ID}}</a></td><td>{{if .Enabled}}yes{{else}}no{{end}}</td><td class="num">{{.Priority}}</td><td title="{{.Category}}">{{.Category}}</td><td title="{{.Issuer}}">{{.Issuer}}</td><td title="{{.Conditions}}">{{.Conditions}}</td><td class="num">{{.Hits}}</td><td class="muted">{{.LastHit}}</td><td>{{if .OriginLink}}<a href="{{.OriginLink}}">{{.Origin}}</a>{{else}}{{.Origin}}{{end}}</td></tr>
+  {{end}}</tbody>
+</table></div>
+{{else}}<p class="empty">There are no rules. TidySafe files documents like the earlier ones of the same sender.</p>{{end}}
+{{end}}{{end}}
