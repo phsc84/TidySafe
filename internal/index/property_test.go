@@ -105,7 +105,11 @@ func (g *gen) next() genEvent {
 	case n < 74:
 		return genEvent{"archive_removed", d, g.detectedFile(), map[string]any{"from": g.loc("archive_root"), "was_reference": g.r.IntN(2) == 0}}
 	case n < 77:
-		return genEvent{"archive_added", d, g.file(), map[string]any{"to": g.loc("archive_root"), "size": 3}}
+		data := map[string]any{"to": g.loc("archive_root"), "size": 3, "type": "pdf"}
+		if g.r.IntN(3) == 0 {
+			data["trigger"] = "index_archive"
+		}
+		return genEvent{"archive_added", d, g.file(), data}
 	case n < 79:
 		return genEvent{"retry", journal.ActorUser, g.detectedFile(), nil}
 	case n < 82:

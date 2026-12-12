@@ -86,7 +86,9 @@ type (
 		FileID string `json:"file_id"`
 	}
 	IndexArchiveArgs struct {
-		Limit int `json:"limit"`
+		Limit int    `json:"limit"`           // hash at most this many new files (0 = all)
+		Rekey bool   `json:"rekey,omitempty"` // recompute IBAN sender keys
+		After string `json:"after,omitempty"` // continue after this path (next of the last answer)
 	}
 	ResolveArgs struct {
 		ReviewID string          `json:"review_id"`

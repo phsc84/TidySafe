@@ -48,20 +48,6 @@ func noArgs(rest []string) error {
 }
 
 var laterCommands = map[string]laterCommand{
-	"index-archive": {
-		usage: "tidysafe index-archive [--limit N] [--rekey] [--policy PATH]", milestone: "M2",
-		flags: func(fs *flag.FlagSet) func() error {
-			limit := fs.Int("limit", 0, "hash at most N files")
-			fs.Bool("rekey", false, "recompute IBAN sender keys")
-			return func() error {
-				if *limit < 0 {
-					return fmt.Errorf("--limit must not be negative")
-				}
-				return nil
-			}
-		},
-		args: noArgs,
-	},
 	"eval": {
 		usage:     "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT] [--policy PATH]",
 		milestone: "M4",

@@ -61,6 +61,12 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			return nil, control.Errorf(control.CodeBadRequest, "undo needs a target")
 		}
 		fn = func() (any, error) { return d.Undo(a.Target, "cli", c.Peer.ActorID()) }
+	case "index_archive":
+		var args control.IndexArchiveArgs
+		if a, _ := c.Args.(*control.IndexArchiveArgs); a != nil {
+			args = *a
+		}
+		fn = func() (any, error) { return d.indexArchive(ctx, args) }
 	case "run_once":
 		dry := false
 		if a, ok := c.Args.(*control.RunOnceArgs); ok {
