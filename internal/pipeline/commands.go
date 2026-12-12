@@ -187,6 +187,8 @@ func (d *Daemon) reindex() (any, error) {
 	if d.journalBroken {
 		return nil, control.Errorf(control.CodeConflict, "the journal failed; restart the daemon first")
 	}
+	d.closeRead() // an open reader would keep the old -wal file in use
+	defer d.openRead()
 	d.ix.Close()
 	ix, err := index.Rebuild(d.dbPath, d.auditDir, d.clk.Now())
 	if err != nil {
@@ -221,7 +223,7 @@ func (d *Daemon) chainMismatchActive() bool {
 
 // reload re-reads the policy (§7.4). An invalid policy keeps the old one and logs
 // config_rejected with attention; a valid one logs config_loaded and, if the mode changed,
-// mode_changed. Paths, the control socket and the secrets file need a restart.
+// mode_changed. Paths, the control socket, the secrets file and ui.bind need a restart.
 func (d *Daemon) reload(trigger string) error {
 	d.policyStamp = statStamp(d.opts.PolicyPath)
 	l, err := config.Load(d.opts.PolicyPath)
@@ -252,10 +254,10 @@ func (d *Daemon) reload(trigger string) error {
 }
 
 // errRestartRequired: a reload changed settings that are only read at start.
-var errRestartRequired = errors.New("paths, control or secrets changed; restart the daemon to apply them")
+var errRestartRequired = errors.New("paths, control, secrets or ui.bind changed; restart the daemon to apply them")
 
 func restartOnly(old, new *config.Policy) error {
-	if !reflect.DeepEqual(old.Paths, new.Paths) || !reflect.DeepEqual(old.Control, new.Control) || old.Secrets != new.Secrets {
+	if !reflect.DeepEqual(old.Paths, new.Paths) || !reflect.DeepEqual(old.Control, new.Control) || old.Secrets != new.Secrets || old.UI.Bind != new.UI.Bind {
 		return errRestartRequired
 	}
 	return nil

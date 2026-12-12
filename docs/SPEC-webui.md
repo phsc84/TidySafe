@@ -66,11 +66,20 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 Wireframes are in Appendix J.2.
 
+Details (M2.7):
+- Pages never wait for the worker. The state (mode, halted, health, deferred files) comes from a snapshot the worker publishes after every step, the kill switch is looked up per request, and the data comes from the read-only index. During a `reindex` pages answer 503.
+- The daemon opens `ui.bind` before anything else and does not start if the port is taken. If the web server fails later, the daemon stops with exit code 1 and launchd starts it again. `ui.bind` is read only at start (§7.4).
+- `secrets.yaml` is read for every login check and the cache is bound to the stored hash, so a new UI password works at once and the old one stops at once. Only one password check runs at a time, so parallel attempts do not avoid the 2 s delay; a remembered login is never delayed. A correct login resets the failure count.
+- The flash cookie is `HttpOnly`, `SameSite=Strict`, valid for one minute and removed when it is shown. Form bodies are limited to 64 KiB.
+- Nav entries whose page is not built yet show a short notice.
+- **Dashboard:** "today" is the day in `ui.timezone`; *filed* counts `file` and `resolve`; *deferred now* counts the inbox files that the last scan left waiting. Dry-run results appear as "would file …". As no scheduled `verify-log` exists, *Health* shows when journal and index were last checked against each other (the daemon's start, §15.4).
+- File names are masked for IBANs like all other values (§18.6); `?reveal=1` works on the dashboard, too.
+
 | Page | Required content |
 |---|---|
 | Shell | DeskSafe shell (§18.7): sidebar with product name, nav (Since [unseen count], Dashboard, Review [open count], History, Rules, Config), mode badge, user and version at the foot; breadcrumb and page title above the content; banner slot |
 | Since | §19.4 |
-| Dashboard | KPI tiles (filed today, open review, duplicates today, deferred now, blocked); attention summary; last run; health (LLM + digest, archive + marker, disk, journal seq/hash, last verify-log); recent actions (10); oldest open review (5) |
+| Dashboard | KPI tiles (filed today, open review, duplicates today, deferred now, blocked); attention summary; last run; health (LLM + digest, archive + marker, disk, journal seq/hash, last check of journal and index); recent actions (10); oldest open review (5) |
 | Review queue | reason chips with counts; table with checkbox (supervised), name, reason, proposal, target, age; empty state |
 | Review item | previews with pager; facts (masked IBANs); reason and failed fields; **proposal source** (rule ID, or "archive match" with a link to the reference file and its date, or LLM with model and confidence; for an ambiguous sender its categories); proposal form, pre-filled and editable (correct before filing, §14.1), including **folder** (with suggestions from existing archive folders) and **file name** (extension fixed); empty = computed, the computed value shown as placeholder (§11.1); option *Use this folder and name scheme for future documents from this sender*; computed target; grounding; actions; *Create rule* → draft editor with checks and accept tick |
 | History | filters; table seq/time/event/actor/file/summary; pagination |
@@ -233,7 +242,7 @@ Since your last visit — Tue 2 Dec 19:40                         seq 980 … 10
                                              ├ Health ────────────────────────────┤
                                              │ LLM ● digest · Archive ● marker     │
                                              │ Disk 812 GB · Journal seq/hash      │
-                                             │ verify-log ● 03:00                  │
+                                             │ checked at start, 03:00             │
                                              ├ Oldest open review (5) ────────────┤
                                              └────────────────────────────────────┘
 ```

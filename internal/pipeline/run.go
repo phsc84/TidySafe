@@ -40,6 +40,7 @@ type runner struct {
 	tracker   *scan.Tracker
 	skips     *scan.SkipLog
 	deferred  map[string]bool // name + reason already logged (file_deferred once, §15.5)
+	waiting   map[string]bool // names deferred in the last scan (dashboard)
 	failures  map[string]*failure
 	extractor *extract.Extractor
 	exec      *executor.Executor
@@ -103,7 +104,7 @@ func (d *Daemon) initRun() error {
 		ex.CheckVolume = d.opts.CheckVolume
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
-		deferred: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
+		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
@@ -258,6 +259,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		d.log.Error("inbox scan failed", "error", err.Error())
 		return res
 	}
+	d.run.waiting = map[string]bool{}
 	for _, s := range d.run.skips.New(listing.Skips) {
 		d.runEvent("file_skipped", "", map[string]any{"original_name": s.Name, "reason": s.Reason})
 		res.Counts.Skipped++
@@ -351,6 +353,7 @@ func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
 // deferOnce journals file_deferred once per name and reason (§15.5) and returns the outcome:
 // Defer the first time, silent afterwards.
 func (d *Daemon) deferOnce(name, reason string) string {
+	d.run.waiting[name] = true
 	key := name + "\x00" + reason
 	if d.run.deferred[key] {
 		return ""

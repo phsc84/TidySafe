@@ -1,0 +1,42 @@
+{{define "content"}}{{with .Body}}
+<div class="tiles">
+  {{range .Tiles}}<div class="tile"><span class="tile-value">{{.Value}}</span><span class="tile-name">{{.Name}}</span></div>
+  {{end}}
+</div>
+<div class="columns">
+  <section class="card panel" aria-labelledby="h-recent">
+    <h2 id="h-recent">Recent actions</h2>
+    {{if .Recent}}<ul class="rows">
+      {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><strong>{{.Kind}}</strong> {{.Name}}{{with .Target}} → {{.}}{{end}}</span><span class="how">{{.Method}}</span></li>
+      {{end}}
+    </ul>{{else}}<p class="empty">Nothing has been filed yet.</p>{{end}}
+  </section>
+  <div class="stack">
+    <section class="card panel" aria-labelledby="h-attention">
+      <h2 id="h-attention">Needs your attention</h2>
+      {{if .Attention}}<ul class="rows">
+        {{range .Attention}}<li><span class="state {{.Severity}}">{{.Severity}}</span><span class="what">{{.Text}}{{with .Since}} <span class="muted">since {{.}}</span>{{end}}</span>{{if .Link}}<a href="{{.Link}}">Open</a>{{end}}</li>
+        {{end}}
+      </ul>{{else}}<p class="empty">Nothing needs your attention.</p>{{end}}
+    </section>
+    <section class="card panel" aria-labelledby="h-run">
+      <h2 id="h-run">Last run</h2>
+      {{with .LastRun}}<p>{{.When}} · {{.Took}} · {{.Counts}}</p><p class="muted">{{.ID}}</p>{{else}}<p class="empty">No run yet.</p>{{end}}
+    </section>
+    <section class="card panel" aria-labelledby="h-health">
+      <h2 id="h-health">Health</h2>
+      <dl class="health">
+        {{range .Health}}<dt>{{.Name}}</dt><dd><span class="state {{.State}}">{{.Label}}</span> {{.Text}}</dd>
+        {{end}}
+      </dl>
+    </section>
+    <section class="card panel" aria-labelledby="h-oldest">
+      <h2 id="h-oldest">Oldest open review</h2>
+      {{if .Oldest}}<ul class="rows">
+        {{range .Oldest}}<li><span class="what">{{.Name}} <span class="muted">{{.Reason}}</span></span><span class="how">{{.Age}}</span></li>
+        {{end}}
+      </ul>{{else}}<p class="empty">No open review items.</p>{{end}}
+    </section>
+  </div>
+</div>
+{{end}}{{end}}
