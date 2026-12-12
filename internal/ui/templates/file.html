@@ -1,0 +1,54 @@
+{{define "content"}}{{with .Body}}
+<div class="columns item">
+  <section class="card panel" aria-labelledby="h-preview">
+    <h2 id="h-preview">Preview</h2>
+    {{template "preview" .Preview}}
+    {{if .Available}}<p><a href="/files/{{.ID}}/download">Download original</a></p>{{end}}
+  </section>
+  <div class="stack">
+    <section class="card panel" aria-labelledby="h-facts">
+      <h2 id="h-facts">Document</h2>
+      <p><span class="reason neutral">{{.Status}}</span>{{if .ReviewID}} <a href="/review/{{.ReviewID}}">{{.ReviewID}}</a>{{end}}</p>
+      <dl class="health">
+        {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
+        {{end}}<dt>Classified</dt><dd>{{.How}}{{if .RuleID}}: <a href="/rules/{{.RuleID}}">{{.RuleID}}</a>{{end}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</dd>
+      </dl>
+      {{if .Masked}}<p><a href="/files/{{.ID}}?reveal=1">Show full IBANs</a></p>{{end}}
+    </section>
+    {{with .Confirm}}<section class="card panel" aria-labelledby="h-confirm">
+      <h2 id="h-confirm">Confirm this document</h2>
+      <p class="note">You put this file into the archive yourself. Say what it is, and TidySafe files the next documents of this sender like it. The file stays where it is.</p>
+      <form class="fields" method="post" action="/files/{{$.Body.ID}}/confirm">
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{$.Body.Version}}">
+        <label for="category">Category</label>
+        <div><select id="category" name="category" required>
+          <option value="">Choose…</option>
+          {{range .Categories}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+          {{end}}</select>{{template "field-error" index .Errors "category"}}</div>
+        <label for="issuer">Issuer</label>
+        <div><input id="issuer" name="issuer" value="{{.Issuer}}" maxlength="40" required autocomplete="off">{{template "field-error" index .Errors "issuer"}}<span class="hint-line">As it is written in the document, so that TidySafe recognizes the sender.</span></div>
+        <label for="date">Date</label>
+        <div><input id="date" name="date" type="date" value="{{.Date}}" required>{{template "field-error" index .Errors "date"}}</div>
+        <label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Learn}} checked{{end}}> Use this folder and name scheme for future documents from this sender</label>
+        <div class="wide"><button class="primary"{{if $.Body.Disabled}} disabled{{end}}>Confirm</button></div>
+      </form>
+    </section>{{end}}
+    {{if .CanCorrect}}<section class="card panel" aria-labelledby="h-correct">
+      <h2 id="h-correct">Something is wrong?</h2>
+      <p class="note">{{if .DryRun}}Dry run: nothing moves. Documents can be corrected in supervised or live mode.{{else}}The document goes back to review with its values filled in. What you correct there also applies to the next documents of this sender.{{end}}</p>
+      <form method="post" action="/files/{{.ID}}/correct">
+        <input type="hidden" name="csrf" value="{{.CSRFCorrect}}"><input type="hidden" name="version" value="{{.Version}}">
+        <button{{if or .Disabled .DryRun}} disabled{{end}}>Correct</button>
+      </form>
+    </section>{{end}}
+  </div>
+</div>
+<section class="card panel timeline" aria-labelledby="h-timeline">
+  <h2 id="h-timeline">Timeline</h2>
+  {{if .Events}}<ol class="rows">
+    {{range .Events}}<li><span class="when">{{.When}}</span><div class="what"><strong>{{.Event}}</strong> {{.Text}}{{if .Data}}
+      <details><summary>Data</summary><pre>{{.Data}}</pre></details>{{end}}</div><span class="how">{{.Actor}} · {{.Seq}}</span></li>
+    {{end}}
+  </ol>{{else}}<p class="empty">No events.</p>{{end}}
+</section>
+{{end}}{{end}}

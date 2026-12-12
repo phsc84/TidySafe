@@ -1,0 +1,193 @@
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path"
+	"strings"
+
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/executor"
+	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/naming"
+)
+
+// Correct and Confirm on an archived file (M2.9, §14.1, §12.7, §18.5). The version of a file is
+// the seq of its last event (files.last_seq).
+
+// ConfirmValues are the values of *Confirm*.
+type ConfirmValues struct {
+	Category    string
+	Issuer      string
+	Date        string
+	LearnScheme bool
+}
+
+// ConfirmResult answers *Confirm*.
+type ConfirmResult struct {
+	Seq int64
+	// Recognizable: later documents of the sender can be matched with this one, by its IBAN or by
+	// the issuer in its text (§10.8).
+	Recognizable bool
+	// NoDate: the learned name scheme has no date, so later names differ only by _2, _3 … (§11.1).
+	NoDate bool
+}
+
+// fileVersion refuses a command for a file that changed since the page was shown.
+func (d *Daemon) fileVersion(fileID string, version int64) error {
+	var last int64
+	err := d.ix.DB().QueryRow(`SELECT last_seq FROM files WHERE file_id = ?`, fileID).Scan(&last)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return control.Errorf(control.CodeNotFound, "unknown file")
+	case err != nil:
+		return err
+	case last != version:
+		return control.Errorf(control.CodeConflict, "This file changed. Look at it again.")
+	}
+	return nil
+}
+
+// Confirm makes an archived file that is only tracked a reference, with values the user entered
+// (§12.7). It reads the archive and changes nothing there (I1).
+func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID string) (ConfirmResult, error) {
+	var res ConfirmResult
+	if err := d.fileVersion(fileID, version); err != nil {
+		return res, err
+	}
+	var status, root, rel, method string
+	if err := d.ix.DB().QueryRow(`SELECT status, COALESCE(root, ''), COALESCE(rel_path, ''), COALESCE(method, '') FROM files WHERE file_id = ?`, fileID).
+		Scan(&status, &root, &rel, &method); err != nil {
+		return res, err
+	}
+	if status != "archived" || root != executor.RootArchive {
+		return res, control.Errorf(control.CodeConflict, "the file is not in the archive")
+	}
+	if method != "" {
+		return res, control.Errorf(control.CodeConflict, "TidySafe already knows what this document is; use Correct to change it")
+	}
+	if err := d.importGate(); err != nil {
+		return res, err
+	}
+
+	p := d.cfg.Policy
+	errs := FieldErrors{}
+	if _, ok := p.Categories[v.Category]; !ok {
+		errs["category"] = "unknown category"
+	}
+	checkIssuer(v.Issuer, errs)
+	date, err := parseDate(v.Date)
+	if err != nil {
+		errs["date"] = "use YYYY-MM-DD"
+	} else if latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays)); date.String() > latest.String() {
+		errs["date"] = "is in the future" // it would stay the sender's latest reference (§10.8)
+	}
+	if len(errs) > 0 {
+		return res, errs
+	}
+
+	text, err := d.readTracked(fileID, rel)
+	if err != nil {
+		return res, err
+	}
+	issuerText := d.userIssuerText(v.Issuer, text, nil)
+	if issuerText == "" {
+		if label, err := naming.Sanitize(v.Issuer); err == nil {
+			issuerText = d.importedIssuerText(label, text)
+		}
+	}
+	dirPattern, namePattern := "", ""
+	if v.LearnScheme {
+		dirPattern = d.dirScheme(path.Dir(rel), v.Category, date)
+		namePattern = d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(extract.IBANs(text), p.Accounts))
+	} else if dirPattern, namePattern, err = d.currentScheme(v.Category, v.Issuer); err != nil {
+		return res, err
+	}
+	rec, err := d.appendAs(journal.Event{Event: "classification", Actor: journal.ActorUser, ActorID: actorID, FileID: fileID,
+		Data: map[string]any{"original_name": path.Base(rel), "method": MethodImported, "matched_rules": []string{}, "shadowed_rules": []string{},
+			"rule_id": "", "category": v.Category, "issuer": v.Issuer, "date": date.String(), "issuer_text": issuerText,
+			"fingerprint": d.fingerprint, "dir_pattern": dirPattern, "name_pattern": namePattern}})
+	if err := d.recorded(err); err != nil {
+		return res, err
+	}
+	keys, err := d.storedKeys(fileID)
+	if err != nil {
+		return res, err
+	}
+	return ConfirmResult{Seq: rec.Seq, Recognizable: issuerText != "" || keys != keysText([]map[string]any{}),
+		NoDate: v.LearnScheme && namePattern != "" && !strings.Contains(namePattern, "{date}")}, nil
+}
+
+// readTracked extracts an archived file after checking that it is still the one in the index,
+// and returns its text. The extraction is journaled.
+func (d *Daemon) readTracked(fileID, rel string) (string, error) {
+	if _, err := d.checkedIdentity(executor.Loc{Root: executor.RootArchive, Path: rel}, fileID); err != nil {
+		return "", err
+	}
+	unreadable := control.Errorf(control.CodeConflict, "the file cannot be read as a document, so nothing could be recognized with it")
+	abs, err := fsx.Join(d.cfg.Policy.Paths.ArchiveRoot, rel)
+	if err != nil {
+		return "", err
+	}
+	info, err := fsx.Lstat(abs)
+	if err != nil {
+		return "", control.Errorf(control.CodeConflict, "the file is no longer where the index has it")
+	}
+	if !d.sizeOK(archiveFile{info: info}) {
+		return "", unreadable
+	}
+	work, done, err := d.indexWork()
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	id, ftype, err := copyAndHash(abs, info, work, true)
+	if err != nil || id != fileID {
+		return "", control.Errorf(control.CodeConflict, "the file changed; try again in a moment")
+	}
+	if ftype == "" || !extract.ExtensionMatches(rel, ftype) || !typeAllowed(d.cfg.Policy, ftype) {
+		return "", unreadable
+	}
+	text, err := d.extractArchived(work, fileID, ftype)
+	if d.halted != nil { // the journal or the index failed (I7)
+		return "", d.gateErr()
+	}
+	if err != nil {
+		d.log.Warn("archive file not confirmed", "error", errorCode(err))
+		return "", unreadable
+	}
+	return text, nil
+}
+
+// currentScheme is the scheme of the latest reference with this category and issuer.
+func (d *Daemon) currentScheme(category, issuer string) (dirPattern, namePattern string, err error) {
+	refs, err := d.queryRefs(`FROM files f WHERE f.category = ? AND f.issuer = ? AND `+refWhere+
+		` ORDER BY f.doc_date DESC, f.archived_seq DESC LIMIT 1`, category, issuer)
+	if err != nil || len(refs) == 0 {
+		return "", "", err
+	}
+	return refs[0].dirPattern, refs[0].namePattern, nil
+}
+
+// ConfirmFile runs Confirm in the worker, for the web UI.
+func (d *Daemon) ConfirmFile(ctx context.Context, fileID string, version int64, v ConfirmValues, actorID string) (ConfirmResult, error) {
+	r, err := d.submit(ctx, func() (any, error) { return d.Confirm(fileID, version, v, actorID) })
+	res, _ := r.(ConfirmResult)
+	return res, err
+}
+
+// CorrectFile moves an archived file back to review (§14.1 Correct), for the web UI.
+func (d *Daemon) CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (UndoResult, error) {
+	r, err := d.submit(ctx, func() (any, error) {
+		if err := d.fileVersion(fileID, version); err != nil {
+			return nil, err
+		}
+		return d.Undo(fileID, "ui", actorID)
+	})
+	res, _ := r.(UndoResult)
+	return res, err
+}

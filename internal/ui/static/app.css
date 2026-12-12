@@ -244,3 +244,32 @@ th.check, td.check { width: 34px; text-align: center; }
 #target { overflow-wrap: anywhere; font-weight: 600; }
 @media (max-width: 800px) { .columns.item { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .flash.error, .reason, .chip[aria-current] { border: 1px solid CanvasText; } }
+
+/* History, file, rules, config (M2.9) */
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.filters label { display: grid; gap: 2px; color: var(--text-2); font-size: 12px; }
+.filters input, .filters select { height: var(--btn-h); padding: 0 8px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); color: var(--text); font-size: 13px; }
+.filters select { max-width: 170px; }
+.filters a { line-height: var(--btn-h); }
+.filters button.primary { width: auto; }
+.table-host.auto { flex: none; overflow-x: auto; }
+table.events, table.list { min-width: 760px; }
+.events td, .list td { user-select: text; }
+.w-seq { width: 60px; }
+.w-time { width: 136px; }
+.w-event { width: 124px; }
+.w-actor { width: 80px; }
+.w-text { width: 38%; }
+.w-id { width: 70px; }
+.w-on { width: 52px; }
+tr.off td { color: var(--text-2); }
+.problem { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reason.neutral { background: var(--control); color: var(--text); }
+.columns.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panel > dl + p { margin-top: 8px; }
+.timeline .when { min-width: 124px; }
+.timeline summary { color: var(--accent-text); cursor: pointer; font-size: 12px; }
+.timeline pre { margin: 4px 0 0; padding: 8px; max-height: 320px; overflow: auto; background: var(--surface-alt); border-radius: var(--ctl-radius); font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .columns.even { grid-template-columns: minmax(0, 1fr); } }
+.home > .card { flex: none; } /* its content decides the height, not the window */
+.w-rule { width: 96px; }

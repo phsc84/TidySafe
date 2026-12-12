@@ -24,6 +24,7 @@ type call struct {
 	version           int64
 	ids               []string
 	versions          []int64
+	confirm           pipeline.ConfirmValues
 }
 
 func (f *fakeBackend) Text(fileID string) string { return f.texts[fileID] }

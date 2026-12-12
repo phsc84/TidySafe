@@ -34,11 +34,12 @@ type fakeBackend struct {
 	db   *sql.DB
 
 	// Review and documents (review_test.go).
-	texts    map[string]string
-	document string
-	calls    []call
-	bulk     pipeline.BulkResult
-	err      error
+	texts     map[string]string
+	document  string
+	calls     []call
+	bulk      pipeline.BulkResult
+	confirmed pipeline.ConfirmResult
+	err       error
 }
 
 func (f *fakeBackend) View() pipeline.View { return f.view }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/naming"
@@ -430,31 +431,44 @@ func (d *Daemon) learnFromMove(m syncMove) (any, error) {
 	}
 	after := cat
 	if dir := path.Dir(m.to.rel); dir != path.Dir(m.entry.path) {
-		dirPattern = ""
-		cats := d.categoriesOf(dir)
-		switch {
-		case slices.Contains(cats, cat): // a folder of its own category
-		case len(cats) == 1:
+		if cats := d.categoriesOf(dir); len(cats) == 1 {
 			after = cats[0]
-		default:
-			if checked, err := naming.CheckDirOverride(dir); err == nil {
-				dirPattern = naming.DirPattern(checked, date)
-			}
 		}
+		dirPattern = d.dirScheme(dir, after, date)
 	}
 	if base := baseName(m.to.rel); base != baseName(m.entry.path) {
-		namePattern = ""
-		c := p.Categories[after]
-		label, _ := naming.Sanitize(issuer)
-		parsed, ok := naming.ParseName(p.NameTemplates[c.Template], after, c.Label, p.Accounts, base)
-		if !ok || parsed.Issuer != label || parsed.Date != date { // not the category's own scheme
-			if checked, err := naming.CheckNameOverride(base); err == nil {
-				namePattern = naming.NamePattern(checked, naming.SchemeParams{Date: date, Issuer: issuer, Label: c.Label,
-					AccountLabel: d.cachedAccountLabel(m.entry.fileID)})
-			}
-		}
+		namePattern = d.nameScheme(base, after, issuer, date, d.cachedAccountLabel(m.entry.fileID))
 	}
 	return map[string]any{"category_before": cat, "category_after": after, "dir_pattern": dirPattern, "name_pattern": namePattern}, nil
+}
+
+// dirScheme is the folder scheme a document at dir teaches (§12.7): "" in a folder of its
+// category, for any year and month, and for a folder outside the rules of §11.1.
+func (d *Daemon) dirScheme(dir, category string, date dates.Date) string {
+	if slices.Contains(d.categoriesOf(dir), category) {
+		return ""
+	}
+	checked, err := naming.CheckDirOverride(dir)
+	if err != nil {
+		return ""
+	}
+	return naming.DirPattern(checked, date)
+}
+
+// nameScheme is the name scheme a document called base teaches: "" if the name follows the
+// template of its category, and for a name outside the rules of §11.1.
+func (d *Daemon) nameScheme(base, category, issuer string, date dates.Date, account string) string {
+	p := d.cfg.Policy
+	c := p.Categories[category]
+	label, _ := naming.Sanitize(issuer)
+	if parsed, ok := naming.ParseName(p.NameTemplates[c.Template], category, c.Label, p.Accounts, base); ok && parsed.Issuer == label && parsed.Date == date {
+		return ""
+	}
+	checked, err := naming.CheckNameOverride(base)
+	if err != nil {
+		return ""
+	}
+	return naming.NamePattern(checked, naming.SchemeParams{Date: date, Issuer: issuer, Label: c.Label, AccountLabel: account})
 }
 
 // categoriesOf returns the categories whose dir is the folder, for any year and month.

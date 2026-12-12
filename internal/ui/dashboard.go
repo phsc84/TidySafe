@@ -30,7 +30,7 @@ type tile struct {
 	Value int
 }
 
-type recentRow struct{ When, Kind, Name, Target, Method string }
+type recentRow struct{ When, Kind, FileID, Name, Target, Method string }
 
 type attentionRow struct{ Severity, Text, Since, Link string }
 
@@ -67,15 +67,18 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 	b.Tiles = []tile{{"Filed today", filed}, {"Open review", review}, {"Duplicates today", duplicates}, {"Deferred now", v.Waiting}, {"Blocked", blocked}}
 
 	if err := each(db, `SELECT e.ts, json_extract(e.data, '$.op'), json_extract(e.data, '$.status'), COALESCE(json_extract(e.data, '$.dst.root'), ''),
-			COALESCE(json_extract(e.data, '$.dst.path'), ''), COALESCE(f.original_name, ''), COALESCE(f.method, '')
+			COALESCE(json_extract(e.data, '$.dst.path'), ''), COALESCE(f.original_name, ''), COALESCE(f.method, ''), COALESCE(e.file_id, '')
 		FROM events e LEFT JOIN files f ON f.file_id = e.file_id
 		WHERE e.event = 'action_result' AND json_extract(e.data, '$.status') IN ('ok', 'recovered_ok', 'dry_run', 'failed')
 		ORDER BY e.seq DESC LIMIT 10`, func(rows *sql.Rows) error {
-		var ts, op, status, root, path, name, method string
-		if err := rows.Scan(&ts, &op, &status, &root, &path, &name, &method); err != nil {
+		var ts, op, status, root, path, name, method, id string
+		if err := rows.Scan(&ts, &op, &status, &root, &path, &name, &method, &id); err != nil {
 			return err
 		}
 		row := recentRow{When: localTime(ts, loc), Kind: actionText(op, status), Name: show(name)}
+		if fileIDRE.MatchString(id) {
+			row.FileID = id
+		}
 		switch op {
 		case "file", "resolve":
 			row.Target, row.Method = show(path), methodNames[method]
@@ -195,7 +198,7 @@ var attentionTexts = map[string][2]string{
 	"archive_unavailable": {"The archive is not available", ""},
 	"disk_low":            {"The disk is almost full", ""},
 	"llm_unavailable":     {"The language model is not available", ""},
-	"file_blocked":        {"Files are blocked after repeated errors", "/history"},
+	"file_blocked":        {"Files are blocked after repeated errors", "/history?event=action_result"},
 	"review_open":         {"Documents are waiting for your review", "/review"},
 }
 

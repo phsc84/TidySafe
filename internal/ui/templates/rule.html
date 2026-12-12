@@ -1,0 +1,17 @@
+{{define "content"}}{{with .Body}}
+<section class="card panel" aria-labelledby="h-rule">
+  <h2 id="h-rule">Rule</h2>
+  <dl class="health">
+    {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
+    {{end}}<dt>Origin</dt><dd>{{if .OriginLink}}<a href="{{.OriginLink}}">{{.Origin}}</a>{{else}}{{.Origin}}{{end}}</dd>
+  </dl>
+  {{if .Masked}}<p><a href="/rules/{{.ID}}?reveal=1">Show full IBANs</a></p>{{end}}
+</section>
+<section class="card panel" aria-labelledby="h-matched">
+  <h2 id="h-matched">Last documents it matched</h2>
+  {{if .Recent}}<ul class="rows">
+    {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><a href="/files/{{.ID}}">{{.Name}}</a></span></li>
+    {{end}}
+  </ul>{{else}}<p class="empty">None yet.</p>{{end}}
+</section>
+{{end}}{{end}}

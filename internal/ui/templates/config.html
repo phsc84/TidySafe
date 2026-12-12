@@ -1,0 +1,23 @@
+{{define "content"}}{{with .Body}}
+{{with .Refused}}<p class="flash error" role="alert">The changed configuration was refused; the one below stays in force. <span class="problem">{{.}}</span></p>{{end}}
+<section class="card panel" aria-labelledby="h-categories">
+  <h2 id="h-categories">Categories</h2>
+  <div class="table-host auto"><table class="list">
+    <thead><tr><th class="w-on num">Prec</th><th class="w-event">ID</th><th class="w-event">Label</th><th>Folder</th><th>Name</th><th>Signal terms</th></tr></thead>
+    <tbody>
+    {{range .Categories}}<tr><td class="num">{{.Precedence}}</td><td title="{{.ID}}">{{.ID}}</td><td title="{{.Label}}">{{.Label}}</td><td title="{{.Dir}}">{{.Dir}}</td><td title="{{.Name}}">{{.Name}}</td><td title="{{.Signals}}">{{.Signals}}</td></tr>
+    {{end}}</tbody>
+  </table></div>
+</section>
+<div class="columns even">
+  {{range .Sections}}<section class="card panel" aria-labelledby="h-{{.ID}}">
+    <h2 id="h-{{.ID}}">{{.Title}}</h2>
+    <dl class="health">
+      {{range .Rows}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
+      {{end}}
+    </dl>
+  </section>
+  {{end}}
+</div>
+{{if .Masked}}<p><a href="/config?reveal=1">Show full IBANs</a></p>{{end}}
+{{end}}{{end}}

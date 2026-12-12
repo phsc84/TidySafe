@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
 	"path"
@@ -57,8 +56,7 @@ type fact struct{ Name, Text string }
 type itemBody struct {
 	ID, FileID, Reason, ReasonText string
 	Check                          []string
-	Pages                          []int
-	MorePages                      string
+	Preview                        previewBody
 	Facts                          []fact
 	Masked                         bool // offer to reveal
 	Source, RefID, RefName         string
@@ -201,18 +199,8 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
 	}
 
-	pages := ex.Pages
-	if pages == 0 && it.Type != "" {
-		pages = 1 // could not be read: the first page may still show something
-	}
-	if it.Reason == decide.ReasonTooLarge || it.FileStatus == "gone" {
-		pages = 0
-	}
-	for n := 1; n <= min(pages, extract.MaxPreviewPages); n++ {
-		b.Pages = append(b.Pages, n)
-	}
-	if pages > extract.MaxPreviewPages {
-		b.MorePages = fmt.Sprintf("First %d of %d pages", extract.MaxPreviewPages, pages)
+	if (ex.Pages > 0 || it.Type != "") && it.Reason != decide.ReasonTooLarge && it.FileStatus != "gone" {
+		b.Preview = previewOf(it.FileID, ex.Pages)
 	}
 
 	switch pr := it.Proposal; {
@@ -226,13 +214,12 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		b.Source = "Rule " + pr.RuleID
 	case pr.Method == "archive":
 		b.Source = "Like an earlier document of this sender"
-		var name, date string
-		if cls.RefID != "" && db.QueryRow(`SELECT COALESCE(rel_path, original_name), COALESCE(doc_date, '') FROM files WHERE file_id = ?`,
-			cls.RefID).Scan(&name, &date) == nil {
-			b.RefID, b.RefName = cls.RefID, show(path.Base(name))
-			if date != "" {
-				b.RefName += " of " + date
-			}
+		ref, err := refName(db, show, cls.RefID)
+		if err != nil {
+			return err
+		}
+		if ref != "" {
+			b.RefID, b.RefName = cls.RefID, ref
 		}
 	default:
 		b.Source = orDash(methodNames[pr.Method])
@@ -271,11 +258,25 @@ func categoryOptions(p *config.Policy, it reviewItem, selected, text string) []o
 		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate,
 			Name: strings.NewReplacer("{label}", c.Label, "{category}", id, "{account?}", naming.AccountPart(params.IBANs, p.Accounts)).Replace(params.NameTemplate)})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := p.Categories[out[i].ID].Precedence, p.Categories[out[j].ID].Precedence
-		return a < b || a == b && out[i].ID < out[j].ID
-	})
+	byPrecedence(p, out)
 	return out
+}
+
+// categoryChoices are the categories without templates (Confirm: the file stays where it is).
+func categoryChoices(p *config.Policy, selected string) []option {
+	var out []option
+	for id, c := range p.Categories {
+		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected})
+	}
+	byPrecedence(p, out)
+	return out
+}
+
+func byPrecedence(p *config.Policy, o []option) {
+	sort.Slice(o, func(i, j int) bool {
+		a, b := p.Categories[o[i].ID].Precedence, p.Categories[o[j].ID].Precedence
+		return a < b || a == b && o[i].ID < o[j].ID
+	})
 }
 
 // --- documents ---

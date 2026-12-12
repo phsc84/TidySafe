@@ -10,6 +10,16 @@ if (all) {
   boxes.forEach((b) => b.addEventListener("change", () => { all.checked = boxes.every((x) => x.checked); }));
 }
 
+// "/" goes to the filter of the page (History).
+const shortcut = document.querySelector('[data-shortcut="/"]');
+if (shortcut) {
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input, select, textarea")) return;
+    e.preventDefault();
+    shortcut.focus();
+  });
+}
+
 // Review item: the target while typing. The server computes the real one (§11).
 const form = document.querySelector("form[data-ext]");
 if (form) {

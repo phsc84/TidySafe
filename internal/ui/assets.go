@@ -67,12 +67,12 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 func loadTemplates(urls map[string]string) (map[string]*template.Template, error) {
 	layout, err := template.New("layout.html").Funcs(template.FuncMap{
 		"asset": func(name string) string { return urls[name] },
-	}).ParseFS(files, "templates/layout.html")
+	}).ParseFS(files, "templates/layout.html", "templates/parts.html")
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]*template.Template{}
-	for _, name := range []string{"dashboard", "message", "review", "item"} {
+	for _, name := range []string{"dashboard", "message", "review", "item", "history", "file", "rules", "rule", "config"} {
 		t, err := layout.Clone()
 		if err == nil {
 			t, err = t.ParseFS(files, "templates/"+name+".html")

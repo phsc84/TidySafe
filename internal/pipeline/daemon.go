@@ -74,6 +74,7 @@ type Daemon struct {
 	killKnown     bool
 	modelDigest   string
 	fingerprint   string
+	fingerprintOf config.FingerprintInput
 	policyStamp   stamp
 	configBad     bool
 	health        map[string]componentState
@@ -437,14 +438,15 @@ func (d *Daemon) checkKillSwitch() {
 // logConfigLoaded computes the fingerprint and logs config_loaded (§7.4, §8.5).
 func (d *Daemon) logConfigLoaded(trigger string) error {
 	l := d.cfg.Policy.Classification.LLM
-	fp, err := config.Fingerprint(config.FingerprintInput{
+	in := config.FingerprintInput{
 		PolicySHA256: d.cfg.SHA256, RulesSHA256: d.rulesSHA256, Provider: l.Provider, Model: l.Model,
 		ModelDigest: d.modelDigest, PromptSHA256: llm.PromptSHA256, TidysafeVersion: d.opts.Version,
-	})
+	}
+	fp, err := config.Fingerprint(in)
 	if err != nil {
 		return err
 	}
-	d.fingerprint = fp
+	d.fingerprint, d.fingerprintOf = fp, in
 	d.appendEvent("config_loaded", "", map[string]any{
 		"policy_sha256": d.cfg.SHA256, "rules_sha256": d.rulesSHA256, "rules_git_head": "", "mode": d.cfg.Policy.Runtime.Mode,
 		"model": l.Model, "model_digest": d.modelDigest, "prompt_sha256": llm.PromptSHA256, "fingerprint": fp, "trigger": trigger,

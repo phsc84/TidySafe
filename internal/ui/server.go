@@ -29,6 +29,8 @@ type Backend interface {
 	OpenDocument(fileID string) (*os.File, string, error)
 	// Commands run in the worker (§14.1).
 	ResolveItem(ctx context.Context, reviewID, action string, v *pipeline.ResolveValues, version int64, actorID string) (pipeline.ResolveResult, error)
+	CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (pipeline.UndoResult, error)
+	ConfirmFile(ctx context.Context, fileID string, version int64, v pipeline.ConfirmValues, actorID string) (pipeline.ConfirmResult, error)
 	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)
 }
 
@@ -83,15 +85,18 @@ func New(o Options) (*Server, error) {
 	for _, a := range []string{pipeline.ActionApprove, pipeline.ActionFile, pipeline.ActionUnfile, pipeline.ActionReopen} {
 		s.post("/review/{id}/"+a, false, s.resolve(a))
 	}
+	s.get("/history", s.history)
+	s.get("/files/{file_id}", s.filePage)
+	s.post("/files/{file_id}/correct", false, s.correct)
+	s.post("/files/{file_id}/confirm", false, s.confirm)
 	s.get("/files/{file_id}/preview/{page}", s.preview)
 	s.get("/files/{file_id}/download", s.download)
-	for _, n := range navItems { // pages of later tasks (2.9, M4)
-		if n.Path != "/" && n.Path != "/review" {
-			s.get(n.Path, func(w http.ResponseWriter, r *http.Request, user string) {
-				s.message(w, r, user, http.StatusOK, n.Name, "This page is not built yet.")
-			})
-		}
-	}
+	s.get("/rules", s.rulesPage)
+	s.get("/rules/{id}", s.rulePage)
+	s.get("/config", s.configPage)
+	s.get("/since", func(w http.ResponseWriter, r *http.Request, user string) { // M4
+		s.message(w, r, user, http.StatusOK, "Since", "This page is not built yet.")
+	})
 	s.mux.Handle("/", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
 		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no page at this address.")
 	}))
