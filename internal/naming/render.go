@@ -92,13 +92,13 @@ func nameValues(p Params, issuer string) map[string]string {
 	v["{issuer}"] = issuer
 	v["{category}"] = p.Category
 	v["{label}"] = p.Label
-	v["{account?}"] = accountPart(p.IBANs, p.Accounts)
+	v["{account?}"] = AccountPart(p.IBANs, p.Accounts)
 	return v
 }
 
-// accountPart is "_" + sanitize(label) if exactly one IBAN of the document is an own account
+// AccountPart is "_" + sanitize(label) if exactly one IBAN of the document is an own account
 // (policy.accounts), else "" (§11).
-func accountPart(ibans []string, accounts map[string]string) string {
+func AccountPart(ibans []string, accounts map[string]string) string {
 	label, n := "", 0
 	for _, i := range ibans {
 		if l, ok := accounts[i]; ok {

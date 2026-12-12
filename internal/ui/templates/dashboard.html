@@ -33,7 +33,7 @@
     <section class="card panel" aria-labelledby="h-oldest">
       <h2 id="h-oldest">Oldest open review</h2>
       {{if .Oldest}}<ul class="rows">
-        {{range .Oldest}}<li><span class="what">{{.Name}} <span class="muted">{{.Reason}}</span></span><span class="how">{{.Age}}</span></li>
+        {{range .Oldest}}<li><span class="what"><a href="/review/{{.ID}}">{{.Name}}</a> <span class="muted">{{.Reason}}</span></span><span class="how">{{.Age}}</span></li>
         {{end}}
       </ul>{{else}}<p class="empty">No open review items.</p>{{end}}
     </section>

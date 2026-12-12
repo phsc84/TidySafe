@@ -57,6 +57,8 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 **Folder and name override tests** (§11.1): `..`, absolute paths, leading dots, 7 segments, forbidden characters, a 111-byte name and a changed extension → 422 and no move; a valid override creates missing folders inside `archive_root` and handles collisions with `_2`; with *learn* the patterns are derived (`2026` → `{year}`, date → `{date}`, issuer → `{issuer}`) and the next archive match for that sender uses them; without *learn* nothing is stored; an invalid stored pattern falls back to the category defaults.
 
+**Review page tests** (`internal/ui/review_test.go`, implemented): queue filters, pages and virtual items; IBANs masked unless revealed; names are never markup; unchanged form → `approve`, changed → `file`; 409/422/423/503/504 keep the input; no command without login, CSRF token or while stopped; bulk approve only in `supervised`, with the right version per item; previews and downloads need a login and reject changed, moved or linked files (`documents_test.go`, on the Mac).
+
 **Request guard tests** (`internal/ui/secure_test.go`, implemented): `ui.bind` other than `127.0.0.1:<fixed port>` rejected; Host `localhost:<port>`, foreign host or wrong port → 421; foreign, `localhost` or `null` Origin → 403; security headers on every response including refusals; `no-store` except static assets.
 
 **API tests:** `/api/summary` without/with wrong token → 401 (no body); Basic auth on `/api/*` → 401; token on a UI route → 401; rate limit → 429; response never contains names, issuers, paths or IBANs (checked against a fixture journal); counts match a hand-built journal; `after > tail` → 400; meta refresh present only when configured.

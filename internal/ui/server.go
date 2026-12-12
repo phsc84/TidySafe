@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/clock"
@@ -17,11 +18,18 @@ import (
 	"github.com/phsc84/tidysafe/internal/secrets"
 )
 
-// Backend is what the UI needs from the daemon. Pages never wait for the worker: the state
+// Backend is what the UI needs from the daemon. Pages never wait for the worker: their state
 // comes from a snapshot and the data from the read-only index (§5.2).
 type Backend interface {
 	View() pipeline.View
 	Read(func(*sql.DB) error) error
+	// The document itself (§18.2). Preview may wait for the worker, which renders the pages.
+	Text(fileID string) string
+	Preview(ctx context.Context, fileID string, page int) ([]byte, error)
+	OpenDocument(fileID string) (*os.File, string, error)
+	// Commands run in the worker (§14.1).
+	ResolveItem(ctx context.Context, reviewID, action string, v *pipeline.ResolveValues, version int64, actorID string) (pipeline.ResolveResult, error)
+	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)
 }
 
 // Options configure the UI server.
@@ -69,8 +77,16 @@ func New(o Options) (*Server, error) {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	s.mux.HandleFunc("GET /static/{file}", s.static)
 	s.get("/{$}", s.dashboard)
-	for _, n := range navItems { // pages of later tasks (2.8, 2.9, M4)
-		if n.Path != "/" {
+	s.get("/review", s.reviewQueue)
+	s.post("/review/bulk-approve", false, s.bulkApprove)
+	s.get("/review/{id}", s.reviewItemPage)
+	for _, a := range []string{pipeline.ActionApprove, pipeline.ActionFile, pipeline.ActionUnfile, pipeline.ActionReopen} {
+		s.post("/review/{id}/"+a, false, s.resolve(a))
+	}
+	s.get("/files/{file_id}/preview/{page}", s.preview)
+	s.get("/files/{file_id}/download", s.download)
+	for _, n := range navItems { // pages of later tasks (2.9, M4)
+		if n.Path != "/" && n.Path != "/review" {
 			s.get(n.Path, func(w http.ResponseWriter, r *http.Request, user string) {
 				s.message(w, r, user, http.StatusOK, n.Name, "This page is not built yet.")
 			})
@@ -185,7 +201,9 @@ var navItems = []navItem{
 // page is the data of the shell; Body belongs to the page's own template.
 type page struct {
 	Title, Desc string
-	Crumb       string // last part of the breadcrumb
+	Crumb       string   // last part of the breadcrumb
+	Parent      *navItem // the list a detail page belongs to; nil: TidySafe
+	Script      bool     // the page uses app.js
 	Nav         []navItem
 	Refresh     int    // seconds, 0 = none
 	Stopped     string // banner of §18.4, "" while running
@@ -206,7 +224,10 @@ var modeBadges = map[string][2]string{
 // render fills the shell and writes the page. path is the nav entry to mark as current.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl, path, user string, p page) {
 	v := s.b.View()
-	p.User, p.Version, p.Flash = user, s.version, s.takeFlash(w, r)
+	p.User, p.Version = user, s.version
+	if f := s.takeFlash(w, r); p.Flash == nil { // the message of this very request goes first
+		p.Flash = f
+	}
 	p.Mode, p.ModeClass = modeBadges[v.Policy.Runtime.Mode][0], modeBadges[v.Policy.Runtime.Mode][1]
 	switch {
 	case v.Halted != nil:
@@ -235,6 +256,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())
+}
+
+// unavailable answers a page whose data cannot be read, e.g. during a reindex.
+func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, user, title string, err error) {
+	s.log.Warn("page not available", "page", title, "error", err.Error())
+	s.message(w, r, user, http.StatusServiceUnavailable, title, "The index is not available right now. Reload the page in a moment.")
 }
 
 // message shows a page that only says something.

@@ -41,10 +41,11 @@ func loadAssets() (map[string]asset, map[string]string, error) {
 		sum := sha256.Sum256(b)
 		ext := path.Ext(e.Name())
 		name := strings.TrimSuffix(e.Name(), ext) + "." + hex.EncodeToString(sum[:4]) + ext
-		byName[name] = asset{data: b, mime: mime.TypeByExtension(ext)}
-		if ext == ".css" { // independent of the system's MIME table
-			byName[name] = asset{data: b, mime: "text/css; charset=utf-8"}
+		m := map[string]string{".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}[ext]
+		if m == "" { // the two above do not depend on the system's MIME table
+			m = mime.TypeByExtension(ext)
 		}
+		byName[name] = asset{data: b, mime: m}
 		urls[e.Name()] = staticPrefix + name
 	}
 	return byName, urls, nil
@@ -71,7 +72,7 @@ func loadTemplates(urls map[string]string) (map[string]*template.Template, error
 		return nil, err
 	}
 	out := map[string]*template.Template{}
-	for _, name := range []string{"dashboard", "message"} {
+	for _, name := range []string{"dashboard", "message", "review", "item"} {
 		t, err := layout.Clone()
 		if err == nil {
 			t, err = t.ParseFS(files, "templates/"+name+".html")

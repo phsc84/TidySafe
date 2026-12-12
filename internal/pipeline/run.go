@@ -46,6 +46,7 @@ type runner struct {
 	exec      *executor.Executor
 	rules     *rules.Compiled
 	senderKey []byte
+	noPreview map[string]bool // documents the tools cannot render (§18.5)
 	sync      syncState
 	n         int // per-file tmp dir counter
 }
@@ -105,7 +106,8 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		noPreview: map[string]bool{},
+		sync:      syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
@@ -573,26 +575,9 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 	switch dec.Kind {
 	case decide.File:
 		pr := dec.Proposal
-		cat := p.Categories[pr.Category]
 		date, _ := parseDate(pr.Date)
-		params := naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template],
-			Category: pr.Category, Label: cat.Label, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Accounts: p.Accounts, Ext: ext}
-		// A learned scheme of the archive-match reference replaces the defaults; a pattern that
-		// no longer renders safely is ignored (§10.8 step 6, §11.1).
-		if pr.DirPattern != "" {
-			q := params
-			q.DirTemplate = pr.DirPattern
-			if _, _, err := naming.Target(q); err == nil {
-				params = q
-			}
-		}
-		if pr.NamePattern != "" {
-			q := params
-			q.NameTemplate = pr.NamePattern
-			if _, _, err := naming.Target(q); err == nil {
-				params = q
-			}
-		}
+		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Ext: ext},
+			pr.DirPattern, pr.NamePattern)
 		names, err := executor.Names(func(suffix string) (string, error) {
 			q := params
 			q.Suffix = suffix

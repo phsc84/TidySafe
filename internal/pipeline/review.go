@@ -222,8 +222,7 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	text := d.cachedText(it.fileID)
 	ibans := extract.IBANs(text)
 	ext := extOf(it.fileRel)
-	params := naming.Params{DirTemplate: cat.Dir, NameTemplate: p.NameTemplates[cat.Template], Category: v.Category,
-		Label: cat.Label, Issuer: v.Issuer, Date: date, IBANs: ibans, Accounts: p.Accounts, Ext: ext}
+	params := ComputedParams(p, v, date, it.proposal, text, ext)
 	if dir == "" {
 		if dir, _, err = naming.Target(params); err != nil {
 			return ResolveResult{}, FieldErrors{"dir": err.Error()}
@@ -260,9 +259,10 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 
 	corrected := v.Dir != "" || v.Name != "" || it.proposal == nil ||
 		it.proposal.Category != v.Category || it.proposal.Issuer != v.Issuer || it.proposal.Date != v.Date
+	dirPattern, namePattern := keptScheme(it.proposal, v.Category) // the sender's scheme stays learned
 	data := map[string]any{"review_id": it.id, "action": action,
 		"values":    map[string]any{"category": v.Category, "issuer": v.Issuer, "date": v.Date, "dir": v.Dir, "name": v.Name},
-		"corrected": corrected, "version": it.version + 1, "dir_pattern": "", "name_pattern": "",
+		"corrected": corrected, "version": it.version + 1, "dir_pattern": dirPattern, "name_pattern": namePattern,
 		"issuer_text": d.userIssuerText(v.Issuer, text, it.proposal)}
 	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
 		data["issuer_text"] = it.proposal.IssuerText // an approval enters nothing new (C31)
@@ -400,6 +400,7 @@ type BulkResult struct {
 	Done   []ResolveResult `json:"done"`
 	Failed string          `json:"failed,omitempty"` // review_id of the item that stopped it
 	Error  string          `json:"error,omitempty"`
+	Err    error           `json:"-"` // the same for the UI
 }
 
 // BulkApprove approves up to 50 items one by one, each logged individually; it stops at the
@@ -412,7 +413,7 @@ func (d *Daemon) BulkApprove(ids []string, versions []int64, actorID string) (Bu
 	for i, id := range ids {
 		r, err := d.Resolve(id, ActionApprove, nil, versions[i], actorID)
 		if err != nil {
-			out.Failed, out.Error = id, err.Error()
+			out.Failed, out.Error, out.Err = id, err.Error(), err
 			return out, nil
 		}
 		out.Done = append(out.Done, r)
@@ -443,10 +444,11 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 		}
 		fileID, targetSeq = fid.String, seq
 	}
-	var status, method, cat, issuer, issuerText, docDate, root, rel, original sql.NullString
+	var status, method, cat, issuer, issuerText, docDate, root, rel, original, dirPattern, namePattern sql.NullString
 	var archivedSeq sql.NullInt64
-	err := d.ix.DB().QueryRow(`SELECT status, method, category, issuer, issuer_text, doc_date, root, rel_path, original_name, archived_seq
-		FROM files WHERE file_id = ?`, fileID).Scan(&status, &method, &cat, &issuer, &issuerText, &docDate, &root, &rel, &original, &archivedSeq)
+	err := d.ix.DB().QueryRow(`SELECT status, method, category, issuer, issuer_text, doc_date, root, rel_path, original_name, archived_seq,
+		dir_pattern, name_pattern FROM files WHERE file_id = ?`, fileID).Scan(&status, &method, &cat, &issuer, &issuerText, &docDate, &root, &rel, &original, &archivedSeq,
+		&dirPattern, &namePattern)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UndoResult{}, control.Errorf(control.CodeNotFound, "unknown file")
 	}
@@ -488,7 +490,8 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 	if err != nil {
 		return UndoResult{}, err
 	}
-	prop := &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String}
+	prop := &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String,
+		DirPattern: dirPattern.String, NamePattern: namePattern.String}
 	if _, err := d.appendEvent("review_created", fileID, map[string]any{"review_id": reviewID, "reason": ReasonUndone,
 		"fields": []string{}, "proposal": prop, "virtual": false}); err != nil {
 		return UndoResult{}, err

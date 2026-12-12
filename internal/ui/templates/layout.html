@@ -7,7 +7,8 @@
 <title>{{.Title}} – TidySafe</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="{{asset "app.css"}}">
-</head>
+{{if .Script}}<script src="{{asset "app.js"}}" defer></script>
+{{end}}</head>
 <body>
 <div class="shell">
   <nav class="sidebar" aria-label="Pages">
@@ -25,11 +26,11 @@
   </nav>
   <main>
     <section class="page home">
-      <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="/">TidySafe</a><span class="crumb-sep">›</span><span class="crumb">{{.Crumb}}</span></nav>
+      <nav class="crumbs" aria-label="Breadcrumb">{{with .Parent}}<a class="crumb" href="{{.Path}}">{{.Name}}</a>{{else}}<a class="crumb" href="/">TidySafe</a>{{end}}<span class="crumb-sep">›</span><span class="crumb">{{.Crumb}}</span></nav>
       <h1>{{.Title}}</h1>
       <p class="desc">{{.Desc}}</p>
       {{with .Stopped}}<p class="banner" role="alert"><strong>{{.}}</strong> Resume on the Mac with <code>tidysafe resume</code>.</p>{{end}}
-      {{with .Flash}}<p class="flash" role="status">{{.Text}}</p>{{end}}
+      {{with .Flash}}<p class="flash{{if .Error}} error{{end}}" role="{{if .Error}}alert{{else}}status{{end}}">{{.Text}}</p>{{end}}
       {{block "content" .}}{{end}}
     </section>
   </main>

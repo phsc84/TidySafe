@@ -1,0 +1,404 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/pipeline"
+)
+
+// call is one command the UI gave to the daemon.
+type call struct {
+	id, action, actor string
+	v                 *pipeline.ResolveValues
+	version           int64
+	ids               []string
+	versions          []int64
+}
+
+func (f *fakeBackend) Text(fileID string) string { return f.texts[fileID] }
+
+func (f *fakeBackend) Preview(_ context.Context, fileID string, n int) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if fileID != fileA || n > 2 {
+		return nil, pipeline.ErrNoDocument
+	}
+	return []byte(fmt.Sprintf("png %d", n)), nil
+}
+
+func (f *fakeBackend) OpenDocument(fileID string) (*os.File, string, error) {
+	if f.err != nil {
+		return nil, "", f.err
+	}
+	if fileID != fileA {
+		return nil, "", pipeline.ErrNoDocument
+	}
+	file, err := os.Open(f.document)
+	return file, `Rechnung "März".pdf`, err
+}
+
+func (f *fakeBackend) ResolveItem(_ context.Context, id, action string, v *pipeline.ResolveValues, version int64, actor string) (pipeline.ResolveResult, error) {
+	f.calls = append(f.calls, call{id: id, action: action, v: v, version: version, actor: actor})
+	return pipeline.ResolveResult{ReviewID: id, Target: "Rechnungen/2026/x.pdf"}, f.err
+}
+
+func (f *fakeBackend) BulkApproveItems(_ context.Context, ids []string, versions []int64, actor string) (pipeline.BulkResult, error) {
+	f.calls = append(f.calls, call{ids: ids, versions: versions, actor: actor})
+	return f.bulk, f.err
+}
+
+var (
+	fileA = strings.Repeat("a", 64) // a rule proposal, supervised
+	fileB = strings.Repeat("b", 64) // no date
+	fileC = strings.Repeat("c", 64) // archived reference of B
+	fileD = strings.Repeat("d", 64) // virtual
+)
+
+// newReviewUI has an approvable item, an incomplete one, an unfiled one and a virtual one.
+func newReviewUI(t *testing.T) *testUI {
+	u := newTestUI(t)
+	p := u.backend.view.Policy
+	p.Runtime.Mode = config.ModeSupervised
+	p.Categories = map[string]config.Category{
+		"steuern":  {Dir: "Steuern/{year}", Template: "document", Label: "Steuerdokument", Precedence: 10},
+		"rechnung": {Dir: "Rechnungen/{year}", Template: "document", Label: "Rechnung", Precedence: 90},
+		"konto":    {Dir: "Bank/{year}", Template: "statement", Label: "Kontoauszug", Precedence: 40},
+	}
+	p.NameTemplates = map[string]string{"document": "{date}_{issuer}_{label}", "statement": "{date}_{issuer}_{label}{account?}"}
+	p.Accounts = map[string]string{"LI7899999000000123456": "Privat"}
+	u.backend.texts = map[string]string{fileA: "Konto LI78 9999 9000 0001 2345 6 an CH12 9999 9000 0006 5432 1"}
+
+	file := `INSERT INTO files(file_id, first_seen, original_name, type, status, root, rel_path, doc_date, method, last_seq) VALUES (?, '', ?, 'pdf', ?, ?, ?, ?, ?, 1)`
+	u.exec(file, fileA, "scan LI78 9999 9000 0001 2345 6.pdf", "review", "review", "aaaaaaaaaaaa_scan.pdf", nil, "rule")
+	u.exec(file, fileB, "<i>brief</i>.pdf", "review", "review", "bbbbbbbbbbbb_brief.pdf", nil, "archive")
+	u.exec(file, fileC, "alt.pdf", "archived", "archive_root", "Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf", "2026-10-01", "user")
+	u.exec(file, fileD, "neu.pdf", "inbox", "inbox", "neu.pdf", nil, nil)
+	u.event(1, "2026-12-07T07:00:00.000Z", "extraction_done", fileA, `{"page_count":7,"ocr_used":true}`)
+	u.event(2, "2026-12-07T07:00:00.000Z", "classification", fileB, `{"method":"archive","ref_file_id":"`+fileC+`"}`)
+	item := `INSERT INTO review_items(id, file_id, created_seq, created_at, reason, fields, proposal_json, status, virtual, version) VALUES (?, ?, ?, '2026-12-07T08:00:00.000Z', ?, ?, ?, ?, ?, ?)`
+	u.exec(item, "rv-000001", fileA, 10, "supervised", `[]`, `{"method":"rule","rule_id":"r-0001","category":"rechnung","issuer":"Musterwerk","date":"2026-11-03"}`, "open", 0, 3)
+	u.exec(item, "rv-000002", fileB, 11, "no_date", `["date"]`, `{"method":"archive","category":"steuern","issuer":"Anna","dir_pattern":"Privat/Briefe/{year}"}`, "open", 0, 1)
+	u.exec(item, "rv-000003", fileC, 12, "no_rule", nil, nil, "unfiled", 0, 2)
+	u.exec(item, "rv-000004", fileD, 13, "no_rule", nil, nil, "open", 1, 1)
+	return u
+}
+
+func text(w *httptest.ResponseRecorder) string {
+	return strings.Join(strings.Fields(tags.ReplaceAllString(w.Body.String(), " ")), " ")
+}
+
+func (u *testUI) submit(path string, form url.Values) *httptest.ResponseRecorder {
+	if form == nil {
+		form = url.Values{}
+	}
+	form.Set("csrf", u.csrfToken("admin", path, u.clk.Now()))
+	return u.do("POST", path, "admin", testPassword, form)
+}
+
+// shownFlash follows a redirect and returns the page.
+func (u *testUI) shownFlash(w *httptest.ResponseRecorder) (path, body string) {
+	u.t.Helper()
+	if w.Code != 303 {
+		u.t.Fatalf("no redirect: %d %s", w.Code, text(w))
+	}
+	path = w.Header().Get("Location")
+	c := w.Result().Cookies()[0]
+	return path, u.do("GET", path, "admin", testPassword, nil, "Cookie", c.Name+"="+c.Value).Body.String()
+}
+
+func TestReviewQueue(t *testing.T) {
+	u := newReviewUI(t)
+	w := u.page("/review")
+	body, plain := w.Body.String(), text(w)
+	for _, want := range []string{"Open 2 ", "Left unfiled 1 ", "All 2 ", "no_date 1 ", "supervised 1 ",
+		"scan LI78 •••• 3456.pdf supervised rechnung · Musterwerk · 2026-11-03 Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf 2 h",
+		"steuern · Anna · — incomplete", "Approve selected"} {
+		if w.Code != 200 || !strings.Contains(plain, want) {
+			t.Errorf("queue lacks %q (%d)", want, w.Code)
+		}
+	}
+	// Only complete proposals can be selected; nothing of a document is markup.
+	if !strings.Contains(body, `name="ids[]" value="rv-000001"`) || strings.Contains(body, `name="ids[]" value="rv-000002"`) {
+		t.Error("checkboxes")
+	}
+	if strings.Contains(body, "<i>") || strings.Contains(body, "9000 0001") || strings.Contains(body, "rv-000004") {
+		t.Error("markup, IBAN or virtual item in the queue")
+	}
+	if t.Failed() {
+		t.Log(plain)
+	}
+	if p := text(u.page("/review?reason=no_date")); strings.Contains(p, "Musterwerk") || !strings.Contains(p, "brief") {
+		t.Error("reason filter")
+	}
+	if b := u.page("/review?status=unfiled").Body.String(); !strings.Contains(b, "rv-000003") || strings.Contains(b, "ids[]") {
+		t.Error("unfiled items")
+	}
+	if p := text(u.page("/review?status=vanished&reason=%27x&page=99")); !strings.Contains(p, "No file disappeared") {
+		t.Error("empty state")
+	}
+
+	// Live: no bulk approve. Dry run: the virtual item, until a later decision replaces it.
+	u.backend.view.Policy.Runtime.Mode = config.ModeLive
+	if b := u.page("/review").Body.String(); strings.Contains(b, "Approve selected") || strings.Contains(b, "ids[]") {
+		t.Error("bulk approve in live mode")
+	}
+	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
+	if b := u.page("/review").Body.String(); !strings.Contains(b, "rv-000004") {
+		t.Error("virtual item missing in dry run")
+	}
+	u.event(20, "2026-12-07T09:00:00.000Z", "decision", fileD, `{}`)
+	if b := u.page("/review").Body.String(); strings.Contains(b, "rv-000004") {
+		t.Error("outdated virtual item")
+	}
+	u.backend.db = nil
+	if w := u.page("/review"); w.Code != 503 {
+		t.Errorf("without an index: %d", w.Code)
+	}
+}
+
+func TestReviewQueuePages(t *testing.T) {
+	u := newReviewUI(t)
+	for i := 100; i < 150; i++ {
+		u.exec(`INSERT INTO review_items(id, file_id, created_seq, created_at, reason, status) VALUES (?, ?, ?, '', 'no_rule', 'open')`, fmt.Sprintf("rv-%06d", i), fileA, i)
+	}
+	rows := regexp.MustCompile(`<a href="/review/rv-`)
+	first, second := u.page("/review").Body.String(), u.page("/review?page=2").Body.String()
+	if a, b := len(rows.FindAllString(first, -1)), len(rows.FindAllString(second, -1)); a != 50 || b != 2 {
+		t.Errorf("rows: %d and %d", a, b)
+	}
+	if !strings.Contains(first, `href="/review?page=2"`) || !strings.Contains(second, `href="/review">‹ Prev`) {
+		t.Error("pager")
+	}
+}
+
+func TestReviewItem(t *testing.T) {
+	u := newReviewUI(t)
+	w := u.page("/review/rv-000001")
+	body, plain := w.Body.String(), text(w)
+	for _, want := range []string{"Review › rv-000001", "Supervised mode", "Pages 7", "read by OCR", "First 5 of 7 pages",
+		"CH12 •••• 4321, LI78 •••• 3456 (Privat)", "Proposal Rule r-0001", "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"} {
+		if w.Code != 200 || !strings.Contains(plain, want) {
+			t.Errorf("item lacks %q (%d)", want, w.Code)
+		}
+	}
+	for _, want := range []string{`src="/files/` + fileA + `/preview/5.png"`, `name="version" value="3"`, `value="Musterwerk"`, `value="2026-11-03"`,
+		`placeholder="Rechnungen/2026"`, `placeholder="2026-11-03_Musterwerk_Rechnung"`, `<option value="Privat/Briefe/2026">`,
+		`<option value="rechnung" data-dir="Rechnungen/{year}" data-name="{date}_{issuer}_Rechnung" selected>`,
+		`data-name="{date}_{issuer}_Kontoauszug_Privat"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("item lacks %s", want)
+		}
+	}
+	if strings.Contains(body, "preview/6.png") || strings.Contains(body, "9000 0001") || strings.Contains(body, "LI7899999") || strings.Contains(body, "style=") {
+		t.Error("too many pages, IBAN shown, or inline style")
+	}
+	if t.Failed() {
+		t.Log(body)
+	}
+	if !strings.Contains(u.page("/review/rv-000001?reveal=1").Body.String(), "LI7899999000000123456") {
+		t.Error("reveal=1 does not reveal")
+	}
+
+	// The archive match names its reference; the learned folder is the one of the live target.
+	w = u.page("/review/rv-000002")
+	body, plain = w.Body.String(), text(w)
+	if !strings.Contains(plain, "Like an earlier document of this sender: 2026-10-01_Anna_Brief.pdf of 2026-10-01") || !strings.Contains(plain, "Please check: date") ||
+		!strings.Contains(body, `data-dir="Privat/Briefe/{year}" data-name="{date}_{issuer}_Steuerdokument" selected`) || !strings.Contains(plain, "Target incomplete") {
+		t.Errorf("archive match: %s", plain)
+	}
+	if b := u.page("/review/rv-000003").Body.String(); !strings.Contains(b, "/rv-000003/reopen") || strings.Contains(b, "/rv-000003/file") {
+		t.Error("unfiled item")
+	}
+	if b := u.page("/review/rv-000004").Body.String(); !strings.Contains(b, "virtual review item") || strings.Contains(b, "<form") {
+		t.Error("virtual item has actions")
+	}
+	for _, id := range []string{"rv-999999", "x", "rv-000001%27"} {
+		if w := u.page("/review/" + id); w.Code != 404 {
+			t.Errorf("%s: %d", id, w.Code)
+		}
+	}
+	u.backend.view.KillSwitch = true
+	if b := u.page("/review/rv-000001").Body.String(); strings.Count(b, "<button") != strings.Count(b, " disabled>") {
+		t.Error("buttons enabled under the kill switch")
+	}
+}
+
+func TestReviewActions(t *testing.T) {
+	u := newReviewUI(t)
+	const item = "/review/rv-000001"
+	form := func(kv ...string) url.Values {
+		f := url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Musterwerk"}, "date": {"2026-11-03"}, "learn_scheme": {"1"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			f.Set(kv[i], kv[i+1])
+		}
+		return f
+	}
+	last := func() call {
+		t.Helper()
+		if len(u.backend.calls) == 0 {
+			t.Fatal("no command")
+		}
+		return u.backend.calls[len(u.backend.calls)-1]
+	}
+
+	// Unchanged is an approval, changed a correction; the user is the actor (I13).
+	path, body := u.shownFlash(u.submit(item+"/file", form()))
+	if c := last(); c.action != "approve" || c.version != 3 || c.actor != "ui:admin" || c.id != "rv-000001" {
+		t.Errorf("unchanged form: %+v", c)
+	}
+	if path != "/review" || !strings.Contains(body, "scan LI78 •••• 3456.pdf was filed as Rechnungen/2026/x.pdf.") {
+		t.Errorf("message after filing: %s", path)
+	}
+	_, body = u.shownFlash(u.submit(item+"/file", form("issuer", " Muster ", "dir", "A/B", "name", "Brief")))
+	if c := last(); c.action != "file" || *c.v != (pipeline.ResolveValues{Category: "rechnung", Issuer: "Muster", Date: "2026-11-03", Dir: "A/B", Name: "Brief", LearnScheme: true}) {
+		t.Errorf("corrected form: %+v %+v", c, c.v)
+	}
+	if !strings.Contains(body, "The learned name has no date") {
+		t.Error("no warning for a learned name without a date")
+	}
+	if u.submit(item+"/approve", form()); last().action != "approve" {
+		t.Error("approve")
+	}
+	if u.submit(item+"/unfile", form()); last().action != "unfile" {
+		t.Error("unfile")
+	}
+	if path, _ := u.shownFlash(u.submit("/review/rv-000003/reopen", url.Values{"version": {"2"}})); path != "/review/rv-000003" || last().action != "reopen" {
+		t.Error("reopen")
+	}
+
+	// Refusals: the status, the message, and the user's input is still there.
+	for _, c := range []struct {
+		err  error
+		code int
+		want string
+	}{
+		{control.Errorf(control.CodeConflict, "This item changed. Review again."), 409, "This item changed. Review again."},
+		{control.Errorf(control.CodeConflict, "the file changed"), 409, "The file changed."},
+		{pipeline.FieldErrors{"dir": "1–6 folders <x>"}, 422, "1–6 folders &lt;x&gt;"},
+		{control.Errorf(control.CodeHalted, "daemon is halted"), 423, "Resume TidySafe on the Mac first."},
+		{control.Errorf(control.CodeKillSwitch, "kill switch present"), 423, "Resume TidySafe on the Mac first."},
+		{control.Errorf(control.CodeBusy, "full"), 503, "Nothing was changed"},
+		{context.DeadlineExceeded, 504, "still carried out"},
+		{errors.New("secret detail"), 500, "see the log"},
+	} {
+		u.backend.err = c.err
+		w := u.submit(item+"/file", form("dir", "../entered"))
+		if b := w.Body.String(); w.Code != c.code || !strings.Contains(b, c.want) || !strings.Contains(b, `value="../entered"`) || strings.Contains(b, "secret detail") {
+			t.Errorf("%v: %d", c.err, w.Code)
+		}
+	}
+	u.backend.err = nil
+
+	// No command at all without login, CSRF token, the right Host, or while stopped.
+	n := len(u.backend.calls)
+	good := form("csrf", u.csrfToken("admin", item+"/file", u.clk.Now()))
+	if w := u.do("POST", item+"/file", "", "", good); w.Code != 401 {
+		t.Errorf("no login: %d", w.Code)
+	}
+	if w := u.do("POST", item+"/unfile", "admin", testPassword, good); w.Code != 403 {
+		t.Errorf("token of another action: %d", w.Code)
+	}
+	if w := u.submit("/review/rv-999999/file", form()); w.Code != 404 {
+		t.Errorf("unknown item: %d", w.Code)
+	}
+	u.backend.view.Halted = &pipeline.HaltState{Reason: "circuit_breaker"}
+	for _, a := range []string{"approve", "file", "unfile", "reopen"} {
+		if w := u.submit(item+"/"+a, form()); w.Code != 423 {
+			t.Errorf("%s while halted: %d", a, w.Code)
+		}
+	}
+	if len(u.backend.calls) != n {
+		t.Error("a refused request reached the daemon")
+	}
+}
+
+func TestBulkApprove(t *testing.T) {
+	u := newReviewUI(t)
+	const path = "/review/bulk-approve"
+	u.backend.bulk = pipeline.BulkResult{Done: []pipeline.ResolveResult{{}, {}}}
+	form := func(ids ...string) url.Values {
+		return url.Values{"ids[]": ids, "versions[]": {"rv-000001:3", "rv-000002:1"}}
+	}
+	_, body := u.shownFlash(u.submit(path, form("rv-000002", "rv-000001")))
+	if c := u.backend.calls[0]; fmt.Sprintf("%v %v %s", c.ids, c.versions, c.actor) != "[rv-000002 rv-000001] [1 3] ui:admin" {
+		t.Errorf("bulk: %+v", c)
+	}
+	if !strings.Contains(body, "2 documents were filed.") {
+		t.Error("message")
+	}
+	u.backend.bulk = pipeline.BulkResult{Done: []pipeline.ResolveResult{{}}, Failed: "rv-000002", Err: control.Errorf(control.CodeConflict, "This item changed. Review again.")}
+	if _, body = u.shownFlash(u.submit(path, form("rv-000001", "rv-000002"))); !strings.Contains(body, "1 document was filed. Stopped at rv-000002: This item changed. Review again.") ||
+		!strings.Contains(body, `class="flash error"`) {
+		t.Error("partial result not shown as an error")
+	}
+	n := len(u.backend.calls)
+	for _, ids := range [][]string{nil, make([]string, 51), {"rv-1"}} {
+		if w := u.submit(path, form(ids...)); w.Code != 422 {
+			t.Errorf("%d ids: %d", len(ids), w.Code)
+		}
+	}
+	u.backend.view.Policy.Runtime.Mode = config.ModeLive
+	if w := u.submit(path, form("rv-000001")); w.Code != 409 {
+		t.Errorf("live: %d", w.Code)
+	}
+	if len(u.backend.calls) != n {
+		t.Error("a refused bulk approve reached the daemon")
+	}
+}
+
+func TestDocuments(t *testing.T) {
+	u := newReviewUI(t)
+	u.backend.document = filepath.Join(t.TempDir(), "doc")
+	if err := os.WriteFile(u.backend.document, []byte("%PDF-<script>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := "/files/" + fileA
+	w := u.page(base + "/preview/2.png")
+	if w.Code != 200 || w.Body.String() != "png 2" || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("preview: %d %v", w.Code, w.Header())
+	}
+	w = u.page(base + "/download")
+	if cd := w.Header().Get("Content-Disposition"); w.Code != 200 || w.Body.String() != "%PDF-<script>" || !strings.HasPrefix(cd, "attachment;") ||
+		!strings.Contains(cd, "M%C3%A4rz") || w.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Errorf("download: %d %v", w.Code, w.Header())
+	}
+	for _, p := range []string{base + "/preview/3.png", base + "/preview/1", base + "/preview/x.png", "/files/" + fileB + "/download", "/files/..%2f..%2fetc/download"} {
+		if w := u.page(p); w.Code != 404 {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+	for _, p := range []string{base + "/preview/1.png", base + "/download"} {
+		if w := u.do("GET", p, "", "", nil); w.Code != 401 {
+			t.Errorf("%s without login: %d", p, w.Code)
+		}
+	}
+	u.backend.err = control.Errorf(control.CodeBusy, "full")
+	if w := u.page(base + "/preview/1.png"); w.Code != 503 {
+		t.Errorf("busy: %d", w.Code)
+	}
+	u.backend.err = context.DeadlineExceeded
+	if w := u.page(base + "/preview/1.png"); w.Code != 504 {
+		t.Errorf("timeout: %d", w.Code)
+	}
+}
+
+func TestScript(t *testing.T) {
+	u := newReviewUI(t)
+	js := regexp.MustCompile(`/static/app\.[0-9a-f]{8}\.js`).FindString(u.page("/review").Body.String())
+	w := u.do("GET", js, "", "", nil)
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Body.Len() > 5<<10 {
+		t.Errorf("%q: %d %v, %d bytes", js, w.Code, w.Header(), w.Body.Len())
+	}
+}

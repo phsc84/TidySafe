@@ -108,11 +108,15 @@ The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then ca
 | Rasterize for QR | `pdftoppm -r 300 -png -f <n> -l <n> src.pdf qr` |
 | OCR | `tesseract page-<n>.png out-<n> -l deu+eng --psm 3 txt` |
 | HEIC → PNG | `sips -s format png src.heic --out page-1.png` |
+| Preview of a PDF (UI) | `pdftoppm -scale-to 1400 -png -f 1 -l 5 src.pdf page` |
+| Preview of an image (UI) | `sips -s format png -Z 1400 src.<ext> --out page-1.png` |
 | Versions (start) | `pdftotext -v`, `tesseract --version`, `git --version` |
 
 `Encrypted: yes` → `extraction_failed` (detail `encrypted`).
 
 Details (M1.4): OCR runs for PDFs whose normalized text has fewer than `pdf_text_min_chars` runes; the longer of text layer and OCR text is kept. Images (JPEG, PNG, TIFF) go to `tesseract` directly; HEIC is converted to `page-1.png` with `sips` first (the original is never touched, D5). With OCR disabled, image files and scanned PDFs yield no text. `RLIMIT_CPU` is `extraction.timeout` in seconds and `RLIMIT_FSIZE` 512 MiB. A non-zero exit, a timeout or missing output is `extraction_failed`. The tool versions (`pdftotext -v`, `tesseract --version`) are read at start and recorded in `extraction_done.tools`.
+
+Previews (M2.8) work on a hash-checked copy, like extraction, and need no successful extraction. Files over `max_file_size_mb` and unsupported types have none. A document the tools cannot render is remembered until the next start, so that reloading a page does not occupy the worker again.
 
 ### 9.3 Type detection
 
@@ -366,6 +370,8 @@ The match is journaled in `classification` (`method: archive`, `ref_file_id`, `r
 **`refs_version`** (`meta`) is the `seq` of the last event that changed the reference set (a file archived with a reference method, undone or corrected). The dry-run memo includes it, so a memoized document is re-evaluated after the archive has learned something.
 
 Details (M2.4): the archive match runs only when no rule matched and there is no rule conflict. An ambiguous sender (step 4) is not journaled until the LLM gets the hint (M3). A signal-term conflict is journaled as `classification` with `archive_signal_conflict: true` and changes nothing in `files`. References without `doc_date` stay in the group but sort last. A learned pattern is used if it renders to a safe target, otherwise the category default (per field).
+
+Details (M2.8): a learned scheme belongs to the sender until the user changes it. A document filed by archive match stores the scheme it got from its reference, so the next document finds it there. Filing from review (`approve` and `file`) uses and keeps the proposal's scheme as long as the category is the proposed one; a folder or name entered without *learn* applies to that document only. `undo` and *Correct* put the file's scheme into the new proposal.
 
 **Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only hashed for duplicate detection. This lets the system start from the user's existing archive.
 
@@ -693,7 +699,7 @@ Append(ev):
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
 | `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; IBAN kinds only), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
-| `classification` | daemon | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`; imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
+| `classification` | daemon | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |
@@ -791,7 +797,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 | any | insert into `events` with `notable` per §19.2 |
 | `file_detected` | upsert `files` (`inbox`) |
 | `extraction_done` | replace `sender_keys` of the file |
-| `classification` | `files.category/issuer/method`; `rule_hits` += 1; `imported`: also `doc_date`, `issuer_text`, `dir_pattern`, `name_pattern` and `refs_version` |
+| `classification` | `files.category/issuer/method/dir_pattern/name_pattern`; `rule_hits` += 1; `imported`: also `doc_date`, `issuer_text` and `refs_version` |
 | `decision` | `files.doc_date`, `files.issuer_text`; dry-run → `dryrun_memo` |
 | `action_result` ok/recovered_ok | location and status by op; `archived_seq`; `meta.refs_version = seq` when a reference is added or removed (§10.8) |
 | `action_result` failed with `error.code = blocked` | `files.status = blocked` |

@@ -68,6 +68,14 @@ func TestArchiveMatch(t *testing.T) {
 		t.Errorf("decision: %v", last.Data)
 	}
 
+	// The scheme stays learned: the third letter takes it from the second one (§10.8 step 6).
+	if r := d.next(t, e, "brief2b.pdf", letterOn("06.11.2026", "Noch ein Brief")); r.Counts.Filed != 1 {
+		t.Fatalf("third letter: %+v", r.Counts)
+	}
+	if got := e.files("archive"); len(got) != 3 || got[2] != "Privat/Briefe/2026/2026-11-06_Anna-Beispiel_Brief.pdf" {
+		t.Errorf("scheme lost after one document: %v", got)
+	}
+
 	// 3. A signal term of another category (steuern) and none of versicherung: no match.
 	if r := d.next(t, e, "brief3.pdf", letterOn("06.11.2026", "Steuerauszug 2025")); r.Counts.Review != 1 {
 		t.Fatalf("signal term: %+v", r.Counts)
@@ -108,5 +116,48 @@ func TestArchiveMatchByIBAN(t *testing.T) {
 	}
 	if got := e.files("archive"); len(got) != 2 || got[1] != "Rechnungen/2026/2026-11-09_Handwerk_Rechnung.pdf" {
 		t.Errorf("archive: %v", got)
+	}
+}
+
+// Filing from review keeps the sender's learned scheme: in supervised mode and after Correct
+// (§10.8 step 6, §14.1).
+func TestReviewKeepsScheme(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	d.next(t, e, "brief1.pdf", letterOn("01.11.2026"))
+	d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-11-01",
+		Dir: "Privat/Briefe/2026", Name: "2026-11-01_Anna-Beispiel_Brief", LearnScheme: true})
+
+	approve := func(want string) {
+		t.Helper()
+		it := d.items(t)
+		last := it[len(it)-1]
+		res, err := d.resolve(t, last.id, ActionApprove, nil, last.version)
+		if err != nil || res.Target != want {
+			t.Fatalf("approve: %+v %v, want %s", res, err, want)
+		}
+		if f := d.fileRow(t, last.fileID); f["dir_pattern"] != "Privat/Briefe/{year}" || f["name_pattern"] != "{date}_{issuer}_Brief" {
+			t.Errorf("scheme not kept: %v", f)
+		}
+	}
+	d.next(t, e, "brief2.pdf", letterOn("05.11.2026", "Zweiter Brief"))
+	approve("Privat/Briefe/2026/2026-11-05_Anna-Beispiel_Brief.pdf")
+
+	// Correct offers the same scheme again.
+	it := d.items(t)
+	if _, err := d.undo(t, it[len(it)-1].fileID); err != nil {
+		t.Fatal(err)
+	}
+	approve("Privat/Briefe/2026/2026-11-05_Anna-Beispiel_Brief.pdf")
+
+	// A folder for one document only; then another category, which has its own defaults.
+	d.next(t, e, "brief3.pdf", letterOn("06.11.2026", "Dritter Brief"))
+	if res := d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-11-06", Dir: "Einmalig"}); res.Target != "Einmalig/2026-11-06_Anna-Beispiel_Brief.pdf" {
+		t.Errorf("one-off folder: %s", res.Target)
+	}
+	d.next(t, e, "brief4.pdf", letterOn("07.11.2026", "Vierter Brief"))
+	if res := d.fileLast(t, &ResolveValues{Category: "rechnung", Issuer: "Anna Beispiel", Date: "2026-11-07"}); res.Target != "Rechnungen/2026/2026-11-07_Anna-Beispiel_Rechnung.pdf" {
+		t.Errorf("other category: %s", res.Target)
 	}
 }

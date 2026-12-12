@@ -21,7 +21,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Architecture rules (`internal/archtest`) | done, tested |
 | Test fixtures (`internal/testutil/docgen`): text and scanned PDFs, PNG/JPEG/TIFF/HEIC, adversarial corpus | done, tested on the Mac |
 | Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
-| Web UI (`internal/ui`): request guard, login, CSRF, shell in DeskSafe's look, dashboard | done, tested on the Mac; review pages next |
+| Web UI (`internal/ui`): request guard, login, CSRF, shell in DeskSafe's look, dashboard, review queue and item | done, tested on the Mac; history, file, rules and config pages next |
 | PC scripts (`deploy/pc`): start (tunnel + app window), notifier (toasts), installer | written, test on Windows |
 | **M0 foundations** | **done (2026-12-08)** |
 | **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |

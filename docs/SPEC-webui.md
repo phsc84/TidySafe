@@ -24,7 +24,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 | POST | `/review/{id}/approve` | yes | `csrf`, `version`, `create_rule` |
 | POST | `/review/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `dir`, `name`, `learn_scheme`, `create_rule` |
 | POST | `/review/{id}/unfile`, `/reopen` | yes | `csrf`, `version` |
-| POST | `/review/bulk-approve` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` |
+| POST | `/review/bulk-approve` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` (`<id>:<version>` of every listed item, because a browser sends only the checked `ids[]`) |
 | GET/POST | `/review/{id}/rule` | yes | rule draft, checks / confirm (`accept_archive_changes`) |
 | GET | `/history?from=&to=&event=&method=&file=&page=` | yes | Events |
 | GET | `/files/{file_id}` | yes | Timeline |
@@ -72,6 +72,15 @@ Details (M2.7):
 - `secrets.yaml` is read for every login check and the cache is bound to the stored hash, so a new UI password works at once and the old one stops at once. Only one password check runs at a time, so parallel attempts do not avoid the 2 s delay; a remembered login is never delayed. A correct login resets the failure count.
 - The flash cookie is `HttpOnly`, `SameSite=Strict`, valid for one minute and removed when it is shown. Form bodies are limited to 64 KiB.
 - Nav entries whose page is not built yet show a short notice.
+- **Review (M2.8):**
+  - The queue has chips for the status (*Open*, *Left unfiled*, *Filed*, *Vanished*) above the reason chips. In `dry_run` it also lists the virtual item of a file's last decision while the file is in the inbox; in the other modes virtual items are hidden.
+  - *Approve & file* posts the form to `/file`. If nothing was changed, the action is `approve`, otherwise `file`. `/approve` does the same without a form.
+  - A refused action shows the item again as it is now, with the message and the values the user entered: 409 (conflict, with the daemon's reason), 422 (message per field), 423 (halted or kill switch; also for `unfile` and `reopen`, §18.4), 503 (queue full), 504 (no answer within 60 s; the action is still carried out). Bulk approve outside `supervised` is 409.
+  - The shown target is computed by the same code that files the document, including a learned scheme (§10.8). `app.js` updates it while typing. Folder suggestions are the folders of archived files that §11.1 accepts (at most 300).
+  - A learned file name without the date (§11.1) is filed, with a warning afterwards.
+  - Page images are rendered by the worker, one document at a time, and cached (§9.2, §6.3). Pages do not wait for them, only the images do. All pages are in one scroll area and the pager links to them, so paging does not lose input.
+  - `/files/{file_id}/download` and the previews check place, link count and hash first; a file that was moved or changed is 404. The original is sent as `application/octet-stream` and never displayed in the UI's origin.
+  - Until 2.9 the reference of an archive match links to its download. Grounding, *Create rule* and the categories of an ambiguous sender come with M3, the QR-bill with M4.
 - **Dashboard:** "today" is the day in `ui.timezone`; *filed* counts `file` and `resolve`; *deferred now* counts the inbox files that the last scan left waiting. Dry-run results appear as "would file …". As no scheduled `verify-log` exists, *Health* shows when journal and index were last checked against each other (the daemon's start, §15.4).
 - File names are masked for IBANs like all other values (§18.6); `?reveal=1` works on the dashboard, too.
 

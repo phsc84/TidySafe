@@ -1,0 +1,48 @@
+package pipeline
+
+import (
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/naming"
+)
+
+// withScheme sets the folder and name template of a category, replaced per field by the learned
+// patterns (§10.8 step 6, §11.1). A pattern that no longer renders safely is ignored.
+func withScheme(p *config.Policy, params naming.Params, dirPattern, namePattern string) naming.Params {
+	cat := p.Categories[params.Category]
+	params.DirTemplate, params.NameTemplate, params.Label, params.Accounts = cat.Dir, p.NameTemplates[cat.Template], cat.Label, p.Accounts
+	if dirPattern != "" {
+		q := params
+		q.DirTemplate = dirPattern
+		if _, _, err := naming.Target(q); err == nil {
+			params = q
+		}
+	}
+	if namePattern != "" {
+		q := params
+		q.NameTemplate = namePattern
+		if _, _, err := naming.Target(q); err == nil {
+			params = q
+		}
+	}
+	return params
+}
+
+// keptScheme is the learned scheme a resolution keeps: the proposal's, as long as the user stays
+// with the proposed category.
+func keptScheme(prop *decide.Proposal, category string) (dirPattern, namePattern string) {
+	if prop == nil || prop.Category != category {
+		return "", ""
+	}
+	return prop.DirPattern, prop.NamePattern
+}
+
+// ComputedParams are the naming inputs of a resolution without folder and name set by the user:
+// what the review form shows as target and Resolve uses (§11.1, §14.1). text is the document's
+// text (own accounts), ext its extension.
+func ComputedParams(p *config.Policy, v ResolveValues, date dates.Date, prop *decide.Proposal, text, ext string) naming.Params {
+	dir, name := keptScheme(prop, v.Category)
+	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, IBANs: extract.IBANs(text), Ext: ext}, dir, name)
+}
