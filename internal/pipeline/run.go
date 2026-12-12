@@ -126,6 +126,7 @@ func extractOptions(p *config.Policy) extract.Options {
 // loadRules parses rules_repo/rules.yaml (S12 has validated it at start) and records its hash.
 func (d *Daemon) loadRules() error {
 	path := filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)
+	d.rulesStamp = statStamp(path) // also if it is refused: config_rejected once per change (§7.4)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("pipeline: rules: %w", err)
@@ -139,7 +140,7 @@ func (d *Daemon) loadRules() error {
 		return err
 	}
 	sum := sha256.Sum256(b)
-	d.run.rules, d.rulesSHA256, d.rulesStamp = c, hex.EncodeToString(sum[:]), statStamp(path)
+	d.run.rules, d.rulesSHA256 = c, hex.EncodeToString(sum[:])
 	return nil
 }
 
