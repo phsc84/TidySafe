@@ -129,7 +129,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 - `health` with `ok: false`, `journal_repaired`, `error`;
 - `undo`, `retry`;
 - `ingest_result` (all statuses), `ingest_started`, `ingest_stopped`;
-- `archive_moved`, `archive_removed`, `archive_added` (§12.7), shown as "You moved … → …" with what TidySafe learned;
+- `archive_moved`, `archive_removed`, `archive_added` (§12.7; not with `trigger: index_archive`, an import the user asked for), shown as "You moved … → …" with what TidySafe learned;
 - in `dry_run`: `decision` (as "would …").
 
 ### 19.3 Attention items

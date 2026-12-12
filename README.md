@@ -17,7 +17,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Index (`internal/index`): SQLite projection of the journal, catch-up, `reindex`, tail check | done, tested (replay == live on 10k events) |
 | Control socket (`internal/control`): NDJSON, peer UID check, client | done, tested on the Mac |
 | Daemon (`internal/pipeline`): worker, halted state, kill switch, reload, health, startup checks S1–S13 | done for M0 (no scanning yet), tested on the Mac |
-| CLI: `daemon`, `doctor`, `status`, `stop`, `resume`, `reindex`, `verify-log`, `secrets`, `llm-check`, `version`; later commands parse | done for M0 |
+| CLI: `daemon`, `doctor`, `status`, `stop`, `resume`, `reindex`, `verify-log`, `secrets`, `llm-check`, `run`, `retry`, `undo`, `index-archive`, `version`; later commands parse | done so far; `ingest` (M2) and `eval` (M4) next |
 | Architecture rules (`internal/archtest`) | done, tested |
 | Test fixtures (`internal/testutil/docgen`): text and scanned PDFs, PNG/JPEG/TIFF/HEIC, adversarial corpus | done, tested on the Mac |
 | Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |

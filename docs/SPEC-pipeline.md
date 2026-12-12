@@ -369,6 +369,16 @@ Details (M2.4): the archive match runs only when no rule matched and there is no
 
 **Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only hashed for duplicate detection. This lets the system start from the user's existing archive.
 
+Details (M2.5):
+- **Which files:** the scan of §12.7 (no symlinks, both ignore lists, nothing changed within `stable_after`). The archive is only read. The command works in every mode, also in `dry_run`; it is refused while halted, with the kill switch, or when the archive volume is unavailable.
+- **Folder:** the whole folder path equals the category's `dir` with any year and month, compared NFC and case-insensitively. If two categories share a `dir`, files there are not imported.
+- **Name:** the whole base name equals the template, with an optional suffix `_2` … `_99`; `{issuer}` is a sanitized label, `{account?}` a label of `policy.accounts`, `{date}` a calendar date that agrees with `{year}`/`{month}` in the name. Templates without `{date}` or `{issuer}` cannot be imported. The date may be older than the date window but not later than its end, because a mistyped year would stay the latest reference.
+- **Events:** `archive_added` for every file; then, for a conforming file of a supported type and size, `extraction_done` and `classification` with `method: imported`, `category`, `issuer`, `date` and `issuer_text`.
+- `issuer_text` is the issuer as written in `text_head`: the words of the label with 1–4 other characters between them (`Muster-Co-AG` finds `Muster & Co. AG`), with the word boundaries and minimum length of above. If it does not occur, only an IBAN key can match.
+- **Copies:** content that is already tracked in the archive or in review gets `archive_added` with `copy_of` and no import. If the tracked file is no longer at its place, the file was moved; it is skipped and left to §12.7, like a known path with new content.
+- **Again:** a second run skips what the index has. A conforming file whose extraction failed is tried again.
+- **`--rekey`** recomputes the IBAN sender keys of the archived files from the text cache (or by a new extraction) and journals `extraction_done` with `rekey: true` where they changed.
+
 ---
 
 ## 11. Naming and placement
@@ -669,8 +679,8 @@ Append(ev):
 | `file_detected` | daemon | `original_name`, `size`, `type` |
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
-| `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; IBAN kinds only), `duration_ms`, `tools` |
-| `classification` | daemon | `original_name`, `method` (`rule`/`archive`/`llm`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`; llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
+| `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; IBAN kinds only), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
+| `classification` | daemon | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`; imported (§10.8): `date`, `issuer_text`; llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |
@@ -682,7 +692,7 @@ Append(ev):
 | `undo` | user | `target_seq`, `review_id`, `via` (`cli`/`ui`) |
 | `archive_moved` | daemon | `from`, `to` (Loc), `how` (`rename`/`copy_delete`), `learned` {category_before, category_after, dir_pattern, name_pattern} |
 | `archive_removed` | daemon | `from` (Loc), `was_reference` |
-| `archive_added` | daemon | `to` (Loc), `size`, `copy_of`, `queued_for_extraction` |
+| `archive_added` | daemon | `to` (Loc), `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for) |
 | `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable) |
 | `retry` | user | — |
 | `health` | daemon | `component` (`llm`/`archive`/`disk`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `marker_mismatch`, `volume_mismatch`, `low`, `error`) |
@@ -768,7 +778,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 | any | insert into `events` with `notable` per §19.2 |
 | `file_detected` | upsert `files` (`inbox`) |
 | `extraction_done` | replace `sender_keys` of the file |
-| `classification` | `files.category/issuer/method`; `rule_hits` += 1 |
+| `classification` | `files.category/issuer/method`; `rule_hits` += 1; `imported`: also `doc_date`, `issuer_text` and `refs_version` |
 | `decision` | `files.doc_date`, `files.issuer_text`; dry-run → `dryrun_memo` |
 | `action_result` ok/recovered_ok | location and status by op; `archived_seq`; `meta.refs_version = seq` when a reference is added or removed (§10.8) |
 | `action_result` failed with `error.code = blocked` | `files.status = blocked` |
@@ -776,7 +786,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 | `retry` | `files.status = inbox` |
 | `archive_moved` | `files.root/rel_path`; learning per §12.7 (`category`, `dir_pattern`, `name_pattern`, `method = user`); `refs_version` |
 | `archive_removed` | `files.status = gone`; `refs_version` if it was a reference |
-| `archive_added` | upsert `files` (`archived`, `method` NULL until extraction/import); `refs_version` once imported |
+| `archive_added` | upsert `files` (`archived`; `method`, `category`, `issuer`, `issuer_text`, `doc_date` and patterns NULL until the import); with `copy_of` the row stays as it is; `refs_version` once imported |
 | `attention_changed` | upsert (active) or delete (inactive) in `attention` |
 | `halted` / `resumed`, `kill_switch` | `attention` kinds `halted` / `kill_switch` |
 | `seen` | `meta.last_seen_seq = to_seq`, `meta.last_seen_at = ts` |
@@ -791,6 +801,8 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 - `Apply` accepts only the successor of `meta.last_seq`/`last_hash` (seq + 1 and matching `prev_hash`); anything else is `ErrOutOfOrder` (the caller halts with `chain_mismatch`, §15.4). A failing projection rolls back the whole record.
 - `schema_migrations.applied_at` is the constant `migration`, not a time, so a rebuilt index is identical to the live one.
 - `file_detected` for a `file_id` that is `archived` or in `review` keeps that row (the new inbox copy goes through the duplicate flow); otherwise the row becomes `inbox` at `inbox/<original_name>`.
+- `action_result` `ok` of op `to_duplicates` for a `file_id` that is `archived` or in `review` also keeps that row (M2.5): the file in `duplicates/` is a second one with the same content, and the archived file stays a reference. The duplicate's location is in the event.
+- `extraction_done` for an archived reference (`--rekey`) bumps `refs_version`.
 - Setting a location frees it in any other row (`root`, `rel_path` → NULL), so a file that disappeared without an event (e.g. removed from the inbox by hand) cannot block `idx_files_loc`. `archive_removed` also clears the location.
 - `action_result` `ok` of op `file` for a file with `method = llm` sets `method = llm_auto` (§10.8). `refs_version` is bumped when a file with a reference method becomes or stops being `archived`, on every `archive_moved` and on `archive_removed` with `was_reference`.
 - The dry-run memo key takes `fingerprint` and `refs_version` from `meta` at the time of the decision; `config_loaded` stores `policy_sha256`, `rules_sha256`, `mode` and `fingerprint` in `meta` (its `notable` flag compares with the previous values), and `mode_changed` updates `meta.mode` (used for approvals).

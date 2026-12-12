@@ -181,6 +181,62 @@ func TestFailedProjectionRollsBack(t *testing.T) {
 	}
 }
 
+// TestImportProjection: archive_added, the import, copies and duplicates (§10.8 Existing archive,
+// §16.3).
+func TestImportProjection(t *testing.T) {
+	ix := openT(t)
+	c := &chain{t: t}
+	a := fid(7)
+	at := func(root, path string) map[string]any { return map[string]any{"root": root, "path": path} }
+	row := func(id string) string {
+		return q1(t, ix, `SELECT status||'|'||root||'|'||rel_path||'|'||COALESCE(type,'-')||'|'||COALESCE(method,'-')||'|'||COALESCE(category,'-')||'|'||
+			COALESCE(issuer,'-')||'|'||COALESCE(issuer_text,'-')||'|'||COALESCE(doc_date,'-') FROM files WHERE file_id=?`, id)
+	}
+	refs := func() string {
+		return q1(t, ix, `SELECT COALESCE((SELECT value FROM meta WHERE key='refs_version'), '-')`)
+	}
+	step := func(want string, recs ...journal.Record) {
+		t.Helper()
+		applyAll(t, ix, recs)
+		if got := row(a); got != want {
+			t.Errorf("after %s\n got %s\nwant %s", recs[len(recs)-1].Event, got, want)
+		}
+	}
+	// Decided in dry run before the archive was indexed: that does not make it a reference.
+	step("archived|archive_root|R/2025/a.pdf|pdf|-|-|-|-|-",
+		c.d("file_detected", a, map[string]any{"original_name": "scan.pdf", "type": "pdf"}),
+		c.d("classification", a, map[string]any{"method": "rule", "rule_id": "r-0001", "category": "rechnung", "issuer": "X"}),
+		c.d("archive_added", a, map[string]any{"to": at("archive_root", "R/2025/a.pdf"), "type": "pdf", "copy_of": nil, "trigger": "index_archive"}))
+	if refs() != "-" {
+		t.Errorf("refs_version = %s before the import", refs())
+	}
+	imported := c.d("classification", a, map[string]any{"method": "imported", "rule_id": "", "category": "rechnung", "issuer": "Musterwerk",
+		"date": "2025-03-01", "issuer_text": "musterwerk ag"})
+	const want = "archived|archive_root|R/2025/a.pdf|pdf|imported|rechnung|Musterwerk|musterwerk ag|2025-03-01"
+	step(want, imported)
+	if refs() != fmt.Sprint(imported.Seq) {
+		t.Errorf("refs_version = %s, want %d", refs(), imported.Seq)
+	}
+	// A copy in the archive and a duplicate from the inbox leave the row alone.
+	step(want, c.d("archive_added", a, map[string]any{"to": at("archive_root", "Alt/a.pdf"), "copy_of": at("archive_root", "R/2025/a.pdf"), "trigger": "index_archive"}))
+	step(want,
+		c.d("file_detected", a, map[string]any{"original_name": "again.pdf", "type": "pdf"}),
+		c.d("action_result", a, map[string]any{"op": "to_duplicates", "status": "ok", "dst": at("duplicates", "a_again.pdf")}))
+	if refs() != fmt.Sprint(imported.Seq) {
+		t.Errorf("refs_version = %s after copies, want %d", refs(), imported.Seq)
+	}
+	rekey := c.d("extraction_done", a, map[string]any{"rekey": true, "sender_keys": []any{map[string]any{"kind": "iban", "hash": "h2"}}})
+	step(want, rekey)
+	if refs() != fmt.Sprint(rekey.Seq) {
+		t.Errorf("refs_version = %s after a rekey, want %d", refs(), rekey.Seq)
+	}
+	// Found by the reconciliation: notable; imported on request: not (§19.2).
+	applyAll(t, ix, []journal.Record{c.d("archive_added", fid(8), map[string]any{"to": at("archive_root", "b.pdf")})})
+	if got := q1(t, ix, `SELECT group_concat(event||':'||notable, ',') FROM (SELECT * FROM events WHERE event='archive_added' ORDER BY seq)`); got != "archive_added:0,archive_added:0,archive_added:1" {
+		t.Errorf("notable = %s", got)
+	}
+}
+
 // TestFileLifecycle follows a file through rule filing, undo, review and resolution (§8.4,
 // §10.8, §14.1, §16.3, §19.2).
 func TestFileLifecycle(t *testing.T) {

@@ -117,8 +117,8 @@ func TestRunLive(t *testing.T) {
 		"Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"); n != 1 {
 		t.Errorf("archived file not in the index")
 	}
-	if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE status = 'duplicate'`); n != 1 {
-		t.Errorf("duplicate not in the index")
+	if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE file_id = ? AND status = 'archived' AND rel_path = 'Alt/x.pdf'`, sum); n != 1 {
+		t.Errorf("a duplicate must not take the archived file out of the index")
 	}
 
 	// Re-scans add nothing; a new file is filed next to the first with its own name.

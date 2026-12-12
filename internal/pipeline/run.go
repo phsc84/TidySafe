@@ -408,10 +408,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 			if err := extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), fileID, facts.Text); err != nil {
 				return "", err
 			}
-			if _, err := d.runEvent("extraction_done", fileID, map[string]any{
-				"page_count": facts.PageCount, "ocr_used": facts.OCRUsed, "text_chars": len([]rune(facts.Text)),
-				"iban_count": len(facts.IBANs), "qr_bill_found": false, "sender_keys": d.senderKeys(facts.IBANs),
-				"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "tools": facts.Tools}); err != nil {
+			if _, err := d.runEvent("extraction_done", fileID, d.extractionData(facts, start)); err != nil {
 				return "", err
 			}
 			d.classify(&in, e.Name, fileID, facts)
@@ -422,6 +419,14 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		return "", err
 	}
 	return d.execute(e, fileID, ftype, dec, facts, mode)
+}
+
+// extractionData is the data of extraction_done (§15.5).
+func (d *Daemon) extractionData(f extract.Facts, start time.Time) map[string]any {
+	return map[string]any{
+		"page_count": f.PageCount, "ocr_used": f.OCRUsed, "text_chars": len([]rune(f.Text)),
+		"iban_count": len(f.IBANs), "qr_bill_found": false, "sender_keys": d.senderKeys(f.IBANs),
+		"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "tools": f.Tools}
 }
 
 func typeAllowed(p *config.Policy, t extract.FileType) bool {

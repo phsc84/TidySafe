@@ -293,6 +293,12 @@ func (p *projector) extractionDone() error {
 			return err
 		}
 	}
+	// New keys of an archived reference (index-archive --rekey) change what it matches.
+	if method, status, _, err := p.fileMethodStatus(id); err != nil {
+		return err
+	} else if status == "archived" && referenceMethods[method] {
+		return p.bumpRefs()
+	}
 	return nil
 }
 
@@ -307,6 +313,9 @@ func (p *projector) classification() error {
 		Category string `json:"category"`
 		Issuer   string `json:"issuer"`
 		Conflict bool   `json:"archive_signal_conflict"`
+		// method imported only: there is no decision event.
+		Date       string `json:"date"`
+		IssuerText string `json:"issuer_text"`
 	}
 	if err := p.decode(&d); err != nil {
 		return err
@@ -317,6 +326,12 @@ func (p *projector) classification() error {
 	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, method = ?, last_seq = ? WHERE file_id = ?`,
 		nullIf(d.Category), nullIf(d.Issuer), nullIf(d.Method), p.rec.Seq, id); err != nil {
 		return err
+	}
+	if d.Method == "imported" { // an archived file became a reference (§10.8 Existing archive)
+		if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ? WHERE file_id = ?`, nullIf(d.Date), nullIf(d.IssuerText), id); err != nil {
+			return err
+		}
+		return p.bumpRefs()
 	}
 	if d.RuleID == "" {
 		return nil
@@ -410,6 +425,11 @@ func (p *projector) actionResult() error {
 	}
 	if !exists {
 		return fmt.Errorf("action_result for unknown file %s", id)
+	}
+	// The duplicate is another file with the same content: the archived or reviewed file keeps
+	// its row, and with it its place in the reference set (§16.3).
+	if d.Op == "to_duplicates" && (oldStatus == "archived" || oldStatus == "review") {
+		return p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
 	}
 	if err := p.claimLoc(id, *d.Dst); err != nil {
 		return err
@@ -617,26 +637,44 @@ func (p *projector) archiveRemoved() error {
 }
 
 func (p *projector) archiveAdded() error {
-	p.notable = true
 	id, err := p.needFile()
 	if err != nil {
 		return err
 	}
 	var d struct {
-		To loc `json:"to"`
+		To      loc    `json:"to"`
+		Type    string `json:"type"`
+		CopyOf  *loc   `json:"copy_of"`
+		Trigger string `json:"trigger"`
 	}
 	if err := p.decode(&d); err != nil {
 		return err
 	}
+	p.notable = d.Trigger != "index_archive" // the user asked for the import (§19.2)
+	if d.CopyOf != nil {                     // the row stays with the file it already describes
+		return p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
+	}
 	if err := p.claimLoc(id, d.To); err != nil {
 		return err
 	}
-	// method stays NULL until extraction or import (§16.3).
-	return p.exec(`INSERT INTO files(file_id, first_seen, original_name, status, root, rel_path, archived_seq, last_seq)
-		VALUES (?, ?, ?, 'archived', ?, ?, ?, ?)
-		ON CONFLICT(file_id) DO UPDATE SET status = 'archived', root = excluded.root, rel_path = excluded.rel_path,
-			archived_seq = excluded.archived_seq, last_seq = excluded.last_seq`,
-		id, p.rec.TS, path.Base(d.To.Path), d.To.Root, d.To.Path, p.rec.Seq, p.rec.Seq)
+	method, status, _, err := p.fileMethodStatus(id)
+	if err != nil {
+		return err
+	}
+	// What an earlier run decided about the same content does not count for a file the user
+	// filed: method and values stay NULL until the import (§16.3).
+	if err := p.exec(`INSERT INTO files(file_id, first_seen, original_name, type, status, root, rel_path, archived_seq, last_seq)
+		VALUES (?, ?, ?, ?, 'archived', ?, ?, ?, ?)
+		ON CONFLICT(file_id) DO UPDATE SET type = COALESCE(excluded.type, type), status = 'archived', root = excluded.root,
+			rel_path = excluded.rel_path, archived_seq = excluded.archived_seq, last_seq = excluded.last_seq,
+			category = NULL, issuer = NULL, issuer_text = NULL, doc_date = NULL, method = NULL, dir_pattern = NULL, name_pattern = NULL`,
+		id, p.rec.TS, path.Base(d.To.Path), nullIf(d.Type), d.To.Root, d.To.Path, p.rec.Seq, p.rec.Seq); err != nil {
+		return err
+	}
+	if status == "archived" && referenceMethods[method] {
+		return p.bumpRefs()
+	}
+	return nil
 }
 
 func (p *projector) attentionChanged() error {

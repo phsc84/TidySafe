@@ -33,6 +33,7 @@ type Options struct {
 	Prober         Prober        // nil: NewProber(policy)
 	HealthInterval time.Duration // 0: 60 s (§5.2)
 	StopTimeout    time.Duration // 0: 30 s (§6.4)
+	IndexSlice     time.Duration // 0: 20 s per index_archive call; negative: one file (tests)
 	NoSocket       bool          // tests that call Handle directly
 	NoHealthLoop   bool          // tests that apply probes themselves
 	SkipChecks     bool          // tests of the worker mechanics only; never in production
@@ -126,6 +127,9 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	if opts.HealthInterval == 0 {
 		opts.HealthInterval = time.Minute
+	}
+	if opts.IndexSlice == 0 {
+		opts.IndexSlice = indexSlice
 	}
 	if opts.StopTimeout == 0 {
 		opts.StopTimeout = 30 * time.Second

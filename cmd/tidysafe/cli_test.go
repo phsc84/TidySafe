@@ -40,7 +40,7 @@ func TestLaterCommandsParse(t *testing.T) {
 		{[]string{"retry"}, "usage: tidysafe retry"},
 		{[]string{"retry", "1045"}, "one file_id"},
 		{[]string{"retry", fid, "x"}, "usage: tidysafe retry"},
-		{[]string{"index-archive", "--limit", "10", "--rekey"}, "not yet implemented (M2)"},
+		{[]string{"index-archive", "x"}, "usage: tidysafe index-archive"},
 		{[]string{"index-archive", "--limit", "-1"}, "must not be negative"},
 		{[]string{"eval", "--testset", "/x", "--thinking", "on", "--max-tokens", "4096", "--no-rules", "--json", "r.json"}, "not yet implemented (M4)"},
 		{[]string{"eval"}, "--testset is required"},
@@ -205,6 +205,36 @@ func TestSocketCommands(t *testing.T) {
 	}
 }
 
+// index-archive asks for slices until the archive is done, and adds them up.
+func TestIndexArchiveCommand(t *testing.T) {
+	policy, _, sock := cliPolicy(t)
+	var calls []control.IndexArchiveArgs
+	timedOut := false
+	fakeDaemon(t, sock, os.Getuid(), func(_ context.Context, c control.Command) (any, error) {
+		a := *c.Args.(*control.IndexArchiveArgs)
+		calls = append(calls, a)
+		switch {
+		case a.After == "":
+			return pipeline.IndexArchiveResult{Hashed: 2, Added: 2, Imported: 1, Skipped: 1, Next: "m.pdf"}, nil
+		case !timedOut:
+			timedOut = true
+			return nil, control.Errorf(control.CodeTimeout, "")
+		case a.Limit == 1:
+			return pipeline.IndexArchiveResult{Hashed: 1, Added: 1, Next: "n.pdf"}, nil
+		}
+		return pipeline.IndexArchiveResult{Hashed: 3, Added: 3, DuplicatesFound: 1, Imported: 1, Rekeyed: 4}, nil
+	})
+	rc, out, stderr := runCLI("index-archive", "--rekey", "--policy", policy)
+	if rc != exitOK || !strings.Contains(out, "5 files hashed, 5 added to the index (1 of them copies), 2 imported as references, 1 skipped, 0 errors") ||
+		!strings.Contains(out, "4 files changed") || len(calls) != 3 || calls[2].After != "m.pdf" || !calls[2].Rekey {
+		t.Errorf("index-archive: %d %q %q %+v", rc, out, stderr, calls)
+	}
+	if rc, out, _ := runCLI("index-archive", "--limit", "3", "--policy", policy); rc != exitOK || !strings.Contains(out, "3 files hashed") ||
+		!strings.Contains(out, "stopped at --limit") {
+		t.Errorf("--limit: %d %q", rc, out)
+	}
+}
+
 func TestSocketForbidden(t *testing.T) {
 	policy, _, sock := cliPolicy(t)
 	fakeDaemon(t, sock, os.Getuid()+1, func(context.Context, control.Command) (any, error) { return nil, nil })
@@ -215,7 +245,6 @@ func TestSocketForbidden(t *testing.T) {
 
 func TestLaterCommandsPolicyFlag(t *testing.T) {
 	for _, args := range [][]string{
-		{"index-archive", "--policy", "/p.yaml", "--limit", "5"},
 		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
 		{"ingest", "--policy", "/p.yaml"},
 	} {

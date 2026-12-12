@@ -65,7 +65,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdRetry(args[1:], stdout, stderr)
 	case "undo":
 		return cmdUndo(args[1:], stdout, stderr)
-	case "index-archive", "eval", "ingest":
+	case "index-archive":
+		return cmdIndexArchive(args[1:], stdout, stderr)
+	case "eval", "ingest":
 		return cmdLater(args[0], args[1:], stderr)
 	case "rules":
 		return cmdRules(args[1:], stdout, stderr)
@@ -101,7 +103,8 @@ func usage(w io.Writer) {
   run --once [--dry-run]                 scan the inbox now
   retry <file_id>                        unblock a file blocked after repeated errors
   undo <seq|file_id>                     move an archived file back to review
+  index-archive [--limit N] [--rekey]    hash the files already in the archive and learn from them
   not yet implemented:
-  index-archive [--limit N] [--rekey] (M2), ingest (M2), eval --testset DIR … (M4)
+  ingest (M2), eval --testset DIR … (M4)
 `)
 }

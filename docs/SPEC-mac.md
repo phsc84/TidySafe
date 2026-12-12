@@ -280,7 +280,7 @@ Precedence is applied in three places:
 | `undo` | `target` (seq or file_id) | review_id |
 | `retry` | `file_id` | — |
 | `reindex` | — | last_seq |
-| `index_archive` | `limit?` | hashed, duplicates_found, moved, removed, added, imported |
+| `index_archive` | `limit?`, `rekey?`, `after?` | hashed, duplicates_found, moved, removed, added, imported, rekeyed, skipped, errors, `next` |
 | `resolve` | `review_id`, `action`, `values?`, `version` | seq |
 | `ingest_hello` | `version` | open ingest intents without result, effective ingest config |
 | `ingest_intent` | `src_name`, `size`, `file_id`, `dst_name` | `accepted` (bool), `intent_seq`, `known`; refused with `halted`/`kill_switch` |
@@ -294,6 +294,7 @@ Details (M0.8, `internal/control`):
 - The peer UID is checked **before** the request is interpreted; an unknown peer gets `forbidden` and learns nothing else. User commands are journaled with `actor_id: uid:<n>`.
 - Requests and `args` are decoded strictly (unknown keys → `bad_request`); identifiers are validated (`seq`, `file_id` 64 hex, `rv-` + 6 digits). Error messages contain codes and identifiers only; an unexpected handler error is reported as `internal` without its text.
 - The socket is created with mode 0660 in the 0750 `tidysafe:tidysafe` directory (§6.2), so the admin user can connect through group `tidysafe`; the UID check is the authorization. At start a stale socket (nobody answers) is replaced, a live one means another daemon runs (refuse start), and any other file at the path is never removed.
+- `index_archive` (M2.5) works for about 20 s per call, in path order, and answers with `next`, the path to pass as `after` in the next call (empty = done). Between two calls the worker serves the inbox and other commands. `limit` counts newly hashed files. The CLI repeats the call until the archive is done and adds up the counts; it can be interrupted and started again at any time. `moved` and `removed` come with §12.7 (M2.6).
 - Read and write deadlines are 10 s each; the handler gets 60 s (§5.2) before `timeout`.
 
 ### 17.2 Commands
@@ -792,3 +793,4 @@ restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ss
 12. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
 13. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 come with M4 and M2). PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
 14. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).
+15. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Back up `state/sender.key` with the journal (§22.3).
