@@ -115,7 +115,8 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 	data := map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{}, "shadowed_rules": []string{},
 		"rule_id": "", "category": ref.category, "issuer": ref.issuer, "fingerprint": d.fingerprint,
 		"ref_file_id": ref.fileID, "ref_seq": ref.archivedSeq, "key_kind": kind, "group_size": len(group),
-		"group_categories": catList, "archive_signal_conflict": false}
+		"group_categories": catList, "archive_signal_conflict": false,
+		"dir_pattern": ref.dirPattern, "name_pattern": ref.namePattern}
 
 	// Step 4: an ambiguous sender is not matched (the LLM gets the categories as a hint, M3).
 	if len(cats) > 1 {
