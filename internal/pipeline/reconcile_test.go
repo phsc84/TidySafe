@@ -418,6 +418,28 @@ func TestSyncSafety(t *testing.T) {
 	e.setKillSwitch(false)
 }
 
+// In a small archive up to four deleted files are ordinary deletions; five are too many at once.
+func TestSyncSmallArchive(t *testing.T) {
+	e := newEnv(t)
+	d := e.startProcessing(t)
+	e.fill(9)
+	d.sync(t, e)
+	for i := range 4 {
+		e.userDelete(fmt.Sprintf("Ablage/%02d.txt", i))
+	}
+	d.sync(t, e)
+	if n := e.count("archive_removed", nil); n != 4 {
+		t.Errorf("4 of 9 deleted: %d recorded", n)
+	}
+	for i := 4; i < 9; i++ {
+		e.userDelete(fmt.Sprintf("Ablage/%02d.txt", i))
+	}
+	d.sync(t, e)
+	if n := e.count("archive_removed", nil); n != 4 || e.count("attention_changed", dataIs("detail", detailManyMissing)) != 1 {
+		t.Errorf("5 of 5 missing: %d recorded as deleted, want the attention item only", n-4)
+	}
+}
+
 // When the pass runs: at the first tick, then every interval, and again at the next tick while
 // new files are left.
 func TestSyncSchedule(t *testing.T) {
