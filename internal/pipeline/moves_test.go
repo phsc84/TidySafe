@@ -253,3 +253,14 @@ func fileIDOf(r journal.Record) string {
 	}
 	return *r.FileID
 }
+
+// A decomposed file name (as some macOS programs write it) is filed like any other.
+func TestDecomposedInboxName(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	e.inbox("Müller.pdf", docgen.TextPDF(invoiceText))
+	if r := d.settle(t, e); r.Counts.Filed != 1 || r.Counts.Errors != 0 {
+		t.Errorf("%+v", r)
+	}
+}
