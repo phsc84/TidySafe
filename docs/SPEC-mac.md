@@ -166,7 +166,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `archive_sync.enabled` | bool | true | §12.7 |
 | `archive_sync.interval` | duration | `15m` | 1m–24h |
 | `archive_sync.learn` | bool | true | learn from moves and renames |
-| `archive_sync.max_missing_ratio` | float | `0.2` | 0.01–1; above it nothing is recorded |
+| `archive_sync.max_missing_ratio` | float | `0.2` | 0.01–1; above it, with at least 5 files missing, nothing is recorded |
 | `archive_sync.ignore_patterns` | []regex | `['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']` | RE2, on the base name |
 | `secrets.file` | path | `<state_dir>/secrets.yaml` | |
 

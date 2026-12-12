@@ -25,6 +25,10 @@ const TriggerSync = "archive_sync"
 // the archived files are missing.
 const detailManyMissing = "many_files_missing"
 
+// minManyMissing: fewer missing files than this are ordinary deletions, whatever their share of
+// the archive; in a small archive one file is already more than max_missing_ratio (§12.7).
+const minManyMissing = 5
+
 // How a file was moved (archive_moved.how).
 const (
 	howRename     = "rename"
@@ -267,7 +271,7 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 	}
 
 	// Safety (§12.7): an emptied or wrong share must not look like mass deletion.
-	if float64(plan.missing) > d.cfg.Policy.ArchiveSync.MaxMissingRatio*float64(len(ix.entries)) {
+	if plan.missing >= minManyMissing && float64(plan.missing) > d.cfg.Policy.ArchiveSync.MaxMissingRatio*float64(len(ix.entries)) {
 		if len(w.unstable) > 0 {
 			return scanned, nil, true, nil // files are being copied: they may be the missing ones
 		}
