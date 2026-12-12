@@ -38,19 +38,15 @@ type lastRun struct{ ID, When, Took, Counts string }
 
 type healthRow struct{ Name, State, Label, Text string }
 
-type oldestRow struct{ Name, Reason, Age string }
+type oldestRow struct{ ID, Name, Reason, Age string }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, user string) {
 	v := s.b.View()
-	show := maskIBANs
-	if !v.Policy.UI.MaskSensitive || r.URL.Query().Get("reveal") == "1" {
-		show = func(t string) string { return t }
-	}
+	show := masker(v.Policy, r)
 	b := dashboardBody{}
 	err := s.b.Read(func(db *sql.DB) error { return s.loadDashboard(db, v, show, &b) })
 	if err != nil {
-		s.log.Warn("dashboard not available", "error", err.Error())
-		s.message(w, r, user, http.StatusServiceUnavailable, "Dashboard", "The index is not available right now. Reload the page in a moment.")
+		s.unavailable(w, r, user, "Dashboard", err)
 		return
 	}
 	s.render(w, r, http.StatusOK, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard",
@@ -122,13 +118,13 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 		return err
 	}
 
-	if err := each(db, `SELECT f.original_name, r.reason, r.created_at FROM review_items r JOIN files f ON f.file_id = r.file_id
+	if err := each(db, `SELECT r.id, f.original_name, r.reason, r.created_at FROM review_items r JOIN files f ON f.file_id = r.file_id
 		WHERE r.status = 'open' AND r.virtual = 0 ORDER BY r.created_seq LIMIT 5`, func(rows *sql.Rows) error {
-		var name, reason, created string
-		if err := rows.Scan(&name, &reason, &created); err != nil {
+		var id, name, reason, created string
+		if err := rows.Scan(&id, &name, &reason, &created); err != nil {
 			return err
 		}
-		b.Oldest = append(b.Oldest, oldestRow{Name: show(name), Reason: reason, Age: age(created, now)})
+		b.Oldest = append(b.Oldest, oldestRow{ID: id, Name: show(name), Reason: reason, Age: age(created, now)})
 		return nil
 	}); err != nil {
 		return err
@@ -144,8 +140,8 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 }
 
 // each runs a query and calls fn for every row.
-func each(db *sql.DB, q string, fn func(*sql.Rows) error) error {
-	rows, err := db.Query(q)
+func each(db *sql.DB, q string, fn func(*sql.Rows) error, args ...any) error {
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return err
 	}

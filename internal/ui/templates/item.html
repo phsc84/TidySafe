@@ -1,0 +1,60 @@
+{{define "field-error"}}{{with .}}<span class="field-error">{{.}}</span>{{end}}{{end}}
+{{define "content"}}{{with .Body}}{{$b := .}}
+<div class="columns item">
+  <section class="card panel" aria-labelledby="h-preview">
+    <h2 id="h-preview">Preview</h2>
+    {{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
+      {{range .Pages}}<img id="page-{{.}}" src="/files/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">
+      {{end}}
+    </div>
+    {{if gt (len .Pages) 1}}<p class="pager">Page {{range .Pages}}<a href="#page-{{.}}">{{.}}</a> {{end}}<span class="muted">{{.MorePages}}</span></p>{{end}}
+    {{else}}<p class="empty">There is no preview for this file.</p>{{end}}
+    <p><a href="/files/{{.FileID}}/download">Download original</a></p>
+  </section>
+  <div class="stack">
+    <section class="card panel" aria-labelledby="h-facts">
+      <h2 id="h-facts">Why it is here</h2>
+      <p><span class="reason">{{.Reason}}</span> {{.ReasonText}}</p>
+      {{if .Check}}<p>Please check: {{range $i, $f := .Check}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
+      <dl class="health">
+        {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
+        {{end}}<dt>Proposal</dt><dd>{{.Source}}{{if .RefID}}: <a href="/files/{{.RefID}}/download">{{.RefName}}</a>{{end}}</dd>
+      </dl>
+      {{if .Masked}}<p><a href="/review/{{.ID}}?reveal=1">Show the full IBAN</a></p>{{end}}
+    </section>
+    <section class="card panel" aria-labelledby="h-file">
+      <h2 id="h-file">{{if .CanFile}}File this document{{else}}Status{{end}}</h2>
+      {{with .Note}}<p class="note">{{.}}</p>{{end}}
+      {{if .CanFile}}<form class="fields" method="post" action="/review/{{.ID}}/file" data-ext="{{.Ext}}">
+        <input type="hidden" name="csrf" value="{{.CSRFFile}}"><input type="hidden" name="version" value="{{.Version}}">
+        <label for="category">Category</label>
+        <div><select id="category" name="category" required>
+          <option value="">Choose…</option>
+          {{range .Categories}}<option value="{{.ID}}" data-dir="{{.Dir}}" data-name="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+          {{end}}</select>{{template "field-error" index .Errors "category"}}</div>
+        <label for="issuer">Issuer</label>
+        <div><input id="issuer" name="issuer" value="{{.Values.Issuer}}" maxlength="40" required autocomplete="off">{{template "field-error" index .Errors "issuer"}}</div>
+        <label for="date">Date</label>
+        <div><input id="date" name="date" type="date" value="{{.Values.Date}}" required>{{template "field-error" index .Errors "date"}}</div>
+        <label for="dir">Folder</label>
+        <div><input id="dir" name="dir" value="{{.Values.Dir}}" placeholder="{{.Dir}}" list="folders" autocomplete="off">{{template "field-error" index .Errors "dir"}}
+          <datalist id="folders">{{range .Folders}}<option value="{{.}}"></option>{{end}}</datalist></div>
+        <label for="name">File name</label>
+        <div><span class="with-ext"><input id="name" name="name" value="{{.Values.Name}}" placeholder="{{.File}}" autocomplete="off"><span>.{{.Ext}}</span></span>{{template "field-error" index .Errors "name"}}</div>
+        <span class="label">Target</span>
+        <div><output id="target">{{.Target}}</output><span class="hint-line">Leave folder and file name empty to use the computed ones.</span></div>
+        <label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>
+        <div class="wide"><button class="primary"{{if .Disabled}} disabled{{end}}>Approve &amp; file</button></div>
+      </form>
+      <form method="post" action="/review/{{.ID}}/unfile">
+        <input type="hidden" name="csrf" value="{{.CSRFUnfile}}"><input type="hidden" name="version" value="{{.Version}}">
+        <button{{if .Disabled}} disabled{{end}}>Leave unfiled</button>
+      </form>{{end}}
+      {{if .CanReopen}}<form method="post" action="/review/{{.ID}}/reopen">
+        <input type="hidden" name="csrf" value="{{.CSRFRe}}"><input type="hidden" name="version" value="{{.Version}}">
+        <button class="primary"{{if .Disabled}} disabled{{end}}>Reopen</button>
+      </form>{{end}}
+    </section>
+  </div>
+</div>
+{{end}}{{end}}

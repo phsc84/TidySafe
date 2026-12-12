@@ -157,7 +157,12 @@ type flash struct {
 
 // redirect answers a successful POST: 303 to path (a fixed path of this UI) with a message.
 func (s *Server) redirect(w http.ResponseWriter, r *http.Request, path, text string) {
-	b, _ := json.Marshal(flash{Text: text, Until: s.clk.Now().Add(flashLifetime)})
+	s.redirectWith(w, r, path, flash{Text: text})
+}
+
+func (s *Server) redirectWith(w http.ResponseWriter, r *http.Request, path string, f flash) {
+	f.Until = s.clk.Now().Add(flashLifetime)
+	b, _ := json.Marshal(f)
 	v := base64.RawURLEncoding.EncodeToString(b)
 	sig := base64.RawURLEncoding.EncodeToString(mac(s.key, "flash", v))
 	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: v + "." + sig, Path: "/", HttpOnly: true,

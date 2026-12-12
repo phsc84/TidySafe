@@ -108,11 +108,15 @@ The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then ca
 | Rasterize for QR | `pdftoppm -r 300 -png -f <n> -l <n> src.pdf qr` |
 | OCR | `tesseract page-<n>.png out-<n> -l deu+eng --psm 3 txt` |
 | HEIC → PNG | `sips -s format png src.heic --out page-1.png` |
+| Preview of a PDF (UI) | `pdftoppm -scale-to 1400 -png -f 1 -l 5 src.pdf page` |
+| Preview of an image (UI) | `sips -s format png -Z 1400 src.<ext> --out page-1.png` |
 | Versions (start) | `pdftotext -v`, `tesseract --version`, `git --version` |
 
 `Encrypted: yes` → `extraction_failed` (detail `encrypted`).
 
 Details (M1.4): OCR runs for PDFs whose normalized text has fewer than `pdf_text_min_chars` runes; the longer of text layer and OCR text is kept. Images (JPEG, PNG, TIFF) go to `tesseract` directly; HEIC is converted to `page-1.png` with `sips` first (the original is never touched, D5). With OCR disabled, image files and scanned PDFs yield no text. `RLIMIT_CPU` is `extraction.timeout` in seconds and `RLIMIT_FSIZE` 512 MiB. A non-zero exit, a timeout or missing output is `extraction_failed`. The tool versions (`pdftotext -v`, `tesseract --version`) are read at start and recorded in `extraction_done.tools`.
+
+Previews (M2.8) work on a hash-checked copy, like extraction, and need no successful extraction. Files over `max_file_size_mb` and unsupported types have none. A document the tools cannot render is remembered until the next start, so that reloading a page does not occupy the worker again.
 
 ### 9.3 Type detection
 

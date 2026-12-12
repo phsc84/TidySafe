@@ -1,0 +1,329 @@
+package ui
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/naming"
+	"github.com/phsc84/tidysafe/internal/pipeline"
+)
+
+// The review item page (§18.5, Appendix J.2) and the document itself: page images and download.
+
+const maxFolders = 300 // folder suggestions
+
+// reasonTexts explain the reasons of §10.6.
+var reasonTexts = map[string]string{
+	"no_rule":              "No rule and no earlier document of this sender decides where it belongs.",
+	"rule_conflict":        "Several rules with the same priority disagree.",
+	"no_date":              "No document date was found.",
+	"date_ambiguous":       "Several dates could be the document date.",
+	"invalid_issuer":       "The issuer cannot be used in a file name.",
+	"too_large":            "The file is too large to be read.",
+	"unsupported_type":     "The file type is not supported, or the extension does not match the content.",
+	"extraction_failed":    "The document could not be read.",
+	"supervised":           "Supervised mode: every document is approved by you.",
+	"undone":               "It was moved back from the archive.",
+	"name_exhausted":       "All names up to _99 are taken in the target folder.",
+	"action_failed":        "Moving it failed repeatedly.",
+	"llm_proposal":         "The language model made a proposal.",
+	"llm_ungrounded_field": "The proposal of the language model does not appear in the document.",
+	"unknown_category":     "The language model found no matching category.",
+}
+
+type option struct {
+	ID, Label string
+	Selected  bool
+	Dir, Name string // templates for the live target (app.js); the server computes the real one
+}
+
+type fact struct{ Name, Text string }
+
+type itemBody struct {
+	ID, FileID, Reason, ReasonText string
+	Check                          []string
+	Pages                          []int
+	MorePages                      string
+	Facts                          []fact
+	Masked                         bool // offer to reveal
+	Source, RefID, RefName         string
+
+	CanFile, CanReopen, Disabled bool
+	Note                         string // the state, if there is no form
+	Version                      int64
+	Values                       pipeline.ResolveValues
+	Errors                       pipeline.FieldErrors
+	Categories                   []option
+	Folders                      []string
+	Dir, File, Ext, Target       string // computed folder, base name, extension; resulting target
+	CSRFFile, CSRFUnfile, CSRFRe string
+}
+
+// masker hides IBANs unless the policy or this request says otherwise (§18.6).
+func masker(p *config.Policy, r *http.Request) func(string) string {
+	if !p.UI.MaskSensitive || r.URL.Query().Get("reveal") == "1" {
+		return func(t string) string { return t }
+	}
+	return maskIBANs
+}
+
+func (s *Server) reviewItemPage(w http.ResponseWriter, r *http.Request, user string) {
+	s.renderItem(w, r, user, http.StatusOK, nil, nil, nil)
+}
+
+func (s *Server) noItem(w http.ResponseWriter, r *http.Request, user string, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no review item with this number.")
+		return
+	}
+	s.unavailable(w, r, user, "Review", err)
+}
+
+// renderItem shows an item as it is now; after a refused action with the message, the values
+// the user entered and the errors per field.
+func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string, code int, fl *flash, entered *pipeline.ResolveValues, errs pipeline.FieldErrors) {
+	it, err := s.loadItem(r.PathValue("id"))
+	if err != nil {
+		s.noItem(w, r, user, err)
+		return
+	}
+	v := s.b.View()
+	p := v.Policy
+	show := masker(p, r)
+	text := s.b.Text(it.FileID)
+	b := itemBody{ID: it.ID, FileID: it.FileID, Reason: it.Reason, ReasonText: reasonTexts[it.Reason], Check: it.Fields,
+		Version: it.Version, Disabled: locked(v), Values: it.values(), Errors: errs, Ext: it.ext()}
+	if entered != nil {
+		b.Values = *entered
+	}
+	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, it, text) }); err != nil {
+		s.unavailable(w, r, user, "Review", err)
+		return
+	}
+	switch {
+	case it.Virtual:
+		b.Note = "Dry run: this is a virtual review item. It cannot be resolved."
+	case it.Status == "unfiled":
+		b.Note, b.CanReopen = "Left unfiled. The file stays in the review folder.", true
+	case it.Status == "resolved" && it.Root == "archive_root":
+		b.Note = "Filed as " + show(it.Rel) + "."
+	case it.Status == "resolved":
+		b.Note = "This item is resolved."
+	case it.Status == "vanished":
+		b.Note = "The file is no longer in the review folder."
+	case p.Runtime.Mode == config.ModeDryRun:
+		b.Note = "Dry run: nothing moves. This document can be filed in supervised or live mode."
+	default:
+		b.CanFile = true
+	}
+	if b.CanFile {
+		b.Categories = categoryOptions(p, it, b.Values.Category, text)
+		if dir, name, ok := it.computed(p, b.Values, text); ok {
+			b.Dir, b.File = dir, strings.TrimSuffix(name, "."+b.Ext)
+		}
+		dir, file := b.Values.Dir, b.Values.Name
+		if dir == "" {
+			dir = b.Dir
+		}
+		if file == "" {
+			file = b.File
+		}
+		b.Target = "incomplete"
+		if dir != "" && file != "" {
+			b.Target = dir + "/" + file + "." + b.Ext
+		}
+	}
+	now, base := s.clk.Now(), "/review/"+it.ID
+	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
+	s.render(w, r, code, "item", "/review", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Review", Path: "/review"},
+		Desc: "In review since " + localTime(it.Created, p.Location) + ".", Script: true, Flash: fl, Body: b})
+}
+
+// load fills the facts, the pages, the source of the proposal and the folder suggestions.
+func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, it reviewItem, text string) error {
+	var ex struct {
+		Pages int   `json:"page_count"`
+		OCR   *bool `json:"ocr_used"`
+	}
+	type classification struct {
+		Method   string `json:"method"`
+		RefID    string `json:"ref_file_id"`
+		Conflict bool   `json:"archive_signal_conflict"`
+	}
+	var cls classification
+	if err := each(db, `SELECT event, data FROM events WHERE file_id = ? AND event IN ('extraction_done', 'classification') AND seq < ? ORDER BY seq`,
+		func(rows *sql.Rows) error {
+			var event, data string
+			if err := rows.Scan(&event, &data); err != nil {
+				return err
+			}
+			if event == "classification" {
+				cls = classification{}
+				return json.Unmarshal([]byte(data), &cls)
+			}
+			return json.Unmarshal([]byte(data), &ex) // a rekey has no page count and keeps the old one (§15.5)
+		}, it.FileID, it.CreatedSeq); err != nil {
+		return err
+	}
+
+	b.Facts = []fact{{"Type", orDash(it.Type)}}
+	if ex.Pages > 0 {
+		b.Facts = append(b.Facts, fact{"Pages", strconv.Itoa(ex.Pages)})
+	}
+	if ex.OCR != nil {
+		b.Facts = append(b.Facts, fact{"Text", map[bool]string{true: "read by OCR", false: "from the file"}[*ex.OCR]})
+	}
+	var ibans []string
+	for _, iban := range extract.IBANs(text) {
+		t := show(iban)
+		b.Masked = b.Masked || t != iban
+		if label := p.Accounts[iban]; label != "" {
+			t += " (" + label + ")"
+		}
+		ibans = append(ibans, t)
+	}
+	if len(ibans) > 0 {
+		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
+	}
+
+	pages := ex.Pages
+	if pages == 0 && it.Type != "" {
+		pages = 1 // could not be read: the first page may still show something
+	}
+	if it.Reason == decide.ReasonTooLarge || it.FileStatus == "gone" {
+		pages = 0
+	}
+	for n := 1; n <= min(pages, extract.MaxPreviewPages); n++ {
+		b.Pages = append(b.Pages, n)
+	}
+	if pages > extract.MaxPreviewPages {
+		b.MorePages = fmt.Sprintf("First %d of %d pages", extract.MaxPreviewPages, pages)
+	}
+
+	switch pr := it.Proposal; {
+	case pr == nil && cls.Conflict:
+		b.Source = "None. There is an earlier document of this sender, but this one looks like another category."
+	case pr == nil:
+		b.Source = "None. Please enter the values."
+	case it.Reason == pipeline.ReasonUndone:
+		b.Source = "The values it was filed with"
+	case pr.Method == "rule":
+		b.Source = "Rule " + pr.RuleID
+	case pr.Method == "archive":
+		b.Source = "Like an earlier document of this sender"
+		var name, date string
+		if cls.RefID != "" && db.QueryRow(`SELECT COALESCE(rel_path, original_name), COALESCE(doc_date, '') FROM files WHERE file_id = ?`,
+			cls.RefID).Scan(&name, &date) == nil {
+			b.RefID, b.RefName = cls.RefID, show(path.Base(name))
+			if date != "" {
+				b.RefName += " of " + date
+			}
+		}
+	default:
+		b.Source = orDash(methodNames[pr.Method])
+	}
+
+	seen := map[string]bool{}
+	if err := each(db, `SELECT rel_path FROM files WHERE status = 'archived' AND root = 'archive_root'`, func(rows *sql.Rows) error {
+		var rel string
+		if err := rows.Scan(&rel); err != nil {
+			return err
+		}
+		dir := path.Dir(rel)
+		if dir == "." || seen[dir] {
+			return nil
+		}
+		seen[dir] = true
+		if _, err := naming.CheckDirOverride(dir); err == nil && show(dir) == dir { // only what the form accepts
+			b.Folders = append(b.Folders, dir)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	sort.Strings(b.Folders)
+	b.Folders = b.Folders[:min(len(b.Folders), maxFolders)]
+	return nil
+}
+
+// categoryOptions lists the categories by precedence, each with the templates of the live
+// target; {label}, {category} and {account?} are already filled in.
+func categoryOptions(p *config.Policy, it reviewItem, selected, text string) []option {
+	var out []option
+	for id, c := range p.Categories {
+		// The issuer and the date only let learned patterns be checked; the templates are used.
+		params := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: id, Issuer: "X"}, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, text, it.ext())
+		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate,
+			Name: strings.NewReplacer("{label}", c.Label, "{category}", id, "{account?}", naming.AccountPart(params.IBANs, p.Accounts)).Replace(params.NameTemplate)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := p.Categories[out[i].ID].Precedence, p.Categories[out[j].ID].Precedence
+		return a < b || a == b && out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// --- documents ---
+
+// preview serves one page image; only the first request of a document waits for the worker.
+func (s *Server) preview(w http.ResponseWriter, r *http.Request, _ string) {
+	name, ok := strings.CutSuffix(r.PathValue("page"), ".png")
+	n, err := strconv.Atoi(name)
+	if !ok || err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
+	defer cancel()
+	b, err := s.b.Preview(ctx, r.PathValue("file_id"), n)
+	if err != nil {
+		s.noDocument(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Write(b)
+}
+
+// download serves the original, never shown inside the UI's origin.
+func (s *Server) download(w http.ResponseWriter, r *http.Request, _ string) {
+	f, name, err := s.b.OpenDocument(r.PathValue("file_id"))
+	if err != nil {
+		s.noDocument(w, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+func (s *Server) noDocument(w http.ResponseWriter, err error) {
+	var ce *control.Error
+	switch {
+	case errors.Is(err, pipeline.ErrNoDocument):
+		http.Error(w, "this document is not available", http.StatusNotFound)
+	case errors.Is(err, context.Canceled): // the browser gave up
+	case errors.Is(err, context.DeadlineExceeded):
+		http.Error(w, "TidySafe is busy; try again in a moment", http.StatusGatewayTimeout)
+	case errors.Is(err, pipeline.ErrNoIndex), errors.As(err, &ce) && ce.Code == control.CodeBusy:
+		http.Error(w, "TidySafe is busy; try again in a moment", http.StatusServiceUnavailable)
+	default:
+		s.log.Error("document not served", "error", err.Error())
+		http.Error(w, "the document cannot be shown; see the log on the Mac", http.StatusInternalServerError)
+	}
+}

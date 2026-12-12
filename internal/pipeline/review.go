@@ -400,6 +400,7 @@ type BulkResult struct {
 	Done   []ResolveResult `json:"done"`
 	Failed string          `json:"failed,omitempty"` // review_id of the item that stopped it
 	Error  string          `json:"error,omitempty"`
+	Err    error           `json:"-"` // the same for the UI
 }
 
 // BulkApprove approves up to 50 items one by one, each logged individually; it stops at the
@@ -412,7 +413,7 @@ func (d *Daemon) BulkApprove(ids []string, versions []int64, actorID string) (Bu
 	for i, id := range ids {
 		r, err := d.Resolve(id, ActionApprove, nil, versions[i], actorID)
 		if err != nil {
-			out.Failed, out.Error = id, err.Error()
+			out.Failed, out.Error, out.Err = id, err.Error(), err
 			return out, nil
 		}
 		out.Done = append(out.Done, r)

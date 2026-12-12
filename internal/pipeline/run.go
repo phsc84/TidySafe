@@ -46,6 +46,7 @@ type runner struct {
 	exec      *executor.Executor
 	rules     *rules.Compiled
 	senderKey []byte
+	noPreview map[string]bool // documents the tools cannot render (§18.5)
 	sync      syncState
 	n         int // per-file tmp dir counter
 }
@@ -105,7 +106,8 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		noPreview: map[string]bool{},
+		sync:      syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
