@@ -222,3 +222,29 @@ func TestConfigPage(t *testing.T) {
 		t.Error("refusal not shown")
 	}
 }
+
+// Rules and Config say where their file is and how to edit it (C49); the pages change nothing.
+func TestEditHints(t *testing.T) {
+	u := newReviewUI(t)
+	p := u.backend.view.Policy
+	p.Paths.RulesRepo = "/Users/tidysafe/rules"
+	p.UI.SSHHost = "tidysafe-admin"
+	for page, want := range map[string][]string{
+		"/config": {"/usr/local/etc/tidysafe/policy.yaml", `ssh -t tidysafe-admin &#34;LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml&#34;`},
+		"/rules":  {"/Users/tidysafe/rules/rules.yaml", `ssh -t tidysafe-admin &#34;cd / &amp;&amp; sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml&#34;`},
+	} {
+		b := u.page(page).Body.String()
+		for _, w := range want {
+			if !strings.Contains(b, ">"+w+"<") {
+				t.Errorf("%s lacks %s", page, w)
+			}
+		}
+		if strings.Contains(b, "<form") {
+			t.Errorf("%s has a form", page)
+		}
+	}
+	p.UI.SSHHost = ""
+	if got := newEditHint(p, "/a b/it's.yaml", "", "").Command; got != `LANG=en_US.UTF-8 vim '/a b/it'\''s.yaml'` {
+		t.Error(got)
+	}
+}

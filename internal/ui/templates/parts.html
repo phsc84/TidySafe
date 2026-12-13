@@ -1,3 +1,8 @@
+{{define "edit"}}<section class="card panel edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">Change it</h2>
+  <dl class="health"><dt>File on the Mac</dt><dd class="path">{{.Path}}</dd><dt>Edit with vim</dt><dd><code class="path">{{.Command}}</code></dd></dl>
+  <p class="note">{{.Note}}</p>
+</section>{{end}}
 {{define "field-error"}}{{with .}}<span class="field-error">{{.}}</span>{{end}}{{end}}
 {{define "preview"}}{{$b := .}}{{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
       {{range .Pages}}<img id="page-{{.}}" src="/files/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">

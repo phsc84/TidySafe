@@ -55,6 +55,7 @@ type ResolveValues struct {
 	Dir         string `json:"dir"`
 	Name        string `json:"name"`
 	Payment     string `json:"payment"` // invoices named by payment (C44)
+	Suffix      string `json:"suffix"`  // added to the name, for this document only (C48)
 	LearnScheme bool   `json:"learn_scheme"`
 }
 
@@ -177,7 +178,7 @@ func (d *Daemon) Resolve(reviewID, action string, values *ResolveValues, version
 		if p == nil || p.Category == "" || p.Issuer == "" || p.Date == "" {
 			return ResolveResult{}, FieldErrors{"proposal": "incomplete: correct and file instead"}
 		}
-		v = ResolveValues{Category: p.Category, Issuer: p.Issuer, Date: p.Date, Payment: p.Payment}
+		v = ResolveValues{Category: p.Category, Issuer: p.Issuer, Date: p.Date, Payment: p.Payment, Suffix: p.Suffix}
 	} else if values != nil {
 		v = *values
 	}
@@ -232,6 +233,17 @@ func CheckValues(p *config.Policy, v ResolveValues, known bool, now time.Time) (
 			v.Name = name
 		}
 	}
+	if v.Suffix = strings.Trim(v.Suffix, "_ "); v.Suffix != "" {
+		suffix, err := naming.CheckNameOverride(v.Suffix)
+		switch {
+		case err != nil:
+			errs["suffix"] = strings.TrimPrefix(err.Error(), naming.ErrBadOverride.Error()+": ")
+		case v.Name != "" && len(v.Name)+1+len(suffix) > naming.MaxBaseBytes:
+			errs["suffix"] = "too long together with the file name"
+		default:
+			v.Suffix = suffix
+		}
+	}
 	if !p.HasPayment(v.Category) {
 		v.Payment = ""
 	} else if _, known := p.Payments[v.Payment]; !known {
@@ -266,7 +278,11 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	}
 	var names []string
 	if name != "" {
-		names = naming.OverrideNames(name, ext)
+		full := name
+		if v.Suffix != "" {
+			full += "_" + v.Suffix
+		}
+		names = naming.OverrideNames(full, ext)
 	} else {
 		names, err = executor.Names(func(suffix string) (string, error) {
 			q := params
@@ -301,6 +317,9 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 		"issuer_text": d.userIssuerText(v.Issuer, text, it.proposal)}
 	if v.Payment != "" {
 		data["values"].(map[string]any)["payment"] = v.Payment
+	}
+	if v.Suffix != "" { // only this document: never part of a learned scheme
+		data["values"].(map[string]any)["suffix"] = v.Suffix
 	}
 	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
 		data["issuer_text"] = it.proposal.IssuerText // an approval enters nothing new (C31)
@@ -529,12 +548,26 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 		return UndoResult{}, err
 	}
 	prop := &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String,
-		DirPattern: dirPattern.String, NamePattern: namePattern.String, Payment: payment.String}
+		DirPattern: dirPattern.String, NamePattern: namePattern.String, Payment: payment.String,
+		Suffix: d.noteOf(fileID, cat.String, baseName(rel.String))}
 	if _, err := d.appendEvent("review_created", fileID, map[string]any{"review_id": reviewID, "reason": ReasonUndone,
 		"fields": []string{}, "proposal": prop, "virtual": false}); err != nil {
 		return UndoResult{}, err
 	}
 	return UndoResult{ReviewID: reviewID, Seq: rec.Seq}, nil
+}
+
+// noteOf is the free suffix in the name of a filed document, so that undo and Correct keep it:
+// from the name of an invoice, else from its last resolution (C48).
+func (d *Daemon) noteOf(fileID, category, base string) string {
+	if d.cfg.Policy.HasPayment(category) {
+		if paid, ok := naming.ParsePaid(base, d.cfg.Policy.Payments); ok {
+			return paid.Note
+		}
+	}
+	var note sql.NullString
+	d.ix.DB().QueryRow(`SELECT data->>'$.values.suffix' FROM events WHERE file_id = ? AND event = 'review_resolved' ORDER BY seq DESC LIMIT 1`, fileID).Scan(&note)
+	return note.String
 }
 
 // nextReviewID continues after the highest review ID in the index (M1.10).

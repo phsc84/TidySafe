@@ -424,6 +424,9 @@ func Names(render func(suffix string) (string, error)) ([]string, error) {
 			suffix = fmt.Sprintf("_%d", i)
 		}
 		n, err := render(suffix)
+		if err != nil && len(out) > 0 {
+			break // a long name has no room for _10 and above
+		}
 		if err != nil {
 			return nil, err
 		}

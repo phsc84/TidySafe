@@ -426,10 +426,32 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		}
 	}
 	dec := decide.Decide(in)
+	if d.nameTaken(e, fileID, ftype, dec, facts, mode) {
+		dec = decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
+	}
 	if err := d.logDecision(fileID, dec, facts, mode); err != nil {
 		return "", err
 	}
 	return d.execute(e, fileID, ftype, dec, facts, mode)
+}
+
+// nameTaken: an invoice would be filed under a name that another document already has, i.e. a
+// second one of the same sender, day and method. The user tells them apart with a suffix (C48);
+// other documents get _2 … (§11).
+func (d *Daemon) nameTaken(e scan.Entry, fileID string, ftype extract.FileType, dec decide.Decision, f extract.Facts, mode string) bool {
+	if dec.Kind != decide.File || !d.cfg.Policy.HasPayment(dec.Proposal.Category) {
+		return false
+	}
+	req, err := d.moveRequest(e, fileID, ftype, dec, f, mode)
+	if err != nil || len(req.Names) == 0 {
+		return false
+	}
+	path := filepath.Join(d.cfg.Policy.Paths.ArchiveRoot, filepath.FromSlash(req.DstDir), req.Names[0])
+	if _, err := os.Lstat(path); err != nil {
+		return false
+	}
+	sum, err := executor.FileSHA256(path)
+	return err != nil || sum != fileID // the same document is a duplicate (§11)
 }
 
 // extractionData is the data of extraction_done (§15.5).

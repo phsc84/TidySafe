@@ -306,6 +306,7 @@ The first matching row wins.
 | 13 | rule matched | file | `rule_match` |
 | 14 | archive match rejected by a signal term (§10.8 step 5) | — | continue with row 18 (noted as `archive_signal_conflict` in the classification event) |
 | 9a, 15a | rule or archive match + category named by payment, payment date or method not known (instead of rows 10, 11 and 15, 16; §10.8) | review | `payment_open` |
+| 13a, 17a | invoice named by payment, target name already taken by another document (§11.1) | review | `name_taken` |
 | 14a | archive match, several known senders possible (§10.8) | review | `sender_open` |
 | 15 | archive match + ambiguous date | review | `date_ambiguous` |
 | 16 | archive match + no date | review | `no_date` |
@@ -392,7 +393,7 @@ Details (M2.8): a learned scheme belongs to the sender until the user changes it
 
 **Learning from other names** (C44). Besides the files that follow TidySafe's own templates (below), an archived file becomes a reference (`imported`) if
 
-- its folder belongs to a category named by payment and its name is `<sender>_<YYYY-MM-DD>[_<part>…]`; a part that is one of `payments` is the method, other parts are ignored; or
+- its folder belongs to a category named by payment and its name is `<sender>_<YYYY-MM-DD>[_<part>…]`; a part that is one of `payments` is the method, other parts are the free suffix (§11.1) and teach nothing; or
 - one **rule** wins for its content, the rule's category belongs to the file's main folder, the document's date is clear (§10.4), the name shows that date (full, month or year) and, for `separate_by`, it names exactly one own account or client. Folder and name are learned as in §11.1. Only files with a year in their name and in the main folder of a rule's category are read for this, each once; the text is cached.
 
 The files are only read. `classification` (`imported`) carries `payment`.
@@ -469,6 +470,10 @@ When filing from review (§14.1), the user may replace the computed folder, the 
 - Invalid input → 422 with a message per field; nothing moves.
 - Collisions are handled as above: an existing different file gets `_2` … `_99`; identical content → duplicate flow.
 - The target is shown before filing and journaled in `action_intent`/`action_result` as usual.
+
+**Suffix** (C48). Independent of these fields, the user may add a free suffix to the name, for this document only: `<name>_<suffix>`, e.g. `Muster_2026-11-27_Hausbank_bezahlt-CHF-99.00`. The same runes as for `name`; leading and trailing `_` and spaces are dropped; name and suffix together have at most 110 bytes. A collision suffix follows it (`…_2`). The suffix is journaled in `review_resolved.values.suffix` and is never part of a learned scheme. `undo` and *Correct* keep it (`suffix` in the proposal; for invoices it is read from the name, so also for files named by the user). If not all suffixes up to `_99` fit into the name, the shorter ones are used.
+
+An invoice that TidySafe would file on its own (category named by payment, §10.8) under a name that another document already has goes to review instead (`name_taken`), because a second invoice of the same sender, day and method needs a word of the user. Other documents get `_2` … as before.
 
 **Learning the scheme.** If the user changed folder or name and keeps the option *Use this folder and name scheme for future documents from this sender* (ticked by default when a field was changed), the values are turned into patterns and stored with the document:
 

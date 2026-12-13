@@ -24,6 +24,7 @@ var (
 	uuidRE         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	ocrLanguageRE  = regexp.MustCompile(`^[a-z]{3}(_[a-z]+)?$`) // tesseract codes: deu, eng, chi_sim
 	clientNumberRE = regexp.MustCompile(`^[0-9]+([.\- ][0-9]+)*$`)
+	sshHostRE      = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9._@-]*)?$`) // it stands in a command
 	placeholderRE  = regexp.MustCompile(`\{[^{}]*\}`)
 	iCloudSourceRE = regexp.MustCompile(`^/Users/[^/]+/Library/Mobile Documents/com~apple~CloudDocs/.+`)
 )
@@ -343,6 +344,9 @@ func validate(c *Policy) (warnings []string, out []string) {
 	}
 	if strings.TrimSpace(u.Username) == "" {
 		p.add("ui.username", "is required")
+	}
+	if !sshHostRE.MatchString(u.SSHHost) {
+		p.add("ui.ssh_host", "%q must be a host name (letters, digits and . _ @ -)", u.SSHHost)
 	}
 	if strings.ContainsFunc(u.ArchiveShownAs, unicode.IsControl) || !utf8.ValidString(u.ArchiveShownAs) {
 		p.add("ui.archive_shown_as", "must not contain control characters")

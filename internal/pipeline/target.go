@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"strings"
+
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
@@ -45,5 +47,5 @@ func keptScheme(prop *decide.Proposal, category string) (dirPattern, namePattern
 // folder of the document's account or client is not known: the user must enter it (C42).
 func ComputedParams(p *config.Policy, v ResolveValues, date dates.Date, prop *decide.Proposal, own map[string]Scheme, text, ext string) (params naming.Params, known bool) {
 	s, known := schemeOf(p, v.Category, prop, own)
-	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, IBANs: extract.IBANs(text), Payment: v.Payment, Ext: ext}, s.Dir, s.Name), known
+	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, IBANs: extract.IBANs(text), Payment: v.Payment, Note: strings.Trim(v.Suffix, "_ "), Ext: ext}, s.Dir, s.Name), known
 }

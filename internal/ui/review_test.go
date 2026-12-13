@@ -514,6 +514,20 @@ func TestTryInDryRun(t *testing.T) {
 	if s := get(full); !strings.Contains(s, "Folder Rechnungen/2026 File name Muster &amp; Co_2026-12-04_Karte-Anna.pdf Please add Nothing, this is complete.") {
 		t.Errorf("complete: %s", s)
 	}
+	full.Set("suffix", "_bezahlt-CHF-99.00")
+	if s := get(full); !strings.Contains(s, "File name Muster &amp; Co_2026-12-04_Karte-Anna_bezahlt-CHF-99.00.pdf Please add Nothing, this is complete.") || strings.Contains(s, "already a document") {
+		t.Errorf("suffix: %s", s)
+	}
+	u.exec(`UPDATE files SET root = 'archive_root', rel_path = 'Rechnungen/2026/Muster & Co_2026-12-04_Karte-Anna.pdf' WHERE issuer = 'Muster & Co' AND archived_seq = 1`)
+	full.Set("suffix", "")
+	if s := get(full); !strings.Contains(s, "There is already a document with this name. Add a suffix") {
+		t.Errorf("name taken: %s", s)
+	}
+	full.Set("suffix", "a/b")
+	if s := get(full); !strings.Contains(s, "may contain letters") {
+		t.Errorf("invalid suffix: %s", s)
+	}
+	full.Del("suffix")
 	full.Set("dir", "Privat/../x")
 	full.Set("name", "Eigener Name")
 	if s := get(full); !strings.Contains(s, "Eigener Name.pdf") || !strings.Contains(s, "folder") {

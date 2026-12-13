@@ -97,7 +97,7 @@ func (it reviewItem) complete() bool {
 func (it reviewItem) values() pipeline.ResolveValues {
 	v := pipeline.ResolveValues{LearnScheme: true}
 	if p := it.Proposal; p != nil {
-		v.Category, v.Issuer, v.Date, v.Payment = p.Category, p.Issuer, p.Date, p.Payment
+		v.Category, v.Issuer, v.Date, v.Payment, v.Suffix = p.Category, p.Issuer, p.Date, p.Payment, p.Suffix
 	}
 	return v
 }
@@ -350,7 +350,7 @@ func (s *Server) resolve(action string) userHandler {
 		if action == pipeline.ActionFile {
 			field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 			v = &pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"),
-				Dir: field("dir"), Name: field("name"), Payment: field("payment"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
+				Dir: field("dir"), Name: field("name"), Payment: field("payment"), Suffix: field("suffix"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
 			if !s.b.View().Policy.HasPayment(v.Category) {
 				v.Payment = "" // the field belongs to invoices
 			}

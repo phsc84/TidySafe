@@ -40,6 +40,7 @@ type Options struct {
 	Bind    string                        // ui.bind (S13)
 	Secrets func() (*secrets.File, error) // reads secrets.yaml; called for every request with credentials
 	Version string
+	Policy  string // path of policy.yaml, shown on the Config page
 	Clock   clock.Clock
 	Logger  *slog.Logger
 }
@@ -50,6 +51,7 @@ type Server struct {
 	clk     clock.Clock
 	log     *slog.Logger
 	version string
+	policy  string
 	auth    *basicAuth
 	key     []byte // CSRF tokens and flash cookies; random per process
 	assets  map[string]asset
@@ -72,7 +74,7 @@ func New(o Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{b: o.Backend, clk: o.Clock, log: o.Logger, version: o.Version, auth: newBasicAuth(o.Clock, o.Secrets),
+	s := &Server{b: o.Backend, clk: o.Clock, log: o.Logger, version: o.Version, policy: o.Policy, auth: newBasicAuth(o.Clock, o.Secrets),
 		key: newKey(), assets: assets, pages: pages, mux: http.NewServeMux()}
 	s.handler = g.Wrap(s.mux)
 

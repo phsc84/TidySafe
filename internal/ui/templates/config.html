@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Body}}
 {{with .Refused}}<p class="flash error" role="alert">The changed configuration was refused; the one below stays in force. <span class="problem">{{.}}</span></p>{{end}}
+{{template "edit" .Edit}}
 <section class="card panel" aria-labelledby="h-categories">
   <h2 id="h-categories">Categories</h2>
   <div class="table-host auto"><table class="list">

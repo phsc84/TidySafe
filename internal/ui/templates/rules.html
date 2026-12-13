@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Body}}
 {{with .Refused}}<p class="flash error" role="alert">The changed rules.yaml was refused; the rules below stay in force. <span class="problem">{{.}}</span></p>{{end}}
+{{template "edit" .Edit}}
 {{if .Rows}}<div class="table-host auto"><table class="list">
   <thead><tr><th class="w-id">ID</th><th class="w-on">On</th><th class="w-on num">Prio</th><th class="w-rule">Category</th><th class="w-rule">Issuer</th><th>Conditions</th><th class="w-on num">Hits</th><th class="w-event">Last hit</th><th class="w-rule">Origin</th></tr></thead>
   <tbody>

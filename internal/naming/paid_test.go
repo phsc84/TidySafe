@@ -11,14 +11,17 @@ func TestParsePaid(t *testing.T) {
 	methods := map[string]string{"Hausbank": "bank", "Kreditkarte-Anna": "card", "Müller-Bank": "bank"}
 	day := dates.Date{Y: 2026, M: 11, D: 20}
 	for in, want := range map[string]Paid{
-		"Muster & Co_2026-11-20_Hausbank":                {"Muster & Co", day, "Hausbank"},
-		"Muster_2026-11-20_kreditkarte-anna":             {"Muster", day, "Kreditkarte-Anna"},
-		"Muster_2026-11-20_2-Rechnung_Hausbank_Garantie": {"Muster", day, "Hausbank"},
-		"Muster_2026-11-20_Müller-Bank":                 {"Muster", day, "Müller-Bank"},
-		"Muster_2026-11-20_Hausbank_Kreditkarte-Anna":    {"Muster", day, ""}, // which one?
-		"Muster_2026-11-20_Twint":                        {"Muster", day, ""},
-		"Muster_2026-11-20":                              {"Muster", day, ""},
-		"Muster_Nord_2026-11-20_Hausbank":                {"Muster_Nord", day, "Hausbank"},
+		"Muster & Co_2026-11-20_Hausbank":                {"Muster & Co", day, "Hausbank", ""},
+		"Muster_2026-11-20_kreditkarte-anna":             {"Muster", day, "Kreditkarte-Anna", ""},
+		"Muster_2026-11-20_2-Rechnung_Hausbank_Garantie": {"Muster", day, "Hausbank", "2-Rechnung_Garantie"},
+		"Muster_2026-11-20_Hausbank_bezahlt-CHF-99.00":   {"Muster", day, "Hausbank", "bezahlt-CHF-99.00"},
+		"Muster_2026-11-20_Hausbank_2":                   {"Muster", day, "Hausbank", ""}, // TidySafe's own suffix
+		"Muster_2026-11-20_Hausbank_Polo_12":             {"Muster", day, "Hausbank", "Polo"},
+		"Muster_2026-11-20_Müller-Bank":                 {"Muster", day, "Müller-Bank", ""},
+		"Muster_2026-11-20_Hausbank_Kreditkarte-Anna":    {"Muster", day, "", ""}, // which one?
+		"Muster_2026-11-20_Twint":                        {"Muster", day, "", "Twint"},
+		"Muster_2026-11-20":                              {"Muster", day, "", ""},
+		"Muster_Nord_2026-11-20_Hausbank":                {"Muster_Nord", day, "Hausbank", ""},
 	} {
 		if got, ok := ParsePaid(in, methods); !ok || got != want {
 			t.Errorf("%q: %+v %v", in, got, ok)
@@ -39,6 +42,10 @@ func TestTargetPaid(t *testing.T) {
 	p.Payment, p.Suffix = "Hausbank", "_2"
 	if dir, name, err := Target(p); err != nil || dir != "Rechnungen/2026" || name != "Muster & Co. AG_2026-11-20_Hausbank_2.pdf" {
 		t.Errorf("%s/%s %v", dir, name, err)
+	}
+	p.Note = "bezahlt-CHF-99.00"
+	if _, name, err := Target(p); err != nil || name != "Muster & Co. AG_2026-11-20_Hausbank_bezahlt-CHF-99.00_2.pdf" {
+		t.Errorf("with a note: %s %v", name, err)
 	}
 	p.Issuer = "../x"
 	if _, name, err := Target(p); err == nil {
