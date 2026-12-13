@@ -42,6 +42,7 @@ type reviewItem struct {
 	Proposal                   *decide.Proposal
 	Name, Type, FileStatus     string
 	Root, Rel                  string
+	Own                        map[string]pipeline.Scheme // folders of its account or client, by category
 }
 
 const itemColumns = `SELECT r.id, r.file_id, r.status, r.reason, r.virtual, r.version, r.created_at, r.created_seq, COALESCE(r.fields, ''),
@@ -77,7 +78,10 @@ func (s *Server) loadItem(id string) (reviewItem, error) {
 	}
 	err := s.b.Read(func(db *sql.DB) error {
 		var err error
-		it, err = scanItem(db.QueryRow(itemColumns+`WHERE r.id = ?`, id).Scan)
+		if it, err = scanItem(db.QueryRow(itemColumns+`WHERE r.id = ?`, id).Scan); err != nil {
+			return err
+		}
+		it.Own, err = pipeline.OwnSchemes(db, s.b.View().Policy, it.FileID)
 		return err
 	})
 	return it, err
@@ -115,7 +119,11 @@ func (it reviewItem) computed(p *config.Policy, v pipeline.ResolveValues, text s
 	if err != nil {
 		return "", "", false
 	}
-	dir, name, err = naming.Target(pipeline.ComputedParams(p, v, dates.FromTime(t), it.Proposal, text, it.ext()))
+	params, known := pipeline.ComputedParams(p, v, dates.FromTime(t), it.Proposal, it.Own, text, it.ext())
+	if !known {
+		return "", "", false
+	}
+	dir, name, err = naming.Target(params)
 	return dir, name, err == nil
 }
 
@@ -228,12 +236,21 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 		}
 		b.Pages = max((matching+queuePageSize-1)/queuePageSize, 1)
 		b.Page = min(b.Page, b.Pages)
-		return each(db, itemColumns+`WHERE r.status = ? AND `+listedItem+` AND (? = '' OR r.reason = ?)
+		if err := each(db, itemColumns+`WHERE r.status = ? AND `+listedItem+` AND (? = '' OR r.reason = ?)
 			ORDER BY r.created_seq DESC LIMIT ? OFFSET ?`, func(rows *sql.Rows) error {
 			it, err := scanItem(rows.Scan)
 			items = append(items, it)
 			return err
-		}, status, dry, reason, reason, queuePageSize, (b.Page-1)*queuePageSize)
+		}, status, dry, reason, reason, queuePageSize, (b.Page-1)*queuePageSize); err != nil {
+			return err
+		}
+		for i := range items {
+			var err error
+			if items[i].Own, err = pipeline.OwnSchemes(db, v.Policy, items[i].FileID); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		s.unavailable(w, r, user, "Review", err)
@@ -249,6 +266,8 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 			row.Target = show(it.Rel)
 		} else if dir, name, ok := it.computed(v.Policy, it.values(), s.b.Text(it.FileID)); ok {
 			row.Target = show(dir + "/" + name)
+		} else {
+			row.Selectable = false // nothing to approve without a target
 		}
 		b.Rows = append(b.Rows, row)
 	}

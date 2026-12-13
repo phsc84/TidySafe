@@ -22,6 +22,7 @@ var (
 	categoryIDRE   = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 	uuidRE         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	ocrLanguageRE  = regexp.MustCompile(`^[a-z]{3}(_[a-z]+)?$`) // tesseract codes: deu, eng, chi_sim
+	clientNumberRE = regexp.MustCompile(`^[0-9]+([.\- ][0-9]+)*$`)
 	placeholderRE  = regexp.MustCompile(`\{[^{}]*\}`)
 	iCloudSourceRE = regexp.MustCompile(`^/Users/[^/]+/Library/Mobile Documents/com~apple~CloudDocs/.+`)
 )
@@ -190,6 +191,20 @@ func validate(c *Policy) (warnings []string, out []string) {
 		p.add("extraction.date_window", "past_years and future_days must not be negative")
 	}
 
+	// clients: client number as printed by the bank -> label (§10.8).
+	numbers := map[string]bool{}
+	for _, number := range sortedKeys(c.Clients) {
+		if !clientNumberRE.MatchString(number) || len(Digits(number)) < 5 || len(Digits(number)) > 20 {
+			p.add("clients", "key %q must be a client number of 5–20 digits, with . - or space between them", number)
+		} else if numbers[Digits(number)] {
+			p.add("clients", "%q is listed twice", number)
+		}
+		numbers[Digits(number)] = true
+		if label := c.Clients[number]; label == "" {
+			p.add("clients."+number, "needs a label")
+		}
+	}
+
 	// accounts: valid IBAN -> label that the sanitizer leaves unchanged (§11 {account?}).
 	for iban, label := range c.Accounts {
 		if !extract.ValidIBAN(iban) {
@@ -222,6 +237,14 @@ func validate(c *Policy) (warnings []string, out []string) {
 			p.add(key, "id must match %s", categoryIDRE)
 		}
 		checkCategoryDir(&p, key+".dir", cat.Dir)
+		switch {
+		case cat.SeparateBy != "" && cat.SeparateBy != SeparateByAccount && cat.SeparateBy != SeparateByClient:
+			p.add(key+".separate_by", "%q must be account or client", cat.SeparateBy)
+		case cat.SeparateBy == SeparateByAccount && len(c.Accounts) == 0:
+			p.add(key+".separate_by", "needs your own accounts in accounts")
+		case cat.SeparateBy == SeparateByClient && len(c.Clients) == 0:
+			p.add(key+".separate_by", "needs your client numbers in clients")
+		}
 		if !c.Paths.InArchive(cat.Dir) {
 			p.add(key+".dir", "%q does not begin with one of paths.archive_folders", cat.Dir)
 		}

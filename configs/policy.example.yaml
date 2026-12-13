@@ -48,6 +48,8 @@ extraction:
 accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
   "LI7899999000000123456": Privat
 
+clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
+
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
 categories:
   steuern:

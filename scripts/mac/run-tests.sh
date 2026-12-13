@@ -42,6 +42,17 @@ for t in tests/*.test; do
   fi
 done
 
+# Nothing started by a test may outlive it (a test binary that calls itself once kept restarting).
+sleep 2
+left=$(pgrep -f "^$PWD/tests/" | wc -l | tr -d ' ')
+if [ "$left" -eq 0 ]; then
+  ok "no test process left running"
+else
+  bad "$left test processes still running; stopping them"
+  rm -f tests/*.test
+  for _ in 1 2 3 4 5; do pkill -KILL -f "^$PWD/tests/"; sleep 1; done
+fi
+
 echo "== CLI"
 if out=$(bin/tidysafe version 2>&1); then ok "$out"; else bad "version: $out"; fi
 audit=$(mktemp -d "${TMPDIR:-/tmp}/tidysafe-audit.XXXXXX")

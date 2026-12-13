@@ -25,6 +25,7 @@ type Policy struct {
 	IgnorePatterns []string            `yaml:"ignore_patterns"`
 	Extraction     Extraction          `yaml:"extraction"`
 	Accounts       map[string]string   `yaml:"accounts"`
+	Clients        map[string]string   `yaml:"clients"` // client number at a bank → label (§10.8)
 	Categories     map[string]Category `yaml:"categories"`
 	NameTemplates  map[string]string   `yaml:"name_templates"`
 	Classification Classification      `yaml:"classification"`
@@ -139,6 +140,18 @@ type Category struct {
 	Description string   `yaml:"description"`
 	Precedence  int      `yaml:"precedence"`
 	SignalTerms []string `yaml:"signal_terms"`
+	SeparateBy  string   `yaml:"separate_by"` // "", account or client: whose folders it uses (§10.8)
+}
+
+// Values of categories.<id>.separate_by.
+const (
+	SeparateByAccount = "account"
+	SeparateByClient  = "client"
+)
+
+// Digits are the digits of a client number, without its separators.
+func Digits(number string) string {
+	return strings.NewReplacer(".", "", "-", "", " ", "").Replace(number)
 }
 
 type Classification struct {

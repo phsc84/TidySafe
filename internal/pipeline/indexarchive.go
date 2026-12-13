@@ -505,7 +505,7 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 	}
 	if text := d.cachedText(fileID); text != "" {
 		ibans := extract.IBANs(text)
-		keys := d.senderKeys(ibans)
+		keys := d.docKeys(ibans, text)
 		if keysText(keys) == before {
 			return nil
 		}

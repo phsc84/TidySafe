@@ -403,3 +403,29 @@ func TestScript(t *testing.T) {
 		t.Errorf("%q: %d %v, %d bytes", js, w.Code, w.Header(), w.Body.Len())
 	}
 }
+
+// A category with one folder per account (C42): the known folder is the target; without one the
+// item cannot be approved and asks for the folder.
+func TestReviewFolderOfAccount(t *testing.T) {
+	u := newReviewUI(t)
+	p := u.backend.view.Policy
+	c := p.Categories["rechnung"]
+	c.SeparateBy = config.SeparateByAccount
+	p.Categories["rechnung"] = c
+	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); w.Code != 200 || !strings.Contains(text(w), "incomplete") || strings.Contains(w.Body.String(), "Rechnungen/") {
+		t.Errorf("unknown account: %d %s", w.Code, text(w))
+	}
+	if w := u.do("GET", "/review", "admin", testPassword, nil); strings.Contains(w.Body.String(), `value="rv-000001`) {
+		t.Error("an item without a folder can be approved")
+	}
+	u.exec(`UPDATE files SET category = 'rechnung', dir_pattern = 'Bank/Anna 001/{year}' WHERE file_id = ?`, fileC)
+	for _, id := range []string{fileA, fileC} {
+		u.exec(`INSERT INTO sender_keys(file_id, kind, hash) VALUES (?, 'account', 'h')`, id)
+	}
+	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); !strings.Contains(text(w), "Bank/Anna 001/2026/2026-11-03_Musterwerk_Rechnung.pdf") {
+		t.Errorf("known account: %s", text(w))
+	}
+	if w := u.do("GET", "/review", "admin", testPassword, nil); !strings.Contains(w.Body.String(), `value="rv-000001`) {
+		t.Error("an item with a known folder cannot be approved")
+	}
+}
