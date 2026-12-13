@@ -240,6 +240,10 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 	if as.Enabled {
 		compares = "every " + dur(as.Interval)
 	}
+	folders := "all"
+	if len(p.Paths.ArchiveFolders) > 0 {
+		folders = show(strings.Join(p.Paths.ArchiveFolders, ", "))
+	}
 	ingest := []fact{{"Enabled", yesNo(ing.Enabled)}}
 	if ing.Enabled {
 		ingest = append(ingest, fact{"Folder", show(ing.Source)}, fact{"Uploaded files go to", ing.DoneSubdir},
@@ -256,7 +260,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},
 			{"Model digest", orDash(in.ModelDigest)}, {"Prompt", orDash(in.PromptSHA256)}, {"TidySafe", orDash(in.TidysafeVersion)}}},
 		{"paths", "Paths", []fact{{"Inbox", show(p.Paths.Inbox)}, {"Review", show(p.Paths.Review)}, {"Duplicates", show(p.Paths.Duplicates)},
-			{"Archive", show(p.Paths.ArchiveRoot)}, {"State", show(p.Paths.StateDir)}, {"Rules", show(p.Paths.RulesRepo)},
+			{"Archive", show(p.Paths.ArchiveRoot)}, {"Archive folders", folders}, {"State", show(p.Paths.StateDir)}, {"Rules", show(p.Paths.RulesRepo)},
 			{"Kill switch", show(rt.KillSwitchFile)}, {"Secrets", show(p.Secrets.File)}}},
 		{"archive", "Learning from the archive", []fact{{"Files like the last one", yesNo(am.Enabled)},
 			{"Issuer in the text", "at least " + num(am.MinIssuerChars) + " characters"}, {"Looks back", num(am.AmbiguityLookbackDays) + " days"},

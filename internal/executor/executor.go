@@ -117,6 +117,7 @@ type Gate func() string
 type Executor struct {
 	Roots         map[string]string // root name → absolute path
 	ArchiveRootID string
+	InArchive     func(dir string) bool // folders of archive_root that may be a destination; nil: all (C41)
 	MinFreeMB     uint64
 	Append        func(journal.Event) (journal.Record, error) // journal + index (I7)
 	Gate          Gate
@@ -187,6 +188,10 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	info, err := fsx.Lstat(src)
 	if err != nil || !info.Regular() || info.Nlink != 1 || info.Identity != req.Expect {
 		return MoveResult{Status: StatusRejected, Reason: reject}, nil
+	}
+
+	if dstRoot == RootArchive && x.InArchive != nil && !x.InArchive(req.DstDir) {
+		return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
 	}
 
 	// 3. Destination folder: created only for real moves (dry run changes nothing).

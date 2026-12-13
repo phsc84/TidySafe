@@ -16,7 +16,7 @@ func withScheme(p *config.Policy, params naming.Params, dirPattern, namePattern 
 	if dirPattern != "" {
 		q := params
 		q.DirTemplate = dirPattern
-		if _, _, err := naming.Target(q); err == nil {
+		if _, _, err := naming.Target(q); err == nil && p.Paths.InArchive(dirPattern) {
 			params = q
 		}
 	}

@@ -101,7 +101,8 @@ func (d *Daemon) initRun() error {
 		executor.RootDuplicates: p.Paths.Duplicates, executor.RootArchive: p.Paths.ArchiveRoot}
 	ex := executor.New(roots, p.Paths.ArchiveRootID, uint64(p.Runtime.MinFreeDiskMB), p.Runtime.MaxMovesPerHour,
 		d.appendForExecutor, d.gate, d.clk)
-	if d.opts.CheckVolume != nil { // tests
+	ex.InArchive = p.Paths.InArchive // paths change only with a restart (§7.4)
+	if d.opts.CheckVolume != nil {   // tests
 		ex.CheckVolume = d.opts.CheckVolume
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),

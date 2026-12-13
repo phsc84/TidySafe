@@ -123,6 +123,11 @@ func validate(c *Policy) (warnings []string, out []string) {
 			}
 		}
 	}
+	for _, f := range c.Paths.ArchiveFolders {
+		if _, err := naming.CheckDirOverride(f); err != nil || strings.Contains(f, "/") {
+			p.add("paths.archive_folders", "%q must be the name of a folder directly in archive_root (letters, digits, space and . _ ( ) & - only)", f)
+		}
+	}
 	for _, rt := range roots {
 		if rt.val != "" && r.KillSwitchFile != "" && within(r.KillSwitchFile, rt.val) {
 			p.add("runtime.kill_switch_file", "must not be inside %s", rt.key)
@@ -217,6 +222,9 @@ func validate(c *Policy) (warnings []string, out []string) {
 			p.add(key, "id must match %s", categoryIDRE)
 		}
 		checkCategoryDir(&p, key+".dir", cat.Dir)
+		if !c.Paths.InArchive(cat.Dir) {
+			p.add(key+".dir", "%q does not begin with one of paths.archive_folders", cat.Dir)
+		}
 		if _, ok := c.NameTemplates[cat.Template]; !ok {
 			p.add(key+".template", "%q is not a key of name_templates", cat.Template)
 		}
