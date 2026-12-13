@@ -8,10 +8,10 @@
     <button class="primary"{{if .Disabled}} disabled{{end}}>Approve selected</button>
     <span class="info">Files the selected documents exactly as proposed.</span></div>{{end}}
   <div class="table-host"><table>
-    <thead><tr>{{if .Bulk}}<th class="check"><input type="checkbox" data-select-all hidden aria-label="Select all"></th>{{end}}<th>Original name</th><th class="w-reason">Reason</th><th>Proposal</th><th>Target</th><th class="w-age">Age</th></tr></thead>
+    <thead><tr>{{if .Bulk}}<th class="check"><input type="checkbox" data-select-all hidden aria-label="Select all"></th>{{end}}<th>Original name</th><th class="w-reason">Reason</th><th>Folder</th><th>File name</th><th class="w-open">Please add</th><th class="w-age">Age</th></tr></thead>
     <tbody>
     {{range .Rows}}<tr>{{if $b.Bulk}}<td class="check">{{if .Selectable}}<input type="checkbox" name="ids[]" value="{{.ID}}" aria-label="Select {{.Name}}"{{if $b.Disabled}} disabled{{end}}><input type="hidden" name="versions[]" value="{{.ID}}:{{.Version}}">{{end}}</td>{{end}}
-      <td title="{{.Name}}"><a href="/review/{{.ID}}">{{.Name}}</a></td><td title="{{.Reason}}">{{.Reason}}</td><td title="{{.Proposal}}">{{.Proposal}}</td><td title="{{.Target}}">{{.Target}}</td><td class="muted">{{.Age}}</td></tr>
+      <td title="{{.Name}}"><a href="/review/{{.ID}}">{{.Name}}</a></td><td title="{{.Why}}">{{.Reason}}</td><td title="{{.Dir}}">{{.Dir}}</td><td title="{{.File}}">{{.File}}</td><td title="{{.Open}}">{{.Open}}</td><td class="muted">{{.Age}}</td></tr>
     {{end}}</tbody>
   </table></div>
 </form>

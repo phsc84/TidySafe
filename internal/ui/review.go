@@ -137,9 +137,9 @@ type chip struct {
 }
 
 type queueRow struct {
-	ID, Name, Reason, Proposal, Target, Age string
-	Version                                 int64
-	Selectable                              bool
+	ID, Name, Reason, Why, Dir, File, Open, Age string
+	Version                                     int64
+	Selectable                                  bool
 }
 
 type queueBody struct {
@@ -226,6 +226,7 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 			var c chip
 			err := rows.Scan(&c.Name, &c.Count)
 			c.URL, c.Current = queueURL(status, c.Name, 1), c.Name == reason
+			c.Name = shortReason(c.Name)
 			if c.Current || reason == "" {
 				matching += c.Count
 			}
@@ -257,20 +258,17 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 		return
 	}
 	for _, it := range items {
-		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: it.Reason, Age: age(it.Created, s.clk.Now()), Version: it.Version,
-			Proposal: "—", Target: "incomplete", Selectable: b.Bulk && !it.Virtual && it.complete()}
-		if p := it.Proposal; p != nil {
-			row.Proposal = show(orDash(p.Category) + " · " + orDash(p.Issuer) + " · " + orDash(p.Date))
-			if v.Policy.HasPayment(p.Category) {
-				row.Proposal += show(" · " + orDash(p.Payment))
-			}
-		}
+		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, s.clk.Now()), Version: it.Version,
+			Open: "—", Selectable: b.Bulk && !it.Virtual && it.complete()}
 		if it.Status == "resolved" && it.Root == "archive_root" {
-			row.Target = show(it.Rel)
-		} else if dir, name, ok := it.computed(v.Policy, it.values(), s.b.Text(it.FileID)); ok {
-			row.Target = show(dir + "/" + name)
+			row.Dir, row.File = show(path.Dir(it.Rel)), show(path.Base(it.Rel))
 		} else {
-			row.Selectable = false // nothing to approve without a target
+			res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
+			row.Dir, row.File = show(res.Dir), show(res.File)
+			if !res.complete() {
+				row.Open = strings.Join(res.Open, ", ")
+				row.Selectable = false // nothing to approve without a target
+			}
 		}
 		b.Rows = append(b.Rows, row)
 	}

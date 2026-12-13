@@ -17,20 +17,26 @@
       {{if .Masked}}<p><a href="/review/{{.ID}}?reveal=1">Show the full IBAN</a></p>{{end}}
     </section>
     <section class="card panel" aria-labelledby="h-file">
-      <h2 id="h-file">{{if .CanFile}}File this document{{else}}Status{{end}}</h2>
+      <h2 id="h-file">{{if .CanFile}}File this document{{else if .CanTry}}What TidySafe would do{{else}}Status{{end}}</h2>
       {{with .Note}}<p class="note">{{.}}</p>{{end}}
-      {{if .CanFile}}<form class="fields" method="post" action="/review/{{.ID}}/file" data-ext="{{.Ext}}">
-        <input type="hidden" name="csrf" value="{{.CSRFFile}}"><input type="hidden" name="version" value="{{.Version}}">
+      {{if or .CanFile .CanTry}}<dl class="result" id="result">
+        <dt>Folder</dt><dd id="result-dir">{{.Result.Dir}}</dd>
+        <dt>File name</dt><dd id="result-file">{{.Result.File}}</dd>
+        <dt>Please add</dt><dd id="result-open">{{range $i, $o := .Result.Open}}{{if $i}}, {{end}}{{$o}}{{else}}Nothing, this is complete.{{end}}</dd>
+      </dl>
+      <form class="fields" {{if .CanFile}}method="post" action="/review/{{.ID}}/file"{{else}}method="get" action="/review/{{.ID}}"{{end}} data-ext="{{.Ext}}">
+        {{if .CanFile}}<input type="hidden" name="csrf" value="{{.CSRFFile}}"><input type="hidden" name="version" value="{{.Version}}">{{end}}
         <label for="category">Category</label>
         <div><select id="category" name="category" required>
           <option value="">Choose…</option>
-          {{range .Categories}}<option value="{{.ID}}" data-dir="{{.Dir}}" data-name="{{.Name}}"{{if .Paid}} data-paid{{end}}{{if .Selected}} selected{{end}}>{{.Label}}</option>
+          {{range .Categories}}<option value="{{.ID}}" data-dir="{{.Dir}}" data-name="{{.Name}}"{{if .Paid}} data-paid{{end}}{{with .By}} data-by="{{.}}"{{end}}{{if .Selected}} selected{{end}}>{{.Label}}</option>
           {{end}}</select>{{template "field-error" index .Errors "category"}}</div>
-        <label for="issuer">Issuer</label>
+        <label for="issuer">Sender</label>
         <div><input id="issuer" name="issuer" value="{{.Values.Issuer}}" maxlength="40" required list="senders" autocomplete="off">{{template "field-error" index .Errors "issuer"}}
+          {{range .Usual}}<data class="usual" value="{{.Name}}" hidden>{{.Label}}</data>{{end}}
           <datalist id="senders">{{range .Senders}}<option value="{{.}}"></option>{{end}}{{range .Known}}<option value="{{.}}"></option>{{end}}</datalist></div>
         <label for="date" id="date-label">Date</label>
-        <div><input id="date" name="date" type="date" value="{{.Values.Date}}" required>{{template "field-error" index .Errors "date"}}{{if .Payments}}<span class="hint-line" data-paid-only>For invoices: the day it was paid.</span>{{end}}</div>
+        <div><input id="date" name="date" type="date" value="{{.Values.Date}}" required>{{template "field-error" index .Errors "date"}}{{if .Payments}}<span class="hint-line" data-paid-only>For invoices: the day it was paid.</span>{{end}}{{with .Printed}}<span class="hint-line">{{.}}</span>{{end}}</div>
         {{if .Payments}}<label for="payment" data-paid-only>Paid with</label>
         <div data-paid-only><select id="payment" name="payment">
           <option value="">Choose…</option>
@@ -41,15 +47,15 @@
           <datalist id="folders">{{range .Folders}}<option value="{{.}}"></option>{{end}}</datalist></div>
         <label for="name">File name</label>
         <div><span class="with-ext"><input id="name" name="name" value="{{.Values.Name}}" placeholder="{{.File}}" autocomplete="off"><span>.{{.Ext}}</span></span>{{template "field-error" index .Errors "name"}}</div>
-        <span class="label">Target</span>
-        <div><output id="target">{{.Target}}</output><span class="hint-line">Leave folder and file name empty to use the computed ones.</span></div>
-        <label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>
+        <div class="wide"><span class="hint-line">Leave folder and file name empty to use the ones above.</span></div>
+        {{if .CanTry}}<div class="wide"><button class="primary">Show result</button></div>
+      </form>{{else}}<label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>
         <div class="wide"><button class="primary"{{if .Disabled}} disabled{{end}}>Approve &amp; file</button></div>
       </form>
       <form method="post" action="/review/{{.ID}}/unfile">
         <input type="hidden" name="csrf" value="{{.CSRFUnfile}}"><input type="hidden" name="version" value="{{.Version}}">
         <button{{if .Disabled}} disabled{{end}}>Leave unfiled</button>
-      </form>{{end}}
+      </form>{{end}}{{end}}
       {{if .CanReopen}}<form method="post" action="/review/{{.ID}}/reopen">
         <input type="hidden" name="csrf" value="{{.CSRFRe}}"><input type="hidden" name="version" value="{{.Version}}">
         <button class="primary"{{if .Disabled}} disabled{{end}}>Reopen</button>

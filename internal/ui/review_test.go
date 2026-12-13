@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
@@ -123,9 +124,9 @@ func TestReviewQueue(t *testing.T) {
 	u := newReviewUI(t)
 	w := u.page("/review")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"Open 2 ", "Left unfiled 1 ", "All 2 ", "no_date 1 ", "supervised 1 ",
-		"scan LI78 •••• 3456.pdf supervised rechnung · Musterwerk · 2026-11-03 Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf 2 h",
-		"steuern · Anna · — incomplete", "Approve selected"} {
+	for _, want := range []string{"Open 2 ", "Left unfiled 1 ", "All 2 ", "No date 1 ", "Your approval 1 ",
+		"scan LI78 •••• 3456.pdf Your approval Rechnungen/2026 2026-11-03_Musterwerk_Rechnung.pdf — 2 h",
+		"No date Privat/Briefe/‹year› ‹date›_Anna_Steuerdokument.pdf date 2 h", "Approve selected"} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("queue lacks %q (%d)", want, w.Code)
 		}
@@ -189,7 +190,8 @@ func TestReviewItem(t *testing.T) {
 	w := u.page("/review/rv-000001")
 	body, plain := w.Body.String(), text(w)
 	for _, want := range []string{"Review › rv-000001", "Supervised mode", "Pages 7", "read by OCR", "First 5 of 7 pages",
-		"CH12 •••• 4321, LI78 •••• 3456 (Privat)", "Proposal Rule r-0001", "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"} {
+		"CH12 •••• 4321, LI78 •••• 3456 (Privat)", "Proposal Rule r-0001",
+		"Folder Rechnungen/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing, this is complete."} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("item lacks %q (%d)", want, w.Code)
 		}
@@ -215,14 +217,14 @@ func TestReviewItem(t *testing.T) {
 	// The archive match names its reference; the learned folder is the one of the live target.
 	w = u.page("/review/rv-000002")
 	body, plain = w.Body.String(), text(w)
-	if !strings.Contains(plain, "Like an earlier document of this sender: 2026-10-01_Anna_Brief.pdf of 2026-10-01") || !strings.Contains(plain, "Please check: date") ||
-		!strings.Contains(body, `data-dir="Privat/Briefe/{year}" data-name="{date}_{issuer}_Steuerdokument" selected`) || !strings.Contains(plain, "Target incomplete") {
+	if !strings.Contains(plain, "Like an earlier document of this sender: 2026-10-01_Anna_Brief.pdf of 2026-10-01") ||
+		!strings.Contains(body, `data-dir="Privat/Briefe/{year}" data-name="{date}_{issuer}_Steuerdokument" selected`) || !strings.Contains(plain, "File name ‹date›_Anna_Steuerdokument.pdf Please add date") {
 		t.Errorf("archive match: %s", plain)
 	}
 	if b := u.page("/review/rv-000003").Body.String(); !strings.Contains(b, "/rv-000003/reopen") || strings.Contains(b, "/rv-000003/file") {
 		t.Error("unfiled item")
 	}
-	if b := u.page("/review/rv-000004").Body.String(); !strings.Contains(b, "virtual review item") || strings.Contains(b, "<form") {
+	if b := u.page("/review/rv-000004").Body.String(); !strings.Contains(b, "nothing is filed or stored") || strings.Contains(b, `method="post"`) || strings.Contains(b, "csrf") {
 		t.Error("virtual item has actions")
 	}
 	for _, id := range []string{"rv-999999", "x", "rv-000001%27"} {
@@ -412,7 +414,7 @@ func TestReviewFolderOfAccount(t *testing.T) {
 	c := p.Categories["rechnung"]
 	c.SeparateBy = config.SeparateByAccount
 	p.Categories["rechnung"] = c
-	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); w.Code != 200 || !strings.Contains(text(w), "incomplete") || strings.Contains(w.Body.String(), "Rechnungen/") {
+	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); w.Code != 200 || !strings.Contains(text(w), "Folder ‹folder of this account› File name 2026-11-03_Musterwerk_Rechnung.pdf Please add folder of this account") || strings.Contains(w.Body.String(), "Rechnungen/") {
 		t.Errorf("unknown account: %d %s", w.Code, text(w))
 	}
 	if w := u.do("GET", "/review", "admin", testPassword, nil); strings.Contains(w.Body.String(), `value="rv-000001`) {
@@ -422,7 +424,7 @@ func TestReviewFolderOfAccount(t *testing.T) {
 	for _, id := range []string{fileA, fileC} {
 		u.exec(`INSERT INTO sender_keys(file_id, kind, hash) VALUES (?, 'account', 'h')`, id)
 	}
-	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); !strings.Contains(text(w), "Bank/Anna 001/2026/2026-11-03_Musterwerk_Rechnung.pdf") {
+	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); !strings.Contains(text(w), "Folder Bank/Anna 001/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing") {
 		t.Errorf("known account: %s", text(w))
 	}
 	if w := u.do("GET", "/review", "admin", testPassword, nil); !strings.Contains(w.Body.String(), `value="rv-000001`) {
@@ -448,10 +450,11 @@ func TestReviewPayment(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	if s := text(w); !strings.Contains(s, "Paid on not known") || !strings.Contains(s, "Paid with Hausbank") || !strings.Contains(s, "Due or charged (printed) 2026-12-05") {
+	if s := text(w); !strings.Contains(s, "Folder Rechnungen/‹year› File name Muster &amp; Co_‹paid on›_Hausbank.pdf Please add paid on") ||
+		!strings.Contains(s, "Printed on the document: due or charged 2026-12-05.") {
 		t.Errorf("facts: %s", s)
 	}
-	if s := text(u.do("GET", "/review", "admin", testPassword, nil)); !strings.Contains(s, "Muster &amp; Co · — · Hausbank") {
+	if s := text(u.do("GET", "/review", "admin", testPassword, nil)); !strings.Contains(s, "Payment open Rechnungen/‹year› Muster &amp; Co_‹paid on›_Hausbank.pdf paid on") {
 		t.Errorf("queue: %s", s)
 	}
 	form := url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Muster & Co"}, "date": {"2026-12-04"}, "payment": {"Hausbank"}}
@@ -469,5 +472,58 @@ func TestReviewPayment(t *testing.T) {
 	u.exec(`UPDATE review_items SET reason = 'sender_open', proposal_json = ? WHERE id = 'rv-000001'`, `{"method":"archive","category":"rechnung","issuer":"","issuers":["Schule","Feuerwehr"]}`)
 	if s := text(u.do("GET", "/review/rv-000001", "admin", testPassword, nil)); !strings.Contains(s, "Possible senders Schule, Feuerwehr") {
 		t.Errorf("possible senders: %s", s)
+	}
+}
+
+// Dry run: the user fills in what is missing and sees folder and file name; nothing is stored
+// (§18.5, C45).
+func TestTryInDryRun(t *testing.T) {
+	u := newReviewUI(t)
+	p := u.backend.view.Policy
+	p.Runtime.Mode = config.ModeDryRun
+	p.Location = time.UTC
+	p.Extraction.DateWindow.PastYears = 20
+	p.Payments = map[string]string{"Hausbank": "bank", "Karte-Anna": "card"}
+	p.NameTemplates["paid"] = "{sender}_{date}_{payment}"
+	c := p.Categories["rechnung"]
+	c.Template = "paid"
+	p.Categories["rechnung"] = c
+	for i := range 3 { // three invoices of this sender, all paid the same way
+		u.exec(`INSERT INTO files(file_id, first_seen, original_name, status, category, issuer, doc_date, payment, method, archived_seq, last_seq)
+			VALUES (?, '', 'x', 'archived', 'rechnung', 'Muster & Co', ?, 'Hausbank', 'imported', ?, 1)`, fmt.Sprintf("%064d", i), fmt.Sprintf("2026-0%d-01", i+1), i)
+	}
+	get := func(q url.Values) string {
+		w := u.page("/review/rv-000004?" + q.Encode())
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, text(w))
+		}
+		return text(w)
+	}
+	if s := text(u.page("/review/rv-000004")); !strings.Contains(s, "Folder ‹category› File name ‹category›.pdf Please add category") || !strings.Contains(s, "Show result") {
+		t.Errorf("nothing known: %s", s)
+	}
+	if s := text(u.page("/review")); !strings.Contains(s, "neu.pdf Unknown sender ‹category› ‹category›.pdf category") {
+		t.Errorf("queue: %s", s)
+	}
+	// Step by step: the sender brings its payment method, the date completes the rest.
+	if s := get(url.Values{"category": {"rechnung"}, "issuer": {"muster & co"}}); !strings.Contains(s, "Folder Rechnungen/‹year› File name muster &amp; co_‹paid on›_Hausbank.pdf Please add paid on") {
+		t.Errorf("sender entered: %s", s)
+	}
+	full := url.Values{"category": {"rechnung"}, "issuer": {"Muster & Co"}, "date": {"2026-12-04"}, "payment": {"Karte-Anna"}}
+	if s := get(full); !strings.Contains(s, "Folder Rechnungen/2026 File name Muster &amp; Co_2026-12-04_Karte-Anna.pdf Please add Nothing, this is complete.") {
+		t.Errorf("complete: %s", s)
+	}
+	full.Set("dir", "Privat/../x")
+	full.Set("name", "Eigener Name")
+	if s := get(full); !strings.Contains(s, "Eigener Name.pdf") || !strings.Contains(s, "folder") {
+		t.Errorf("own folder and name: %s", s)
+	}
+	if len(u.backend.calls) != 0 {
+		t.Errorf("something was sent to the daemon: %+v", u.backend.calls)
+	}
+	// Live: the values in the address do nothing.
+	p.Runtime.Mode = config.ModeLive
+	if b := u.page("/review/rv-000001?category=steuern&issuer=Fremd").Body.String(); strings.Contains(b, "Fremd") {
+		t.Error("values of the address are used outside dry run")
 	}
 }
