@@ -482,6 +482,10 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
   sudo chmod +a "group:tidysafe allow list,search,readattr,readextattr,readsecurity" <archive_root>
   ```
 
+  **Files without a real owner:** on a disk that ignored ownership before, files have the owner 99 (`_unknown`), and macOS treats **every** user as their owner, also after `diskutil enableOwnership`: modes and ACLs then protect nothing, and `ls` shows each user their own name. Before setting the ACLs, give everything in `archive_root` to the admin user (`chown -h`, without `.tidysafe-root` and `.tidysafe-probe`) and check it as the user `tidysafe`: `sudo -u tidysafe stat -f %u <folder>` must not show the ID of `tidysafe`, and it must not be able to write into the archive folders or open the others.
+
+  While `mode` is `dry_run`, read access is enough for the archive folders (`list,search,readattr,readextattr,readsecurity,file_inherit,directory_inherit`); the full ACL above is set when `supervised` or `live` is switched on.
+
   The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 
   *Verify on the target in M2* that files created from Windows inherit the ACL and that the daemon can rename them.
