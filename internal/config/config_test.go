@@ -140,6 +140,8 @@ func TestConstraints(t *testing.T) {
 		{"archive root id", `archive_root_id: "00000000-0000-4000-8000-000000000000"`, `archive_root_id: "not-a-uuid"`, "paths.archive_root_id"},
 		{"archive folder path", "archive_folders: []", "archive_folders: [Bank/Konto]", "paths.archive_folders"},
 		{"category outside the archive folders", "archive_folders: []", "archive_folders: [Steuern]", "categories.rechnung.dir"},
+		{"ssh host", "ssh_host: tidysafe-admin", `ssh_host: "mac; rm"`, "ui.ssh_host"},
+		{"ssh host option", "ssh_host: tidysafe-admin", `ssh_host: "-oProxyCommand=x"`, "ui.ssh_host"},
 		{"payment kind", "payments: {}", "payments: {Hausbank: cash}", "payments.Hausbank"},
 		{"payment name", "payments: {}", "payments: {Haus_bank: bank}", "payments"},
 		{"payment template without methods", `  document:  "{date}_{issuer}_{label}"`, `  document:  "{sender}_{date}_{payment}"`, "{payment} needs"},

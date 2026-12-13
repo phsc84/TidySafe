@@ -44,6 +44,7 @@ var reasonTexts = map[string]string{
 	"llm_ungrounded_field": "The proposal of the language model does not appear in the document.",
 	"sender_open":          "Several senders you know could have sent this. Please choose the right one.",
 	"payment_open":         "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
+	"name_taken":           "An invoice of this sender, day and payment method is already filed. Please add a suffix to tell them apart.",
 	"new_account":          "The folder of this account or client is not known yet. Enter it once; later documents go there.",
 	"unknown_category":     "The language model found no matching category.",
 }
@@ -70,6 +71,7 @@ type itemBody struct {
 	CanTry                       bool // dry run: the form shows the result, nothing is filed
 	Tried                        bool
 	Result                       result
+	Taken                        bool   // another document has this name
 	Root, Sep, Path              string // archive_root as the user sees it; the full path
 	Printed                      string
 	Usual                        []option // senders with their usual payment method (Name), for app.js
@@ -193,10 +195,16 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 				b.Payments = paymentOptions(p, b.Values.Payment)
 			}
 		}
-		if dir, name, ok := it.computed(p, b.Values, text); ok {
+		plain := b.Values
+		plain.Suffix = "" // the placeholder of the file name field
+		if dir, name, ok := it.computed(p, plain, text); ok {
 			b.Dir, b.File = dir, strings.TrimSuffix(name, "."+b.Ext)
 		}
 		b.Result = it.result(p, b.Values, text)
+		if err := s.b.Read(func(db *sql.DB) (err error) { b.Taken, err = nameTaken(db, it.FileID, b.Result); return err }); err != nil {
+			s.unavailable(w, r, user, "Review", err)
+			return
+		}
 		b.Root, b.Sep = archiveRoot(p)
 		b.Path = show(fullPath(p, b.Result.Dir+"/"+b.Result.File))
 		b.Result.Dir, b.Result.File = show(b.Result.Dir), show(b.Result.File)

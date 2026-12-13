@@ -38,6 +38,9 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 		return "‹" + what + "›"
 	}
 	ext := "." + it.ext()
+	if note := strings.Trim(v.Suffix, "_ "); note != "" {
+		ext = "_" + note + ext
+	}
 	c, ok := p.Categories[v.Category]
 	if !ok {
 		r.Dir, r.File = v.Dir, v.Name+ext
@@ -129,6 +132,17 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 	return r
 }
 
+// nameTaken reports whether another document is already filed under this path.
+func nameTaken(db *sql.DB, fileID string, r result) (bool, error) {
+	if !r.complete() {
+		return false, nil
+	}
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM files WHERE root = 'archive_root' AND status = 'archived' AND rel_path = ? COLLATE NOCASE AND file_id <> ?`,
+		r.Dir+"/"+r.File, fileID).Scan(&n)
+	return n > 0, err
+}
+
 // archiveRoot is archive_root as the user sees it, and the separator of its paths.
 func archiveRoot(p *config.Policy) (root, sep string) {
 	if root = p.UI.ArchiveShownAs; root == "" {
@@ -202,7 +216,7 @@ var shortReasons = map[string]string{
 	"no_rule": "Unknown sender", "rule_conflict": "Rules disagree", "no_date": "No date", "date_ambiguous": "Date unclear",
 	"invalid_issuer": "Sender unusable", "too_large": "Too large", "unsupported_type": "Type not supported", "extraction_failed": "Not readable",
 	"supervised": "Your approval", "undone": "Taken back", "name_exhausted": "Names used up", "action_failed": "Moving failed",
-	"new_account": "New account", "payment_open": "Payment open", "sender_open": "Several senders", "llm_proposal": "Model proposal",
+	"name_taken": "Name taken", "new_account": "New account", "payment_open": "Payment open", "sender_open": "Several senders", "llm_proposal": "Model proposal",
 	"llm_ungrounded_field": "Proposal unsure", "unknown_category": "No category",
 }
 
@@ -222,7 +236,7 @@ func tryValues(r *http.Request) (v pipeline.ResolveValues, ok bool) {
 	}
 	field := func(name string) string { return strings.TrimSpace(q.Get(name)) }
 	return pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"), Dir: field("dir"), Name: field("name"),
-		Payment: field("payment")}, true
+		Payment: field("payment"), Suffix: field("suffix")}, true
 }
 
 // try checks the values of "Show result" like filing would, and proposes the usual payment method

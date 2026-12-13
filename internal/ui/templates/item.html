@@ -25,6 +25,7 @@
         <dt>Please add</dt><dd id="result-open">{{range $i, $o := .Result.Open}}{{if $i}}, {{end}}{{$o}}{{else}}Nothing, this is complete.{{end}}</dd>
         <dt>Full path</dt><dd id="result-path" class="path" data-root="{{.Root}}" data-sep="{{.Sep}}">{{.Path}}</dd>
       </dl>
+      {{if .Taken}}<p class="note">There is already a document with this name. Add a suffix to tell them apart; otherwise TidySafe adds _2.</p>{{end}}
       <form class="fields" {{if .CanFile}}method="post" action="/review/{{.ID}}/file"{{else}}method="get" action="/review/{{.ID}}"{{end}} data-ext="{{.Ext}}">
         {{if .CanFile}}<input type="hidden" name="csrf" value="{{.CSRFFile}}"><input type="hidden" name="version" value="{{.Version}}">{{end}}
         <label for="category">Category</label>
@@ -48,6 +49,8 @@
           <datalist id="folders">{{range .Folders}}<option value="{{.}}"></option>{{end}}</datalist></div>
         <label for="name">File name</label>
         <div><span class="with-ext"><input id="name" name="name" value="{{.Values.Name}}" placeholder="{{.File}}" autocomplete="off"><span>.{{.Ext}}</span></span>{{template "field-error" index .Errors "name"}}</div>
+        <label for="suffix">Suffix</label>
+        <div><input id="suffix" name="suffix" value="{{.Values.Suffix}}" autocomplete="off">{{template "field-error" index .Errors "suffix"}}<span class="hint-line">Optional, added to the name of this document only, e.g. bezahlt-CHF-99.00.</span></div>
         <div class="wide"><span class="hint-line">Leave folder and file name empty to use the ones above.</span></div>
         {{if .CanTry}}<div class="wide"><button class="primary">Show result</button></div>
       </form>{{else}}<label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>

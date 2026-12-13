@@ -23,7 +23,19 @@ for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plis
 as_admin() { sudo -u "$ADMIN" -H "$@"; }
 as_ts()    { (cd / && sudo -u tidysafe -H "$@"); }
 
-# --- settings, from policy.yaml ---
+# --- settings ---
+# The installed files are the ones in force and may have been edited. If the ones here differ, the
+# user decides; the one not used is kept as *.other.
+same_or_ask() { # file here, installed file
+  [ -f "$2" ] || return 0
+  if cmp -s "$1" "$2"; then return 0; fi
+  echo; echo "$1 here differs from the one in force ($2)."
+  read -r -p 'Use the one in force (Enter), or the one here (type here)? ' a
+  if [ "$a" = here ]; then echo "  using the one here"; return 0; fi
+  install -o "$ADMIN" -m 0600 "$1" "$1.other"; install -o "$ADMIN" -m 0600 "$2" "$1"; echo "  using the one in force"
+}
+same_or_ask policy.yaml "$ETC/policy.yaml"; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml"
+
 as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "policy.yaml or rules.yaml is not valid (see above); nothing was changed"
 val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
 ARCHIVE=$(val archive_root); ID=$(val archive_root_id); INBOX=$(val inbox); REVIEW=$(val review); DUPS=$(val duplicates)
@@ -140,12 +152,7 @@ dir "$REVIEW" tidysafe:tidysafe 0750; dir "$DUPS" tidysafe:tidysafe 0750
 
 say "Rules (local git repository, no remote)"
 R="$HOME_TS/rules/rules.yaml"
-if [ ! -f "$R" ]; then install -o tidysafe -g tidysafe -m 0640 rules.yaml "$R"
-elif cmp -s rules.yaml "$R"; then echo "unchanged"
-else
-  read -r -p 'rules.yaml here differs from the installed one. Use this one? [y/N] ' a
-  case "$a" in [yY]*) install -o tidysafe -g tidysafe -m 0640 rules.yaml "$R" ;; *) echo "the installed rules are kept" ;; esac
-fi
+if cmp -s rules.yaml "$R"; then echo "unchanged"; else install -o tidysafe -g tidysafe -m 0640 rules.yaml "$R"; fi
 [ -d "$HOME_TS/rules/.git" ] || as_ts git init -q -b main "$HOME_TS/rules"
 as_ts git -C "$HOME_TS/rules" config user.name TidySafe; as_ts git -C "$HOME_TS/rules" config user.email tidysafe@localhost
 as_ts git -C "$HOME_TS/rules" add rules.yaml

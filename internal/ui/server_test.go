@@ -86,7 +86,7 @@ func newTestUI(t *testing.T) *testUI {
 	p.Classification.LLM.Model = "gemma4:12b"
 	u := &testUI{t: t, clk: clk, stored: &secrets.File{UIPasswordBcrypt: hash(t, testPassword)},
 		backend: &fakeBackend{db: ix.DB(), view: pipeline.View{Policy: p, IndexOK: true, Started: clk.Now()}}}
-	u.Server, err = New(Options{Backend: u.backend, Bind: "127.0.0.1:8484", Version: "v-test", Clock: clk,
+	u.Server, err = New(Options{Backend: u.backend, Bind: "127.0.0.1:8484", Version: "v-test", Policy: "/usr/local/etc/tidysafe/policy.yaml", Clock: clk,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Secrets: func() (*secrets.File, error) { return u.stored, nil }})
 	if err != nil {
 		t.Fatal(err)

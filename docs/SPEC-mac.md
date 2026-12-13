@@ -161,6 +161,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `ui.username` | string | `admin` | |
 | `ui.timezone` | IANA | `Europe/Zurich` | display, date window; `Local` is not accepted |
 | `ui.mask_sensitive` | bool | true | §18.6 |
+| `ui.ssh_host` | string | `tidysafe-admin` | the Mac in the PC's SSH configuration (§23.6); only for the commands shown on the *Rules* and *Config* pages; `""` = commands for the Mac itself |
 | `ui.archive_shown_as` | string | `""` | `archive_root` as the user sees it, e.g. `M:\Archive` (then shown with `\`); only for display; `""` = the path on the Mac |
 | `ui.since.max_rows` | int | 500 | 50–5000 per page section |
 | `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; meta refresh of `/since` and `/` |
@@ -621,6 +622,7 @@ ui:
   username: admin
   timezone: Europe/Zurich
   mask_sensitive: true
+  ssh_host: tidysafe-admin         # the Mac in the PC's SSH configuration, for the commands shown on the pages
   archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
   since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
   api: { enabled: true, rate_limit_per_hour: 60 }   # GET /api/summary for the PC notifier (SPEC §20.7)

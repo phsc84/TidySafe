@@ -42,6 +42,7 @@ const (
 	ReasonSupervised       = "supervised"
 	ReasonSenderOpen       = "sender_open"  // several known senders are possible (C44)
 	ReasonPaymentOpen      = "payment_open" // payment date or method of an invoice not known (C44)
+	ReasonNameTaken        = "name_taken"   // an invoice of this name is already filed (C48)
 	ReasonNewAccount       = "new_account"  // no folder known for this account or client (§10.8, C42)
 )
 
@@ -73,6 +74,7 @@ type Proposal struct {
 	Issuers     []string `json:"issuers,omitempty"` // possible senders, if Issuer is open
 	// Invoices named by payment (C44): Date is then the payment date.
 	Payment     string `json:"payment,omitempty"`
+	Suffix      string `json:"suffix,omitempty"`       // the user's free suffix, after undo (C48)
 	DueDate     string `json:"due_date,omitempty"`     // printed on the invoice: due or charged
 	InvoiceDate string `json:"invoice_date,omitempty"` // printed on the invoice
 }

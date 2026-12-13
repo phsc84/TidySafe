@@ -230,8 +230,11 @@ type UI struct {
 	// ArchiveShownAs is archive_root as the user sees it, e.g. a network drive on the PC; "": as
 	// on the Mac. Only for display.
 	ArchiveShownAs string `yaml:"archive_shown_as"`
-	Since          Since  `yaml:"since"`
-	API            API    `yaml:"api"`
+	// SSHHost is the Mac's name in the PC's SSH configuration, for the commands shown on the
+	// Rules and Config pages; "": commands for the Mac itself.
+	SSHHost string `yaml:"ssh_host"`
+	Since   Since  `yaml:"since"`
+	API     API    `yaml:"api"`
 }
 
 type Since struct {

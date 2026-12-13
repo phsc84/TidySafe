@@ -48,6 +48,7 @@ func Default() Policy {
 			Username:      "admin",
 			Timezone:      "Europe/Zurich",
 			MaskSensitive: true,
+			SSHHost:       "tidysafe-admin",
 			Since:         Since{MaxRows: 500, RefreshSeconds: 60},
 			API:           API{Enabled: true, RateLimitPerHour: 60},
 		},

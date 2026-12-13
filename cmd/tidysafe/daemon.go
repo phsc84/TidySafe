@@ -85,7 +85,7 @@ func cmdDaemon(args []string, stderr io.Writer) int {
 	}()
 	rc := exitOK
 	webDone := make(chan struct{})
-	web, err := ui.New(ui.Options{Backend: d, Bind: p.UI.Bind, Version: version, Clock: clock.System{}, Logger: logger,
+	web, err := ui.New(ui.Options{Backend: d, Bind: p.UI.Bind, Version: version, Policy: *policy, Clock: clock.System{}, Logger: logger,
 		Secrets: func() (*secrets.File, error) { return secrets.Load(p.Secrets.File, os.Getuid()) }})
 	go func() {
 		defer close(webDone)

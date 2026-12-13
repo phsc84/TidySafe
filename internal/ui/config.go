@@ -4,11 +4,14 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/rules"
 )
 
@@ -21,6 +24,7 @@ type ruleRow struct {
 }
 
 type rulesBody struct {
+	Edit    editHint
 	Refused string
 	Rows    []ruleRow
 }
@@ -77,7 +81,7 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) 
 		a, b := rulePriority(list[i]), rulePriority(list[j])
 		return a < b || a == b && list[i].ID < list[j].ID
 	})
-	var b rulesBody
+	b := rulesBody{Edit: newEditHint(v.Policy, path.Join(v.Policy.Paths.RulesRepo, pipeline.RulesFile), "tidysafe", "The command asks for your Mac password.")}
 	if err := s.b.Read(func(db *sql.DB) error {
 		for _, rule := range list {
 			row, err := newRuleRow(db, v.Policy, show, rule)
@@ -94,7 +98,7 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) 
 		return
 	}
 	s.render(w, r, http.StatusOK, "rules", "/rules", user, page{Title: "Rules", Crumb: "Rules",
-		Desc: "Rules go before everything TidySafe has learned. They are changed in rules.yaml on the Mac.", Body: b})
+		Desc: "Rules go before everything TidySafe has learned.", Body: b})
 }
 
 func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
@@ -162,7 +166,33 @@ type categoryRow struct {
 	Precedence                    int
 }
 
+// editHint says where a settings file is and how to edit it (C49). The pages cannot change the
+// settings: the daemon's user has no right to write the policy (I6).
+type editHint struct{ Path, Command, Note string }
+
+// newEditHint builds the vim command for a file; user is the owner if it is not the admin user.
+// The locale keeps umlauts intact over SSH.
+func newEditHint(p *config.Policy, file, user, note string) editHint {
+	quoted := file
+	if strings.ContainsFunc(file, func(r rune) bool {
+		return !strings.ContainsRune("/._-", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		quoted = "'" + strings.ReplaceAll(file, "'", `'\''`) + "'"
+	}
+	cmd := "LANG=en_US.UTF-8 vim " + quoted
+	if user != "" {
+		cmd = "cd / && sudo -H -u " + user + " env " + cmd
+	}
+	if p.UI.SSHHost != "" {
+		cmd = "ssh -t " + p.UI.SSHHost + ` "` + cmd + `"`
+	}
+	return editHint{Path: file, Command: cmd, Note: appliesText + note}
+}
+
+const appliesText = "A saved change applies by itself within about a minute. If something in it is wrong, this page says so and the old version stays in force. "
+
 type configBody struct {
+	Edit       editHint
 	Refused    string
 	Sections   []configSection
 	Categories []categoryRow
@@ -206,6 +236,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		s.unavailable(w, r, user, "Config", err)
 		return
 	}
+	b.Edit = newEditHint(p, s.policy, "", "Changes to paths, control, secrets and ui.bind need the installer afterwards.")
 	b.Sections = configSections(p, v.Fingerprint, v.FingerprintOf, show)
 	for id, c := range p.Categories {
 		dir := c.Dir
@@ -220,7 +251,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
 	s.render(w, r, http.StatusOK, "config", "/config", user, page{Title: "Config", Crumb: "Config",
-		Desc: "The configuration in force. It is changed in policy.yaml on the Mac.", Body: b})
+		Desc: "The configuration in force.", Body: b})
 }
 
 // configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only

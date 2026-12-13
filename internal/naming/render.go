@@ -45,6 +45,7 @@ type Params struct {
 	Accounts     map[string]string // policy.accounts: IBAN → label
 	Payment      string            // payment method of an invoice ({payment}, C44)
 	Ext          string            // pdf, jpg, png, tif, heic (§11)
+	Note         string            // free suffix of the user, e.g. "bezahlt-CHF-99.00" (§11.1, C48)
 	Suffix       string            // "" or "_2" … "_99" (collisions, M2)
 }
 
@@ -72,6 +73,9 @@ func Target(p Params) (dir, name string, err error) {
 		base, err := Render(p.NameTemplate, vals)
 		if err != nil {
 			return "", "", err
+		}
+		if p.Note != "" {
+			base += "_" + p.Note
 		}
 		base += p.Suffix
 		if len(base) <= MaxBaseBytes {

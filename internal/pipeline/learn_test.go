@@ -252,3 +252,90 @@ func TestRecognizeSenderByText(t *testing.T) {
 		t.Error("the possible senders are not proposed")
 	}
 }
+
+// A free suffix tells invoices of the same day apart or notes what was paid (§11.1, C48).
+func TestSuffix(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	e.setPolicy("payments: {}", "payments: {Hausbank: bank, Karte-Anna: card}")
+	e.setPolicy(`  document:  "{date}_{issuer}_{label}"`, "  document:  \"{date}_{issuer}_{label}\"\n  paid: \"{sender}_{date}_{payment}\"")
+	e.setPolicy("    dir: \"Rechnungen/{year}\"\n    template: document", "    dir: \"Rechnungen/{year}\"\n    template: paid")
+	for _, m := range []string{"08", "09", "10"} {
+		name := "Modehaus_2026-" + m + "-01_Karte-Anna"
+		if m == "09" {
+			name += "_VW-Polo-Rechnung" // the user's own suffix does not disturb the history
+		}
+		e.archive("Rechnungen/2026/"+name+".pdf", docgen.TextPDF("Modehaus\nIhrer Karte belastet am 01."+m+".2026"))
+	}
+	d := e.startProcessing(t)
+	d.syncAll(e)
+	in := func(name, text string) itemRow {
+		t.Helper()
+		e.inbox(name, paidInvoice("Modehaus", "Ihrer Karte belastet am 27.11.2026\n"+text))
+		d.settle(t, e)
+		its := d.items(t)
+		if len(its) == 0 {
+			return itemRow{}
+		}
+		return its[len(its)-1]
+	}
+	has := func(want ...string) {
+		t.Helper()
+		got := strings.Join(e.files("archive/Rechnungen/2026"), " ")
+		for _, w := range want {
+			if !strings.Contains(" "+got+" ", " "+w+" ") {
+				t.Errorf("missing %s in %s", w, got)
+			}
+		}
+	}
+	if it := in("1.pdf", "erste"); it.id != "" {
+		t.Fatalf("the first invoice is clear: %+v", it)
+	}
+	has("Modehaus_2026-11-27_Karte-Anna.pdf")
+
+	// A second one of the same day: not "_2", the user is asked.
+	it := in("2.pdf", "zweite")
+	if it.reason != "name_taken" {
+		t.Fatalf("second invoice: %+v", it)
+	}
+	v := &ResolveValues{Category: "rechnung", Issuer: "Modehaus", Date: "2026-11-27", Payment: "Karte-Anna", Suffix: "a/b", LearnScheme: true}
+	var fe FieldErrors
+	if _, err := d.resolve(t, it.id, ActionFile, v, 1); !errors.As(err, &fe) || fe["suffix"] == "" {
+		t.Errorf("invalid suffix: %v", err)
+	}
+	v.Suffix = "_bezahlt-CHF-99.00 "
+	if _, err := d.resolve(t, it.id, ActionFile, v, 1); err != nil {
+		t.Fatal(err)
+	}
+	has("Modehaus_2026-11-27_Karte-Anna_bezahlt-CHF-99.00.pdf")
+	if f := d.fileRow(t, it.fileID); f["name_pattern"] != "" {
+		t.Errorf("the suffix was learned: %v", f)
+	}
+
+	// Undo keeps it, and approving files it under the same name again.
+	if _, err := d.undo(t, it.fileID); err != nil {
+		t.Fatal(err)
+	}
+	its := d.items(t)
+	if _, err := d.resolve(t, its[len(its)-1].id, ActionApprove, nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	has("Modehaus_2026-11-27_Karte-Anna_bezahlt-CHF-99.00.pdf")
+
+	// With a name of the user's own, and too long together.
+	it = in("3.pdf", "dritte")
+	v.Name, v.Suffix, v.LearnScheme = "Eigener Name", strings.Repeat("x", 100), false
+	if _, err := d.resolve(t, it.id, ActionFile, v, 1); !errors.As(err, &fe) || fe["suffix"] == "" {
+		t.Errorf("too long: %v", err)
+	}
+	v.Suffix = "Teil 2"
+	if _, err := d.resolve(t, it.id, ActionFile, v, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "archive/Rechnungen/2026/Eigener Name_Teil 2.pdf")); err != nil {
+		t.Error(err)
+	}
+	if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE payment = 'Karte-Anna' AND status = 'archived'`); n != 6 {
+		t.Errorf("invoices with their payment method: %d", n)
+	}
+}

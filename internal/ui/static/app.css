@@ -247,7 +247,8 @@ th.check, td.check { width: 34px; text-align: center; }
 .result dt { color: var(--text-2); }
 .result dd { margin: 0; overflow-wrap: anywhere; }
 #result-dir, #result-file, .path { font-weight: 600; }
-.path { user-select: all; }
+.path { user-select: all; overflow-wrap: anywhere; }
+.edit { flex: none; margin-bottom: 12px; }
 @media (max-width: 800px) { .columns.item { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .flash.error, .reason, .chip[aria-current] { border: 1px solid CanvasText; } }
 

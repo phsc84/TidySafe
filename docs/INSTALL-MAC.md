@@ -139,7 +139,7 @@ drive. TidySafe itself does not need this step; it is for working in the archive
 ### A8 Settings
 
 All private settings are in two files in `~/tidysafe-install` on the Mac. They never go into the
-repository. **Copy them from the backup if you have one** (part D); otherwise create them:
+repository. This step is for the first installation; later changes: part C. **Copy them from the backup if you have one** (part D); otherwise create them:
 
 **PC,** in the folder of the repository, after `scripts\mac-kit.ps1` has created the folder (B1):
 ```powershell
@@ -223,6 +223,10 @@ must show one line with `"TidySafe Local Signing"`. If it shows `0 valid identit
 
 The names of the menus can differ a little between versions of macOS.
 
+**This step can be done later.** Without the certificate, skip it and go on with part B: the installer
+says `NOT signed`, and you do B3 after each update. When the certificate is there, run B2 again: it
+signs the program, and B3 is needed once more.
+
 ---
 
 ## Part B — install and update
@@ -251,7 +255,7 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
 | Mac password (`Password:`) | always, for `sudo` |
 | `yes` | always, after showing what it will do |
 | Mac password for the keychain | with the certificate of A9; the first time twice |
-| use of changed rules, `y` or Enter | only if `rules.yaml` was changed |
+| which settings or rules to use: Enter = the ones in force, `here` = the ones in `~/tidysafe-install` | only if they differ |
 | password for TidySafe's web page, twice | only the first time; at least 12 characters |
 | Enter after allowing the disk (B3) | the first time, and after updates without the certificate |
 
@@ -301,9 +305,18 @@ If macOS asks whether `tidysafe` may access files in iCloud Drive or on a remova
 
 ## Part C — later
 
-**Change settings.** Edit the file in `~/tidysafe-install` (command in A8), then run B2. Do not edit
-`/usr/local/etc/tidysafe/policy.yaml`: the installer replaces it (and keeps the old one next to it
-with the date in its name).
+**Change settings or rules.** Edit the files in force. The pages *Config* and *Rules* show their path
+and this command ready to copy:
+
+| File | Command (**PC**) |
+|---|---|
+| Settings | `ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml"` |
+| Rules (asks for the Mac password) | `ssh -t tidysafe-admin "cd / && sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml"` |
+
+A saved change applies by itself within about a minute. If something in it is wrong, the page says so
+and the old version stays in force. Only changes to `paths`, `control`, `secrets` and `ui.bind` need
+B2 afterwards. The installer then finds that its own copy in `~/tidysafe-install` is older and asks
+which one to use: **Enter** takes the one in force.
 
 | Task | Command (**PC**) |
 |---|---|
@@ -341,18 +354,17 @@ Time Machine covers everything below if none of these folders is excluded:
 
 | What | Where | Without it |
 |---|---|---|
-| Settings and rules | `~/tidysafe-install/policy.yaml`, `rules.yaml` | enter them again |
+| Settings and rules | `/usr/local/etc/tidysafe/policy.yaml`, `/Users/tidysafe/rules/rules.yaml` | enter them again |
 | Journal and secrets | `/Users/tidysafe/state` (`audit/`, `sender.key`, `secrets.yaml`) | the history is lost; TidySafe learns again from the archive |
-| Installed rules | `/Users/tidysafe/rules` | from `rules.yaml` |
 | Documents on their way | TidySafe's own folder on the disk | lost documents |
 | The archive | the archive folder | – |
 | Certificate | *login* keychain | create a new one (A9), then B3 once |
 
-Check: `tmutil isexcluded /Users/tidysafe ~/tidysafe-install /Volumes/Data` must say `[Included]`
+Check: `tmutil isexcluded /Users/tidysafe /usr/local/etc/tidysafe /Volumes/Data` must say `[Included]`
 everywhere. Other volumes are often excluded by default.
 
 **Another Mac, or this one after erasing it:** A1 to A7; instead of A8 copy `policy.yaml` and
-`rules.yaml` from the backup; A9; B1 to B4. To keep the history, restore `/Users/tidysafe/state`
+`rules.yaml` from the backup into `~/tidysafe-install`; A9; B1 to B4. To keep the history, restore `/Users/tidysafe/state`
 before B2; the installer sets its owner's folders, and this sets the files in them after B2 has
 created the user: `sudo chown -R tidysafe:tidysafe /Users/tidysafe`, then B2 again.
 

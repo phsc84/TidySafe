@@ -63,6 +63,8 @@ if (form) {
       if (!issuer) open.add("sender");
       if (paid && !payment) open.add("paid with");
     }
+    const note = field("suffix").value.replace(/^[_ ]+|[_ ]+$/g, "");
+    if (note) name += `_${note}`;
     document.getElementById("result-dir").textContent = dir;
     document.getElementById("result-file").textContent = `${name}.${form.dataset.ext}`;
     const path = document.getElementById("result-path");
