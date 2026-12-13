@@ -115,6 +115,7 @@ ui:
   username: admin
   timezone: Europe/Zurich
   mask_sensitive: true
+  archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
   since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
   api: { enabled: true, rate_limit_per_hour: 60 }   # GET /api/summary for the PC notifier (SPEC §20.7)
 

@@ -70,6 +70,7 @@ type itemBody struct {
 	CanTry                       bool // dry run: the form shows the result, nothing is filed
 	Tried                        bool
 	Result                       result
+	Root, Sep, Path              string // archive_root as the user sees it; the full path
 	Printed                      string
 	Usual                        []option // senders with their usual payment method (Name), for app.js
 	Note                         string   // the state, if there is no form
@@ -196,6 +197,8 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 			b.Dir, b.File = dir, strings.TrimSuffix(name, "."+b.Ext)
 		}
 		b.Result = it.result(p, b.Values, text)
+		b.Root, b.Sep = archiveRoot(p)
+		b.Path = show(fullPath(p, b.Result.Dir+"/"+b.Result.File))
 		b.Result.Dir, b.Result.File = show(b.Result.Dir), show(b.Result.File)
 	}
 	now, base := s.clk.Now(), "/review/"+it.ID

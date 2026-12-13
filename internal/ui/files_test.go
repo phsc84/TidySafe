@@ -170,3 +170,30 @@ func TestFileActions(t *testing.T) {
 		t.Error("a refused request reached the daemon")
 	}
 }
+
+// The summary of a document: its full path, or the one TidySafe would give it (§18.5, C46).
+func TestFileOutcome(t *testing.T) {
+	u := newFileUI(t)
+	p := u.backend.view.Policy
+	has := func(id, want string) {
+		t.Helper()
+		if w := u.page("/files/" + id); w.Code != 200 || !strings.Contains(text(w), want) {
+			t.Errorf("%.4s lacks %q: %d %s", id, want, w.Code, text(w))
+		}
+	}
+	has(fileC, "Filed as /Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf")
+	p.UI.ArchiveShownAs = `M:\Archiv\`
+	has(fileC, `Filed as M:\Archiv\Privat\Briefe\2026\2026-10-01_Anna_Brief.pdf`)
+
+	// Still in the inbox (dry run): the target of the last decision.
+	u.event(40, "2026-12-07T09:00:00.000Z", "decision", fileD, `{"decision":"file","reason":"rule_match","mode":"dry_run"}`)
+	u.event(41, "2026-12-07T09:00:00.000Z", "action_intent", fileD, `{"op":"file","dst":{"root":"archive_root","path":"Bank/Anna 001/2026/2026-11_Kontoauszug.pdf"},"mode":"dry_run"}`)
+	has(fileD, `Would be filed as M:\Archiv\Bank\Anna 001\2026\2026-11_Kontoauszug.pdf`)
+	// In review: as far as it is known, with the way there.
+	u.event(42, "2026-12-07T09:00:00.000Z", "decision", fileB, `{"decision":"review","reason":"no_date"}`)
+	has(fileB, `Would be filed as M:\Archiv\Privat\Briefe\‹year›\‹date›_Anna_Steuerdokument.pdf Please add date Open in Review`)
+	// Nothing decided yet.
+	if s := text(u.page("/files/" + fileA)); strings.Contains(s, "Would be filed") {
+		t.Errorf("outcome without a decision: %s", s)
+	}
+}
