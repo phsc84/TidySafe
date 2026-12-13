@@ -429,3 +429,45 @@ func TestReviewFolderOfAccount(t *testing.T) {
 		t.Error("an item with a known folder cannot be approved")
 	}
 }
+
+// Invoices named by payment (C44): what is known is filled in, the rest is asked for.
+func TestReviewPayment(t *testing.T) {
+	u := newReviewUI(t)
+	p := u.backend.view.Policy
+	p.Payments = map[string]string{"Hausbank": "bank", "Karte-Anna": "card"}
+	p.NameTemplates["paid"] = "{sender}_{date}_{payment}"
+	c := p.Categories["rechnung"]
+	c.Template = "paid"
+	p.Categories["rechnung"] = c
+	u.exec(`UPDATE review_items SET reason = 'payment_open', fields = '["date"]', proposal_json = ? WHERE id = 'rv-000001'`,
+		`{"method":"archive","category":"rechnung","issuer":"Muster & Co","payment":"Hausbank","due_date":"2026-12-05"}`)
+	w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil)
+	body := w.Body.String()
+	for _, want := range []string{`<option value="Hausbank" selected>`, `<option value="Karte-Anna">`, `data-paid`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if s := text(w); !strings.Contains(s, "Paid on not known") || !strings.Contains(s, "Paid with Hausbank") || !strings.Contains(s, "Due or charged (printed) 2026-12-05") {
+		t.Errorf("facts: %s", s)
+	}
+	if s := text(u.do("GET", "/review", "admin", testPassword, nil)); !strings.Contains(s, "Muster &amp; Co · — · Hausbank") {
+		t.Errorf("queue: %s", s)
+	}
+	form := url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Muster & Co"}, "date": {"2026-12-04"}, "payment": {"Hausbank"}}
+	u.submit("/review/rv-000001/file", form)
+	if n := len(u.backend.calls); n != 1 || u.backend.calls[0].action != "file" || u.backend.calls[0].v.Payment != "Hausbank" || u.backend.calls[0].v.Date != "2026-12-04" {
+		t.Errorf("calls: %+v", u.backend.calls)
+	}
+	// Other categories have no payment, whatever the form sends.
+	form = url.Values{"version": {"3"}, "category": {"steuern"}, "issuer": {"Amt"}, "date": {"2026-12-04"}, "payment": {"Hausbank"}}
+	u.submit("/review/rv-000001/file", form)
+	if v := u.backend.calls[1].v; v.Payment != "" {
+		t.Errorf("payment of another category: %+v", v)
+	}
+
+	u.exec(`UPDATE review_items SET reason = 'sender_open', proposal_json = ? WHERE id = 'rv-000001'`, `{"method":"archive","category":"rechnung","issuer":"","issuers":["Schule","Feuerwehr"]}`)
+	if s := text(u.do("GET", "/review/rv-000001", "admin", testPassword, nil)); !strings.Contains(s, "Possible senders Schule, Feuerwehr") {
+		t.Errorf("possible senders: %s", s)
+	}
+}

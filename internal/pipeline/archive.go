@@ -61,28 +61,37 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 			break
 		}
 	}
-	if kind == "" {
-		texts, err := d.ix.DB().Query(`SELECT DISTINCT f.issuer_text FROM files f WHERE ` + refWhere + ` AND f.issuer_text IS NOT NULL AND f.issuer_text != ''`)
-		if err != nil {
-			return nil
-		}
-		best := ""
-		for texts.Next() {
-			var it string
-			texts.Scan(&it)
-			if len([]rune(it)) >= am.MinIssuerChars && len(it) > len(best) && containsWord(head, it) {
-				best = it
+	var all []reference // loaded when the text has to decide
+	byText := func(among []reference) []reference {
+		issuers, k := d.sendersByText(all, f.Text, head)
+		if among != nil { // only between the senders that share an IBAN
+			var in []string
+			for _, i := range issuers {
+				if len(ofIssuer(among, i)) > 0 {
+					in = append(in, i)
+				}
 			}
+			issuers = in
 		}
-		texts.Close()
-		if best == "" {
+		if len(issuers) != 1 {
 			return nil
 		}
-		refs, err := d.queryRefs(`FROM files f WHERE f.issuer_text = ? AND f.file_id != ? AND `+refWhere, best, fileID)
-		if err != nil || len(refs) == 0 {
+		if among != nil {
+			return ofIssuer(among, issuers[0])
+		}
+		kind = k
+		return ofIssuer(all, issuers[0])
+	}
+	if kind == "" || len(issuersOf(group)) > 1 {
+		var err error
+		if all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
 			return nil
 		}
-		group, kind = refs, "issuer_text"
+	}
+	if kind == "" {
+		if group = byText(nil); len(group) == 0 {
+			return nil
+		}
 	}
 
 	// Step 3: references dated within the lookback of the newest one.
@@ -101,6 +110,16 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 			}
 		}
 		group = kept
+	}
+	if issuers := issuersOf(group); len(issuers) > 1 { // several senders share the IBAN (C44)
+		one := byText(group)
+		if one == nil {
+			one = latestSender(group)
+		}
+		if one == nil {
+			return d.severalSenders(fileID, name, kind, group, issuers)
+		}
+		group = one
 	}
 	cats := map[string]bool{}
 	for _, r := range group {
@@ -137,6 +156,32 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 	}
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
 		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}
+}
+
+// latestSender restricts a group (latest first) to the issuer of its latest three references, e.g.
+// after the user changed the label of a sender; nil if they differ.
+func latestSender(group []reference) []reference {
+	if len(group) < 3 || len(issuersOf(group[:3])) > 1 {
+		return nil
+	}
+	return ofIssuer(group, foldCase.String(group[0].issuer))
+}
+
+// severalSenders proposes what is certain although the sender is not: the category, if all agree,
+// and the possible senders. The document goes to review (sender_open).
+func (d *Daemon) severalSenders(fileID, name, kind string, group []reference, issuers []string) *decide.Proposal {
+	for _, r := range group {
+		if r.category != group[0].category || d.cfg.Policy.Categories[r.category].SeparateBy != "" {
+			return nil
+		}
+	}
+	if _, err := d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{},
+		"shadowed_rules": []string{}, "rule_id": "", "category": group[0].category, "issuer": "", "fingerprint": d.fingerprint,
+		"ref_file_id": "", "ref_seq": 0, "key_kind": kind, "group_size": len(group), "group_categories": []string{group[0].category},
+		"archive_signal_conflict": false, "dir_pattern": "", "name_pattern": ""}); err != nil {
+		return nil
+	}
+	return &decide.Proposal{Method: "archive", Category: group[0].category, Issuers: issuers}
 }
 
 // signalConflict: text_head (case-folded) contains a signal term of another category and none

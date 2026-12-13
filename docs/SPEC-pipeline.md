@@ -113,7 +113,7 @@ The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then ca
 | Preview of an image (UI) | `sips -s format png -Z 1400 src.<ext> --out page-1.png` |
 | Versions (start) | `pdftotext -v`, `tesseract --version`, `git --version` |
 
-`Encrypted: yes` → `extraction_failed` (detail `encrypted`).
+A PDF that needs a password → `extraction_failed` (detail `encrypted`). A PDF that is only protected against changes (`Encrypted: yes`, but `pdfinfo` succeeds) is read like any other; if its text may not be copied, OCR is used (C44).
 
 Details (M1.4): OCR runs for PDFs whose normalized text has fewer than `pdf_text_min_chars` runes; the longer of text layer and OCR text is kept. Images (JPEG, PNG, TIFF) go to `tesseract` directly; HEIC is converted to `page-1.png` with `sips` first (the original is never touched, D5). With OCR disabled, image files and scanned PDFs yield no text. `RLIMIT_CPU` is `extraction.timeout` in seconds and `RLIMIT_FSIZE` 512 MiB. A non-zero exit, a timeout or missing output is `extraction_failed`. The tool versions (`pdftotext -v`, `tesseract --version`) are read at start and recorded in `extraction_done.tools`.
 
@@ -305,6 +305,8 @@ The first matching row wins.
 | 12a | rule + category with `separate_by`, no folder known for the account or client (§10.8) | review | `new_account` |
 | 13 | rule matched | file | `rule_match` |
 | 14 | archive match rejected by a signal term (§10.8 step 5) | — | continue with row 18 (noted as `archive_signal_conflict` in the classification event) |
+| 9a, 15a | rule or archive match + category named by payment, payment date or method not known (instead of rows 10, 11 and 15, 16; §10.8) | review | `payment_open` |
+| 14a | archive match, several known senders possible (§10.8) | review | `sender_open` |
 | 15 | archive match + ambiguous date | review | `date_ambiguous` |
 | 16 | archive match + no date | review | `no_date` |
 | 16a | archive match + category with `separate_by`, no folder known for the account or client | review | `new_account` |
@@ -376,11 +378,30 @@ Details (M2.4): the archive match runs only when no rule matched and there is no
 
 Details (M2.8): a learned scheme belongs to the sender until the user changes it. A document filed by archive match stores the scheme it got from its reference, so the next document finds it there. Filing from review (`approve` and `file`) uses and keeps the proposal's scheme as long as the category is the proposed one; a folder or name entered without *learn* applies to that document only. `undo` and *Correct* put the file's scheme into the new proposal.
 
+**Recognizing the sender** (C44, M2.11d; replaces step 2 for `issuer_text` and adds step 3b):
+
+- **By IBAN** as before. If the references with that IBAN have **several issuers**, the text decides between them, else the issuer of the latest three references (a changed label). If neither does, the proposal has the category and the possible senders (`issuers`), and the document goes to review (`sender_open`).
+- **By text**, if no IBAN is known. Features of the document are compared with the cached texts of all references: company numbers (`CHE-…`, EU VAT numbers), web domains (also of e-mail addresses), and issuer texts in `text_head`. A feature counts only if at least 90 % of the references that have it belong to **one** issuer (numbers and domains: at least 2 references; a name: the issuer that writes itself so). A name that also stands in the invoices of others, such as a bank's, says nothing. If the features point to several issuers, there is no match. `key_kind` is `text`, or `issuer_text` if only names decided.
+
+**Invoices named by payment** (C44). A category whose name template contains `{payment}` is named by how and when a document was paid; its document date is the **payment date**.
+
+- **Method:** proposed if the latest three references of the same issuer and category have the same method; otherwise open.
+- **Payment date:** never guessed. For a method of kind `card`, the printed due or charge date, or else the invoice date, is taken if exactly that date was the payment date of the latest three references. For `bank` it is always entered by the user.
+- If either is open, the document goes to review (`payment_open`) with everything else filled in; the printed due date and invoice date are shown as a hint (`due_date`, `invoice_date` in the proposal).
+- Keywords for the printed due date: `zahlbar bis`, `fällig (am)`, `zahlungstermin`, `belastet am`, `abgebucht am`, `belastung`, `abbuchung`, `lastschrift`, `bezahlt am`, `zahlungsdatum`, `valuta`, `due date`, `payment due`, `date paid`, `paid on`, `charged on`; scoring as in §10.4.
+
+**Learning from other names** (C44). Besides the files that follow TidySafe's own templates (below), an archived file becomes a reference (`imported`) if
+
+- its folder belongs to a category named by payment and its name is `<sender>_<YYYY-MM-DD>[_<part>…]`; a part that is one of `payments` is the method, other parts are ignored; or
+- one **rule** wins for its content, the rule's category belongs to the file's main folder, the document's date is clear (§10.4), the name shows that date (full, month or year) and, for `separate_by`, it names exactly one own account or client. Folder and name are learned as in §11.1. Only files with a year in their name and in the main folder of a rule's category are read for this, each once; the text is cached.
+
+The files are only read. `classification` (`imported`) carries `payment`.
+
 **Folders by own account or client** (C42, M2.11b). One bank sends statements for several own accounts and tax certificates for several clients (members of the household), and each account and client has its own folder. The sender alone does not tell them apart: the latest reference would give every statement the folder of whichever account came last.
 
 - **Category setting** `separate_by: account` (account statements) or `separate_by: client` (documents on client level, e.g. tax certificates, which name no IBAN). Own accounts are those of `policy.accounts`, own client numbers those of `policy.clients`.
 - **Keys:** a document that contains **exactly one** own IBAN gets the key `account`, one that contains **exactly one** own client number the key `client`: `hex(HMAC-SHA256(sender_key, kind + ":" + value))`, journaled and stored like the sender keys. They never identify a sender. A client number is found with or without its separators (`.`, `-`, space), with its leading zeros, not inside a longer number or word; a part after a separator may follow (`0012345.020`). First names are not used: certificates of children name their parents too.
-- **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document. Only references with a learned folder count. The review form is filled in the same way for the chosen category.
+- **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document. If several references have that date, the more usual scheme counts. Only references with a learned folder count. The review form is filled in the same way for the chosen category.
 - **Unknown account or client:** without such a reference, or if the document does not name exactly one, it goes to review (`new_account`) and cannot be filed or approved without a folder entered by the user. Nothing is ever filed into the category's own `dir`, which is only required by the policy format. With *Use this folder and name scheme …* the account or client is known from then on. The folder may have any name and depth allowed by §11.1.
 - **After undo or Correct** the document keeps its folder in the proposal.
 - **Telling the categories apart:** statements and certificates of the same bank are different categories, so the sender is ambiguous for the archive match (step 4). Two short rules per bank decide it (e.g. `Kontoauszug` and `Steuerauszug` in `text_head`); the folder then comes from the account or client.
@@ -407,6 +428,8 @@ Details (M2.5):
 | `{date}` | `YYYY-MM-DD` |
 | `{year}`, `{month}` | from the document date |
 | `{issuer}` | `sanitize(issuer)` |
+| `{sender}` | the issuer as entered, not sanitized (a safe path segment, checked after rendering) |
+| `{payment}` | payment method (`policy.payments`); a template with it needs `{date}`, which is then the payment date (§10.8, C44) |
 | `{category}` | category ID |
 | `{label}` | category label |
 | `{account?}` | `"_" + sanitize(label)` if exactly one IBAN in the facts is a key of `policy.accounts`, else `""` |
@@ -540,6 +563,10 @@ The user organizes the archive mostly **from the PC**, through the SMB share of 
 **Scan:** walk `archive_root` (no symlinks, skip `ignore_patterns` and `archive_sync.ignore_patterns`, e.g. `Thumbs.db`, `desktop.ini`, `~$*`, `.DS_Store`, and TidySafe's own `.tidysafe-*`). For each regular file: path (NFC), `(dev, ino)`, size, mtime. Hashing is done only where needed (below). A file whose size or mtime changed within the last `runtime.stable_after` is skipped until the next run (a copy from the PC may still be in progress).
 
 With `paths.archive_folders` (C41), only these folders are walked; nothing else in `archive_root` is opened, counted or journaled. A document the user moves out of them is recorded as deleted (`archive_removed`). If one of the folders is missing, no deletion is recorded: after renaming it, change the policy and restart the daemon. The executor refuses any other destination (`action_failed`), and a learned folder outside is ignored.
+
+**Old folders** (C44): the segments named in `archive_sync.old_folders` are left out when a folder is compared with a category's `dir` or learned: `Konto/_old/2025` teaches `Konto/{year}`. Moving the documents of a year there changes nothing in what is learned.
+
+**Renamed invoices** (C44): if the new name of a document of a category named by payment can be read (§10.8), sender, payment date and method are taken from it (`learned.issuer`, `date`, `payment`).
 
 **Matching** of index entries (`status = archived`) against the scan:
 
@@ -771,6 +798,7 @@ CREATE TABLE files (
   status TEXT NOT NULL CHECK (status IN ('inbox','review','archived','duplicate','blocked','gone')),
   root TEXT, rel_path TEXT, category TEXT, issuer TEXT, issuer_text TEXT, doc_date TEXT, method TEXT,
   dir_pattern TEXT, name_pattern TEXT,                 -- learned scheme (§11.1), NULL = category default
+  -- payment TEXT: payment method of invoices (migration 0002, C44)
   archived_seq INTEGER, last_seq INTEGER NOT NULL);
 CREATE INDEX idx_files_status ON files(status);
 CREATE UNIQUE INDEX idx_files_loc ON files(root, rel_path) WHERE root IS NOT NULL;

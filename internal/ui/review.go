@@ -90,14 +90,14 @@ func (s *Server) loadItem(id string) (reviewItem, error) {
 // complete: the proposal can be approved as it is.
 func (it reviewItem) complete() bool {
 	p := it.Proposal
-	return p != nil && p.Category != "" && p.Issuer != "" && p.Date != ""
+	return p != nil && p.Category != "" && p.Issuer != "" && p.Date != "" && it.Reason != decide.ReasonPaymentOpen
 }
 
 // values are the pre-filled values of the form.
 func (it reviewItem) values() pipeline.ResolveValues {
 	v := pipeline.ResolveValues{LearnScheme: true}
 	if p := it.Proposal; p != nil {
-		v.Category, v.Issuer, v.Date = p.Category, p.Issuer, p.Date
+		v.Category, v.Issuer, v.Date, v.Payment = p.Category, p.Issuer, p.Date, p.Payment
 	}
 	return v
 }
@@ -261,6 +261,9 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 			Proposal: "—", Target: "incomplete", Selectable: b.Bulk && !it.Virtual && it.complete()}
 		if p := it.Proposal; p != nil {
 			row.Proposal = show(orDash(p.Category) + " · " + orDash(p.Issuer) + " · " + orDash(p.Date))
+			if v.Policy.HasPayment(p.Category) {
+				row.Proposal += show(" · " + orDash(p.Payment))
+			}
 		}
 		if it.Status == "resolved" && it.Root == "archive_root" {
 			row.Target = show(it.Rel)
@@ -349,7 +352,10 @@ func (s *Server) resolve(action string) userHandler {
 		if action == pipeline.ActionFile {
 			field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 			v = &pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"),
-				Dir: field("dir"), Name: field("name"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
+				Dir: field("dir"), Name: field("name"), Payment: field("payment"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
+			if !s.b.View().Policy.HasPayment(v.Category) {
+				v.Payment = "" // the field belongs to invoices
+			}
 			same := it.values()
 			same.LearnScheme = v.LearnScheme
 			if it.complete() && *v == same {

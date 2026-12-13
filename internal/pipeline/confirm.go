@@ -110,8 +110,14 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 	} else if dirPattern, namePattern, err = d.currentScheme(v.Category, v.Issuer); err != nil {
 		return res, err
 	}
+	payment := ""
+	if p.HasPayment(v.Category) {
+		if paid, ok := naming.ParsePaid(baseName(rel), p.Payments); ok {
+			payment = paid.Payment
+		}
+	}
 	rec, err := d.appendAs(journal.Event{Event: "classification", Actor: journal.ActorUser, ActorID: actorID, FileID: fileID,
-		Data: map[string]any{"original_name": path.Base(rel), "method": MethodImported, "matched_rules": []string{}, "shadowed_rules": []string{},
+		Data: map[string]any{"payment": payment, "original_name": path.Base(rel), "method": MethodImported, "matched_rules": []string{}, "shadowed_rules": []string{},
 			"rule_id": "", "category": v.Category, "issuer": v.Issuer, "date": date.String(), "issuer_text": issuerText,
 			"fingerprint": d.fingerprint, "dir_pattern": dirPattern, "name_pattern": namePattern}})
 	if err := d.recorded(err); err != nil {

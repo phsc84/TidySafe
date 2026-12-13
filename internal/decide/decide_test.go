@@ -122,6 +122,19 @@ func TestArchiveRows(t *testing.T) {
 		{"15 ambiguous", func(i *Input) { i.Generic = dates.Result{Ambiguous: true} }, Review, ReasonDateAmbiguous},
 		{"16 no date", func(i *Input) { i.Generic = dates.Result{} }, Review, ReasonNoDate},
 		{"supervised", func(i *Input) { i.Mode = "supervised" }, Review, ReasonSupervised},
+		{"15a payment open", func(i *Input) { i.Payment = &Payment{Method: "Hausbank", Invoice: i.Generic} }, Review, ReasonPaymentOpen},
+		{"15a card", func(i *Input) {
+			i.Payment = &Payment{Method: "Karte", DateFrom: PrintedInvoice, Invoice: i.Generic}
+		}, File, ReasonArchiveMatch},
+		{"15a card, no date printed", func(i *Input) { i.Payment = &Payment{Method: "Karte", DateFrom: PrintedInvoice} }, Review, ReasonPaymentOpen},
+		{"15a card, the usual date is missing", func(i *Input) {
+			i.Payment = &Payment{Method: "Karte", DateFrom: PrintedDue, Invoice: i.Generic}
+		}, Review, ReasonPaymentOpen},
+		{"9a payment open by rule", func(i *Input) { i.Payment = &Payment{Invoice: i.Generic}; i.Rules = winner("Musterwerk") }, Review, ReasonPaymentOpen},
+		{"9a card by rule", func(i *Input) {
+			i.Payment = &Payment{Method: "Karte", DateFrom: PrintedInvoice, Invoice: i.Generic}
+			i.Rules = winner("Musterwerk")
+		}, File, ReasonRuleMatch},
 		{"16a new account", func(i *Input) { i.NewAccount = true; i.Mode = "supervised" }, Review, ReasonNewAccount},
 		{"12a new account by rule", func(i *Input) { i.NewAccount = true; i.Rules = winner("Musterwerk") }, Review, ReasonNewAccount},
 		{"16 before 16a", func(i *Input) { i.NewAccount = true; i.Generic = dates.Result{} }, Review, ReasonNoDate},

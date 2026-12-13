@@ -8,16 +8,32 @@ import (
 	"unicode"
 )
 
-// Keyword weights of §10.4 (matched case-insensitively as whole words).
-var keywords = []struct {
+type keyword struct {
 	word   []rune
 	weight int
-}{
+}
+
+// Keyword weights of §10.4 (matched case-insensitively as whole words).
+var keywords = []keyword{
 	{[]rune("rechnungsdatum"), 100}, {[]rune("invoice date"), 100},
 	{[]rune("belegdatum"), 90}, {[]rune("auszugsdatum"), 90}, {[]rune("abrechnungsdatum"), 90}, {[]rune("statement date"), 90},
 	{[]rune("stichtag"), 60}, {[]rune("datum der rechnung"), 60},
 	{[]rune("datum"), 50}, {[]rune("date"), 50},
 	{[]rune("per"), 30}, {[]rune("vom"), 30},
+}
+
+// dueKeywords announce the date an invoice is due or charged (C44), see Printed.
+var dueKeywords = []keyword{
+	{[]rune("zahlbar bis"), 100}, {[]rune("fällig am"), 100}, {[]rune("fällig"), 90}, {[]rune("zahlungstermin"), 100},
+	{[]rune("belastet am"), 100}, {[]rune("abgebucht am"), 100}, {[]rune("belastung"), 80}, {[]rune("abbuchung"), 80},
+	{[]rune("lastschrift"), 80}, {[]rune("bezahlt am"), 100}, {[]rune("zahlungsdatum"), 100}, {[]rune("valuta"), 80},
+	{[]rune("due date"), 100}, {[]rune("payment due"), 100}, {[]rune("date paid"), 100}, {[]rune("paid on"), 100}, {[]rune("charged on"), 100},
+}
+
+// Printed finds the dates printed on an invoice that say something about its payment: the date
+// it is due or charged, and the invoice date.
+func Printed(text string, w Window) (due, invoice Result) {
+	return pick(candidates(text, w, 0, dueKeywords)), Generic(text, w, false)
 }
 
 // MaxKeywordDistance: a keyword must end at most this many runes before the date (§10.4).
@@ -81,6 +97,13 @@ type Result struct {
 // keyword rules of §10.4, in text order. statement selects the period-end score for statement
 // templates.
 func Candidates(text string, w Window, statement bool) []Candidate {
+	if statement {
+		return candidates(text, w, PeriodEndStatement, keywords)
+	}
+	return candidates(text, w, PeriodEndOther, keywords)
+}
+
+func candidates(text string, w Window, periodScore int, keywords []keyword) []Candidate {
 	runes := []rune(text)
 	lower := make([]rune, len(runes))
 	for i, r := range runes {
@@ -101,7 +124,7 @@ func Candidates(text string, w Window, statement bool) []Candidate {
 			return // outside the window or not a real date: discarded (§10.4)
 		}
 		c := Candidate{Date: d, Start: byteToRune[start], end: byteToRune[end]}
-		c.Score, c.Keyword = bestKeyword(lower, c.Start)
+		c.Score, c.Keyword = bestKeyword(lower, c.Start, keywords)
 		cs = append(cs, c)
 	}
 	for _, m := range numericRE.FindAllStringSubmatchIndex(text, -1) {
@@ -128,10 +151,6 @@ func Candidates(text string, w Window, statement bool) []Candidate {
 	sort.SliceStable(cs, func(i, j int) bool { return cs[i].Start < cs[j].Start })
 
 	// Periods: "(vom|from) D1 (bis|to|-) D2" → D2 gets the period-end score (§10.4).
-	periodScore := PeriodEndOther
-	if statement {
-		periodScore = PeriodEndStatement
-	}
 	for i := 0; i+1 < len(cs); i++ {
 		a, b := cs[i], cs[i+1]
 		before := strings.TrimSpace(string(lower[max(0, a.Start-6):a.Start]))
@@ -153,7 +172,7 @@ func expandYear(yy, currentYear int) int {
 
 // bestKeyword returns the highest weight − distance of a keyword that ends at most 30 runes
 // before start, and that keyword. Keywords must stand as whole words.
-func bestKeyword(lower []rune, start int) (int, string) {
+func bestKeyword(lower []rune, start int, keywords []keyword) (int, string) {
 	best, word := 0, ""
 	from := max(0, start-MaxKeywordDistance-20) // 20 = longest keyword
 	for _, kw := range keywords {
@@ -193,7 +212,11 @@ func boundary(r []rune, i int) bool { return i < 0 || i >= len(r) || !unicode.Is
 // Generic is the generic extractor (§10.4): only candidates with a keyword count; the top score
 // wins; several top-scored candidates with different dates are ambiguous.
 func Generic(text string, w Window, statement bool) Result {
-	res := Result{Candidates: Candidates(text, w, statement)}
+	return pick(Candidates(text, w, statement))
+}
+
+func pick(cs []Candidate) Result {
+	res := Result{Candidates: cs}
 	top := 0
 	for _, c := range res.Candidates {
 		if c.Score > top {

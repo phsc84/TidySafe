@@ -89,6 +89,7 @@ type SchemeParams struct {
 	Issuer       string // issuer label (sanitized for the name)
 	Label        string // category label
 	AccountLabel string // own account label, "" if none
+	Payment      string // payment method, "" if none
 }
 
 // DirPattern turns a user-set folder into a pattern: every segment equal to the document year
@@ -149,6 +150,10 @@ func NamePattern(name string, p SchemeParams) string {
 	name = datePattern(name, p.Date)
 	if acc, err := Sanitize(p.AccountLabel); err == nil {
 		name = replace(name, "_"+acc, "{account?}")
+	}
+	if p.Payment != "" {
+		name = replace(name, p.Payment, "{payment}")
+		name = replace(name, p.Issuer, "{sender}")
 	}
 	if iss, err := Sanitize(p.Issuer); err == nil {
 		name = replace(name, iss, "{issuer}")

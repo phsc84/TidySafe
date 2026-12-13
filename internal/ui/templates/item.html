@@ -24,12 +24,18 @@
         <label for="category">Category</label>
         <div><select id="category" name="category" required>
           <option value="">Choose…</option>
-          {{range .Categories}}<option value="{{.ID}}" data-dir="{{.Dir}}" data-name="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+          {{range .Categories}}<option value="{{.ID}}" data-dir="{{.Dir}}" data-name="{{.Name}}"{{if .Paid}} data-paid{{end}}{{if .Selected}} selected{{end}}>{{.Label}}</option>
           {{end}}</select>{{template "field-error" index .Errors "category"}}</div>
         <label for="issuer">Issuer</label>
-        <div><input id="issuer" name="issuer" value="{{.Values.Issuer}}" maxlength="40" required autocomplete="off">{{template "field-error" index .Errors "issuer"}}</div>
-        <label for="date">Date</label>
-        <div><input id="date" name="date" type="date" value="{{.Values.Date}}" required>{{template "field-error" index .Errors "date"}}</div>
+        <div><input id="issuer" name="issuer" value="{{.Values.Issuer}}" maxlength="40" required list="senders" autocomplete="off">{{template "field-error" index .Errors "issuer"}}
+          <datalist id="senders">{{range .Senders}}<option value="{{.}}"></option>{{end}}{{range .Known}}<option value="{{.}}"></option>{{end}}</datalist></div>
+        <label for="date" id="date-label">Date</label>
+        <div><input id="date" name="date" type="date" value="{{.Values.Date}}" required>{{template "field-error" index .Errors "date"}}{{if .Payments}}<span class="hint-line" data-paid-only>For invoices: the day it was paid.</span>{{end}}</div>
+        {{if .Payments}}<label for="payment" data-paid-only>Paid with</label>
+        <div data-paid-only><select id="payment" name="payment">
+          <option value="">Choose…</option>
+          {{range .Payments}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+          {{end}}</select>{{template "field-error" index .Errors "payment"}}</div>{{end}}
         <label for="dir">Folder</label>
         <div><input id="dir" name="dir" value="{{.Values.Dir}}" placeholder="{{.Dir}}" list="folders" autocomplete="off">{{template "field-error" index .Errors "dir"}}
           <datalist id="folders">{{range .Folders}}<option value="{{.}}"></option>{{end}}</datalist></div>

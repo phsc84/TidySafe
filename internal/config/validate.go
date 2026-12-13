@@ -30,7 +30,7 @@ var (
 var (
 	fileTypes        = set("pdf", "jpeg", "png", "tiff", "heic")
 	dirPlaceholders  = set("{year}", "{month}")
-	nameplaceholders = set("{date}", "{year}", "{month}", "{issuer}", "{category}", "{label}", "{account?}")
+	nameplaceholders = set("{date}", "{year}", "{month}", "{issuer}", "{category}", "{label}", "{account?}", "{sender}", "{payment}")
 	llmProviders     = set(llm.ProviderOllama, llm.ProviderOpenAICompat)
 	modes            = set(ModeDryRun, ModeSupervised, ModeLive)
 )
@@ -191,6 +191,21 @@ func validate(c *Policy) (warnings []string, out []string) {
 		p.add("extraction.date_window", "past_years and future_days must not be negative")
 	}
 
+	// payments: a part of the file name -> bank or card (§11 {payment}).
+	for _, name := range sortedKeys(c.Payments) {
+		if _, err := naming.CheckNameOverride(name); err != nil || strings.Contains(name, "_") {
+			p.add("payments", "%q must be a part of a file name: letters, digits, space and . ( ) & - only", name)
+		}
+		if k := c.Payments[name]; k != PaymentBank && k != PaymentCard {
+			p.add("payments."+name, "%q must be bank or card", k)
+		}
+	}
+	for _, f := range c.ArchiveSync.OldFolders {
+		if f == "" || strings.ContainsAny(f, "/\x00") {
+			p.add("archive_sync.old_folders", "%q must be the name of one folder", f)
+		}
+	}
+
 	// clients: client number as printed by the bank -> label (§10.8).
 	numbers := map[string]bool{}
 	for _, number := range sortedKeys(c.Clients) {
@@ -222,6 +237,9 @@ func validate(c *Policy) (warnings []string, out []string) {
 	for id, tpl := range c.NameTemplates {
 		checkTemplate(&p, "name_templates."+id, tpl, nameplaceholders)
 		// A file name is one path segment: no separator or NUL, not hidden (§11, I3).
+		if strings.Contains(tpl, "{payment}") && (len(c.Payments) == 0 || !strings.Contains(tpl, "{date}")) {
+			p.add("name_templates."+id, "{payment} needs {date} (the payment date) and the methods in payments")
+		}
 		if strings.ContainsAny(placeholderRE.ReplaceAllString(tpl, ""), "/\\\x00") || strings.HasPrefix(tpl, ".") {
 			p.add("name_templates."+id, "%q must not contain a slash, a backslash or NUL and must not start with a dot", tpl)
 		}

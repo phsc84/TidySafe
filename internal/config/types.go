@@ -25,7 +25,8 @@ type Policy struct {
 	IgnorePatterns []string            `yaml:"ignore_patterns"`
 	Extraction     Extraction          `yaml:"extraction"`
 	Accounts       map[string]string   `yaml:"accounts"`
-	Clients        map[string]string   `yaml:"clients"` // client number at a bank → label (§10.8)
+	Payments       map[string]string   `yaml:"payments"` // payment method as in file names → bank or card (§11)
+	Clients        map[string]string   `yaml:"clients"`  // client number at a bank → label (§10.8)
 	Categories     map[string]Category `yaml:"categories"`
 	NameTemplates  map[string]string   `yaml:"name_templates"`
 	Classification Classification      `yaml:"classification"`
@@ -75,6 +76,38 @@ type Paths struct {
 	StateDir       string   `yaml:"state_dir"`
 	RulesRepo      string   `yaml:"rules_repo"`
 	Tools          Tools    `yaml:"tools"`
+}
+
+// Values of payments.
+const (
+	PaymentBank = "bank" // the payment date is not known when the invoice arrives
+	PaymentCard = "card" // charged at the date printed on the invoice
+)
+
+// HasPayment reports whether documents of the category are named by payment date and method
+// (its name template contains {payment}, §11, C44). Their document date is the payment date.
+func (c *Policy) HasPayment(category string) bool {
+	return strings.Contains(c.NameTemplates[c.Categories[category].Template], "{payment}")
+}
+
+// LiveDir is dir without the folders the user moves old documents to (archive_sync.old_folders):
+// "Bank/_old/2024" teaches the same as "Bank/2024" (§12.7, C44).
+func (c *Policy) LiveDir(dir string) string {
+	if len(c.ArchiveSync.OldFolders) == 0 {
+		return dir
+	}
+	segs := strings.Split(dir, "/")
+	out := segs[:0:0]
+	for _, s := range segs {
+		old := false
+		for _, o := range c.ArchiveSync.OldFolders {
+			old = old || strings.EqualFold(norm.NFC.String(o), norm.NFC.String(s))
+		}
+		if !old {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "/")
 }
 
 // InArchive reports whether a folder relative to archive_root, or a folder template, belongs to
@@ -219,6 +252,7 @@ type ArchiveSync struct {
 	Interval        Duration `yaml:"interval"`
 	Learn           bool     `yaml:"learn"`
 	MaxMissingRatio float64  `yaml:"max_missing_ratio"`
+	OldFolders      []string `yaml:"old_folders"` // names of folders for old documents, e.g. _old (C44)
 	IgnorePatterns  []string `yaml:"ignore_patterns"`
 
 	IgnoreRE []*regexp.Regexp `yaml:"-"`

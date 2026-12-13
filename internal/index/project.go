@@ -319,6 +319,7 @@ func (p *projector) classification() error {
 		// methods archive and imported: the scheme of the sender (§11.1).
 		DirPattern  string `json:"dir_pattern"`
 		NamePattern string `json:"name_pattern"`
+		Payment     string `json:"payment"` // imported invoices (C44)
 	}
 	if err := p.decode(&d); err != nil {
 		return err
@@ -331,8 +332,8 @@ func (p *projector) classification() error {
 		return err
 	}
 	if d.Method == "imported" { // an archived file became a reference (§10.8 Existing archive)
-		if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ? WHERE file_id = ?`,
-			nullIf(d.Date), nullIf(d.IssuerText), id); err != nil {
+		if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ? WHERE file_id = ?`,
+			nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), id); err != nil {
 			return err
 		}
 		return p.bumpRefs()
@@ -353,12 +354,13 @@ func (p *projector) decision() error {
 		Date       string `json:"date"`
 		IssuerText string `json:"issuer_text"`
 		Mode       string `json:"mode"`
+		Payment    string `json:"payment"`
 	}
 	if err := p.decode(&d); err != nil {
 		return err
 	}
-	if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, last_seq = ? WHERE file_id = ?`,
-		nullIf(d.Date), nullIf(d.IssuerText), p.rec.Seq, id); err != nil {
+	if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ?, last_seq = ? WHERE file_id = ?`,
+		nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), p.rec.Seq, id); err != nil {
 		return err
 	}
 	if d.Mode != "dry_run" {
@@ -506,6 +508,7 @@ func (p *projector) reviewResolved() error {
 			Category string `json:"category"`
 			Issuer   string `json:"issuer"`
 			Date     string `json:"date"`
+			Payment  string `json:"payment"`
 		} `json:"values"`
 		DirPattern  string `json:"dir_pattern"`
 		NamePattern string `json:"name_pattern"`
@@ -552,8 +555,8 @@ func (p *projector) reviewResolved() error {
 		return nil
 	}
 	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, issuer_text = ?, doc_date = COALESCE(?, doc_date), dir_pattern = ?, name_pattern = ?,
-		method = 'user', last_seq = ? WHERE file_id = ?`, nullIf(d.Values.Category), nullIf(d.Values.Issuer), nullIf(d.IssuerText),
-		nullIf(d.Values.Date), nullIf(d.DirPattern), nullIf(d.NamePattern), p.rec.Seq, fileID); err != nil {
+		payment = ?, method = 'user', last_seq = ? WHERE file_id = ?`, nullIf(d.Values.Category), nullIf(d.Values.Issuer), nullIf(d.IssuerText),
+		nullIf(d.Values.Date), nullIf(d.DirPattern), nullIf(d.NamePattern), nullIf(d.Values.Payment), p.rec.Seq, fileID); err != nil {
 		return err
 	}
 	// A resolved archived file is now a user reference: the reference set changed (§10.8).
@@ -598,6 +601,10 @@ func (p *projector) archiveMoved() error {
 			CategoryAfter string `json:"category_after"`
 			DirPattern    string `json:"dir_pattern"`
 			NamePattern   string `json:"name_pattern"`
+			// What the new name of an invoice says (C44); absent for other documents.
+			Issuer  string  `json:"issuer"`
+			Date    string  `json:"date"`
+			Payment *string `json:"payment"`
 		} `json:"learned"`
 	}
 	if err := p.decode(&d); err != nil {
@@ -614,6 +621,12 @@ func (p *projector) archiveMoved() error {
 		if err := p.exec(`UPDATE files SET category = COALESCE(?, category), dir_pattern = ?, name_pattern = ?, method = 'user'
 			WHERE file_id = ?`, nullIf(d.Learned.CategoryAfter), nullIf(d.Learned.DirPattern), nullIf(d.Learned.NamePattern), id); err != nil {
 			return err
+		}
+		if d.Learned.Payment != nil {
+			if err := p.exec(`UPDATE files SET issuer = COALESCE(?, issuer), doc_date = COALESCE(?, doc_date), payment = ? WHERE file_id = ?`,
+				nullIf(d.Learned.Issuer), nullIf(d.Learned.Date), nullIf(*d.Learned.Payment), id); err != nil {
+				return err
+			}
 		}
 	}
 	return p.bumpRefs()
@@ -671,7 +684,7 @@ func (p *projector) archiveAdded() error {
 		VALUES (?, ?, ?, ?, 'archived', ?, ?, ?, ?)
 		ON CONFLICT(file_id) DO UPDATE SET type = COALESCE(excluded.type, type), status = 'archived', root = excluded.root,
 			rel_path = excluded.rel_path, archived_seq = excluded.archived_seq, last_seq = excluded.last_seq,
-			category = NULL, issuer = NULL, issuer_text = NULL, doc_date = NULL, method = NULL, dir_pattern = NULL, name_pattern = NULL`,
+			category = NULL, issuer = NULL, issuer_text = NULL, doc_date = NULL, method = NULL, dir_pattern = NULL, name_pattern = NULL, payment = NULL`,
 		id, p.rec.TS, path.Base(d.To.Path), nullIf(d.Type), d.To.Root, d.To.Path, p.rec.Seq, p.rec.Seq); err != nil {
 		return err
 	}

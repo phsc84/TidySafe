@@ -53,6 +53,7 @@ type ResolveValues struct {
 	Date        string `json:"date"`
 	Dir         string `json:"dir"`
 	Name        string `json:"name"`
+	Payment     string `json:"payment"` // invoices named by payment (C44)
 	LearnScheme bool   `json:"learn_scheme"`
 }
 
@@ -175,7 +176,7 @@ func (d *Daemon) Resolve(reviewID, action string, values *ResolveValues, version
 		if p == nil || p.Category == "" || p.Issuer == "" || p.Date == "" {
 			return ResolveResult{}, FieldErrors{"proposal": "incomplete: correct and file instead"}
 		}
-		v = ResolveValues{Category: p.Category, Issuer: p.Issuer, Date: p.Date}
+		v = ResolveValues{Category: p.Category, Issuer: p.Issuer, Date: p.Date, Payment: p.Payment}
 	} else if values != nil {
 		v = *values
 	}
@@ -221,6 +222,11 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 		if name, err = naming.CheckNameOverride(v.Name); err != nil {
 			errs["name"] = strings.TrimPrefix(err.Error(), naming.ErrBadOverride.Error()+": ")
 		}
+	}
+	if !p.HasPayment(v.Category) {
+		v.Payment = ""
+	} else if _, known := p.Payments[v.Payment]; !known {
+		errs["payment"] = "choose how it was paid"
 	}
 	own, err := OwnSchemes(d.ix.DB(), p, it.fileID)
 	if err != nil {
@@ -273,11 +279,14 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	}
 
 	corrected := v.Dir != "" || v.Name != "" || it.proposal == nil ||
-		it.proposal.Category != v.Category || it.proposal.Issuer != v.Issuer || it.proposal.Date != v.Date
+		it.proposal.Category != v.Category || it.proposal.Issuer != v.Issuer || it.proposal.Date != v.Date || it.proposal.Payment != v.Payment
 	data := map[string]any{"review_id": it.id, "action": action,
 		"values":    map[string]any{"category": v.Category, "issuer": v.Issuer, "date": v.Date, "dir": v.Dir, "name": v.Name},
 		"corrected": corrected, "version": it.version + 1, "dir_pattern": kept.Dir, "name_pattern": kept.Name,
 		"issuer_text": d.userIssuerText(v.Issuer, text, it.proposal)}
+	if v.Payment != "" {
+		data["values"].(map[string]any)["payment"] = v.Payment
+	}
 	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
 		data["issuer_text"] = it.proposal.IssuerText // an approval enters nothing new (C31)
 	}
@@ -287,7 +296,7 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 		}
 		if v.Name != "" {
 			data["name_pattern"] = naming.NamePattern(name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
-				Label: cat.Label, AccountLabel: accountLabel(ibans, p.Accounts)})
+				Label: cat.Label, AccountLabel: accountLabel(ibans, p.Accounts), Payment: v.Payment})
 		}
 	}
 	rec, err := d.appendAs(journal.Event{Event: "review_resolved", Actor: journal.ActorUser, ActorID: actorID, FileID: it.fileID, Data: data})
@@ -458,11 +467,11 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 		}
 		fileID, targetSeq = fid.String, seq
 	}
-	var status, method, cat, issuer, issuerText, docDate, root, rel, original, dirPattern, namePattern sql.NullString
+	var status, method, cat, issuer, issuerText, docDate, root, rel, original, dirPattern, namePattern, payment sql.NullString
 	var archivedSeq sql.NullInt64
 	err := d.ix.DB().QueryRow(`SELECT status, method, category, issuer, issuer_text, doc_date, root, rel_path, original_name, archived_seq,
-		dir_pattern, name_pattern FROM files WHERE file_id = ?`, fileID).Scan(&status, &method, &cat, &issuer, &issuerText, &docDate, &root, &rel, &original, &archivedSeq,
-		&dirPattern, &namePattern)
+		dir_pattern, name_pattern, payment FROM files WHERE file_id = ?`, fileID).Scan(&status, &method, &cat, &issuer, &issuerText, &docDate, &root, &rel, &original, &archivedSeq,
+		&dirPattern, &namePattern, &payment)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UndoResult{}, control.Errorf(control.CodeNotFound, "unknown file")
 	}
@@ -505,7 +514,7 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 		return UndoResult{}, err
 	}
 	prop := &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String,
-		DirPattern: dirPattern.String, NamePattern: namePattern.String}
+		DirPattern: dirPattern.String, NamePattern: namePattern.String, Payment: payment.String}
 	if _, err := d.appendEvent("review_created", fileID, map[string]any{"review_id": reviewID, "reason": ReasonUndone,
 		"fields": []string{}, "proposal": prop, "virtual": false}); err != nil {
 		return UndoResult{}, err
