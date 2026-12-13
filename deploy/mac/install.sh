@@ -1,0 +1,230 @@
+#!/bin/bash
+# Installs or updates TidySafe on the Mac. Guide: docs/INSTALL-MAC.md.
+#   sudo bash install.sh
+# Run it from the folder with policy.yaml, rules.yaml, bin/tidysafe and the two .plist files. All
+# paths come from policy.yaml. It can be run again at any time; existing data is kept.
+# It does not change, move or rename documents; it only enters the admin user as their owner.
+set -eu
+HOME_TS="/Users/tidysafe"; ETC="/usr/local/etc/tidysafe"; BIN="/usr/local/bin/tidysafe"
+DAEMON="local.tidysafe.daemon"; AGENT="local.tidysafe.ingest"
+CERT="TidySafe Local Signing"
+READ_ACL="group:tidysafe allow list,search,readattr,readextattr,readsecurity"
+
+say()  { printf '\n== %s\n' "$1"; }
+die()  { printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
+trap 'printf "\nSTOPPED in line %s. No document was changed. Nothing is lost: the script can be run again.\n" "$LINENO" >&2' ERR
+
+[ "$(id -u)" = 0 ] || die "please run it with sudo"
+ADMIN="${SUDO_USER:-}"; [ -n "$ADMIN" ] && [ "$ADMIN" != root ] || die "please run it with sudo from your admin account"
+ADMIN_UID=$(id -u "$ADMIN")
+AHOME=$(dscl . -read "/Users/$ADMIN" NFSHomeDirectory | awk '{print $2}')
+SRC="$(cd "$(dirname "$0")" && pwd)"; cd "$SRC"
+for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plist; do [ -f "$f" ] || die "$f is missing in $SRC"; done
+as_admin() { sudo -u "$ADMIN" -H "$@"; }
+as_ts()    { (cd / && sudo -u tidysafe -H "$@"); }
+
+# --- settings, from policy.yaml ---
+as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "policy.yaml or rules.yaml is not valid (see above); nothing was changed"
+val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
+ARCHIVE=$(val archive_root); ID=$(val archive_root_id); INBOX=$(val inbox); REVIEW=$(val review); DUPS=$(val duplicates)
+UPLOAD=$(val source); SOCKET=$(val socket); RUN=$(dirname "$SOCKET"); WORK=$(dirname "$INBOX"); MODE=$(val mode)
+FOLDERS=(); while IFS= read -r f; do FOLDERS+=("$f"); done < <(awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' policy.yaml)
+for v in "$ARCHIVE" "$ID" "$INBOX" "$REVIEW" "$DUPS" "$UPLOAD" "$SOCKET"; do [ -n "$v" ] || die "a path is missing in policy.yaml"; done
+[ "${#FOLDERS[@]}" -gt 0 ] || die "paths.archive_folders in policy.yaml must list the folders, one per line (    - \"Name\")"
+[ "$ID" != "00000000-0000-4000-8000-000000000000" ] || die "paths.archive_root_id is still the example; create one with: uuidgen"
+[ "$(dirname "$REVIEW")" = "$WORK" ] && [ "$(dirname "$DUPS")" = "$WORK" ] || die "inbox, review and duplicates must be in one folder"
+[ "$(val state_dir)" = "$HOME_TS/state" ] && [ "$(val rules_repo)" = "$HOME_TS/rules" ] || die "state_dir and rules_repo must be in $HOME_TS"
+grep -qE "allowed_uids: *\[ *$ADMIN_UID *\]" policy.yaml || die "control.allowed_uids in policy.yaml must be [$ADMIN_UID] (your user)"
+
+# --- what has to be there before (INSTALL-MAC.md, part A) ---
+[ -d "$ARCHIVE" ] || die "the archive folder is missing (disk connected?): $ARCHIVE"
+for d in "${FOLDERS[@]}"; do [ -d "$ARCHIVE/$d" ] && [ ! -L "$ARCHIVE/$d" ] || die "folder missing: $ARCHIVE/$d"; done
+DISK=$(df -P "$ARCHIVE" | awk 'NR==2{for(i=6;i<=NF;i++) printf "%s%s",$i,(i<NF?" ":"")}')
+diskutil info "$DISK" | grep -qE 'Owners: +Enabled' || die "the disk ignores ownership; run: sudo diskutil enableOwnership \"$DISK\""
+[ -d "$UPLOAD" ] || die "the iCloud folder is missing: $UPLOAD"
+for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(sed -n "s/^    $t: *//p" policy.yaml | head -1)" ] || die "$t is missing: brew install poppler tesseract tesseract-lang"; done
+case "$DISK" in /Volumes/*) OWN="$DISK" ;; *) OWN="$ARCHIVE" ;; esac   # an external disk as a whole
+
+names() { awk -v k="$1:" '$0 ~ "^"k {on=1; next} /^[^ #]/ {on=0} on && /^ +"/ {sub(/^[^:]*: */,""); sub(/ +#.*/,""); gsub(/"/,""); print "    " $0}' policy.yaml; }
+echo; echo "Names of your accounts:"; names accounts; echo "Names of your client numbers:"; names clients
+cat <<T
+
+This will
+  - create the hidden user and group "tidysafe" and add $ADMIN to the group
+  - install $BIN, and create $ETC, $RUN, $HOME_TS and $WORK
+  - enter $ADMIN as the owner of everything on $OWN
+    (content, names and dates stay as they are)
+  - give the user tidysafe read access to ${#FOLDERS[@]} folders in $ARCHIVE
+    and put two small hidden entries there (.tidysafe-root, .tidysafe-probe)
+  - start TidySafe in the background, mode: $MODE
+  - start the upload agent: files you put into $(basename "$UPLOAD") in iCloud Drive are copied
+    into TidySafe's inbox, and the originals go to its folder _ingested
+T
+read -r -p 'Continue? Type yes: ' a; [ "$a" = yes ] || die "not confirmed"
+
+dir() { # path owner:group mode
+  [ ! -L "$1" ] || die "$1 is a symlink"
+  mkdir -p "$1"; chown "$2" "$1"; chmod "$3" "$1"
+}
+
+say "Signature"
+# macOS ties the disk permission to the signature. Signed with the user's own certificate, every
+# version is the same program for macOS; without it, the permission is asked for after each update.
+KEYCHAIN="$AHOME/Library/Keychains/login.keychain-db"
+sign() { as_admin codesign --force --sign "$CERT" --identifier local.tidysafe --timestamp=none "$SRC/bin/tidysafe.signed"; }
+rm -f bin/tidysafe.signed; PROGRAM="bin/tidysafe"; SIGNED=no
+if as_admin security find-identity -v -p codesigning | grep -qF "\"$CERT\""; then
+  install -o "$ADMIN" -m 0700 bin/tidysafe bin/tidysafe.signed
+  echo "Your certificate is in your login keychain. Please enter your Mac password to open it."
+  if as_admin security unlock-keychain "$KEYCHAIN"; then
+    if ! sign 2>/dev/null; then
+      echo "Please enter it once more, to allow codesign to use the certificate (needed once)."
+      as_admin security set-key-partition-list -S apple-tool:,apple:,codesign: -s -l "$CERT" "$KEYCHAIN" >/dev/null || true
+      sign || true
+    fi
+  fi
+  if codesign --verify --strict bin/tidysafe.signed && codesign -d -r- bin/tidysafe.signed 2>&1 | grep -q 'identifier "local.tidysafe" and certificate'; then
+    PROGRAM="bin/tidysafe.signed"; SIGNED=yes; echo "signed with \"$CERT\""
+  else echo "NOT signed: signing failed. TidySafe works without it; macOS will ask for the disk permission again."; fi
+else
+  echo "NOT signed: there is no valid certificate \"$CERT\" (INSTALL-MAC.md, step A9)."
+  echo "TidySafe works without it; macOS will ask for the disk permission after each update."
+fi
+
+say "User and group"
+free_id() { for i in $(seq 450 499); do
+  dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$i" && continue
+  dscl . -list /Groups PrimaryGroupID | awk '{print $2}' | grep -qx "$i" && continue
+  echo "$i"; return; done; die "no free user number"; }
+if ! dscl . -read /Groups/tidysafe PrimaryGroupID >/dev/null 2>&1; then
+  i=$(free_id); dscl . -create /Groups/tidysafe; dscl . -create /Groups/tidysafe PrimaryGroupID "$i"
+  dscl . -create /Groups/tidysafe RealName TidySafe; dscl . -create /Groups/tidysafe Password '*'
+fi
+GID_TS=$(dscl . -read /Groups/tidysafe PrimaryGroupID | awk '{print $2}')
+if ! dscl . -read /Users/tidysafe UniqueID >/dev/null 2>&1; then
+  i=$GID_TS; if dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$i"; then i=$(free_id); fi
+  dscl . -create /Users/tidysafe
+  dscl . -create /Users/tidysafe UserShell /usr/bin/false; dscl . -create /Users/tidysafe RealName TidySafe
+  dscl . -create /Users/tidysafe UniqueID "$i"; dscl . -create /Users/tidysafe PrimaryGroupID "$GID_TS"
+  dscl . -create /Users/tidysafe NFSHomeDirectory "$HOME_TS"; dscl . -create /Users/tidysafe Password '*'
+  dscl . -create /Users/tidysafe IsHidden 1
+fi
+dseditgroup -o edit -a tidysafe -t user tidysafe; dseditgroup -o edit -a "$ADMIN" -t user tidysafe
+dscacheutil -flushcache; sleep 1
+id tidysafe
+dseditgroup -o checkmember -m "$ADMIN" tidysafe
+
+say "Program and folders"
+# bootout returns before the old version has ended (it finishes its current step, up to 30 s);
+# starting the new one before that fails with "Bootstrap failed: 5".
+stop_service() { # domain/label
+  launchctl bootout "$1" 2>/dev/null || true
+  for _ in $(seq 1 60); do launchctl print "$1" >/dev/null 2>&1 || return 0; sleep 1; done
+  die "the running version does not stop ($1); please restart the Mac and run this script again"
+}
+start_service() { # domain, plist
+  for _ in 1 2 3 4 5; do if launchctl bootstrap "$1" "$2"; then return 0; fi; echo "  macOS is not ready yet, trying again"; sleep 3; done
+  return 1
+}
+stop_service "system/$DAEMON"; stop_service "gui/$ADMIN_UID/$AGENT"
+for d in /usr/local/bin /usr/local/etc /usr/local/var; do [ -d "$d" ] || dir "$d" root:wheel 0755; done
+install -o root -g wheel -m 0755 "$PROGRAM" "$BIN"; rm -f bin/tidysafe.signed; "$BIN" version
+dir "$ETC" "$ADMIN:tidysafe" 0750
+if [ -f "$ETC/policy.yaml" ] && ! cmp -s policy.yaml "$ETC/policy.yaml"; then cp -p "$ETC/policy.yaml" "$ETC/policy.yaml.$(date +%Y%m%d-%H%M%S)"; fi
+install -o "$ADMIN" -g tidysafe -m 0640 policy.yaml "$ETC/policy.yaml"
+dir "$RUN" tidysafe:tidysafe 0750
+dir "$HOME_TS" tidysafe:tidysafe 0750; dir "$HOME_TS/rules" tidysafe:tidysafe 0750
+dir "$HOME_TS/state" tidysafe:tidysafe 0700; dir "$HOME_TS/state/log" tidysafe:tidysafe 0700
+dir "$WORK" tidysafe:tidysafe 0750; dir "$INBOX" tidysafe:tidysafe 0770
+dir "$REVIEW" tidysafe:tidysafe 0750; dir "$DUPS" tidysafe:tidysafe 0750
+
+say "Rules (local git repository, no remote)"
+R="$HOME_TS/rules/rules.yaml"
+if [ ! -f "$R" ]; then install -o tidysafe -g tidysafe -m 0640 rules.yaml "$R"
+elif cmp -s rules.yaml "$R"; then echo "unchanged"
+else
+  read -r -p 'rules.yaml here differs from the installed one. Use this one? [y/N] ' a
+  case "$a" in [yY]*) install -o tidysafe -g tidysafe -m 0640 rules.yaml "$R" ;; *) echo "the installed rules are kept" ;; esac
+fi
+[ -d "$HOME_TS/rules/.git" ] || as_ts git init -q -b main "$HOME_TS/rules"
+as_ts git -C "$HOME_TS/rules" config user.name TidySafe; as_ts git -C "$HOME_TS/rules" config user.email tidysafe@localhost
+as_ts git -C "$HOME_TS/rules" add rules.yaml
+as_ts git -C "$HOME_TS/rules" diff --cached --quiet || as_ts git -C "$HOME_TS/rules" commit -q -m "Rules from the installation"
+
+say "Owner of everything on $OWN (may take a minute)"
+# Files created while a disk ignored ownership have the owner "unknown" (99), and macOS treats
+# everybody as their owner: the access rights below would mean nothing.
+own() {
+  find -x "$1" \( -path "$ARCHIVE/.tidysafe-root" -o -path "$ARCHIVE/.tidysafe-probe" \) -prune -o -print0 |
+    xargs -0 chown -h "$ADMIN:staff" || echo "  some entries in $(basename "$1") could not be changed (see above)"
+  [ "$(as_ts stat -f %u "$1")" = "$ADMIN_UID" ] || die "$1 still has no real owner"
+}
+if [ "$OWN" = "$ARCHIVE" ]; then own "$ARCHIVE"; else
+  for d in "$DISK"/* "$DISK"/.[!.]*; do
+    [ -e "$d" ] && [ ! -L "$d" ] || continue
+    case "$(basename "$d")" in   # folders of macOS itself
+      .Trashes|.Spotlight-V100|.fseventsd|.DocumentRevisions-V100|.TemporaryItems|.PKInstallSandboxManager*|.DS_Store) continue ;;
+    esac
+    [ "$d" = "$WORK" ] || own "$d"
+  done
+fi
+echo "  done"
+
+say "Archive: marker and read access"
+M="$ARCHIVE/.tidysafe-root"
+if [ -e "$M" ]; then [ "$(tr '[:upper:]' '[:lower:]' <"$M")" = "$(echo "$ID" | tr '[:upper:]' '[:lower:]')" ] || die "$M belongs to another installation"
+else echo "$ID" >"$M"; chown "$ADMIN:tidysafe" "$M"; chmod 0640 "$M"; chflags hidden,uchg "$M"; fi
+dir "$ARCHIVE/.tidysafe-probe" tidysafe:tidysafe 0750; chflags hidden "$ARCHIVE/.tidysafe-probe"
+chmod +a "$READ_ACL" "$ARCHIVE"
+for d in "${FOLDERS[@]}"; do chmod -R +a "$READ_ACL,file_inherit,directory_inherit" "$ARCHIVE/$d"; echo "  read access: $d"; done
+
+say "Check: what the user tidysafe can and cannot do"
+count() { as_ts perl -e 'use File::Find; my($what,$root,@f)=@ARGV; my $n=0; find({no_chdir=>1,wanted=>sub{ my @s=lstat($_); return if !@s || -l _; if($what eq "mine"){ $n++ if $s[4]==$<; return } my $ok=-d _ ? opendir(my $d,$_) : open(my $f,"<",$_); $n++ unless $ok }}, map{"$root/$_"} @f); print $n' "$1" "$ARCHIVE" "${FOLDERS[@]}"; }
+n=$(count mine); [ "$n" = 0 ] || die "$n entries in the archive folders have no real owner"
+echo "  ok: your files belong to $ADMIN"
+n=$(count closed); [ "$n" = 0 ] || die "$n entries in the archive folders are not readable for TidySafe"
+echo "  ok: everything in the ${#FOLDERS[@]} folders is readable"
+if [ "$MODE" = dry_run ]; then
+  t="$ARCHIVE/${FOLDERS[0]}/.tidysafe-write-test"
+  if as_ts touch "$t" 2>/dev/null; then rm -f "$t"; die "TidySafe could write into the archive"; fi
+  echo "  ok: it cannot write there"
+fi
+for d in "$ARCHIVE"/*/; do b=$(basename "$d"); k=0; for f in "${FOLDERS[@]}"; do [ "$f" = "$b" ] && k=1; done
+  [ $k = 1 ] || ! as_ts ls "$d" >/dev/null 2>&1 || die "TidySafe could read the folder $b"; done
+echo "  ok: it cannot open the other folders in $(basename "$ARCHIVE")"
+if [ "$OWN" = "$DISK" ]; then
+  for d in "$DISK"/*/; do d="${d%/}"; case "$ARCHIVE/" in "$d"/*) continue ;; esac; [ "$d" = "$WORK" ] && continue
+    if as_ts ls "$d" >/dev/null 2>&1; then echo "  note: open to every user by its own rights: $d"; fi; done
+fi
+
+say "Password for the web page"
+if [ -f "$HOME_TS/state/secrets.yaml" ]; then echo "kept as it is"
+else echo "Choose a password for TidySafe (at least 12 characters, user name: $(val username))."; as_ts "$BIN" secrets set ui-password; fi
+
+say "Startup checks"
+as_ts "$BIN" doctor || die "a startup check failed (see above); TidySafe was not started"
+
+say "Start"
+install -o root -g wheel -m 0644 tidysafe.plist "/Library/LaunchDaemons/$DAEMON.plist"
+start_service system "/Library/LaunchDaemons/$DAEMON.plist" || die "macOS does not start TidySafe"
+status() { (cd / && as_admin "$BIN" status); }
+answers() { for _ in $(seq 1 20); do if status >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
+until answers; do
+  echo; echo "TidySafe cannot start yet:"; tail -3 "$HOME_TS/state/log/launchd.err" 2>/dev/null | cut -c1-220 || true
+  cat <<T
+
+If this says 'operation not permitted', macOS has to allow TidySafe to use the external disk.
+On the Mac: System Settings > Privacy & Security > Full Disk Access
+  1. if tidysafe is in the list: select it and remove it with the minus button
+  2. plus button > Cmd+Shift+G > $BIN > Open, switch on
+T
+  [ $SIGNED = no ] || echo "The program is signed now, so this should be the last time."
+  read -r -p 'Press Enter when done (or type stop): ' a; [ "$a" != stop ] || die "TidySafe is installed but not running"
+  launchctl kickstart -k "system/$DAEMON" || true
+done
+sed "s#/Users/ADMIN/#$AHOME/#g" tidysafe-ingest.plist >"$AHOME/Library/LaunchAgents/$AGENT.plist"
+chown "$ADMIN:staff" "$AHOME/Library/LaunchAgents/$AGENT.plist"; chmod 0644 "$AHOME/Library/LaunchAgents/$AGENT.plist"
+start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/$AGENT.plist" || echo "  the upload agent could not be started; are you logged in at the Mac's screen?"
+for _ in $(seq 1 20); do if status | grep -q 'agent running'; then break; fi; sleep 2; done
+status
+say "Installed. TidySafe runs in $MODE. Signed: $SIGNED."

@@ -54,6 +54,7 @@ scripts\setup-ssh.ps1 -AdminUser NAME   # once per PC: SSH key, agent, config, h
 scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet + staticcheck (windows, darwin), govulncheck, go test
 scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
+scripts\mac-kit.ps1                     # release build + installer to ~/tidysafe-install on the Mac (docs/INSTALL-MAC.md); installs nothing
 scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting
 ```
 

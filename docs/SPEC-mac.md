@@ -815,18 +815,9 @@ restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ss
 
 ## Appendix J.1 — Installation checklist (Mac, then PC)
 
-1. `brew install poppler tesseract tesseract-lang`. Install Ollama, set it to listen on `127.0.0.1` and pull the candidate models (`gemma4:12b`, `qwen3.5:9b`; §23.8).
-2. Create the group `tidysafe`, plus the users `tidysafe` and `tidysafe-tunnel` with `sysadminctl -addUser <name> -shell /usr/bin/false …`. Hide both users. Add `tidysafe` and the admin user to `tidysafe`.
-3. Create the directories and permissions per §6.2, including `archive_root/.tidysafe-probe/`.
-4. `uuidgen | sudo tee /Volumes/Data/Archive/.tidysafe-root`, and copy the value into `paths.archive_root_id`.
-5. Install App. C as `/usr/local/etc/tidysafe/policy.yaml` and edit it (keep `mode: dry_run`).
-6. `sudo -u tidysafe git init /Users/tidysafe/rules`. Add App. D (edited) as `rules.yaml` and make an initial commit. **No remote.**
-7. `sudo -u tidysafe tidysafe secrets set ui-password`.
-8. If the archive is on an external disk, allow `/usr/local/bin/tidysafe` under *Privacy & Security → Full Disk Access*; without it the daemon gets `operation not permitted` (S4, S5). The same grant covers the ingest agent. Install `/usr/local/bin/tidysafe`, App. F (LaunchDaemon) and App. G (pf), then run `sudo launchctl bootstrap system /Library/LaunchDaemons/<label>.plist`.
-9. Enable Remote Login for `tidysafe-tunnel`. Install App. H, run `sudo sshd -t`, and note the host key fingerprint of `10.10.10.10`.
-10. iCloud (admin user): create `iCloud Drive/tidysafe-upload`, set it to *Keep Downloaded*, prevent sleeping, and enable Advanced Data Protection (D21; first update all devices, including iCloud for Windows, and set up a recovery key or contact). Set `ingest.source` in the policy. Install the ingest LaunchAgent (App. F) and load it with `launchctl bootstrap gui/$(id -u) …`. Allow iCloud Drive access when macOS asks (§22.4.4).
-11. File Sharing: share `/Volumes/Data/Archive` for the admin user only, set the ACL (§22.5), `chflags hidden,uchg` on `.tidysafe-root`. On the PC, map the share as a network drive.
-12. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
-13. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 come with M4 and M2). PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
-14. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).
-15. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Back up `state/sender.key` with the journal (§22.3).
+1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and both launchd entries, signs the program with the user's local certificate (so that Full Disk Access for an external disk survives updates), and checks the result as the user `tidysafe`.
+2. Enable Remote Login for `tidysafe-tunnel`. Install App. H, run `sudo sshd -t`, and note the host key fingerprint of `10.10.10.10`.
+3. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
+4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 come with M4 and M2). PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
+5. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).
+6. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Back up `state/sender.key` with the journal (§22.3).

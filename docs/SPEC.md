@@ -72,6 +72,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C44 | **Learning from the existing archive** (M2.11d): archived files teach without the user's help if their content confirms what folder and name say: through the rules (bank documents) and through names of the form sender, payment date, payment method (invoices). Senders are recognized by features that point to one of them in the archive (company number, web address, name). Invoices named by payment: the method is proposed if the sender's latest three agree, the payment date is never guessed. Folders for old documents teach nothing. PDFs protected only against changes are read. Confirmed by the user (2026-12-13). | §10.8, §10.6, §11, §12.7, §7.1, §9.2, §15.5, §16.2 |
 | C45 | **Review shows the result** (M2.11e, requested by the user 2026-12-13): the queue and the review item show folder and file name, with a marker for each open value; in dry run the form can be filled in to see what TidySafe would do, without storing anything. | §18.2, §18.5 |
 | C46 | **Full path** (M2.11f, requested by the user 2026-12-13): file page and review item show the full path of a document, or the one TidySafe would give it, as the user sees the archive (`ui.archive_shown_as`, e.g. a network drive). **Fix:** in the preview, the second page covered the first one below its header. | §18.5, §7.1 |
+| C47 | **Installation on the Mac** (M2.11g): `deploy/mac/install.sh` installs and updates, `uninstall.sh` removes, `scripts/mac-kit.ps1` builds and copies; everything is read from `policy.yaml`. `docs/INSTALL-MAC.md` documents every step on the Mac. The installer signs the program with a local certificate of the user, so that the permission for an external disk stays after an update. Requested by the user (2026-12-13). | App. J.1, §4.2, §22.5 |
 
 Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
 
@@ -241,6 +242,9 @@ tidysafe/
 ├── deploy/pc/tidysafe-notify.ps1   # App. I
 ├── deploy/pc/install-pc.ps1        # App. I
 ├── deploy/pc/ssh_config.example    # App. I
+├── deploy/mac/install.sh           # installs and updates on the Mac (docs/INSTALL-MAC.md)
+├── deploy/mac/uninstall.sh         # removes it
+├── docs/INSTALL-MAC.md             # every step on the Mac
 ├── docs/SPEC.md                    # overview + document map
 ├── docs/SPEC-{mac,pipeline,webui,pc,testing}.md
 ├── docs/mockups/ui-mockup.html    # optional
@@ -248,6 +252,7 @@ tidysafe/
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
+├── scripts/mac-kit.ps1             # builds the program and copies it with the installer to the Mac
 ├── scripts/setup-ssh.ps1           # §23.6, one-time admin SSH setup on the PC (D28)
 ├── scripts/mac/run-tests.sh        # §23.6, runs on the Mac, staged by mac-test.ps1
 ├── .gitignore                      # App. A
