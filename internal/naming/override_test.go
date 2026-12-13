@@ -71,6 +71,13 @@ func TestSchemePatterns(t *testing.T) {
 		"Rechnung_2026-11-03_Musterwerk-Energie_Privat": "{label}_{date}_{issuer}{account?}",
 		"Vertrag":               "Vertrag",
 		"2026-11-03_2026-11-03": "{date}_2026-11-03",
+		"2026-11_Kontoauszug":   "{year}-{month}_Kontoauszug",
+		"2026_Steuerausweis":    "{year}_Steuerausweis",
+		"Auszug 2026-11":        "Auszug {year}-{month}",
+		"2026-12_Kontoauszug":   "2026-12_Kontoauszug", // another month: not the document date
+		"2026-11-04_Brief":      "2026-11-04_Brief",
+		"12026_Parz.-2026":      "12026_Parz.-{year}",
+		"1-2026_x":              "1-2026_x",
 	} {
 		if got := NamePattern(in, p); got != want {
 			t.Errorf("NamePattern(%q) = %q, want %q", in, got, want)

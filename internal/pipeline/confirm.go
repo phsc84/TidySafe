@@ -122,7 +122,7 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 		return res, err
 	}
 	return ConfirmResult{Seq: rec.Seq, Recognizable: issuerText != "" || strings.Contains(keys, `iban"`),
-		NoDate: v.LearnScheme && namePattern != "" && !strings.Contains(namePattern, "{date}")}, nil
+		NoDate: v.LearnScheme && namePattern != "" && !strings.Contains(namePattern, "{date}") && !strings.Contains(namePattern, "{year}")}, nil
 }
 
 // readTracked extracts an archived file after checking that it is still the one in the index,

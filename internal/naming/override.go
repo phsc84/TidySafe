@@ -107,8 +107,37 @@ func DirPattern(dir string, d dates.Date) string {
 	return strings.Join(segs, "/")
 }
 
-// NamePattern turns a user-set base name into a pattern: the first occurrence of the date
-// (YYYY-MM-DD) becomes {date}, "_" + the sanitized account label {account?}, the sanitized
+// datePattern replaces the document date in a name: YYYY-MM-DD becomes {date}; without one,
+// YYYY-MM becomes {year}-{month}, and without that, YYYY alone {year}. Each stands by itself, so
+// that the year in another month ("2026-12") or a longer number stays as it is.
+func datePattern(name string, d dates.Date) string {
+	if s := d.String(); strings.Contains(name, s) {
+		return strings.Replace(name, s, "{date}", 1)
+	}
+	digit := func(b byte) bool { return b >= '0' && b <= '9' }
+	for _, c := range []struct{ old, ph string }{
+		{fmt.Sprintf("%04d-%02d", d.Y, d.M), "{year}-{month}"}, {fmt.Sprintf("%04d", d.Y), "{year}"},
+	} {
+		for from := 0; ; {
+			i := strings.Index(name[from:], c.old)
+			if i < 0 {
+				break
+			}
+			i += from
+			end := i + len(c.old)
+			before := i > 0 && (digit(name[i-1]) || (i > 1 && name[i-1] == '-' && digit(name[i-2])))
+			after := end < len(name) && (digit(name[end]) || (end+1 < len(name) && name[end] == '-' && digit(name[end+1])))
+			if !before && !after {
+				return name[:i] + c.ph + name[end:]
+			}
+			from = i + 1
+		}
+	}
+	return name
+}
+
+// NamePattern turns a user-set base name into a pattern: the document date becomes {date},
+// {year}-{month} or {year} (datePattern), "_" + the sanitized account label {account?}, the sanitized
 // issuer {issuer} and the category label {label}.
 func NamePattern(name string, p SchemeParams) string {
 	replace := func(s, old, ph string) string {
@@ -117,7 +146,7 @@ func NamePattern(name string, p SchemeParams) string {
 		}
 		return strings.Replace(s, old, ph, 1)
 	}
-	name = replace(name, p.Date.String(), "{date}")
+	name = datePattern(name, p.Date)
 	if acc, err := Sanitize(p.AccountLabel); err == nil {
 		name = replace(name, "_"+acc, "{account?}")
 	}
