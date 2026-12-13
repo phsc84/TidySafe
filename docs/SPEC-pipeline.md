@@ -302,10 +302,12 @@ The first matching row wins.
 | 10 | rule + ambiguous date | review | `date_ambiguous` |
 | 11 | rule + no date | review | `no_date` |
 | 12 | rule + issuer sanitizes to empty | review | `invalid_issuer` |
+| 12a | rule + category with `separate_by`, no folder known for the account or client (§10.8) | review | `new_account` |
 | 13 | rule matched | file | `rule_match` |
 | 14 | archive match rejected by a signal term (§10.8 step 5) | — | continue with row 18 (noted as `archive_signal_conflict` in the classification event) |
 | 15 | archive match + ambiguous date | review | `date_ambiguous` |
 | 16 | archive match + no date | review | `no_date` |
+| 16a | archive match + category with `separate_by`, no folder known for the account or client | review | `new_account` |
 | 17 | archive match | file | `archive_match` |
 | 18 | no rule, no archive match, LLM disabled | review | `no_rule` |
 | 19 | LLM unavailable | defer | `llm_unavailable` |
@@ -339,7 +341,7 @@ All must hold:
 
 ### 10.8 Archive match
 
-**Sender keys.** At extraction, each document gets up to three kinds of sender keys:
+**Sender keys.** At extraction, each document gets up to three kinds of sender keys (and the keys `account` and `client`, below):
 
 | Kind | Value | Stored as |
 |---|---|---|
@@ -374,15 +376,15 @@ Details (M2.4): the archive match runs only when no rule matched and there is no
 
 Details (M2.8): a learned scheme belongs to the sender until the user changes it. A document filed by archive match stores the scheme it got from its reference, so the next document finds it there. Filing from review (`approve` and `file`) uses and keeps the proposal's scheme as long as the category is the proposed one; a folder or name entered without *learn* applies to that document only. `undo` and *Correct* put the file's scheme into the new proposal.
 
-**Folders by own account** (C42, planned as M2.11b). One bank sends statements for several own accounts, and each account has its own folder. The sender alone does not tell them apart: the latest reference would give every statement the folder of whichever account came last.
+**Folders by own account or client** (C42, M2.11b). One bank sends statements for several own accounts and tax certificates for several clients (members of the household), and each account and client has its own folder. The sender alone does not tell them apart: the latest reference would give every statement the folder of whichever account came last.
 
-- **Category setting** `by_account: true` (default `false`), meant for account statements. The own accounts are those of `policy.accounts`.
-- **Account key:** a document that contains **exactly one** IBAN of `policy.accounts` gets a further sender key of kind `account`: `hex(HMAC-SHA256(sender_key, "account:" + IBAN))`. It is stored like the other keys and never identifies a sender by itself.
-- **Step 3a:** references of a `by_account` category stay in G only if they have the document's account key. The other references are not affected.
-- **Scheme:** for a proposal with a `by_account` category, **whatever its method** (rule, archive, LLM), `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same account key. The review form is prefilled the same way once the user has chosen the category.
-- **Unknown account:** without such a reference, or without exactly one own IBAN in the document, the document goes to review with reason `new_account` and is never filed automatically. The user enters the folder once and keeps *Use this folder and name scheme …*; from then on the account is known. An account folder may have any name and depth allowed by §11.1.
-- **Existing archive:** one confirmed document per account (§12.7 *Confirm*) is enough; the other files in its folder with the same name scheme are then imported by the learned scheme.
-- **Limits:** tax certificates often contain no own IBAN. They belong to another category and go to review if the sender is ambiguous (step 4).
+- **Category setting** `separate_by: account` (account statements) or `separate_by: client` (documents on client level, e.g. tax certificates, which name no IBAN). Own accounts are those of `policy.accounts`, own client numbers those of `policy.clients`.
+- **Keys:** a document that contains **exactly one** own IBAN gets the key `account`, one that contains **exactly one** own client number the key `client`: `hex(HMAC-SHA256(sender_key, kind + ":" + value))`, journaled and stored like the sender keys. They never identify a sender. A client number is found with or without its separators (`.`, `-`, space), with its leading zeros, not inside a longer number or word; a part after a separator may follow (`0012345.020`). First names are not used: certificates of children name their parents too.
+- **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document. Only references with a learned folder count. The review form is filled in the same way for the chosen category.
+- **Unknown account or client:** without such a reference, or if the document does not name exactly one, it goes to review (`new_account`) and cannot be filed or approved without a folder entered by the user. Nothing is ever filed into the category's own `dir`, which is only required by the policy format. With *Use this folder and name scheme …* the account or client is known from then on. The folder may have any name and depth allowed by §11.1.
+- **After undo or Correct** the document keeps its folder in the proposal.
+- **Telling the categories apart:** statements and certificates of the same bank are different categories, so the sender is ambiguous for the archive match (step 4). Two short rules per bank decide it (e.g. `Kontoauszug` and `Steuerauszug` in `text_head`); the folder then comes from the account or client.
+- **Existing archive:** *Confirm* (§12.7) with the scheme teaches the folder of an account or client from one archived document. After changing `accounts` or `clients`, `index-archive --rekey` adds the keys to documents that are already references.
 
 **Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only hashed for duplicate detection. This lets the system start from the user's existing archive.
 
@@ -712,7 +714,7 @@ Append(ev):
 | `file_detected` | daemon | `original_name`, `size`, `type` |
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
-| `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; IBAN kinds only), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
+| `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
 | `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
@@ -791,7 +793,7 @@ CREATE INDEX idx_review_status ON review_items(status, created_at);
 
 CREATE TABLE attention (
   kind TEXT PRIMARY KEY, severity TEXT NOT NULL, since TEXT NOT NULL, detail TEXT, seq INTEGER NOT NULL);
-CREATE TABLE sender_keys (file_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('qr_iban','iban')),
+CREATE TABLE sender_keys (file_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('qr_iban','iban','account','client')),
   hash TEXT NOT NULL, PRIMARY KEY (file_id, kind));
 CREATE INDEX idx_sender_keys ON sender_keys(kind, hash);
 CREATE INDEX idx_files_ref ON files(status, method, issuer_text);

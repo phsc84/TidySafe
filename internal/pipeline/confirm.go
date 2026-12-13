@@ -104,6 +104,9 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 	if v.LearnScheme {
 		dirPattern = d.dirScheme(path.Dir(rel), v.Category, date)
 		namePattern = d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(extract.IBANs(text), p.Accounts))
+	} else if p.Categories[v.Category].SeparateBy != "" {
+		s := d.ownScheme(v.Category, fileID) // not that of the sender's other accounts (C42)
+		dirPattern, namePattern = s.Dir, s.Name
 	} else if dirPattern, namePattern, err = d.currentScheme(v.Category, v.Issuer); err != nil {
 		return res, err
 	}
@@ -118,7 +121,7 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 	if err != nil {
 		return res, err
 	}
-	return ConfirmResult{Seq: rec.Seq, Recognizable: issuerText != "" || keys != keysText([]map[string]any{}),
+	return ConfirmResult{Seq: rec.Seq, Recognizable: issuerText != "" || strings.Contains(keys, `iban"`),
 		NoDate: v.LearnScheme && namePattern != "" && !strings.Contains(namePattern, "{date}")}, nil
 }
 

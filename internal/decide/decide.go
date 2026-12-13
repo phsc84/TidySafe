@@ -40,6 +40,7 @@ const (
 	ReasonNoRule           = "no_rule"
 	ReasonArchiveMatch     = "archive_match"
 	ReasonSupervised       = "supervised"
+	ReasonNewAccount       = "new_account" // no folder known for this account or client (§10.8, C42)
 )
 
 // Date sources (§5.3).
@@ -94,6 +95,11 @@ type Input struct {
 	Generic   dates.Result  // the generic extractor (§10.4)
 	Archive   *Proposal     // archive match (§10.8): category, issuer, patterns; nil = none
 	Mode      string        // runtime.mode
+
+	// Learned scheme of a rule's proposal whose category is separated by account or client
+	// (§10.8). NewAccount: no folder is known for the account or client of the proposal.
+	DirPattern, NamePattern string
+	NewAccount              bool
 }
 
 // Decide applies §10.6; the first matching row wins.
@@ -131,6 +137,9 @@ func Decide(in Input) Decision {
 			return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: &p, Fields: []string{"date"}}
 		}
 		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+		if in.NewAccount { // 16a
+			return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: &p, Fields: []string{"dir"}}
+		}
 		if in.Mode == "supervised" {
 			return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
 		}
@@ -140,7 +149,8 @@ func Decide(in Input) Decision {
 		return Decision{Kind: Review, Reason: ReasonRuleConflict}
 	}
 	w := in.Rules.Winner
-	p := &Proposal{Method: "rule", RuleID: w.ID, Category: w.Set.Category, Issuer: w.Set.Issuer, IssuerText: in.Rules.ContainsHit}
+	p := &Proposal{Method: "rule", RuleID: w.ID, Category: w.Set.Category, Issuer: w.Set.Issuer, IssuerText: in.Rules.ContainsHit,
+		DirPattern: in.DirPattern, NamePattern: in.NamePattern}
 	date, src, ambiguous := ResolveDate(in.RuleDates, in.Generic)
 	if ambiguous { // 10
 		return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: p, Fields: []string{"date"}}
@@ -151,6 +161,9 @@ func Decide(in Input) Decision {
 	p.Date, p.DateSource = date.String(), src
 	if _, err := naming.Sanitize(w.Set.Issuer); err != nil { // 12
 		return Decision{Kind: Review, Reason: ReasonInvalidIssuer, Proposal: p, Fields: []string{"issuer"}}
+	}
+	if in.NewAccount { // 12a
+		return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: p, Fields: []string{"dir"}}
 	}
 	if in.Mode == "supervised" { // 13 in supervised: review with the full proposal (§13)
 		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: p}

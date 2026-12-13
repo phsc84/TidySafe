@@ -133,6 +133,8 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `extraction.text_head_chars` | int | 2000 | 200–10000 |
 | `extraction.qr_bill.enabled` | bool | false | |
 | `extraction.date_window.{past_years,future_days}` | int | 20, 31 | ≥ 0 |
+| `clients` | map number→label | `{}` | own client numbers at banks as printed on their documents: 5–20 digits, with `.`, `-` or space between them, unique; label not empty (§10.8) |
+| `categories.<id>.separate_by` | enum | — | `account` (needs `accounts`) or `client` (needs `clients`): each own account or client has its own folder (§10.8, C42) |
 | `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
 | `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description required, ≤ 300; label passes the sanitizer unchanged (§11; it is inserted into file names); template is a key of `name_templates` |
 | `categories.<id>.precedence` | int | — | 1–999, unique; lower = preferred when several categories fit (§7.5) |
@@ -544,6 +546,8 @@ extraction:
 
 accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
   "LI7899999000000123456": Privat
+
+clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
 
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
 categories:

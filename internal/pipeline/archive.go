@@ -111,7 +111,11 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 		catList = append(catList, c)
 	}
 	sort.Strings(catList)
-	ref := group[0] // step 6: the latest document of the group
+	ref := group[0]                                  // step 6: the latest document of the group
+	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
+		s := d.ownScheme(ref.category, fileID)
+		ref.dirPattern, ref.namePattern = s.Dir, s.Name
+	}
 	data := map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{}, "shadowed_rules": []string{},
 		"rule_id": "", "category": ref.category, "issuer": ref.issuer, "fingerprint": d.fingerprint,
 		"ref_file_id": ref.fileID, "ref_seq": ref.archivedSeq, "key_kind": kind, "group_size": len(group),

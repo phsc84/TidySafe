@@ -41,8 +41,9 @@ func keptScheme(prop *decide.Proposal, category string) (dirPattern, namePattern
 
 // ComputedParams are the naming inputs of a resolution without folder and name set by the user:
 // what the review form shows as target and Resolve uses (§11.1, §14.1). text is the document's
-// text (own accounts), ext its extension.
-func ComputedParams(p *config.Policy, v ResolveValues, date dates.Date, prop *decide.Proposal, text, ext string) naming.Params {
-	dir, name := keptScheme(prop, v.Category)
-	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, IBANs: extract.IBANs(text), Ext: ext}, dir, name)
+// text (own accounts), ext its extension, own the result of OwnSchemes. known is false if the
+// folder of the document's account or client is not known: the user must enter it (C42).
+func ComputedParams(p *config.Policy, v ResolveValues, date dates.Date, prop *decide.Proposal, own map[string]Scheme, text, ext string) (params naming.Params, known bool) {
+	s, known := schemeOf(p, v.Category, prop, own)
+	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, IBANs: extract.IBANs(text), Ext: ext}, s.Dir, s.Name), known
 }

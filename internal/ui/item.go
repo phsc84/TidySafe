@@ -42,6 +42,7 @@ var reasonTexts = map[string]string{
 	"action_failed":        "Moving it failed repeatedly.",
 	"llm_proposal":         "The language model made a proposal.",
 	"llm_ungrounded_field": "The proposal of the language model does not appear in the document.",
+	"new_account":          "The folder of this account or client is not known yet. Enter it once; later documents go there.",
 	"unknown_category":     "The language model found no matching category.",
 }
 
@@ -254,7 +255,10 @@ func categoryOptions(p *config.Policy, it reviewItem, selected, text string) []o
 	var out []option
 	for id, c := range p.Categories {
 		// The issuer and the date only let learned patterns be checked; the templates are used.
-		params := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: id, Issuer: "X"}, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, text, it.ext())
+		params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: id, Issuer: "X"}, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
+		if !known {
+			params.DirTemplate = "" // the user has to enter the folder
+		}
 		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate,
 			Name: strings.NewReplacer("{label}", c.Label, "{category}", id, "{account?}", naming.AccountPart(params.IBANs, p.Accounts)).Replace(params.NameTemplate)})
 	}

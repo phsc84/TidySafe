@@ -208,7 +208,11 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 	}
 	b.Sections = configSections(p, v.Fingerprint, v.FingerprintOf, show)
 	for id, c := range p.Categories {
-		b.Categories = append(b.Categories, categoryRow{ID: id, Label: c.Label, Dir: c.Dir, Name: p.NameTemplates[c.Template],
+		dir := c.Dir
+		if c.SeparateBy != "" {
+			dir = "one folder per " + c.SeparateBy
+		}
+		b.Categories = append(b.Categories, categoryRow{ID: id, Label: c.Label, Dir: dir, Name: p.NameTemplates[c.Template],
 			Precedence: c.Precedence, Signals: orDash(strings.Join(c.SignalTerms, ", "))})
 	}
 	sort.Slice(b.Categories, func(i, j int) bool {
@@ -232,6 +236,11 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 		accounts = append(accounts, label+": "+show(iban))
 	}
 	sort.Strings(accounts)
+	var clients []string
+	for _, label := range p.Clients { // the numbers stay on the Mac
+		clients = append(clients, label)
+	}
+	sort.Strings(clients)
 	auto := "never"
 	if l.AutoFile.Enabled {
 		auto = fmt.Sprintf("from confidence %g and %d approvals, in %s", l.AutoFile.MinConfidence, l.AutoFile.MinPriorApprovals, list(l.AutoFile.Categories))
@@ -272,7 +281,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			{"Thinking", map[bool]string{true: "off", false: "as the model does"}[l.DisableThinking]}, {"Files on its own", auto}}},
 		{"reading", "Reading documents", []fact{{"OCR", yesNo(ex.OCR.Enabled)}, {"OCR languages", list(ex.OCR.Languages)}, {"OCR pages", num(ex.OCR.MaxPages)},
 			{"Dates", fmt.Sprintf("%d years back, %d days ahead", ex.DateWindow.PastYears, ex.DateWindow.FutureDays)},
-			{"Own accounts", orDash(strings.Join(accounts, "; "))}}},
+			{"Own accounts", orDash(strings.Join(accounts, "; "))}, {"Own client numbers", orDash(strings.Join(clients, "; "))}}},
 		{"attention", "Attention", []fact{{"Archive not available", "after " + dur(at.ArchiveUnavailableAfter)},
 			{"Language model not available", "after " + dur(at.LLMUnavailableAfter)}, {"Review items", "older than " + dur(at.ReviewOlderThan)}}},
 		{"ingest", "Uploads", ingest},

@@ -222,6 +222,14 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 			errs["name"] = strings.TrimPrefix(err.Error(), naming.ErrBadOverride.Error()+": ")
 		}
 	}
+	own, err := OwnSchemes(d.ix.DB(), p, it.fileID)
+	if err != nil {
+		return ResolveResult{}, err
+	}
+	kept, known := schemeOf(p, v.Category, it.proposal, own) // stays learned
+	if ok && !known && v.Dir == "" {
+		errs["dir"] = "enter the folder of this " + cat.SeparateBy + "; TidySafe does not know it yet"
+	}
 	if len(errs) > 0 {
 		return ResolveResult{}, errs
 	}
@@ -229,7 +237,7 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	text := d.cachedText(it.fileID)
 	ibans := extract.IBANs(text)
 	ext := extOf(it.fileRel)
-	params := ComputedParams(p, v, date, it.proposal, text, ext)
+	params, _ := ComputedParams(p, v, date, it.proposal, own, text, ext)
 	if dir == "" {
 		if dir, _, err = naming.Target(params); err != nil {
 			return ResolveResult{}, FieldErrors{"dir": err.Error()}
@@ -266,10 +274,9 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 
 	corrected := v.Dir != "" || v.Name != "" || it.proposal == nil ||
 		it.proposal.Category != v.Category || it.proposal.Issuer != v.Issuer || it.proposal.Date != v.Date
-	dirPattern, namePattern := keptScheme(it.proposal, v.Category) // the sender's scheme stays learned
 	data := map[string]any{"review_id": it.id, "action": action,
 		"values":    map[string]any{"category": v.Category, "issuer": v.Issuer, "date": v.Date, "dir": v.Dir, "name": v.Name},
-		"corrected": corrected, "version": it.version + 1, "dir_pattern": dirPattern, "name_pattern": namePattern,
+		"corrected": corrected, "version": it.version + 1, "dir_pattern": kept.Dir, "name_pattern": kept.Name,
 		"issuer_text": d.userIssuerText(v.Issuer, text, it.proposal)}
 	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
 		data["issuer_text"] = it.proposal.IssuerText // an approval enters nothing new (C31)

@@ -29,7 +29,7 @@ CREATE INDEX idx_review_status ON review_items(status, created_at);
 
 CREATE TABLE attention (
   kind TEXT PRIMARY KEY, severity TEXT NOT NULL, since TEXT NOT NULL, detail TEXT, seq INTEGER NOT NULL);
-CREATE TABLE sender_keys (file_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('qr_iban','iban')),
+CREATE TABLE sender_keys (file_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('qr_iban','iban','account','client')),
   hash TEXT NOT NULL, PRIMARY KEY (file_id, kind));
 CREATE INDEX idx_sender_keys ON sender_keys(kind, hash);
 CREATE INDEX idx_files_ref ON files(status, method, issuer_text);

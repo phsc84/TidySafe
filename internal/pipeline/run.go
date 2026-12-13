@@ -435,7 +435,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 func (d *Daemon) extractionData(f extract.Facts, start time.Time) map[string]any {
 	return map[string]any{
 		"page_count": f.PageCount, "ocr_used": f.OCRUsed, "text_chars": len([]rune(f.Text)),
-		"iban_count": len(f.IBANs), "qr_bill_found": false, "sender_keys": d.senderKeys(f.IBANs),
+		"iban_count": len(f.IBANs), "qr_bill_found": false, "sender_keys": d.docKeys(f.IBANs, f.Text),
 		"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "tools": f.Tools}
 }
 
@@ -468,15 +468,33 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		if c, ok := p.Categories[res.Winner.Set.Category]; ok {
 			statement = c.Template == "statement"
 		}
-		d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "rule",
+		data := map[string]any{"original_name": name, "method": "rule",
 			"matched_rules": res.Matched, "shadowed_rules": res.Shadowed, "rule_id": res.Winner.ID,
-			"category": res.Winner.Set.Category, "issuer": res.Winner.Set.Issuer, "fingerprint": d.fingerprint})
+			"category": res.Winner.Set.Category, "issuer": res.Winner.Set.Issuer, "fingerprint": d.fingerprint}
+		if p.Categories[res.Winner.Set.Category].SeparateBy != "" {
+			s := d.ownScheme(res.Winner.Set.Category, fileID)
+			in.DirPattern, in.NamePattern, in.NewAccount = s.Dir, s.Name, s.Dir == ""
+			data["dir_pattern"], data["name_pattern"] = s.Dir, s.Name
+		}
+		d.runEvent("classification", fileID, data)
 	} else if !res.Conflict {
 		if in.Archive = d.archiveMatch(fileID, name, f); in.Archive != nil {
-			statement = p.Categories[in.Archive.Category].Template == "statement"
+			c := p.Categories[in.Archive.Category]
+			statement = c.Template == "statement"
+			in.NewAccount = c.SeparateBy != "" && in.Archive.DirPattern == ""
 		}
 	}
 	in.Generic = dates.Generic(f.Text, w, statement)
+}
+
+// ownScheme is the scheme of the document's account or client in a category with separate_by;
+// empty if there is none. The keys of the document are in the index since extraction_done.
+func (d *Daemon) ownScheme(category, fileID string) Scheme {
+	own, err := OwnSchemes(d.ix.DB(), d.cfg.Policy, fileID)
+	if err != nil {
+		d.log.Warn("own folder not looked up", "file_id", fileID, "error", errorCode(err))
+	}
+	return own[category]
 }
 
 func (d *Daemon) logDecision(fileID string, dec decide.Decision, f extract.Facts, mode string) error {
