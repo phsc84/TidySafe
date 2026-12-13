@@ -65,6 +65,8 @@ if (form) {
     }
     document.getElementById("result-dir").textContent = dir;
     document.getElementById("result-file").textContent = `${name}.${form.dataset.ext}`;
+    const path = document.getElementById("result-path");
+    path.textContent = [path.dataset.root, ...dir.split("/"), `${name}.${form.dataset.ext}`].join(path.dataset.sep);
     document.getElementById("result-open").textContent = [...open].join(", ") || "Nothing, this is complete.";
   };
   form.addEventListener("input", update);

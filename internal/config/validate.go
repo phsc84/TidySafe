@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -342,6 +343,9 @@ func validate(c *Policy) (warnings []string, out []string) {
 	}
 	if strings.TrimSpace(u.Username) == "" {
 		p.add("ui.username", "is required")
+	}
+	if strings.ContainsFunc(u.ArchiveShownAs, unicode.IsControl) || !utf8.ValidString(u.ArchiveShownAs) {
+		p.add("ui.archive_shown_as", "must not contain control characters")
 	}
 	if loc, err := time.LoadLocation(u.Timezone); err != nil || u.Timezone == "" || u.Timezone == "Local" {
 		p.add("ui.timezone", "%q is not an IANA time zone", u.Timezone)

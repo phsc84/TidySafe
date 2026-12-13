@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -125,6 +127,74 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 		open("valid name")
 	}
 	return r
+}
+
+// archiveRoot is archive_root as the user sees it, and the separator of its paths.
+func archiveRoot(p *config.Policy) (root, sep string) {
+	if root = p.UI.ArchiveShownAs; root == "" {
+		return p.Paths.ArchiveRoot, "/"
+	}
+	sep = "/"
+	if strings.Contains(root, `\`) {
+		sep = `\`
+	}
+	return strings.TrimRight(root, `\/`), sep
+}
+
+// fullPath is a path below archive_root as the user sees it.
+func fullPath(p *config.Policy, rel string) string {
+	root, sep := archiveRoot(p)
+	return root + sep + strings.ReplaceAll(rel, "/", sep)
+}
+
+// outcome is the summary of a document (§18.5): where it is in the archive, or where TidySafe
+// would put it.
+type outcome struct {
+	Label, Path string
+	Open        string // what the user has to add
+	ReviewID    string
+}
+
+// loadOutcome finds the outcome of a file: its place if it is archived, else the target of the
+// last decision, or of its review item as far as it is known. nil if there is none.
+func (s *Server) loadOutcome(p *config.Policy, f fileRow) (*outcome, error) {
+	if f.root == "archive_root" && f.rel != "" {
+		return &outcome{Label: "Filed as", Path: fullPath(p, f.rel)}, nil
+	}
+	if f.status != "inbox" && f.status != "review" {
+		return nil, nil
+	}
+	var kind, target, reviewID string
+	err := s.b.Read(func(db *sql.DB) error {
+		var seq int64
+		err := db.QueryRow(`SELECT seq, COALESCE(data->>'decision', '') FROM events WHERE file_id = ? AND event = 'decision' ORDER BY seq DESC LIMIT 1`, f.id).Scan(&seq, &kind)
+		if err != nil {
+			return err
+		}
+		if kind == "file" {
+			return db.QueryRow(`SELECT COALESCE(data->>'$.dst.path', '') FROM events WHERE file_id = ? AND event = 'action_intent' AND seq > ?
+				AND data->>'op' = 'file' ORDER BY seq LIMIT 1`, f.id, seq).Scan(&target)
+		}
+		return db.QueryRow(`SELECT id FROM review_items WHERE file_id = ? AND status IN ('open', 'unfiled') ORDER BY created_seq DESC LIMIT 1`, f.id).Scan(&reviewID)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if target != "" {
+		return &outcome{Label: "Would be filed as", Path: fullPath(p, target)}, nil
+	}
+	it, err := s.loadItem(reviewID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r := it.result(p, it.values(), s.b.Text(f.id))
+	return &outcome{Label: "Would be filed as", Path: fullPath(p, r.Dir+"/"+r.File), Open: strings.Join(r.Open, ", "), ReviewID: reviewID}, nil
 }
 
 // shortReasons name the reasons of §10.6 in the queue.

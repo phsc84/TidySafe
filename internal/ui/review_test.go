@@ -73,6 +73,7 @@ func newReviewUI(t *testing.T) *testUI {
 	u := newTestUI(t)
 	p := u.backend.view.Policy
 	p.Runtime.Mode = config.ModeSupervised
+	p.Paths.ArchiveRoot = "/Volumes/Archiv"
 	p.Categories = map[string]config.Category{
 		"steuern":  {Dir: "Steuern/{year}", Template: "document", Label: "Steuerdokument", Precedence: 10},
 		"rechnung": {Dir: "Rechnungen/{year}", Template: "document", Label: "Rechnung", Precedence: 90},
@@ -191,7 +192,7 @@ func TestReviewItem(t *testing.T) {
 	body, plain := w.Body.String(), text(w)
 	for _, want := range []string{"Review › rv-000001", "Supervised mode", "Pages 7", "read by OCR", "First 5 of 7 pages",
 		"CH12 •••• 4321, LI78 •••• 3456 (Privat)", "Proposal Rule r-0001",
-		"Folder Rechnungen/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing, this is complete."} {
+		"Folder Rechnungen/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing, this is complete. Full path /Volumes/Archiv/Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("item lacks %q (%d)", want, w.Code)
 		}

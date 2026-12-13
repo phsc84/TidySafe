@@ -23,6 +23,7 @@
         <dt>Folder</dt><dd id="result-dir">{{.Result.Dir}}</dd>
         <dt>File name</dt><dd id="result-file">{{.Result.File}}</dd>
         <dt>Please add</dt><dd id="result-open">{{range $i, $o := .Result.Open}}{{if $i}}, {{end}}{{$o}}{{else}}Nothing, this is complete.{{end}}</dd>
+        <dt>Full path</dt><dd id="result-path" class="path" data-root="{{.Root}}" data-sep="{{.Sep}}">{{.Path}}</dd>
       </dl>
       <form class="fields" {{if .CanFile}}method="post" action="/review/{{.ID}}/file"{{else}}method="get" action="/review/{{.ID}}"{{end}} data-ext="{{.Ext}}">
         {{if .CanFile}}<input type="hidden" name="csrf" value="{{.CSRFFile}}"><input type="hidden" name="version" value="{{.Version}}">{{end}}

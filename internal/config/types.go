@@ -227,8 +227,11 @@ type UI struct {
 	Username      string `yaml:"username"`
 	Timezone      string `yaml:"timezone"`
 	MaskSensitive bool   `yaml:"mask_sensitive"`
-	Since         Since  `yaml:"since"`
-	API           API    `yaml:"api"`
+	// ArchiveShownAs is archive_root as the user sees it, e.g. a network drive on the PC; "": as
+	// on the Mac. Only for display.
+	ArchiveShownAs string `yaml:"archive_shown_as"`
+	Since          Since  `yaml:"since"`
+	API            API    `yaml:"api"`
 }
 
 type Since struct {

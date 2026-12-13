@@ -8,6 +8,11 @@
   <div class="stack">
     <section class="card panel" aria-labelledby="h-facts">
       <h2 id="h-facts">Document</h2>
+      {{with .Outcome}}<dl class="result">
+        <dt>{{.Label}}</dt><dd class="path">{{.Path}}</dd>
+        {{if .Open}}<dt>Please add</dt><dd>{{.Open}}</dd>{{end}}
+        {{if .ReviewID}}<dt></dt><dd><a href="/review/{{.ReviewID}}">Open in Review</a></dd>{{end}}
+      </dl>{{end}}
       <p><span class="reason neutral">{{.Status}}</span>{{if .ReviewID}} <a href="/review/{{.ReviewID}}">{{.ReviewID}}</a>{{end}}</p>
       <dl class="health">
         {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
