@@ -450,10 +450,10 @@ When filing from review (§14.1), the user may replace the computed folder, the 
 **Learning the scheme.** If the user changed folder or name and keeps the option *Use this folder and name scheme for future documents from this sender* (ticked by default when a field was changed), the values are turned into patterns and stored with the document:
 
 - `dir_pattern`: every segment equal to the document year (`YYYY`) becomes `{year}`; a two-digit segment equal to the document month directly after it becomes `{month}`.
-- `name_pattern`: in the base name, the document date (`YYYY-MM-DD`) becomes `{date}`, the sanitized issuer label `{issuer}`, the category label `{label}`, and `_<account label>` becomes `{account?}`; the first occurrence of each is replaced.
+- `name_pattern`: in the base name, the document date becomes `{date}` (`YYYY-MM-DD`), else `{year}-{month}` (`YYYY-MM`), else `{year}` (`YYYY`, standing alone; C43), the sanitized issuer label `{issuer}`, the category label `{label}`, and `_<account label>` becomes `{account?}`; the first occurrence of each is replaced.
 - Example: `Wohnen/Strom/2026` and `2026-11-03_Musterwerk_Strom` become `Wohnen/Strom/{year}` and `{date}_{issuer}_Strom`.
 
-When the archive match (§10.8) uses this document as reference, its patterns replace the category's `dir` and template for the new document. Without the option, the folder and name apply to this document only. A name pattern without `{date}` is allowed but shown with a warning, because documents from that sender would then mostly differ only by the `_2` … suffix.
+When the archive match (§10.8) uses this document as reference, its patterns replace the category's `dir` and template for the new document. Without the option, the folder and name apply to this document only. A name pattern without `{date}` and `{year}` is allowed but shown with a warning, because documents from that sender would then mostly differ only by the `_2` … suffix.
 
 
 ---
