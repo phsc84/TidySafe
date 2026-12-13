@@ -442,7 +442,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
 #### 22.4.4 Mac requirements
 
 - The admin user is signed in to iCloud with iCloud Drive enabled, and stays **logged in** (screen locked is fine). iCloud only syncs in a logged-in session. After a restart with FileVault, someone must log in. For planned restarts, `sudo fdesetup authrestart` avoids that. A missing session shows up as attention item `ingest_stale`.
-- System Settings → Apple Account → iCloud: **Optimize Mac Storage off**. Finder: the `tidysafe-upload` folder is set to **Keep Downloaded**, so new files arrive as real files.
+- Finder: the `tidysafe-upload` folder is set to **Keep Downloaded**, so new files arrive as real files. *Optimize Mac Storage* may then stay on (checked on the target, macOS 27.2, 2026-12-13); turning it off would download the whole iCloud Drive. If uploads stay "not downloaded" (`tidysafe status`), turn it off.
 - The first run of `tidysafe ingest` needs access to iCloud Drive. macOS asks for it (Privacy & Security → Files and Folders); if no prompt appears, grant access manually. *Verify the exact privacy category on the target in M2.*
 - The Mac must not sleep (Energy settings: prevent automatic sleeping).
 - **Advanced Data Protection** (ADP) is enabled for the Apple account (D21), so iCloud Drive content is end-to-end encrypted while stored at and passing through Apple.
@@ -815,9 +815,9 @@ restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ss
 5. Install App. C as `/usr/local/etc/tidysafe/policy.yaml` and edit it (keep `mode: dry_run`).
 6. `sudo -u tidysafe git init /Users/tidysafe/rules`. Add App. D (edited) as `rules.yaml` and make an initial commit. **No remote.**
 7. `sudo -u tidysafe tidysafe secrets set ui-password`.
-8. Install `/usr/local/bin/tidysafe`, App. F (LaunchDaemon) and App. G (pf), then run `sudo launchctl bootstrap system /Library/LaunchDaemons/<label>.plist`.
+8. If the archive is on an external disk, allow `/usr/local/bin/tidysafe` under *Privacy & Security → Full Disk Access*; without it the daemon gets `operation not permitted` (S4, S5). The same grant covers the ingest agent. Install `/usr/local/bin/tidysafe`, App. F (LaunchDaemon) and App. G (pf), then run `sudo launchctl bootstrap system /Library/LaunchDaemons/<label>.plist`.
 9. Enable Remote Login for `tidysafe-tunnel`. Install App. H, run `sudo sshd -t`, and note the host key fingerprint of `10.10.10.10`.
-10. iCloud (admin user): create `iCloud Drive/tidysafe-upload`, set it to *Keep Downloaded*, turn *Optimize Mac Storage* off, prevent sleeping, and enable Advanced Data Protection (D21; first update all devices, including iCloud for Windows, and set up a recovery key or contact). Set `ingest.source` in the policy. Install the ingest LaunchAgent (App. F) and load it with `launchctl bootstrap gui/$(id -u) …`. Allow iCloud Drive access when macOS asks (§22.4.4).
+10. iCloud (admin user): create `iCloud Drive/tidysafe-upload`, set it to *Keep Downloaded*, prevent sleeping, and enable Advanced Data Protection (D21; first update all devices, including iCloud for Windows, and set up a recovery key or contact). Set `ingest.source` in the policy. Install the ingest LaunchAgent (App. F) and load it with `launchctl bootstrap gui/$(id -u) …`. Allow iCloud Drive access when macOS asks (§22.4.4).
 11. File Sharing: share `/Volumes/Data/Archive` for the admin user only, set the ACL (§22.5), `chflags hidden,uchg` on `.tidysafe-root`. On the PC, map the share as a network drive.
 12. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
 13. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 come with M4 and M2). PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
