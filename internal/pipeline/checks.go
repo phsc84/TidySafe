@@ -103,7 +103,12 @@ func RunChecks(env CheckEnv) []CheckResult {
 	add("S3", "inbox, review, duplicates, archive on one APFS volume", OnRefuse, func() (string, error) {
 		return "", fsx.CheckSameAPFS(p.Paths.Inbox, p.Paths.Review, p.Paths.Duplicates, p.Paths.ArchiveRoot)
 	})
-	add("S4", "archive marker matches paths.archive_root_id", OnRefuse, func() (string, error) {
+	add("S4", "archive marker matches paths.archive_root_id, archive folders exist", OnRefuse, func() (string, error) {
+		for _, f := range p.Paths.ArchiveFolders {
+			if fi, err := os.Lstat(filepath.Join(p.Paths.ArchiveRoot, f)); err != nil || !fi.IsDir() {
+				return "", fmt.Errorf("paths.archive_folders: %q is not a folder in %s", f, p.Paths.ArchiveRoot)
+			}
+		}
 		return "", fsx.CheckMarker(p.Paths.ArchiveRoot, p.Paths.ArchiveRootID)
 	})
 	add("S5", "no-replace rename probe (EEXIST on collision)", OnRefuse, func() (string, error) {

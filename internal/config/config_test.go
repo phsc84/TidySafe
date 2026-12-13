@@ -138,6 +138,8 @@ func TestConstraints(t *testing.T) {
 		{"roots overlap", "  review: /Volumes/Data/tidysafe/review", "  review: /Volumes/Data/tidysafe/inbox/review", "overlaps"},
 		{"roots equal", "  duplicates: /Volumes/Data/tidysafe/duplicates", "  duplicates: /Volumes/Data/tidysafe/review", "overlaps"},
 		{"archive root id", `archive_root_id: "00000000-0000-4000-8000-000000000000"`, `archive_root_id: "not-a-uuid"`, "paths.archive_root_id"},
+		{"archive folder path", "archive_folders: []", "archive_folders: [Bank/Konto]", "paths.archive_folders"},
+		{"category outside the archive folders", "archive_folders: []", "archive_folders: [Steuern]", "categories.rechnung.dir"},
 		{"tool relative", "    git:       /usr/bin/git", "    git:       git", "paths.tools.git"},
 		{"tool missing", "    sips:      /usr/bin/sips\n", "", "paths.tools.sips: is required"},
 		{"uids empty", "  allowed_uids: [501]", "  allowed_uids: []", "control.allowed_uids"},
@@ -301,5 +303,18 @@ func TestFingerprint(t *testing.T) {
 	const want = "c9fa0ce891bb8e0df2a738c1420e3d49c775d2d6a23160812d80c0e7b00e4b5c"
 	if a != want {
 		t.Errorf("fingerprint = %s, want %s", a, want)
+	}
+}
+
+func TestInArchive(t *testing.T) {
+	all, some := Paths{}, Paths{ArchiveFolders: []string{"11_Vers&Schadenfälle", "Bank"}}
+	for dir, want := range map[string]bool{"Bank": true, "bank/{year}": true, "Bank/x/y": true, "11_Vers&Schadenfälle/2026": true,
+		"Bank2": false, "Privat/Bank": false, "": false, "{year}/Bank": false} {
+		if some.InArchive(dir) != want {
+			t.Errorf("%q: want %v", dir, want)
+		}
+		if !all.InArchive(dir) {
+			t.Errorf("%q: without archive_folders the whole archive counts", dir)
+		}
 	}
 }

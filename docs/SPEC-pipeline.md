@@ -374,6 +374,16 @@ Details (M2.4): the archive match runs only when no rule matched and there is no
 
 Details (M2.8): a learned scheme belongs to the sender until the user changes it. A document filed by archive match stores the scheme it got from its reference, so the next document finds it there. Filing from review (`approve` and `file`) uses and keeps the proposal's scheme as long as the category is the proposed one; a folder or name entered without *learn* applies to that document only. `undo` and *Correct* put the file's scheme into the new proposal.
 
+**Folders by own account** (C42, planned as M2.11b). One bank sends statements for several own accounts, and each account has its own folder. The sender alone does not tell them apart: the latest reference would give every statement the folder of whichever account came last.
+
+- **Category setting** `by_account: true` (default `false`), meant for account statements. The own accounts are those of `policy.accounts`.
+- **Account key:** a document that contains **exactly one** IBAN of `policy.accounts` gets a further sender key of kind `account`: `hex(HMAC-SHA256(sender_key, "account:" + IBAN))`. It is stored like the other keys and never identifies a sender by itself.
+- **Step 3a:** references of a `by_account` category stay in G only if they have the document's account key. The other references are not affected.
+- **Scheme:** for a proposal with a `by_account` category, **whatever its method** (rule, archive, LLM), `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same account key. The review form is prefilled the same way once the user has chosen the category.
+- **Unknown account:** without such a reference, or without exactly one own IBAN in the document, the document goes to review with reason `new_account` and is never filed automatically. The user enters the folder once and keeps *Use this folder and name scheme …*; from then on the account is known. An account folder may have any name and depth allowed by §11.1.
+- **Existing archive:** one confirmed document per account (§12.7 *Confirm*) is enough; the other files in its folder with the same name scheme are then imported by the learned scheme.
+- **Limits:** tax certificates often contain no own IBAN. They belong to another category and go to review if the sender is ambiguous (step 4).
+
 **Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only hashed for duplicate detection. This lets the system start from the user's existing archive.
 
 Details (M2.5):
@@ -428,7 +438,7 @@ When filing from review (§14.1), the user may replace the computed folder, the 
 
 | Field | Rules |
 |---|---|
-| `dir` | path relative to `archive_root`, `/`-separated; 1–6 segments; each segment NFC, 1–64 runes from `[\p{L}\p{N} ._()&-]`, not starting with `.` or `-`, not `.`/`..`; the resolved path must stay inside `archive_root` (I3). Missing folders are created (I1 d, logged as `mkdir`). |
+| `dir` | path relative to `archive_root`, `/`-separated; 1–6 segments; each segment NFC, 1–64 runes from `[\p{L}\p{N} ._()&-]`, not starting with `.` or `-`, not `.`/`..`; the resolved path must stay inside `archive_root` (I3). Missing folders are created (I1 d, logged as `mkdir`). With `paths.archive_folders`, the first segment must be one of them. |
 | `name` | base name **without** extension: NFC, 1–110 bytes, runes from `[\p{L}\p{N} ._()&-]`, not starting with `.`; the extension is always the detected type's (§9.3) and cannot be changed. |
 
 - Invalid input → 422 with a message per field; nothing moves.
@@ -526,6 +536,8 @@ The user organizes the archive mostly **from the PC**, through the SMB share of 
 **When:** every `archive_sync.interval` (default 15 min), at daemon start, and on `tidysafe index-archive`. Never during a move of the executor (same worker queue, §5.2).
 
 **Scan:** walk `archive_root` (no symlinks, skip `ignore_patterns` and `archive_sync.ignore_patterns`, e.g. `Thumbs.db`, `desktop.ini`, `~$*`, `.DS_Store`, and TidySafe's own `.tidysafe-*`). For each regular file: path (NFC), `(dev, ino)`, size, mtime. Hashing is done only where needed (below). A file whose size or mtime changed within the last `runtime.stable_after` is skipped until the next run (a copy from the PC may still be in progress).
+
+With `paths.archive_folders` (C41), only these folders are walked; nothing else in `archive_root` is opened, counted or journaled. A document the user moves out of them is recorded as deleted (`archive_removed`). If one of the folders is missing, no deletion is recorded: after renaming it, change the policy and restart the daemon. The executor refuses any other destination (`action_failed`), and a learned folder outside is ignored.
 
 **Matching** of index entries (`status = archived`) against the scan:
 

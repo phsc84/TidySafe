@@ -83,7 +83,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S1 | Policy loads strictly and validates | refuse start |
 | S2 | Paths absolute, canonical, non-overlapping | refuse start |
 | S3 | inbox, review, duplicates, archive_root share one `st_dev`; `statfs` type is `apfs`; the volume honors ownership (not mounted with "Ignore ownership on this volume", `MNT_IGNORE_OWNERSHIP`), because §6.2 separates the users by owner and group | refuse start |
-| S4 | `.tidysafe-root` is a regular file (not a symlink) whose content, trimmed, equals `paths.archive_root_id` (case-insensitive: `uuidgen` prints uppercase) | refuse start |
+| S4 | `.tidysafe-root` is a regular file (not a symlink) whose content, trimmed, equals `paths.archive_root_id` (case-insensitive: `uuidgen` prints uppercase); every folder of `paths.archive_folders` exists and is not a symlink | refuse start |
 | S5 | No-replace rename probe in `state_dir/tmp` and `archive_root/.tidysafe-probe/` returns `EEXIST` on collision, leaves both files intact, and succeeds onto a free name; the probe removes only its own files (`mutate.Probe`) | refuse start |
 | S6 | `tidysafe` cannot write `policy.yaml`, its directory or the kill-switch directory (`faccessat` `W_OK`) | refuse start |
 | S7 | Journal lock acquired; chain tail verifies; tail equals `index.meta` | halted |
@@ -121,6 +121,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `runtime.min_free_disk_mb` | int | 2048 | ≥ 100 |
 | `paths.inbox/review/duplicates/archive_root/state_dir/rules_repo` | path | — | absolute, canonical (cleaned, no trailing `/`, NFC; symlinks are checked at startup), non-overlapping |
 | `paths.archive_root_id` | uuid | — | equals `.tidysafe-root` |
+| `paths.archive_folders` | []string | `[]` | names of folders directly in `archive_root` (one segment, rules of §11.1 `dir`); `[]` = the whole `archive_root`. Every `categories.<id>.dir` begins with one of them. TidySafe reads, files and learns only there (C41); compared NFC and case-insensitively |
 | `paths.tools.{pdfinfo,pdftotext,pdftoppm,tesseract,git,sips}` | path | — | absolute |
 | `control.socket` | path | `/usr/local/var/tidysafe/control.sock` | |
 | `control.allowed_uids` | []int | — | non-empty, no 0 |
@@ -464,6 +465,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
 
 The user organizes the archive on the PC: `archive_root` is shared by the Mac (*System Settings → General → Sharing → File Sharing*) and mounted on the PC as a network drive. TidySafe picks up the changes by reconciliation (§12.7).
 
+- An admin user can also open whole volumes over SMB without any share. If the archive is already used this way, no share is needed.
 - **Share only `archive_root`.** Inbox, review, duplicates, `state_dir` and the rules repo are not shared. New documents reach TidySafe through iCloud (§22.4); review decisions are made in the TidySafe UI, not by moving files in `review/` (a file removed from there is closed as `vanished`, §14.1).
 - **Account:** the admin user (SMB login from the PC, stored in the Windows Credential Manager). It is in group `tidysafe`.
 - **Permissions:** folders and files created by the daemon are `tidysafe:tidysafe`; folders and files created via SMB belong to the admin user. An inherited ACL on `archive_root` gives group `tidysafe` full access to both, so either side can move, rename and delete:
@@ -471,6 +473,14 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
   ```
   sudo chmod -R +a "group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,file_inherit,directory_inherit" /Volumes/Data/Archive
   ```
+
+  With `paths.archive_folders`, the inherited ACL is set on **each of these folders** and not on `archive_root`. On `archive_root` itself the daemon user only needs to see the names, find the marker and use its probe folder, so group `tidysafe` gets one entry that is not inherited:
+
+  ```
+  sudo chmod +a "group:tidysafe allow list,search,readattr,readextattr,readsecurity" <archive_root>
+  ```
+
+  The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 
   *Verify on the target in M2* that files created from Windows inherit the ACL and that the daemon can rename them.
 - **What the user can do from the PC:** move, rename, create and delete files and folders anywhere in the archive. TidySafe records each change on `/since` and learns from moves and renames (§12.7). Moving the newest document of a sender to another folder or giving it another name scheme changes where the next one goes.
@@ -506,6 +516,7 @@ paths:
   duplicates: /Volumes/Data/tidysafe/duplicates
   archive_root: /Volumes/Data/Archive
   archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
+  archive_folders: []                # only these folders of archive_root, e.g. ["10_Bank", "11_Rechnungen"]; [] = all of it
   state_dir: /Users/tidysafe/state
   rules_repo: /Users/tidysafe/rules
   tools:

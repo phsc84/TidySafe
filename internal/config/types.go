@@ -8,9 +8,11 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Policy is the decoded policy.yaml. Field names follow §7.1; the yaml tags are the keys.
@@ -66,9 +68,28 @@ type Paths struct {
 	Duplicates    string `yaml:"duplicates"`
 	ArchiveRoot   string `yaml:"archive_root"`
 	ArchiveRootID string `yaml:"archive_root_id"`
-	StateDir      string `yaml:"state_dir"`
-	RulesRepo     string `yaml:"rules_repo"`
-	Tools         Tools  `yaml:"tools"`
+	// ArchiveFolders limits the archive to these folders directly below archive_root (C41);
+	// empty: all of it.
+	ArchiveFolders []string `yaml:"archive_folders"`
+	StateDir       string   `yaml:"state_dir"`
+	RulesRepo      string   `yaml:"rules_repo"`
+	Tools          Tools    `yaml:"tools"`
+}
+
+// InArchive reports whether a folder relative to archive_root, or a folder template, belongs to
+// the archive: everything TidySafe reads, files or learns there (§7.1 archive_folders). The
+// comparison is NFC and case-insensitive, like APFS.
+func (p Paths) InArchive(dir string) bool {
+	if len(p.ArchiveFolders) == 0 {
+		return true
+	}
+	first, _, _ := strings.Cut(norm.NFC.String(dir), "/")
+	for _, f := range p.ArchiveFolders {
+		if strings.EqualFold(norm.NFC.String(f), first) {
+			return true
+		}
+	}
+	return false
 }
 
 type Tools struct {

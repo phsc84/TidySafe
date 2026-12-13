@@ -381,3 +381,21 @@ func TestNames(t *testing.T) {
 		t.Error("limit reached")
 	}
 }
+
+func TestDestinationOutsideArchiveFolders(t *testing.T) {
+	e := newEnv(t)
+	e.x.CheckVolume = func() error { return nil }
+	e.x.InArchive = func(dir string) bool { return dir == "Bank" }
+	src, id, fid := e.put(RootInbox, "a.pdf", "x")
+	req := MoveRequest{Op: OpFile, FileID: fid, Src: src, Expect: id, DstDir: "Privat", Names: []string{"a.pdf"}, Mode: "live"}
+	if r, err := e.x.Move(req); err != nil || r.Status != StatusRejected {
+		t.Errorf("outside: %+v %v", r, err)
+	}
+	if _, err := os.Lstat(filepath.Join(e.roots[RootArchive], "Privat")); err == nil {
+		t.Error("folder created outside the archive folders")
+	}
+	req.DstDir = "Bank"
+	if r, err := e.x.Move(req); err != nil || r.Status != StatusOK {
+		t.Errorf("inside: %+v %v", r, err)
+	}
+}

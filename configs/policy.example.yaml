@@ -19,6 +19,7 @@ paths:
   duplicates: /Volumes/Data/tidysafe/duplicates
   archive_root: /Volumes/Data/Archive
   archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
+  archive_folders: []                # only these folders of archive_root, e.g. ["10_Bank", "11_Rechnungen"]; [] = all of it
   state_dir: /Users/tidysafe/state
   rules_repo: /Users/tidysafe/rules
   tools:

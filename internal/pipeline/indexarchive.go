@@ -250,17 +250,24 @@ func (d *Daemon) loadArchive() (archiveIndex, error) {
 
 // walkArchive lists the regular files below archive_root in path order (§12.7 Scan). Ignored
 // names are left out silently; symlinks, special files, unusable names and files changed within
-// stable_after count as skipped, unreadable folders as failed.
+// stable_after count as skipped, unreadable folders as failed. With paths.archive_folders
+// nothing else in archive_root is read (C41).
 func (d *Daemon) walkArchive() (archiveWalk, error) {
 	w := archiveWalk{unstable: map[string]bool{}}
 	p := d.cfg.Policy
 	root := p.Paths.ArchiveRoot
 	now := d.clk.Now()
+	for _, f := range p.Paths.ArchiveFolders {
+		if fi, err := os.Lstat(filepath.Join(root, f)); err != nil || !fi.IsDir() {
+			w.failed++ // renamed or not reachable: its files are not deletions
+		}
+	}
 	err := filepath.WalkDir(root, func(abs string, e fs.DirEntry, werr error) error {
 		if abs == root {
 			return werr
 		}
-		if d.ignoredInArchive(e.Name()) {
+		outside := len(p.Paths.ArchiveFolders) > 0 && filepath.Dir(abs) == root && (!e.IsDir() || !p.Paths.InArchive(e.Name()))
+		if outside || d.ignoredInArchive(e.Name()) {
 			if e.IsDir() {
 				return fs.SkipDir
 			}

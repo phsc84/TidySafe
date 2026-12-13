@@ -213,6 +213,8 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	if v.Dir != "" {
 		if dir, err = naming.CheckDirOverride(v.Dir); err != nil {
 			errs["dir"] = strings.TrimPrefix(err.Error(), naming.ErrBadOverride.Error()+": ")
+		} else if !p.Paths.InArchive(dir) {
+			errs["dir"] = "must begin with one of the archive folders: " + strings.Join(p.Paths.ArchiveFolders, ", ")
 		}
 	}
 	if v.Name != "" {
