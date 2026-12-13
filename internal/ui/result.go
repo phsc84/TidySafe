@@ -1,0 +1,184 @@
+package ui
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/naming"
+	"github.com/phsc84/tidysafe/internal/pipeline"
+)
+
+// What TidySafe would do with a document (§18.5, C45): folder and file name, with a marker for each
+// value that is still open, e.g. "Muster & Co_‹paid on›_Hausbank.pdf". The review queue and the
+// review item show it; app.js does the same while the user types.
+
+type result struct {
+	Dir, File string   // File with its extension
+	Open      []string // what is missing, in the words of the form
+}
+
+func (r result) complete() bool { return len(r.Open) == 0 }
+
+// result computes folder and name for the values v as far as they are known.
+func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text string) result {
+	var r result
+	open := func(what string) string {
+		for _, o := range r.Open {
+			if o == what {
+				return "‹" + what + "›"
+			}
+		}
+		r.Open = append(r.Open, what)
+		return "‹" + what + "›"
+	}
+	ext := "." + it.ext()
+	c, ok := p.Categories[v.Category]
+	if !ok {
+		r.Dir, r.File = v.Dir, v.Name+ext
+		marker := open("category")
+		if r.Dir == "" {
+			r.Dir = marker
+		}
+		if v.Name == "" {
+			r.File = marker + ext
+		}
+		return r
+	}
+	paid := p.HasPayment(v.Category)
+	day := "date"
+	if paid {
+		day = "paid on"
+	}
+	date, err := time.Parse(time.DateOnly, v.Date)
+	if hasDate := err == nil; hasDate && v.Issuer != "" && (v.Payment != "" || !paid) {
+		if dir, name, ok := it.computed(p, v, text); ok { // everything is known: the real thing
+			r.Dir, r.File = dir, name
+			if v.Dir != "" {
+				r.Dir = v.Dir
+			}
+			if v.Name != "" {
+				r.File = v.Name + ext
+			}
+			return r
+		}
+	}
+	// The templates, with values that let learned patterns be checked.
+	params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: v.Category, Issuer: "X", Payment: "X"},
+		dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
+	fill := func(tpl string) string {
+		values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.IBANs, p.Accounts)}
+		if err == nil {
+			values["{date}"], values["{year}"], values["{month}"] = v.Date, date.Format("2006"), date.Format("01")
+		}
+		if v.Issuer != "" {
+			values["{sender}"] = v.Issuer
+			if s, err := naming.Sanitize(v.Issuer); err == nil {
+				values["{issuer}"] = s
+			}
+		}
+		if v.Payment != "" {
+			values["{payment}"] = v.Payment
+		}
+		words := map[string]string{"{date}": day, "{year}": day, "{month}": day, "{sender}": "sender", "{issuer}": "sender", "{payment}": "paid with"}
+		for _, ph := range []string{"{label}", "{category}", "{account?}", "{date}", "{year}", "{month}", "{sender}", "{issuer}", "{payment}"} {
+			if !strings.Contains(tpl, ph) {
+				continue
+			}
+			value, ok := values[ph]
+			if !ok {
+				value = open(words[ph])
+				if ph == "{year}" || ph == "{month}" {
+					value = "‹" + strings.Trim(ph, "{}") + "›" // comes with the date
+				}
+			}
+			tpl = strings.ReplaceAll(tpl, ph, value)
+		}
+		return tpl
+	}
+	switch {
+	case v.Dir != "":
+		r.Dir = v.Dir
+	case !known:
+		r.Dir = open("folder of this " + c.SeparateBy)
+	default:
+		r.Dir = fill(params.DirTemplate)
+	}
+	r.File = v.Name + ext
+	if v.Name == "" {
+		r.File = fill(params.NameTemplate) + ext
+	}
+	// Required whether or not folder and name show them.
+	if err != nil {
+		open(day)
+	}
+	if v.Issuer == "" {
+		open("sender")
+	}
+	if paid && v.Payment == "" {
+		open("paid with")
+	}
+	if r.complete() { // every value is there, but the target is not valid
+		open("valid name")
+	}
+	return r
+}
+
+// shortReasons name the reasons of §10.6 in the queue.
+var shortReasons = map[string]string{
+	"no_rule": "Unknown sender", "rule_conflict": "Rules disagree", "no_date": "No date", "date_ambiguous": "Date unclear",
+	"invalid_issuer": "Sender unusable", "too_large": "Too large", "unsupported_type": "Type not supported", "extraction_failed": "Not readable",
+	"supervised": "Your approval", "undone": "Taken back", "name_exhausted": "Names used up", "action_failed": "Moving failed",
+	"new_account": "New account", "payment_open": "Payment open", "sender_open": "Several senders", "llm_proposal": "Model proposal",
+	"llm_ungrounded_field": "Proposal unsure", "unknown_category": "No category",
+}
+
+func shortReason(r string) string {
+	if s, ok := shortReasons[r]; ok {
+		return s
+	}
+	return r
+}
+
+// tryValues are the values of "Show result" in dry run: the form is sent with GET and changes
+// nothing. ok is false without such a request.
+func tryValues(r *http.Request) (v pipeline.ResolveValues, ok bool) {
+	q := r.URL.Query()
+	if !q.Has("category") {
+		return v, false
+	}
+	field := func(name string) string { return strings.TrimSpace(q.Get(name)) }
+	return pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"), Dir: field("dir"), Name: field("name"),
+		Payment: field("payment")}, true
+}
+
+// try checks the values of "Show result" like filing would, and proposes the usual payment method
+// of the sender if none is chosen. Nothing is stored.
+func (s *Server) try(it reviewItem, p *config.Policy, v pipeline.ResolveValues, usual map[string]string) (pipeline.ResolveValues, pipeline.FieldErrors) {
+	if p.HasPayment(v.Category) && v.Payment == "" {
+		v.Payment = usual[pipeline.FoldIssuer(v.Issuer)]
+	}
+	_, known := pipeline.ComputedParams(p, v, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, "", it.ext())
+	_, _, errs := pipeline.CheckValues(p, v, known, s.clk.Now())
+	return v, errs
+}
+
+// printedDates tells the user what the invoice itself says about its payment.
+func printedDates(it reviewItem) string {
+	var out []string
+	if pr := it.Proposal; pr != nil {
+		if pr.DueDate != "" {
+			out = append(out, "due or charged "+pr.DueDate)
+		}
+		if pr.InvoiceDate != "" {
+			out = append(out, "invoice date "+pr.InvoiceDate)
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Printed on the document: %s.", strings.Join(out, ", "))
+}

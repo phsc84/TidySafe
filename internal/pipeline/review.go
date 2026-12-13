@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -192,10 +193,11 @@ func checkIssuer(issuer string, errs FieldErrors) {
 	}
 }
 
-// fileFromReview validates the values, moves review → archive (op resolve) and journals
-// review_resolved with the learned scheme and issuer_text (§14.1, §11.1, §10.8).
-func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, actorID string) (ResolveResult, error) {
-	p := d.cfg.Policy
+// CheckValues validates the values of a resolution (§14.1, §11.1) and returns them cleaned: folder
+// and name in NFC, no payment for categories without one. known is false if the folder of the
+// document's account or client has to be entered (C42). The review page uses it to show the result
+// without filing.
+func CheckValues(p *config.Policy, v ResolveValues, known bool, now time.Time) (ResolveValues, dates.Date, FieldErrors) {
 	errs := FieldErrors{}
 	cat, ok := p.Categories[v.Category]
 	if !ok {
@@ -203,24 +205,31 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	}
 	checkIssuer(v.Issuer, errs)
 	date, err := parseDate(v.Date)
-	w := dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears,
+	w := dates.Window{Today: dates.FromTime(now.In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears,
 		FutureDays: p.Extraction.DateWindow.FutureDays}
 	if err != nil {
 		errs["date"] = "use YYYY-MM-DD"
 	} else if !w.Contains(date) {
 		errs["date"] = "outside the date window"
 	}
-	dir, name := "", ""
 	if v.Dir != "" {
-		if dir, err = naming.CheckDirOverride(v.Dir); err != nil {
+		dir, err := naming.CheckDirOverride(v.Dir)
+		if err != nil {
 			errs["dir"] = strings.TrimPrefix(err.Error(), naming.ErrBadOverride.Error()+": ")
 		} else if !p.Paths.InArchive(dir) {
 			errs["dir"] = "must begin with one of the archive folders: " + strings.Join(p.Paths.ArchiveFolders, ", ")
+		} else {
+			v.Dir = dir
 		}
+	} else if ok && !known {
+		errs["dir"] = "enter the folder of this " + cat.SeparateBy + "; TidySafe does not know it yet"
 	}
 	if v.Name != "" {
-		if name, err = naming.CheckNameOverride(v.Name); err != nil {
+		name, err := naming.CheckNameOverride(v.Name)
+		if err != nil {
 			errs["name"] = strings.TrimPrefix(err.Error(), naming.ErrBadOverride.Error()+": ")
+		} else {
+			v.Name = name
 		}
 	}
 	if !p.HasPayment(v.Category) {
@@ -228,17 +237,23 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	} else if _, known := p.Payments[v.Payment]; !known {
 		errs["payment"] = "choose how it was paid"
 	}
+	return v, date, errs
+}
+
+// fileFromReview validates the values, moves review → archive (op resolve) and journals
+// review_resolved with the learned scheme and issuer_text (§14.1, §11.1, §10.8).
+func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, actorID string) (ResolveResult, error) {
+	p := d.cfg.Policy
 	own, err := OwnSchemes(d.ix.DB(), p, it.fileID)
 	if err != nil {
 		return ResolveResult{}, err
 	}
 	kept, known := schemeOf(p, v.Category, it.proposal, own) // stays learned
-	if ok && !known && v.Dir == "" {
-		errs["dir"] = "enter the folder of this " + cat.SeparateBy + "; TidySafe does not know it yet"
-	}
+	v, date, errs := CheckValues(p, v, known, d.clk.Now())
 	if len(errs) > 0 {
 		return ResolveResult{}, errs
 	}
+	cat, dir, name := p.Categories[v.Category], v.Dir, v.Name
 
 	text := d.cachedText(it.fileID)
 	ibans := extract.IBANs(text)

@@ -53,6 +53,7 @@ type option struct {
 	Selected  bool
 	Dir, Name string // templates for the live target (app.js); the server computes the real one
 	Paid      bool   // named by payment date and method (C44)
+	By        string // account or client, if each has its own folder (C42)
 }
 
 type fact struct{ Name, Text string }
@@ -66,7 +67,12 @@ type itemBody struct {
 	Source, RefID, RefName         string
 
 	CanFile, CanReopen, Disabled bool
-	Note                         string // the state, if there is no form
+	CanTry                       bool // dry run: the form shows the result, nothing is filed
+	Tried                        bool
+	Result                       result
+	Printed                      string
+	Usual                        []option // senders with their usual payment method (Name), for app.js
+	Note                         string   // the state, if there is no form
 	Version                      int64
 	Values                       pipeline.ResolveValues
 	Errors                       pipeline.FieldErrors
@@ -75,7 +81,7 @@ type itemBody struct {
 	Senders                      []string // possible senders
 	Known                        []string // all senders, as suggestions
 	Payments                     []option // none if no category is named by payment
-	Dir, File, Ext, Target       string   // computed folder, base name, extension; resulting target
+	Dir, File, Ext               string   // computed folder, base name, extension
 	CSRFFile, CSRFUnfile, CSRFRe string
 }
 
@@ -111,18 +117,25 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	p := v.Policy
 	show := masker(p, r)
 	text := s.b.Text(it.FileID)
-	b := itemBody{ID: it.ID, FileID: it.FileID, Reason: it.Reason, ReasonText: reasonTexts[it.Reason], Check: it.Fields,
+	b := itemBody{ID: it.ID, FileID: it.FileID, Reason: shortReason(it.Reason), ReasonText: reasonTexts[it.Reason], Check: it.Fields,
 		Version: it.Version, Disabled: locked(v), Values: it.values(), Errors: errs, Ext: it.ext()}
 	if entered != nil {
 		b.Values = *entered
 	}
-	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, it, text) }); err != nil {
+	usual := map[string]string{}
+	if err := s.b.Read(func(db *sql.DB) error {
+		var err error
+		if usual, err = pipeline.UsualPayments(db, p); err != nil {
+			return err
+		}
+		return b.load(db, p, show, it, text)
+	}); err != nil {
 		s.unavailable(w, r, user, "Review", err)
 		return
 	}
 	switch {
 	case it.Virtual:
-		b.Note = "Dry run: this is a virtual review item. It cannot be resolved."
+		b.CanTry = true
 	case it.Status == "unfiled":
 		b.Note, b.CanReopen = "Left unfiled. The file stays in the review folder.", true
 	case it.Status == "resolved" && it.Root == "archive_root":
@@ -132,7 +145,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	case it.Status == "vanished":
 		b.Note = "The file is no longer in the review folder."
 	case p.Runtime.Mode == config.ModeDryRun:
-		b.Note = "Dry run: nothing moves. This document can be filed in supervised or live mode."
+		b.CanTry = true
 	default:
 		b.CanFile = true
 	}
@@ -148,20 +161,31 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 				b.Facts = append(b.Facts, fact{name, show(value)})
 			}
 		}
-		if !b.CanFile {
+		if !b.CanFile && !b.CanTry {
 			add("Category", p.Categories[pr.Category].Label)
 			add("Issuer", pr.Issuer)
-			if !p.HasPayment(pr.Category) {
-				add("Date", pr.Date)
-			}
-		}
-		if p.HasPayment(pr.Category) {
-			b.Facts = append(b.Facts, fact{"Paid on", show(orOpen(pr.Date))}, fact{"Paid with", show(orOpen(pr.Payment))})
-			add("Due or charged (printed)", pr.DueDate)
-			add("Invoice date (printed)", pr.InvoiceDate)
+			add("Date", pr.Date)
+			add("Paid with", pr.Payment)
 		}
 	}
-	if b.CanFile {
+	if b.CanTry {
+		b.Note = "Dry run: nothing is filed or stored. Fill in what is missing to see what TidySafe would do."
+		if v, ok := tryValues(r); ok {
+			b.Values, b.Errors = s.try(it, p, v, usual)
+			b.Tried = true
+		}
+	}
+	if b.CanFile || b.CanTry {
+		b.Printed = printedDates(it)
+		b.Check = nil // the form says what to add
+		if it.Reason == decide.ReasonDateAmbiguous || it.Reason == decide.ReasonInvalidIssuer {
+			b.Check = it.Fields
+		}
+		for _, known := range b.Known {
+			if m := usual[pipeline.FoldIssuer(known)]; m != "" {
+				b.Usual = append(b.Usual, option{Label: known, Name: m})
+			}
+		}
 		b.Categories = categoryOptions(p, it, b.Values.Category, text)
 		for _, c := range b.Categories {
 			if c.Paid && b.Payments == nil {
@@ -171,29 +195,13 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		if dir, name, ok := it.computed(p, b.Values, text); ok {
 			b.Dir, b.File = dir, strings.TrimSuffix(name, "."+b.Ext)
 		}
-		dir, file := b.Values.Dir, b.Values.Name
-		if dir == "" {
-			dir = b.Dir
-		}
-		if file == "" {
-			file = b.File
-		}
-		b.Target = "incomplete"
-		if dir != "" && file != "" {
-			b.Target = dir + "/" + file + "." + b.Ext
-		}
+		b.Result = it.result(p, b.Values, text)
+		b.Result.Dir, b.Result.File = show(b.Result.Dir), show(b.Result.File)
 	}
 	now, base := s.clk.Now(), "/review/"+it.ID
 	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
 	s.render(w, r, code, "item", "/review", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Review", Path: "/review"},
 		Desc: "In review since " + localTime(it.Created, p.Location) + ".", Script: true, Flash: fl, Body: b})
-}
-
-func orOpen(s string) string {
-	if s == "" {
-		return "not known"
-	}
-	return s
 }
 
 func paymentOptions(p *config.Policy, selected string) []option {
@@ -322,7 +330,7 @@ func categoryOptions(p *config.Policy, it reviewItem, selected, text string) []o
 		if !known {
 			params.DirTemplate = "" // the user has to enter the folder
 		}
-		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate, Paid: p.HasPayment(id),
+		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate, Paid: p.HasPayment(id), By: c.SeparateBy,
 			Name: strings.NewReplacer("{label}", c.Label, "{category}", id, "{account?}", naming.AccountPart(params.IBANs, p.Accounts)).Replace(params.NameTemplate)})
 	}
 	byPrecedence(p, out)

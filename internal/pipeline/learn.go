@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"database/sql"
 	"path"
 	"regexp"
 	"strings"
@@ -116,3 +117,40 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	}
 	return &out
 }
+
+// UsualPayments is, for each sender (case-folded) of a category named by payment, the method of its
+// latest three invoices if they agree. The review page proposes it once the sender is chosen.
+func UsualPayments(db *sql.DB, p *config.Policy) (map[string]string, error) {
+	rows, err := db.Query(`SELECT category, issuer, payment FROM (SELECT f.category, f.issuer, COALESCE(f.payment, '') AS payment,
+		ROW_NUMBER() OVER (PARTITION BY f.category, f.issuer COLLATE NOCASE ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC) AS n
+		FROM files f WHERE f.issuer IS NOT NULL AND ` + refWhere + `) WHERE n <= 3`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out, n := map[string]string{}, map[string]int{}
+	for rows.Next() {
+		var category, issuer, payment string
+		if err := rows.Scan(&category, &issuer, &payment); err != nil {
+			return nil, err
+		}
+		if !p.HasPayment(category) {
+			continue
+		}
+		k := foldCase.String(issuer)
+		if n[k] > 0 && out[k] != payment {
+			payment = ""
+		}
+		out[k] = payment
+		n[k]++
+	}
+	for k, payment := range out {
+		if _, known := p.Payments[payment]; !known || n[k] != 3 {
+			delete(out, k)
+		}
+	}
+	return out, rows.Err()
+}
+
+// FoldIssuer is the key of UsualPayments for an issuer label.
+func FoldIssuer(s string) string { return foldCase.String(s) }
