@@ -40,7 +40,9 @@ const (
 	ReasonNoRule           = "no_rule"
 	ReasonArchiveMatch     = "archive_match"
 	ReasonSupervised       = "supervised"
-	ReasonNewAccount       = "new_account" // no folder known for this account or client (§10.8, C42)
+	ReasonSenderOpen       = "sender_open"  // several known senders are possible (C44)
+	ReasonPaymentOpen      = "payment_open" // payment date or method of an invoice not known (C44)
+	ReasonNewAccount       = "new_account"  // no folder known for this account or client (§10.8, C42)
 )
 
 // Date sources (§5.3).
@@ -66,9 +68,29 @@ type Proposal struct {
 	Date       string `json:"date,omitempty"`        // YYYY-MM-DD
 	DateSource string `json:"date_source,omitempty"`
 	// Learned scheme of the archive-match reference (§11.1), used instead of the category defaults.
-	DirPattern  string `json:"dir_pattern,omitempty"`
-	NamePattern string `json:"name_pattern,omitempty"`
+	DirPattern  string   `json:"dir_pattern,omitempty"`
+	NamePattern string   `json:"name_pattern,omitempty"`
+	Issuers     []string `json:"issuers,omitempty"` // possible senders, if Issuer is open
+	// Invoices named by payment (C44): Date is then the payment date.
+	Payment     string `json:"payment,omitempty"`
+	DueDate     string `json:"due_date,omitempty"`     // printed on the invoice: due or charged
+	InvoiceDate string `json:"invoice_date,omitempty"` // printed on the invoice
 }
+
+// Payment are the facts about the payment of an invoice (C44).
+type Payment struct {
+	Method string // of the sender's latest three invoices, "" if they differ or are fewer
+	// DateFrom says which printed date is the payment date: PrintedDue or PrintedInvoice, "" if
+	// that is not known for this sender.
+	DateFrom     string
+	Due, Invoice dates.Result
+}
+
+// Values of Payment.DateFrom.
+const (
+	PrintedDue     = "due"
+	PrintedInvoice = "invoice"
+)
 
 // Decision is the outcome for one file (§5.3).
 type Decision struct {
@@ -95,6 +117,9 @@ type Input struct {
 	Generic   dates.Result  // the generic extractor (§10.4)
 	Archive   *Proposal     // archive match (§10.8): category, issuer, patterns; nil = none
 	Mode      string        // runtime.mode
+
+	// Payment is set if the category of the proposal is named by payment date and method.
+	Payment *Payment
 
 	// Learned scheme of a rule's proposal whose category is separated by account or client
 	// (§10.8). NewAccount: no folder is known for the account or client of the proposal.
@@ -130,6 +155,25 @@ func Decide(in Input) Decision {
 		// 15–17: the date comes from the generic extractor only (§10.6).
 		p := *in.Archive
 		p.Method = "archive"
+		if p.Issuer == "" { // 14a: the date and the method depend on the sender
+			fields := []string{"issuer", "date"}
+			if in.Payment != nil {
+				payment(&Payment{Due: in.Payment.Due, Invoice: in.Payment.Invoice}, &p)
+				fields = append(fields, "payment")
+			} else if in.Generic.Found {
+				p.Date, p.DateSource, fields = in.Generic.Date.String(), DateFromGeneric, fields[:1]
+			}
+			return Decision{Kind: Review, Reason: ReasonSenderOpen, Proposal: &p, Fields: fields}
+		}
+		if in.Payment != nil { // 15a, instead of 15 and 16
+			if d := payment(in.Payment, &p); d != nil {
+				return *d
+			}
+			if in.Mode == "supervised" {
+				return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
+			}
+			return Decision{Kind: File, Reason: ReasonArchiveMatch, Proposal: &p} // 17
+		}
 		switch {
 		case in.Generic.Ambiguous: // 15
 			return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: &p, Fields: []string{"date"}}
@@ -152,13 +196,17 @@ func Decide(in Input) Decision {
 	p := &Proposal{Method: "rule", RuleID: w.ID, Category: w.Set.Category, Issuer: w.Set.Issuer, IssuerText: in.Rules.ContainsHit,
 		DirPattern: in.DirPattern, NamePattern: in.NamePattern}
 	date, src, ambiguous := ResolveDate(in.RuleDates, in.Generic)
-	if ambiguous { // 10
+	if in.Payment != nil { // 9a, instead of 10 and 11
+		if d := payment(in.Payment, p); d != nil {
+			return *d
+		}
+	} else if ambiguous { // 10
 		return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: p, Fields: []string{"date"}}
-	}
-	if src == "" { // 11
+	} else if src == "" { // 11
 		return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: p, Fields: []string{"date"}}
+	} else {
+		p.Date, p.DateSource = date.String(), src
 	}
-	p.Date, p.DateSource = date.String(), src
 	if _, err := naming.Sanitize(w.Set.Issuer); err != nil { // 12
 		return Decision{Kind: Review, Reason: ReasonInvalidIssuer, Proposal: p, Fields: []string{"issuer"}}
 	}
@@ -169,6 +217,40 @@ func Decide(in Input) Decision {
 		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: p}
 	}
 	return Decision{Kind: File, Reason: ReasonRuleMatch, Proposal: p} // 13
+}
+
+// DateFromPrint: the payment date of a card payment is the date printed on the invoice.
+const DateFromPrint = "printed"
+
+// payment fills in what is known about the payment (C44). If the date or the method is open, the
+// document goes to review with everything else filled in.
+func payment(in *Payment, p *Proposal) *Decision {
+	p.Payment, p.Date, p.DateSource = in.Method, "", ""
+	if in.Due.Found {
+		p.DueDate = in.Due.Date.String()
+	}
+	if in.Invoice.Found {
+		p.InvoiceDate = in.Invoice.Date.String()
+	}
+	var open []string
+	if in.Method == "" {
+		open = append(open, "payment")
+	}
+	switch in.DateFrom {
+	case PrintedDue:
+		p.Date = p.DueDate
+	case PrintedInvoice:
+		p.Date = p.InvoiceDate
+	}
+	if p.Date == "" {
+		open = append(open, "date")
+	} else {
+		p.DateSource = DateFromPrint
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return &Decision{Kind: Review, Reason: ReasonPaymentOpen, Proposal: p, Fields: open}
 }
 
 // ResolveDate applies the order of §10.4 for a rule match: the rule's dates (already inside the

@@ -48,6 +48,8 @@ extraction:
 accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
   "LI7899999000000123456": Privat
 
+payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
+
 clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
 
 # One category per document; lowest precedence wins when several fit (SPEC ยง7.5).
@@ -121,6 +123,7 @@ archive_sync:                      # changes made in the archive via SMB (SPEC ย
   interval: 15m
   learn: true
   max_missing_ratio: 0.2
+  old_folders: []                  # names of folders you move old documents to, e.g. ["_old"]
   ignore_patterns: ['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']
 
 attention:

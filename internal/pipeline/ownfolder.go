@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"regexp"
 	"strings"
 	"unicode"
@@ -82,22 +81,53 @@ func OwnSchemes(db *sql.DB, p *config.Policy, fileID string) (map[string]Scheme,
 		if c.SeparateBy == "" {
 			continue
 		}
-		var s Scheme
-		err := db.QueryRow(`SELECT f.dir_pattern, COALESCE(f.name_pattern, '') FROM sender_keys mine
-			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
-			JOIN files f ON f.file_id = s.file_id
-			WHERE mine.file_id = ? AND mine.kind = ? AND f.file_id <> mine.file_id AND f.category = ?
-			AND COALESCE(f.dir_pattern, '') <> '' AND `+refWhere+`
-			ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 1`, fileID, c.SeparateBy, id).Scan(&s.Dir, &s.Name)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
+		s, err := ownScheme(db, fileID, id, c.SeparateBy)
+		if err != nil {
 			return nil, err
-		case p.Paths.InArchive(s.Dir):
+		}
+		if s.Dir != "" && p.Paths.InArchive(s.Dir) {
 			out[id] = s
 		}
 	}
 	return out, nil
+}
+
+// ownScheme is the scheme of the latest reference with the same own account or client. If several
+// have that date (a certificate and its appendix), the more usual name counts.
+func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
+	rows, err := db.Query(`SELECT f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
+			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
+			JOIN files f ON f.file_id = s.file_id
+			WHERE mine.file_id = ? AND mine.kind = ? AND f.file_id <> mine.file_id AND f.category = ?
+			AND COALESCE(f.dir_pattern, '') <> '' AND `+refWhere+`
+			ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, kind, category)
+	if err != nil {
+		return Scheme{}, err
+	}
+	defer rows.Close()
+	var latest []Scheme
+	newest, uses := "", map[Scheme]int{}
+	for rows.Next() {
+		var s Scheme
+		var date string
+		if err := rows.Scan(&s.Dir, &s.Name, &date); err != nil {
+			return Scheme{}, err
+		}
+		if len(latest) == 0 {
+			newest = date
+		}
+		if date == newest {
+			latest = append(latest, s)
+		}
+		uses[s]++
+	}
+	best := Scheme{}
+	for _, s := range latest { // the first one wins a tie
+		if uses[s] > uses[best] {
+			best = s
+		}
+	}
+	return best, rows.Err()
 }
 
 // schemeOf is the learned scheme for a document of the category: for a category with separate_by

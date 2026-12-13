@@ -96,6 +96,8 @@ type importTarget struct {
 	category                string
 	parsed                  naming.Parsed
 	dirPattern, namePattern string // the sender's learned scheme, if the file follows it
+	payment                 string // an invoice named by payment (C44)
+	issuerText              string // "" = looked for in the text
 }
 
 // indexArchive handles one slice: the files after a.After in path order, until the time is up,
@@ -146,7 +148,7 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 			}
 		}
 		target := d.importTarget(f.rel, schemes)
-		retry := isKnown && !k.copy && k.method == "" && target != nil // tracked, but not imported yet
+		retry := isKnown && !k.copy && k.method == "" && (target != nil || d.byRules(f.rel)) // tracked, but not imported yet
 		rekey := isKnown && !k.copy && k.method != "" && a.Rekey
 		if isKnown && !retry && !rekey {
 			last = f.rel
@@ -329,7 +331,7 @@ func (d *Daemon) ignoredInArchive(name string) bool {
 // not later than its end: a mistyped year would stay the sender's latest reference for good.
 func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 	p := d.cfg.Policy
-	dir, base := path.Dir(rel), baseName(rel)
+	dir, base := p.LiveDir(path.Dir(rel)), baseName(rel)
 	latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays))
 	parse := func(category, tpl string) (naming.Parsed, bool) {
 		parsed, ok := naming.ParseName(tpl, category, p.Categories[category].Label, p.Accounts, base)
@@ -338,6 +340,13 @@ func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 	cats := d.categoriesOf(dir)
 	if len(cats) > 1 {
 		return nil
+	}
+	if len(cats) == 1 && p.HasPayment(cats[0]) {
+		paid, ok := naming.ParsePaid(base, p.Payments)
+		if !ok || paid.Date.String() > latest.String() {
+			return nil
+		}
+		return &importTarget{category: cats[0], parsed: naming.Parsed{Issuer: paid.Sender, Date: paid.Date}, payment: paid.Payment}
 	}
 	if len(cats) == 1 {
 		if parsed, ok := parse(cats[0], p.NameTemplates[p.Categories[cats[0]].Template]); ok {
@@ -383,7 +392,12 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	}
 	defer done()
 	small := d.sizeOK(f)
-	fileID, ftype, err := copyAndHash(f.abs, f.info, work, target != nil && small)
+	byRules := target == nil && d.byRules(f.rel)
+	cached := ""
+	if knownID != "" {
+		cached = d.cachedText(knownID) // read before: nothing to extract
+	}
+	fileID, ftype, err := copyAndHash(f.abs, f.info, work, (target != nil || byRules) && small && cached == "")
 	if err == nil {
 		if now, lerr := fsx.Lstat(f.abs); lerr != nil || now.Identity != f.info.Identity {
 			err = errChangedSinceScan // still being written
@@ -396,7 +410,7 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	if err != nil {
 		return err
 	}
-	readable := target != nil && small && extract.ExtensionMatches(f.rel, ftype) && typeAllowed(p, ftype)
+	readable := (target != nil || byRules) && small && extract.ExtensionMatches(f.rel, ftype) && typeAllowed(p, ftype)
 	if knownID != "" {
 		if fileID != knownID { // replaced by the user: reconciliation records it (§12.7)
 			res.Skipped++
@@ -429,15 +443,32 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	if !readable || d.halted != nil {
 		return nil
 	}
-	text, err := d.extractArchived(work, fileID, ftype)
-	if err != nil {
+	text := cached
+	if text == "" {
+		if text, err = d.extractArchived(work, fileID, ftype); err != nil {
+			return err
+		}
+	} else if err := d.rekeyFile(f, fileID, &IndexArchiveResult{}); err != nil { // accounts or clients may have changed
 		return err
 	}
-	if _, err := d.appendEvent("classification", fileID, map[string]any{"original_name": path.Base(f.rel), "method": MethodImported,
+	if target == nil {
+		if target = d.ruleTarget(f.rel, fileID, text); target == nil {
+			return nil // only tracked
+		}
+	}
+	issuerText := target.issuerText
+	if issuerText == "" {
+		issuerText = d.importedIssuerText(target.parsed.Issuer, text)
+	}
+	data := map[string]any{"original_name": path.Base(f.rel), "method": MethodImported,
 		"matched_rules": []string{}, "shadowed_rules": []string{}, "rule_id": "", "category": target.category,
 		"issuer": target.parsed.Issuer, "date": target.parsed.Date.String(),
-		"issuer_text": d.importedIssuerText(target.parsed.Issuer, text), "fingerprint": d.fingerprint,
-		"dir_pattern": target.dirPattern, "name_pattern": target.namePattern}); err != nil {
+		"issuer_text": issuerText, "fingerprint": d.fingerprint,
+		"dir_pattern": target.dirPattern, "name_pattern": target.namePattern}
+	if target.payment != "" {
+		data["payment"] = target.payment
+	}
+	if _, err := d.appendEvent("classification", fileID, data); err != nil {
 		return err
 	}
 	res.Imported++
@@ -566,7 +597,10 @@ func keysText(keys []map[string]any) string {
 // issuer does not occur there or is shorter than min_issuer_chars; then only an IBAN key matches.
 func (d *Daemon) importedIssuerText(issuer, text string) string {
 	p := d.cfg.Policy
-	words := strings.Split(foldCase.String(issuer), "-")
+	words := strings.FieldsFunc(foldCase.String(issuer), func(r rune) bool { return !isWordRune(r) })
+	if len(words) == 0 {
+		return ""
+	}
 	for i, w := range words {
 		words[i] = regexp.QuoteMeta(w)
 	}

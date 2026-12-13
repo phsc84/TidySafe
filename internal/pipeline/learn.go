@@ -1,0 +1,118 @@
+package pipeline
+
+import (
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/naming"
+	"github.com/phsc84/tidysafe/internal/rules"
+)
+
+// Learning from the existing archive (M2.11d, §10.8, C44): files that do not follow TidySafe's own
+// templates teach too, if their content confirms what folder and name say.
+
+var yearRE = regexp.MustCompile(`(?:^|[^0-9])(?:19|20)[0-9]{2}(?:[^0-9]|$)`)
+
+func topFolder(rel string) string { first, _, _ := strings.Cut(rel, "/"); return first }
+
+// byRules: the rules may say what an archived file is. Its content is read for that, so only
+// files are asked whose name has a year and whose main folder is that of a rule's category.
+func (d *Daemon) byRules(rel string) bool {
+	if !yearRE.MatchString(baseName(rel)) {
+		return false
+	}
+	for _, r := range d.run.rules.File.Rules {
+		c, ok := d.cfg.Policy.Categories[r.Set.Category]
+		if ok && *r.Enabled && strings.EqualFold(topFolder(c.Dir), topFolder(rel)) && !d.cfg.Policy.HasPayment(r.Set.Category) {
+			return true
+		}
+	}
+	return false
+}
+
+// ruleTarget applies the rules to an archived file. It teaches only if one rule wins, the category
+// belongs to the file's main folder, the document's date is clear and the file name shows that
+// date, and, for a category with separate_by, the document names one own account or client.
+func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
+	p := d.cfg.Policy
+	ibans := extract.IBANs(text)
+	res := d.run.rules.Evaluate(rules.Doc{Text: text, TextHead: extract.TextHead(text, p.Extraction.TextHeadChars), Filename: path.Base(rel), IBANs: ibans})
+	if res.Winner == nil || res.Conflict {
+		return nil
+	}
+	id := res.Winner.Set.Category
+	c, ok := p.Categories[id]
+	if !ok || !strings.EqualFold(topFolder(c.Dir), topFolder(rel)) || p.HasPayment(id) {
+		return nil
+	}
+	w := dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: 100, FutureDays: p.Extraction.DateWindow.FutureDays}
+	date, src, ambiguous := decide.ResolveDate(decide.InWindow(res.Winner.Dates(text), w), dates.Generic(text, w, c.Template == "statement"))
+	if src == "" || ambiguous {
+		return nil
+	}
+	base, err := naming.CheckNameOverride(baseName(rel))
+	if err != nil {
+		return nil
+	}
+	pattern := naming.NamePattern(base, naming.SchemeParams{Date: date, Issuer: res.Winner.Set.Issuer, Label: c.Label, AccountLabel: accountLabel(ibans, p.Accounts)})
+	if !strings.Contains(pattern, "{date}") && !strings.Contains(pattern, "{year}") {
+		return nil // the name speaks of another date
+	}
+	if c.SeparateBy != "" {
+		n := 0
+		if err := d.ix.DB().QueryRow(`SELECT COUNT(*) FROM sender_keys WHERE file_id = ? AND kind = ?`, fileID, c.SeparateBy).Scan(&n); err != nil || n != 1 {
+			return nil
+		}
+	}
+	return &importTarget{category: id, parsed: naming.Parsed{Issuer: res.Winner.Set.Issuer, Date: date}, issuerText: res.ContainsHit,
+		dirPattern: d.dirScheme(path.Dir(rel), id, date), namePattern: pattern}
+}
+
+// payment gathers what is known about the payment of a document (C44); nil if its category is not
+// named by payment. The method is that of the sender's latest three invoices if they agree. For a
+// card, the payment date is the printed due or invoice date if it was that for these three; a
+// bank payment is dated by the user.
+func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.Payment {
+	p := d.cfg.Policy
+	if !p.HasPayment(category) {
+		return nil
+	}
+	var out decide.Payment
+	out.Due, out.Invoice = dates.Printed(text, w)
+	rows, err := d.ix.DB().Query(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+`
+		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, category, issuer)
+	if err != nil {
+		return &out
+	}
+	defer rows.Close()
+	n, due, invoice := 0, true, true
+	for rows.Next() {
+		var id, day, method string
+		if rows.Scan(&id, &day, &method) != nil || method == "" || (n > 0 && method != out.Method) {
+			out.Method = ""
+			return &out
+		}
+		out.Method = method
+		pr := d.profile(id)
+		due, invoice = due && day == pr.due, invoice && day == pr.invoice
+		n++
+	}
+	kind, known := p.Payments[out.Method]
+	if n < 3 || !known {
+		out.Method = ""
+		return &out
+	}
+	switch {
+	case kind != config.PaymentCard:
+	case due:
+		out.DateFrom = decide.PrintedDue
+	case invoice:
+		out.DateFrom = decide.PrintedInvoice
+	}
+	return &out
+}

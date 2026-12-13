@@ -46,7 +46,8 @@ type runner struct {
 	exec      *executor.Executor
 	rules     *rules.Compiled
 	senderKey []byte
-	noPreview map[string]bool // documents the tools cannot render (§18.5)
+	profiles  map[string]textProfile // texts of the references (features.go)
+	noPreview map[string]bool        // documents the tools cannot render (§18.5)
 	sync      syncState
 	n         int // per-file tmp dir counter
 }
@@ -107,8 +108,8 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		noPreview: map[string]bool{},
-		sync:      syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		noPreview: map[string]bool{}, profiles: map[string]textProfile{},
+		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
@@ -485,6 +486,12 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		}
 	}
 	in.Generic = dates.Generic(f.Text, w, statement)
+	switch {
+	case res.Winner != nil:
+		in.Payment = d.payment(res.Winner.Set.Category, res.Winner.Set.Issuer, f.Text, w)
+	case in.Archive != nil:
+		in.Payment = d.payment(in.Archive.Category, in.Archive.Issuer, f.Text, w)
+	}
 }
 
 // ownScheme is the scheme of the document's account or client in a category with separate_by;
@@ -506,6 +513,9 @@ func (d *Daemon) logDecision(fileID string, dec decide.Decision, f extract.Facts
 	if p := dec.Proposal; p != nil {
 		data["date"], data["date_source"], data["issuer_text"] = p.Date, p.DateSource, p.IssuerText
 		data["account"] = strings.TrimPrefix(accountLabel(f.IBANs, d.cfg.Policy.Accounts), "_")
+		if p.Payment != "" {
+			data["payment"] = p.Payment
+		}
 	}
 	_, err := d.runEvent("decision", fileID, data)
 	return err
@@ -597,7 +607,7 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 	case decide.File:
 		pr := dec.Proposal
 		date, _ := parseDate(pr.Date)
-		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Ext: ext},
+		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Payment: pr.Payment, Ext: ext},
 			pr.DirPattern, pr.NamePattern)
 		names, err := executor.Names(func(suffix string) (string, error) {
 			q := params

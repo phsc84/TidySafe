@@ -140,6 +140,10 @@ func TestConstraints(t *testing.T) {
 		{"archive root id", `archive_root_id: "00000000-0000-4000-8000-000000000000"`, `archive_root_id: "not-a-uuid"`, "paths.archive_root_id"},
 		{"archive folder path", "archive_folders: []", "archive_folders: [Bank/Konto]", "paths.archive_folders"},
 		{"category outside the archive folders", "archive_folders: []", "archive_folders: [Steuern]", "categories.rechnung.dir"},
+		{"payment kind", "payments: {}", "payments: {Hausbank: cash}", "payments.Hausbank"},
+		{"payment name", "payments: {}", "payments: {Haus_bank: bank}", "payments"},
+		{"payment template without methods", `  document:  "{date}_{issuer}_{label}"`, `  document:  "{sender}_{date}_{payment}"`, "{payment} needs"},
+		{"old folder", "old_folders: []", `old_folders: ["a/b"]`, "archive_sync.old_folders"},
 		{"separate by", `    dir: "Steuern/{year}"`, "    dir: \"Steuern/{year}\"\n    separate_by: person", "categories.steuern.separate_by"},
 		{"separate by client without clients", `    dir: "Steuern/{year}"`, "    dir: \"Steuern/{year}\"\n    separate_by: client", "needs your client numbers"},
 		{"client number", "clients: {}", `clients: {"12a45": Anna}`, "clients"},
@@ -321,6 +325,19 @@ func TestInArchive(t *testing.T) {
 		}
 		if !all.InArchive(dir) {
 			t.Errorf("%q: without archive_folders the whole archive counts", dir)
+		}
+	}
+}
+
+func TestLiveDir(t *testing.T) {
+	p := &Policy{}
+	if got := p.LiveDir("Bank/_old/2024"); got != "Bank/_old/2024" {
+		t.Errorf("without old_folders: %q", got)
+	}
+	p.ArchiveSync.OldFolders = []string{"_old"}
+	for in, want := range map[string]string{"Bank/_old/2024": "Bank/2024", "Bank/_OLD": "Bank", "Bank/x_old/2024": "Bank/x_old/2024", "Bank": "Bank"} {
+		if got := p.LiveDir(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 }

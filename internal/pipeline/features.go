@@ -1,0 +1,147 @@
+package pipeline
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/extract"
+)
+
+// Recognizing a sender by the text (§10.8 step 2, C44). A document is compared with the texts of
+// the references: company number, web address, and the issuer's name. A feature counts only if it
+// points to one sender among them. A name that also stands in the invoices of others (a bank, a
+// shop, a town) says nothing, however clearly it is printed.
+
+const (
+	minTokenRefs   = 2  // a number or address seen in one document only may be a coincidence
+	minFeatureRate = 90 // per cent of the references with the feature that belong to one sender
+)
+
+var (
+	companyIDRE = regexp.MustCompile(`(?i)\b(?:che[- ]?\d{3}[. ]?\d{3}[. ]?\d{3}|(?:de|atu|li|fr|it|nl|lu|ie|gb)[- ]?\d{8,9}[a-z]?)\b`)
+	domainRE    = regexp.MustCompile(`(?i)(?:@|\bwww\.|\bhttps?://(?:www\.)?)((?:[a-z0-9-]+\.)+[a-z]{2,8})\b`)
+)
+
+// textTokens are the company numbers and web domains in a text, normalized.
+func textTokens(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range companyIDRE.FindAllString(text, -1) {
+		out["id:"+strings.ToLower(strings.NewReplacer("-", "", ".", "", " ", "").Replace(m))] = true
+	}
+	for _, m := range domainRE.FindAllStringSubmatch(text, -1) {
+		out["web:"+strings.TrimPrefix(strings.ToLower(m[1]), "www.")] = true
+	}
+	return out
+}
+
+// textProfile is what a reference's text offers for a comparison. It never changes for a file_id.
+type textProfile struct {
+	head         string // case-folded
+	tokens       map[string]bool
+	due, invoice string // printed dates (§10.4, C44); "" if none or not clear
+}
+
+func (d *Daemon) profile(fileID string) textProfile {
+	if p, ok := d.run.profiles[fileID]; ok {
+		return p
+	}
+	text := d.cachedText(fileID)
+	p := textProfile{head: foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars)), tokens: textTokens(text)}
+	due, invoice := dates.Printed(text, dates.Window{Today: dates.FromTime(d.clk.Now()), PastYears: 100, FutureDays: 400})
+	if due.Found {
+		p.due = due.Date.String()
+	}
+	if invoice.Found {
+		p.invoice = invoice.Date.String()
+	}
+	if text != "" {
+		d.run.profiles[fileID] = p
+	}
+	return p
+}
+
+// sendersByText returns the issuers (case-folded) the document's text points to, and the kind of
+// key: "issuer_text" if only names decided, else "text".
+func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []string, kind string) {
+	tokens := textTokens(text)
+	holders := map[string]map[string]int{} // feature → issuer → references
+	names := map[string]map[string]bool{}  // issuer text in the document → issuers that write themselves so
+	for _, r := range refs {
+		if utf8.RuneCountInString(r.issuerText) >= d.cfg.Policy.Classification.ArchiveMatch.MinIssuerChars && containsWord(head, r.issuerText) {
+			if names[r.issuerText] == nil {
+				names[r.issuerText] = map[string]bool{}
+			}
+			names[r.issuerText][foldCase.String(r.issuer)] = true
+		}
+	}
+	for _, r := range refs {
+		issuer, p := foldCase.String(r.issuer), d.profile(r.fileID)
+		add := func(feature string) {
+			if holders[feature] == nil {
+				holders[feature] = map[string]int{}
+			}
+			holders[feature][issuer]++
+		}
+		for t := range tokens {
+			if p.tokens[t] {
+				add(t)
+			}
+		}
+		for n := range names {
+			if r.issuerText == n || containsWord(p.head, n) {
+				add("name:" + n)
+			}
+		}
+	}
+	found := map[string]bool{}
+	kind = "issuer_text"
+	for feature, by := range holders {
+		total, best, top := 0, 0, ""
+		for issuer, n := range by {
+			total += n
+			if n > best {
+				best, top = n, issuer
+			}
+		}
+		name, isName := strings.CutPrefix(feature, "name:")
+		if best*100 < minFeatureRate*total || (!isName && best < minTokenRefs) || (isName && !names[name][top]) {
+			continue
+		}
+		found[top] = true
+		if !isName {
+			kind = "text"
+		}
+	}
+	for i := range found {
+		issuers = append(issuers, i)
+	}
+	sort.Strings(issuers)
+	return issuers, kind
+}
+
+// ofIssuer are the references of one issuer (case-folded).
+func ofIssuer(refs []reference, issuer string) []reference {
+	var out []reference
+	for _, r := range refs {
+		if foldCase.String(r.issuer) == issuer {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// issuersOf are the labels of the issuers in a group, the one with the latest reference first.
+func issuersOf(group []reference) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range group {
+		if k := foldCase.String(r.issuer); !seen[k] {
+			seen[k] = true
+			out = append(out, r.issuer)
+		}
+	}
+	return out
+}

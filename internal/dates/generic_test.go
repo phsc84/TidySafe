@@ -91,3 +91,14 @@ func FuzzCandidates(f *testing.F) {
 		}
 	})
 }
+
+func TestPrinted(t *testing.T) {
+	w := Window{Today: Date{2026, 12, 13}, PastYears: 20, FutureDays: 31}
+	due, inv := Printed("Rechnungsdatum: 05.11.2026 Leistung vom 01.10.2026 bis 31.10.2026 Zahlbar bis 05.12.2026", w)
+	if !due.Found || due.Date != (Date{2026, 12, 5}) || !inv.Found || inv.Date != (Date{2026, 11, 5}) {
+		t.Errorf("due %+v, invoice %+v", due, inv)
+	}
+	if due, _ := Printed("Rechnungsdatum: 05.11.2026 vom 01.10.2026 bis 31.10.2026", w); due.Found || due.Ambiguous {
+		t.Errorf("a period is not a due date: %+v", due)
+	}
+}

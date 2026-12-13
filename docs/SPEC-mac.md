@@ -133,6 +133,8 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `extraction.text_head_chars` | int | 2000 | 200–10000 |
 | `extraction.qr_bill.enabled` | bool | false | |
 | `extraction.date_window.{past_years,future_days}` | int | 20, 31 | ≥ 0 |
+| `payments` | map name→`bank`\|`card` | `{}` | payment methods as they stand in invoice names (one part between `_`, §11); needed by a name template with `{payment}` |
+| `archive_sync.old_folders` | []string | `[]` | names of folders the user moves old documents to, e.g. `_old` (§12.7) |
 | `clients` | map number→label | `{}` | own client numbers at banks as printed on their documents: 5–20 digits, with `.`, `-` or space between them, unique; label not empty (§10.8) |
 | `categories.<id>.separate_by` | enum | — | `account` (needs `accounts`) or `client` (needs `clients`): each own account or client has its own folder (§10.8, C42) |
 | `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
@@ -551,6 +553,8 @@ extraction:
 accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
   "LI7899999000000123456": Privat
 
+payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
+
 clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
 
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
@@ -624,6 +628,7 @@ archive_sync:                      # changes made in the archive via SMB (SPEC �
   interval: 15m
   learn: true
   max_missing_ratio: 0.2
+  old_folders: []                  # names of folders you move old documents to, e.g. ["_old"]
   ignore_patterns: ['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']
 
 attention:

@@ -357,7 +357,7 @@ func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, err
 	var out []queuedFile
 	for _, f := range w.files {
 		if id, ok := open[f.rel]; ok {
-			if t := d.importTarget(f.rel, schemes); t != nil {
+			if t := d.importTarget(f.rel, schemes); t != nil || d.byRules(f.rel) {
 				out = append(out, queuedFile{file: f, knownID: id, target: t})
 			}
 		}
@@ -430,13 +430,21 @@ func (d *Daemon) learnFromMove(m syncMove) (any, error) {
 		return nil, nil
 	}
 	after := cat
-	if dir := path.Dir(m.to.rel); dir != path.Dir(m.entry.path) {
+	// Moving last year's documents to an old folder teaches nothing (C44).
+	if dir := p.LiveDir(path.Dir(m.to.rel)); dir != p.LiveDir(path.Dir(m.entry.path)) {
 		if cats := d.categoriesOf(dir); len(cats) == 1 {
 			after = cats[0]
 		}
 		dirPattern = d.dirScheme(dir, after, date)
 	}
-	if base := baseName(m.to.rel); base != baseName(m.entry.path) {
+	base := baseName(m.to.rel)
+	if p.HasPayment(after) { // the new name says who was paid, when and how
+		if paid, ok := naming.ParsePaid(base, p.Payments); ok {
+			return map[string]any{"category_before": cat, "category_after": after, "dir_pattern": dirPattern, "name_pattern": "",
+				"issuer": paid.Sender, "date": paid.Date.String(), "payment": paid.Payment}, nil
+		}
+	}
+	if base != baseName(m.entry.path) {
 		namePattern = d.nameScheme(base, after, issuer, date, d.cachedAccountLabel(m.entry.fileID))
 	}
 	return map[string]any{"category_before": cat, "category_after": after, "dir_pattern": dirPattern, "name_pattern": namePattern}, nil
@@ -445,6 +453,7 @@ func (d *Daemon) learnFromMove(m syncMove) (any, error) {
 // dirScheme is the folder scheme a document at dir teaches (§12.7): "" in a folder of its
 // category, for any year and month, and for a folder outside the rules of §11.1.
 func (d *Daemon) dirScheme(dir, category string, date dates.Date) string {
+	dir = d.cfg.Policy.LiveDir(dir)
 	if slices.Contains(d.categoriesOf(dir), category) {
 		return ""
 	}
@@ -460,6 +469,11 @@ func (d *Daemon) dirScheme(dir, category string, date dates.Date) string {
 func (d *Daemon) nameScheme(base, category, issuer string, date dates.Date, account string) string {
 	p := d.cfg.Policy
 	c := p.Categories[category]
+	if p.HasPayment(category) {
+		if _, ok := naming.ParsePaid(base, p.Payments); ok {
+			return ""
+		}
+	}
 	label, _ := naming.Sanitize(issuer)
 	if parsed, ok := naming.ParseName(p.NameTemplates[c.Template], category, c.Label, p.Accounts, base); ok && parsed.Issuer == label && parsed.Date == date {
 		return ""

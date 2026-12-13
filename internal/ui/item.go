@@ -42,6 +42,8 @@ var reasonTexts = map[string]string{
 	"action_failed":        "Moving it failed repeatedly.",
 	"llm_proposal":         "The language model made a proposal.",
 	"llm_ungrounded_field": "The proposal of the language model does not appear in the document.",
+	"sender_open":          "Several senders you know could have sent this. Please choose the right one.",
+	"payment_open":         "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
 	"new_account":          "The folder of this account or client is not known yet. Enter it once; later documents go there.",
 	"unknown_category":     "The language model found no matching category.",
 }
@@ -50,6 +52,7 @@ type option struct {
 	ID, Label string
 	Selected  bool
 	Dir, Name string // templates for the live target (app.js); the server computes the real one
+	Paid      bool   // named by payment date and method (C44)
 }
 
 type fact struct{ Name, Text string }
@@ -69,7 +72,10 @@ type itemBody struct {
 	Errors                       pipeline.FieldErrors
 	Categories                   []option
 	Folders                      []string
-	Dir, File, Ext, Target       string // computed folder, base name, extension; resulting target
+	Senders                      []string // possible senders
+	Known                        []string // all senders, as suggestions
+	Payments                     []option // none if no category is named by payment
+	Dir, File, Ext, Target       string   // computed folder, base name, extension; resulting target
 	CSRFFile, CSRFUnfile, CSRFRe string
 }
 
@@ -130,8 +136,38 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	default:
 		b.CanFile = true
 	}
+	if pr := it.Proposal; pr != nil {
+		for _, i := range pr.Issuers {
+			b.Senders = append(b.Senders, show(i))
+		}
+		if len(b.Senders) > 0 {
+			b.Facts = append(b.Facts, fact{"Possible senders", strings.Join(b.Senders, ", ")})
+		}
+		add := func(name, value string) {
+			if value != "" {
+				b.Facts = append(b.Facts, fact{name, show(value)})
+			}
+		}
+		if !b.CanFile {
+			add("Category", p.Categories[pr.Category].Label)
+			add("Issuer", pr.Issuer)
+			if !p.HasPayment(pr.Category) {
+				add("Date", pr.Date)
+			}
+		}
+		if p.HasPayment(pr.Category) {
+			b.Facts = append(b.Facts, fact{"Paid on", show(orOpen(pr.Date))}, fact{"Paid with", show(orOpen(pr.Payment))})
+			add("Due or charged (printed)", pr.DueDate)
+			add("Invoice date (printed)", pr.InvoiceDate)
+		}
+	}
 	if b.CanFile {
 		b.Categories = categoryOptions(p, it, b.Values.Category, text)
+		for _, c := range b.Categories {
+			if c.Paid && b.Payments == nil {
+				b.Payments = paymentOptions(p, b.Values.Payment)
+			}
+		}
 		if dir, name, ok := it.computed(p, b.Values, text); ok {
 			b.Dir, b.File = dir, strings.TrimSuffix(name, "."+b.Ext)
 		}
@@ -151,6 +187,22 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
 	s.render(w, r, code, "item", "/review", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Review", Path: "/review"},
 		Desc: "In review since " + localTime(it.Created, p.Location) + ".", Script: true, Flash: fl, Body: b})
+}
+
+func orOpen(s string) string {
+	if s == "" {
+		return "not known"
+	}
+	return s
+}
+
+func paymentOptions(p *config.Policy, selected string) []option {
+	var out []option
+	for name := range p.Payments {
+		out = append(out, option{ID: name, Label: name, Selected: name == selected})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	return out
 }
 
 // load fills the facts, the pages, the source of the proposal and the folder suggestions.
@@ -244,6 +296,17 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 	}); err != nil {
 		return err
 	}
+	if err := each(db, `SELECT DISTINCT issuer FROM files WHERE status = 'archived' AND issuer IS NOT NULL ORDER BY issuer COLLATE NOCASE LIMIT 500`,
+		func(rows *sql.Rows) error {
+			var issuer string
+			err := rows.Scan(&issuer)
+			if t := show(issuer); t == issuer {
+				b.Known = append(b.Known, t)
+			}
+			return err
+		}); err != nil {
+		return err
+	}
 	sort.Strings(b.Folders)
 	b.Folders = b.Folders[:min(len(b.Folders), maxFolders)]
 	return nil
@@ -255,11 +318,11 @@ func categoryOptions(p *config.Policy, it reviewItem, selected, text string) []o
 	var out []option
 	for id, c := range p.Categories {
 		// The issuer and the date only let learned patterns be checked; the templates are used.
-		params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: id, Issuer: "X"}, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
+		params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: id, Issuer: "X", Payment: "X"}, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
 		if !known {
 			params.DirTemplate = "" // the user has to enter the folder
 		}
-		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate,
+		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate, Paid: p.HasPayment(id),
 			Name: strings.NewReplacer("{label}", c.Label, "{category}", id, "{account?}", naming.AccountPart(params.IBANs, p.Accounts)).Replace(params.NameTemplate)})
 	}
 	byPrecedence(p, out)

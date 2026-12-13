@@ -139,20 +139,21 @@ func (x *Extractor) pdf(ctx context.Context, dir, src string, f *Facts) (string,
 	t := x.Opts.Tools
 	res, err := x.run(ctx, dir, t.Pdfinfo, src)
 	info := ParsePDFInfo(res.Stdout)
-	if info.Encrypted {
-		f.Encrypted = true
-		return "", ErrEncrypted
-	}
 	if err != nil {
+		if bytes.Contains(bytes.ToLower(res.Stderr), []byte("password")) {
+			f.Encrypted = true
+			return "", ErrEncrypted
+		}
 		return "", err
 	}
+	f.Encrypted = info.Encrypted // only protected against changes: it can be read (C44)
 	f.PageCount = info.Pages
 	if _, err := x.run(ctx, dir, t.Pdftotext, "-enc", "UTF-8", "-eol", "unix", "-layout",
-		"-l", strconv.Itoa(MaxPDFTextPages), src, "out.txt"); err != nil {
+		"-l", strconv.Itoa(MaxPDFTextPages), src, "out.txt"); err != nil && !info.Encrypted { // a copy-protected text layer: OCR below
 		return "", err
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "out.txt"))
-	if err != nil {
+	if err != nil && !info.Encrypted {
 		return "", fmt.Errorf("%w: %v", ErrFailed, err)
 	}
 	text := string(b)

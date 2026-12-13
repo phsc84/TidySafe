@@ -32,9 +32,13 @@ if (form) {
     const c = field("category").selectedOptions[0];
     const issuer = sanitize(field("issuer").value);
     const date = field("date").value;
+    const paid = !!c && "paid" in c.dataset;
+    const payment = field("payment") ? field("payment").value : "";
+    document.querySelectorAll("[data-paid-only]").forEach((e) => { e.hidden = !paid; });
+    document.getElementById("date-label").textContent = paid ? "Paid on" : "Date";
     let dir = "", name = "";
-    if (c && c.value && issuer && date) {
-      const values = { "{date}": date, "{year}": date.slice(0, 4), "{month}": date.slice(5, 7), "{issuer}": issuer };
+    if (c && c.value && issuer && date && (payment || !paid)) {
+      const values = { "{payment}": payment, "{sender}": field("issuer").value.trim(), "{date}": date, "{year}": date.slice(0, 4), "{month}": date.slice(5, 7), "{issuer}": issuer };
       const fill = (t) => t.replace(/\{[a-z]+\}/g, (p) => values[p] ?? p);
       dir = fill(c.dataset.dir);
       name = fill(c.dataset.name);

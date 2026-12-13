@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/phsc84/tidysafe/internal/dates"
 )
 
@@ -23,6 +25,8 @@ var (
 	// ErrBadName: a rendered folder or name is not a safe path segment (/, NUL, ".", "..",
 	// leading dot, empty segment). Templates are checked by config; this is the last line (I3).
 	ErrBadName = errors.New("naming: unsafe folder or file name")
+	// ErrNoPayment: the template names the payment method and it is not known (C44).
+	ErrNoPayment = errors.New("naming: payment method missing")
 	// ErrPlaceholder: a template uses a placeholder that is unknown or not allowed there.
 	ErrPlaceholder = errors.New("naming: unknown placeholder")
 )
@@ -39,6 +43,7 @@ type Params struct {
 	Date         dates.Date        // document date
 	IBANs        []string          // IBANs of the document (normalized)
 	Accounts     map[string]string // policy.accounts: IBAN → label
+	Payment      string            // payment method of an invoice ({payment}, C44)
 	Ext          string            // pdf, jpg, png, tif, heic (§11)
 	Suffix       string            // "" or "_2" … "_99" (collisions, M2)
 }
@@ -57,6 +62,9 @@ func Target(p Params) (dir, name string, err error) {
 	issuer, err := Sanitize(p.Issuer)
 	if err != nil {
 		return "", "", err
+	}
+	if p.Payment == "" && strings.Contains(p.NameTemplate, "{payment}") {
+		return "", "", ErrNoPayment
 	}
 	vals := nameValues(p, issuer)
 	// Shorten the issuer until the base name fits (§11).
@@ -90,6 +98,8 @@ func nameValues(p Params, issuer string) map[string]string {
 	v := dirValues(p.Date)
 	v["{date}"] = p.Date.String()
 	v["{issuer}"] = issuer
+	v["{sender}"] = strings.TrimSpace(norm.NFC.String(p.Issuer)) // as written; the segment is checked below
+	v["{payment}"] = p.Payment
 	v["{category}"] = p.Category
 	v["{label}"] = p.Label
 	v["{account?}"] = AccountPart(p.IBANs, p.Accounts)
