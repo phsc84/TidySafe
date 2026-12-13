@@ -38,6 +38,11 @@ Development happens on the Windows PC; the Mac has no source checkout (SPEC D28)
 3. From the PC: `scripts\setup-ssh.ps1 -AdminUser <name>` (SSH access), Ollama on the Mac over SSH, then the first test: [`docs/SMOKE-TEST-MAC.md`](docs/SMOKE-TEST-MAC.md).
 4. Continue with `docs/IMPLEMENTATION-PLAN.md` (M0). Working rules for the coding agent: `CLAUDE.md`.
 
+## Installing on the Mac
+
+[`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) describes every step on the Mac: preparation, installation,
+updates, backup and removal.
+
 ## Build and check
 
 Requires Go 1.27 on the PC. The target is an Apple-silicon Mac: binaries and test binaries are

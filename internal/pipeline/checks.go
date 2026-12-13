@@ -118,7 +118,7 @@ func RunChecks(env CheckEnv) []CheckResult {
 		}
 		archiveProbe := filepath.Join(p.Paths.ArchiveRoot, ProbeDir)
 		if _, err := os.Stat(archiveProbe); err != nil {
-			return "", fmt.Errorf("%s missing: create it as in App. J.1 step 3 (owner tidysafe, mode 0750, chflags hidden)", archiveProbe)
+			return "", fmt.Errorf("%s missing: run the installer again (docs/INSTALL-MAC.md, B2)", archiveProbe)
 		}
 		for _, dir := range []string{tmp, archiveProbe} {
 			if err := executor.Probe(dir); err != nil {
