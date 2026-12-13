@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,8 @@ type runner struct {
 	rules     *rules.Compiled
 	senderKey []byte
 	profiles  map[string]textProfile // texts of the references (features.go)
+	checked   map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
+	trial     bool                   // runEvent journals nothing
 	noPreview map[string]bool        // documents the tools cannot render (§18.5)
 	sync      syncState
 	n         int // per-file tmp dir counter
@@ -108,7 +111,7 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		noPreview: map[string]bool{}, profiles: map[string]textProfile{},
+		noPreview: map[string]bool{}, profiles: map[string]textProfile{}, checked: map[string]string{},
 		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
@@ -309,6 +312,9 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 
 // runEvent appends a daemon event of the current run, starting the run first if needed.
 func (d *Daemon) runEvent(event, fileID string, data map[string]any) (journal.Record, error) {
+	if d.run.trial { // only looking what the decision would be (sameAsBefore)
+		return journal.Record{}, nil
+	}
 	if d.currentRun == "" && d.pendingRun != "" {
 		d.currentRun = d.pendingRun
 		if _, err := d.appendAs(journal.Event{Event: "run_started", Actor: journal.ActorDaemon, RunID: d.currentRun,
@@ -394,6 +400,9 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	if in.Blocked || in.Memoized {
 		return "", nil // rows 3 and 4: silent, so re-scans add no events
 	}
+	if mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, in, mode) {
+		return "", nil // decided again after the archive has learned: nothing new to say
+	}
 	// Executor preconditions (§12.3 step 1) before any decision: a file that cannot move now
 	// (rate limit, disk, archive volume) waits without being decided again at every scan.
 	if r := d.run.exec.Precheck(executor.OpFile, mode); r != "" {
@@ -433,6 +442,72 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		return "", err
 	}
 	return d.execute(e, fileID, ftype, dec, facts, mode)
+}
+
+// sameAsBefore decides a document again, without journaling anything, after the references have
+// changed, and reports whether the result is the one of its last decision. While TidySafe learns
+// from a whole archive, the references change every minute; a document waiting in dry run would
+// otherwise be journaled each time (§8.3, C50).
+func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileType, in decide.Input, mode string) bool {
+	var refs sql.NullString
+	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'refs_version'`).Scan(&refs)
+	state := d.fingerprint + "|" + refs.String
+	if d.run.checked[fileID] == state {
+		return true
+	}
+	var n int
+	if d.ix.DB().QueryRow(`SELECT COUNT(*) FROM dryrun_memo WHERE file_id = ? AND fingerprint = ?`, fileID, d.fingerprint).Scan(&n) != nil || n == 0 {
+		return false // not decided yet with these settings and this version
+	}
+	text := d.cachedText(fileID)
+	if text == "" || in.TooLarge || !in.TypeOK || in.KnownIn != "" {
+		return false
+	}
+	var seq int64
+	var kind, reason, fields, date string
+	if d.ix.DB().QueryRow(`SELECT seq, data->>'decision', data->>'reason', COALESCE(data->>'fields', '[]'), COALESCE(data->>'date', '') FROM events
+		WHERE file_id = ? AND event = 'decision' ORDER BY seq DESC LIMIT 1`, fileID).Scan(&seq, &kind, &reason, &fields, &date) != nil {
+		return false
+	}
+
+	d.run.trial = true
+	facts := extract.Facts{Type: ftype, Text: text, TextHead: extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars), IBANs: extract.IBANs(text)}
+	d.classify(&in, e.Name, fileID, facts)
+	dec := decide.Decide(in)
+	if d.nameTaken(e, fileID, ftype, dec, facts, mode) {
+		dec = decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
+	}
+	d.run.trial = false
+
+	now, _ := json.Marshal(nonNil(dec.Fields))
+	if dec.Kind != kind || dec.Reason != reason || string(now) != fields {
+		return false
+	}
+	switch dec.Kind {
+	case decide.File:
+		req, err := d.moveRequest(e, fileID, ftype, dec, facts, mode)
+		var target string
+		if err != nil || len(req.Names) == 0 || d.ix.DB().QueryRow(`SELECT data->>'$.dst.path' FROM events WHERE file_id = ? AND event = 'action_intent' AND seq > ?
+			ORDER BY seq LIMIT 1`, fileID, seq).Scan(&target) != nil || target != req.DstDir+"/"+req.Names[0] {
+			return false
+		}
+	case decide.Review:
+		var stored sql.NullString
+		if d.ix.DB().QueryRow(`SELECT proposal_json FROM review_items WHERE file_id = ? AND created_seq > ? ORDER BY created_seq LIMIT 1`, fileID, seq).Scan(&stored) != nil {
+			return false
+		}
+		var before *decide.Proposal
+		if stored.Valid && json.Unmarshal([]byte(stored.String), &before) != nil {
+			return false
+		}
+		if !reflect.DeepEqual(before, dec.Proposal) {
+			return false
+		}
+	default:
+		return false
+	}
+	d.run.checked[fileID] = state
+	return true
 }
 
 // nameTaken: an invoice would be filed under a name that another document already has, i.e. a
@@ -497,7 +572,7 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		if p.Categories[res.Winner.Set.Category].SeparateBy != "" {
 			s := d.ownScheme(res.Winner.Set.Category, fileID)
 			in.DirPattern, in.NamePattern, in.NewAccount = s.Dir, s.Name, s.Dir == ""
-			data["dir_pattern"], data["name_pattern"] = s.Dir, s.Name
+			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = s.Dir, s.Name, s.Ref
 		}
 		d.runEvent("classification", fileID, data)
 	} else if !res.Conflict {

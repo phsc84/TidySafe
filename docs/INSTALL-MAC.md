@@ -35,6 +35,7 @@ here, it is not needed.
 | A9 | Certificate for the signature | Screen | yes |
 | B1–B3 | Build, install, allow the disk | PC, Screen | yes |
 | B4 | Check | PC | – |
+| B5 | Start filing, with your approval for every document | PC | yes |
 
 ---
 
@@ -261,11 +262,12 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
 
 What it does, in this order: checks the settings, the disk and the folders; signs the program;
 creates the hidden user and group `tidysafe`; stops a running version; installs program, settings,
-folders and rules; enters you as the owner of the files; gives TidySafe **read** access to the
-archive folders; checks as the user `tidysafe` that it can read these folders, cannot write there
-and cannot open any other folder; runs the startup checks; starts TidySafe and the upload agent.
+folders and rules; enters you as the owner of the files; gives TidySafe access to the archive
+folders, **read only** in the mode `dry_run`, with writing in the other modes (B5); checks as the
+user `tidysafe` that it has exactly this access and cannot open any other folder; runs the startup
+checks; starts TidySafe and the upload agent.
 
-It must end with `Installed. TidySafe runs in dry_run. Signed: yes.` If it ends with `STOPPED`, the
+It must end with `Installed. TidySafe runs in …. Signed: yes.` If it ends with `STOPPED`, the
 reason stands above. No document was changed, and it can be run again.
 
 ### B3 Allow the external disk (Screen)
@@ -301,6 +303,38 @@ If macOS asks whether `tidysafe` may access files in iCloud Drive or on a remova
 4. After the first start, TidySafe reads the whole archive in small steps. Some thousand documents
    take about an hour. `journal: seq …` in the status grows until it is done.
 
+### B5 Start filing, with your approval
+
+TidySafe starts in `dry_run`: it only shows what it would do. There are three modes:
+
+| `runtime.mode` | What happens | Access to the archive |
+|---|---|---|
+| `dry_run` | nothing is moved or renamed | read only |
+| `supervised` | every document waits in *Review* with its proposed folder and name; it is renamed and filed only after you approve it | write |
+| `live` | clear documents are filed at once, the others wait in *Review* | write |
+
+To switch to `supervised`:
+
+1. **PC:** change the line `mode: dry_run` to `mode: supervised`:
+   ```powershell
+   ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml"
+   ```
+   TidySafe reports that it refuses this change, because it cannot write into the archive yet.
+   That is expected.
+2. **PC:** run the installer (B2). At the question which settings to use: **Enter**, the ones in
+   force. The summary must say `write access` and `mode supervised`.
+3. The web page shows **SUPERVISED**. Documents from the inbox are now under *Review*, where each one
+   can be changed and approved, or several approved at once. Until then they lie unchanged in `review`
+   in TidySafe's own folder.
+
+A filed document can still be changed later: *Correct* on its page puts it back into *Review*.
+
+**Back to `dry_run`:** the same two steps with `mode: dry_run`. The mode applies as soon as the file is
+saved; the installer then takes the write access away again. Approve the documents in *Review* first:
+in `dry_run` they cannot be filed.
+
+**To `live`:** the same with `mode: live`, after some weeks without corrections, and after A7, 4.
+
 ---
 
 ## Part C — later
@@ -314,8 +348,8 @@ and this command ready to copy:
 | Rules (asks for the Mac password) | `ssh -t tidysafe-admin "cd / && sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml"` |
 
 A saved change applies by itself within about a minute. If something in it is wrong, the page says so
-and the old version stays in force. Only changes to `paths`, `control`, `secrets` and `ui.bind` need
-B2 afterwards. The installer then finds that its own copy in `~/tidysafe-install` is older and asks
+and the old version stays in force. Only changes to `mode` (B5), `paths`, `control`, `secrets` and
+`ui.bind` need B2 afterwards. The installer then finds that its own copy in `~/tidysafe-install` is older and asks
 which one to use: **Enter** takes the one in force.
 
 | Task | Command (**PC**) |
@@ -341,6 +375,7 @@ which one to use: **Enter** takes the one in force.
 | `… not downloaded` stays above 0 | *Keep Downloaded* (A7, 3); else turn *Optimize Mac Storage* off |
 | `the disk ignores ownership` | A5, 2 (also after moving the disk to another Mac) |
 | `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories in `policy.yaml`, then B2 |
+| `mode … needs write access to the archive` | B5, 2: run the installer |
 | `HALTED` | the reason stands behind it; after fixing it: `tidysafe resume` |
 | Details | `ssh -t tidysafe-admin "sudo tail -20 /Users/tidysafe/state/log/tidysafe.log"`, upload agent: `~/Library/Logs/tidysafe-ingest.err` |
 
@@ -406,5 +441,4 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | archive folder | `.tidysafe-root` and `.tidysafe-probe/`, both hidden: **do not delete** | |
 
 Not part of this guide yet, because it comes with later milestones: the separate SSH user for the
-tunnel, the firewall rules (M4, M5) and write access to the archive for the modes `supervised` and
-`live` (§22.5).
+tunnel and the firewall rules (M4, M5).

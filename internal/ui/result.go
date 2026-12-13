@@ -167,13 +167,14 @@ type outcome struct {
 	Label, Path string
 	Open        string // what the user has to add
 	ReviewID    string
+	rel         string // Path below archive_root
 }
 
 // loadOutcome finds the outcome of a file: its place if it is archived, else the target of the
 // last decision, or of its review item as far as it is known. nil if there is none.
 func (s *Server) loadOutcome(p *config.Policy, f fileRow) (*outcome, error) {
 	if f.root == "archive_root" && f.rel != "" {
-		return &outcome{Label: "Filed as", Path: fullPath(p, f.rel)}, nil
+		return &outcome{Label: "Filed as", Path: fullPath(p, f.rel), rel: f.rel}, nil
 	}
 	if f.status != "inbox" && f.status != "review" {
 		return nil, nil
@@ -198,7 +199,7 @@ func (s *Server) loadOutcome(p *config.Policy, f fileRow) (*outcome, error) {
 		return nil, err
 	}
 	if target != "" {
-		return &outcome{Label: "Would be filed as", Path: fullPath(p, target)}, nil
+		return &outcome{Label: "Would be filed as", Path: fullPath(p, target), rel: target}, nil
 	}
 	it, err := s.loadItem(reviewID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -208,7 +209,7 @@ func (s *Server) loadOutcome(p *config.Policy, f fileRow) (*outcome, error) {
 		return nil, err
 	}
 	r := it.result(p, it.values(), s.b.Text(f.id))
-	return &outcome{Label: "Would be filed as", Path: fullPath(p, r.Dir+"/"+r.File), Open: strings.Join(r.Open, ", "), ReviewID: reviewID}, nil
+	return &outcome{Label: "Would be filed as", Path: fullPath(p, r.Dir+"/"+r.File), rel: r.Dir + "/" + r.File, Open: strings.Join(r.Open, ", "), ReviewID: reviewID}, nil
 }
 
 // shortReasons name the reasons of §10.6 in the queue.

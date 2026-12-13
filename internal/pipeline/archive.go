@@ -62,8 +62,9 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 		}
 	}
 	var all []reference // loaded when the text has to decide
+	features := []string{}
 	byText := func(among []reference) []reference {
-		issuers, k := d.sendersByText(all, f.Text, head)
+		issuers, k, found := d.sendersByText(all, f.Text, head)
 		if among != nil { // only between the senders that share an IBAN
 			var in []string
 			for _, i := range issuers {
@@ -76,6 +77,7 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 		if len(issuers) != 1 {
 			return nil
 		}
+		features = append(features, found...)
 		if among != nil {
 			return ofIssuer(among, issuers[0])
 		}
@@ -130,16 +132,18 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 		catList = append(catList, c)
 	}
 	sort.Strings(catList)
+	schemeRef := group[0].fileID
 	ref := group[0]                                  // step 6: the latest document of the group
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
 		s := d.ownScheme(ref.category, fileID)
 		ref.dirPattern, ref.namePattern = s.Dir, s.Name
+		schemeRef = s.Ref
 	}
 	data := map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{}, "shadowed_rules": []string{},
 		"rule_id": "", "category": ref.category, "issuer": ref.issuer, "fingerprint": d.fingerprint,
 		"ref_file_id": ref.fileID, "ref_seq": ref.archivedSeq, "key_kind": kind, "group_size": len(group),
 		"group_categories": catList, "archive_signal_conflict": false,
-		"dir_pattern": ref.dirPattern, "name_pattern": ref.namePattern}
+		"dir_pattern": ref.dirPattern, "name_pattern": ref.namePattern, "scheme_ref": schemeRef, "features": features}
 
 	// Step 4: an ambiguous sender is not matched (the LLM gets the categories as a hint, M3).
 	if len(cats) > 1 {

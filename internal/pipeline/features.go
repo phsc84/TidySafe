@@ -64,8 +64,9 @@ func (d *Daemon) profile(fileID string) textProfile {
 }
 
 // sendersByText returns the issuers (case-folded) the document's text points to, and the kind of
-// key: "issuer_text" if only names decided, else "text".
-func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []string, kind string) {
+// key: "issuer_text" if only names decided, else "text". features are what pointed to them, e.g.
+// "web:example.org", for the audit trail.
+func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []string, kind string, features []string) {
 	tokens := textTokens(text)
 	holders := map[string]map[string]int{} // feature → issuer → references
 	names := map[string]map[string]bool{}  // issuer text in the document → issuers that write themselves so
@@ -111,6 +112,7 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 			continue
 		}
 		found[top] = true
+		features = append(features, feature)
 		if !isName {
 			kind = "text"
 		}
@@ -119,7 +121,8 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 		issuers = append(issuers, i)
 	}
 	sort.Strings(issuers)
-	return issuers, kind
+	sort.Strings(features)
+	return issuers, kind, features
 }
 
 // ofIssuer are the references of one issuer (case-folded).

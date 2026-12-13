@@ -72,6 +72,8 @@ Details (M1.10):
 
 In `dry_run` the status stays `inbox`, and `dryrun_memo` holds the decision.
 
+**Same decision again** (C50). In `dry_run` a waiting document is decided again whenever the references change. If policy, rules and version are the same and the result equals its last decision, nothing is journaled. A different result is journaled as usual.
+
 ### 8.5 Fingerprint
 
 ```
@@ -623,7 +625,9 @@ Details (M2.6):
 | `supervised` | `file` decisions go `to_review` with reason `supervised` and the full proposal. A resolution that changes any field counts as a **correction**. |
 | `live` | As decided. |
 
-Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7).
+Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). The user may shorten `dry_run`: in `supervised` too, nothing reaches the archive without an approval.
+
+`supervised` and `live` need write access to the archive folders (§22.5). Without it the daemon does not start in these modes (S4), and a reload that switches to one is rejected (§7.4).
 
 
 ---
@@ -747,7 +751,7 @@ Append(ev):
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
 | `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
-| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
+| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |

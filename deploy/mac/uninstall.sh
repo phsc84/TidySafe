@@ -11,13 +11,14 @@ val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*
 ARCHIVE=$(val archive_root); WORK=$(dirname "$(val inbox)")
 [ -d "$ARCHIVE" ] || { echo "the archive is not there (disk connected?): $ARCHIVE"; exit 1; }
 READ_ACL="group:tidysafe allow list,search,readattr,readextattr,readsecurity"
+WRITE_ACL="group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity"
 read -r -p 'Stop TidySafe and remove it? Type yes: ' a; [ "$a" = yes ] || exit 1
 AHOME=$(dscl . -read "/Users/$SUDO_USER" NFSHomeDirectory | awk '{print $2}')
 launchctl bootout "gui/$(id -u "$SUDO_USER")/local.tidysafe.ingest" 2>/dev/null; launchctl bootout system/local.tidysafe.daemon 2>/dev/null
 for _ in $(seq 1 60); do launchctl print system/local.tidysafe.daemon >/dev/null 2>&1 || break; sleep 1; done
 rm -f "$AHOME/Library/LaunchAgents/local.tidysafe.ingest.plist" /Library/LaunchDaemons/local.tidysafe.daemon.plist /usr/local/bin/tidysafe
 awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' policy.yaml |
-  while IFS= read -r d; do chmod -R -a "$READ_ACL,file_inherit,directory_inherit" "$ARCHIVE/$d" 2>/dev/null; done
+  while IFS= read -r d; do for a in "$READ_ACL" "$WRITE_ACL"; do chmod -R -a "$a,file_inherit,directory_inherit" "$ARCHIVE/$d" 2>/dev/null; done; done
 chmod -a "$READ_ACL" "$ARCHIVE" 2>/dev/null
 left=$(ls -leR "$ARCHIVE" 2>/dev/null | grep -c 'group:tidysafe'); echo "access entries left in the archive: $left"
 [ -f "$ARCHIVE/.tidysafe-root" ] && chflags nouchg "$ARCHIVE/.tidysafe-root" && rm "$ARCHIVE/.tidysafe-root"

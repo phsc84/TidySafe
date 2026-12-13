@@ -20,7 +20,10 @@ import (
 // not to the sender.
 
 // Scheme is a learned folder and name scheme (§11.1). Name "" means the category's template.
-type Scheme struct{ Dir, Name string }
+type Scheme struct {
+	Dir, Name string
+	Ref       string // file_id of the document it was learned from (shown in the audit trail)
+}
 
 // docKeys are all keys of a document (§10.8): its own account, its client and the sender's IBAN,
 // sorted by kind.
@@ -95,7 +98,7 @@ func OwnSchemes(db *sql.DB, p *config.Policy, fileID string) (map[string]Scheme,
 // ownScheme is the scheme of the latest reference with the same own account or client. If several
 // have that date (a certificate and its appendix), the more usual name counts.
 func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
-	rows, err := db.Query(`SELECT f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
+	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
 			JOIN files f ON f.file_id = s.file_id
 			WHERE mine.file_id = ? AND mine.kind = ? AND f.file_id <> mine.file_id AND f.category = ?
@@ -110,7 +113,7 @@ func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
 	for rows.Next() {
 		var s Scheme
 		var date string
-		if err := rows.Scan(&s.Dir, &s.Name, &date); err != nil {
+		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date); err != nil {
 			return Scheme{}, err
 		}
 		if len(latest) == 0 {
@@ -119,11 +122,11 @@ func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
 		if date == newest {
 			latest = append(latest, s)
 		}
-		uses[s]++
+		uses[Scheme{Dir: s.Dir, Name: s.Name}]++
 	}
 	best := Scheme{}
 	for _, s := range latest { // the first one wins a tie
-		if uses[s] > uses[best] {
+		if uses[Scheme{Dir: s.Dir, Name: s.Name}] > uses[Scheme{Dir: best.Dir, Name: best.Name}] {
 			best = s
 		}
 	}
@@ -137,10 +140,10 @@ func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
 func schemeOf(p *config.Policy, category string, prop *decide.Proposal, own map[string]Scheme) (s Scheme, ok bool) {
 	dir, name := keptScheme(prop, category)
 	if p.Categories[category].SeparateBy == "" {
-		return Scheme{dir, name}, true
+		return Scheme{Dir: dir, Name: name}, true
 	}
 	if s, found := own[category]; found {
 		return s, true
 	}
-	return Scheme{dir, name}, dir != "" // e.g. after undo: the folder it was in
+	return Scheme{Dir: dir, Name: name}, dir != "" // e.g. after undo: the folder it was in
 }
