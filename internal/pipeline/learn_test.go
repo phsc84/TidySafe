@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -337,5 +338,44 @@ func TestSuffix(t *testing.T) {
 	}
 	if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE payment = 'Karte-Anna' AND status = 'archived'`); n != 6 {
 		t.Errorf("invoices with their payment method: %d", n)
+	}
+}
+
+// While the archive teaches, a waiting document is decided again and again; only a new result is
+// journaled (C50).
+func TestDecisionJournaledOnce(t *testing.T) {
+	e := newEnv(t)
+	d := e.startProcessing(t)
+	e.inbox("brief.pdf", docgen.TextPDF("Wasserwerk\nUID CHE-123.456.789\nRechnungsdatum: 05.11.2026"))
+	d.settle(t, e)
+	n := len(e.events())
+	if c := e.count("decision", nil); c != 1 {
+		t.Fatalf("decisions: %d", c)
+	}
+	teach := func(sender, text string) {
+		e.archive("Rechnungen/2026/2026-10-0"+string(rune('1'+len(e.files("archive"))))+"_"+sender+"_Rechnung.pdf", docgen.TextPDF(text))
+		d.syncAll(e)
+	}
+	teach("Andere", "Andere AG\neins")
+	before := len(e.events())
+	d.settle(t, e)
+	d.settle(t, e)
+	if got := len(e.events()); got != before || before == n {
+		t.Errorf("an unchanged decision adds %d events", got-before)
+	}
+	teach("Wasserwerk", "Wasserwerk\nUID CHE-123.456.789\neins")
+	d.settle(t, e)
+	if c := e.count("decision", nil); c != 2 {
+		t.Errorf("a new decision is journaled once: %d", c)
+	}
+	d.settle(t, e)
+	if c := e.count("decision", nil); c != 2 {
+		t.Errorf("decisions: %d", c)
+	}
+	// What the audit trail needs: what pointed to the sender, and the document with the scheme.
+	for _, r := range eventsNamed(e.events(), "classification") {
+		if r.Data["method"] == "archive" && (r.Data["scheme_ref"] == "" || !strings.Contains(fmt.Sprint(r.Data["features"]), "wasserwerk")) {
+			t.Errorf("classification: %v", r.Data)
+		}
 	}
 }

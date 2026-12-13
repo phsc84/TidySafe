@@ -65,6 +65,10 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 **Suffix tests** (C48; `learn_test.go`, `paid_test.go`, `internal/ui/review_test.go`, implemented): suffix on computed and own names, invalid and too long ones → 422, nothing learned from it, kept by undo, read from names the user gave; a second invoice of the same sender, day and method → `name_taken`.
 
+**Audit trail tests** (C50; `internal/ui/trail_test.go`, `learn_test.go`, implemented): who decided each value for documents filed by a rule, by the archive and by the user; repeated checks are one step; an unchanged decision in dry run adds no events, a changed one is journaled once.
+
+**Write access by mode** (C51; `archivefolders_test.go`, implemented): without write access to one archive folder, a reload to `supervised` is rejected and the old mode stays; with it, the mode changes. The installer's ACL change was tried on the target Mac in every order on a throwaway folder: exactly one entry is left, and files and folders created later inherit it.
+
 **Test processes** (`scripts/mac/run-tests.sh`): after the test binaries, no process started from the staged `tests/` folder may be left; otherwise the run fails and they are stopped. A package whose tests start the daemon or the tool runner needs a `TestMain` that answers `internal-exec`, because the runner calls its own binary.
 
 **Ingest tests** (`internal/ingest/agent_test.go` with a scripted daemon, `internal/pipeline/ingest_test.go` with the real one over the socket; implemented, on the Mac): the cases of I16; also newer version after the copy, failure back-off, second agent, upload folder missing, other folders than the daemon, kill switch during reconciliation, foreign `.part` files kept; open intents across a daemon restart, results while halted, second result refused, stale agent, commands answered during a scan.

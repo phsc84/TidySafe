@@ -83,7 +83,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S1 | Policy loads strictly and validates | refuse start |
 | S2 | Paths absolute, canonical, non-overlapping | refuse start |
 | S3 | inbox, review, duplicates, archive_root share one `st_dev`; `statfs` type is `apfs`; the volume honors ownership (not mounted with "Ignore ownership on this volume", `MNT_IGNORE_OWNERSHIP`), because §6.2 separates the users by owner and group | refuse start |
-| S4 | `.tidysafe-root` is a regular file (not a symlink) whose content, trimmed, equals `paths.archive_root_id` (case-insensitive: `uuidgen` prints uppercase); every folder of `paths.archive_folders` exists and is not a symlink | refuse start |
+| S4 | `.tidysafe-root` is a regular file (not a symlink) whose content, trimmed, equals `paths.archive_root_id` (case-insensitive: `uuidgen` prints uppercase); every folder of `paths.archive_folders` exists and is not a symlink; outside `dry_run` the daemon's user can write into them (C51) | refuse start |
 | S5 | No-replace rename probe in `state_dir/tmp` and `archive_root/.tidysafe-probe/` returns `EEXIST` on collision, leaves both files intact, and succeeds onto a free name; the probe removes only its own files (`mutate.Probe`) | refuse start |
 | S6 | `tidysafe` cannot write `policy.yaml`, its directory or the kill-switch directory (`faccessat` `W_OK`) | refuse start |
 | S7 | Journal lock acquired; chain tail verifies; tail equals `index.meta` | halted |
@@ -223,6 +223,7 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 - Validation is complete before anything changes; the swap happens between files.
 - An invalid config keeps the old one and logs `config_rejected` (attention item).
 - `paths.*`, `control.*`, `secrets.file` and `ui.bind` are read only at start: a reload that changes them is rejected (`config_rejected`, "restart required") and the old policy stays active.
+- A change of `runtime.mode` to `supervised` or `live` without write access to the archive folders is rejected with the hint to run the installer (C51).
 - Every load logs `config_loaded`; a mode change also logs `mode_changed`.
 
 ### 7.5 Categories
@@ -488,7 +489,7 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
 
   **Files without a real owner:** on a disk that ignored ownership before, files have the owner 99 (`_unknown`), and macOS treats **every** user as their owner, also after `diskutil enableOwnership`: modes and ACLs then protect nothing, and `ls` shows each user their own name. Before setting the ACLs, give everything in `archive_root` to the admin user (`chown -h`, without `.tidysafe-root` and `.tidysafe-probe`) and check it as the user `tidysafe`: `sudo -u tidysafe stat -f %u <folder>` must not show the ID of `tidysafe`, and it must not be able to write into the archive folders or open the others.
 
-  While `mode` is `dry_run`, read access is enough for the archive folders (`list,search,readattr,readextattr,readsecurity,file_inherit,directory_inherit`); the full ACL above is set when `supervised` or `live` is switched on.
+  While `mode` is `dry_run`, read access is enough for the archive folders (`list,search,readattr,readextattr,readsecurity,file_inherit,directory_inherit`); the full ACL above is set when `supervised` or `live` is switched on. The installer does this by the mode in `policy.yaml` (C51): it removes both entries and adds the one for the mode, because `chmod -a` takes single rights out of an entry instead of removing only an identical one. Then it checks as the user `tidysafe`, in every folder, that writing is possible or not possible.
 
   The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 

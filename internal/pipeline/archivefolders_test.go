@@ -85,3 +85,34 @@ func TestArchiveFolders(t *testing.T) {
 		}
 	}
 }
+
+// Outside dry run the daemon needs write access to the archive; without it the mode does not
+// change (C51).
+func TestModeNeedsWriteAccess(t *testing.T) {
+	e := newEnv(t)
+	os.MkdirAll(filepath.Join(e.root, "archive", "Rechnungen"), 0o750)
+	e.setPolicy("archive_folders: []", "archive_folders: [Rechnungen, Steuern, Versicherungen, Bank]")
+	for _, f := range []string{"Steuern", "Versicherungen", "Bank"} {
+		os.MkdirAll(filepath.Join(e.root, "archive", f), 0o750)
+	}
+	e.writePolicy(e.src)
+	d := e.start()
+	dir := filepath.Join(e.root, "archive", "Bank")
+	os.Chmod(dir, 0o550)
+	t.Cleanup(func() { os.Chmod(dir, 0o750) })
+	supervised := strings.Replace(e.src, "mode: dry_run", "mode: supervised", 1)
+	e.writePolicy(supervised)
+	if _, err := d.cmd(t, "reload"); err == nil || !strings.Contains(err.Error(), "run the installer") {
+		t.Errorf("without write access: %v", err)
+	}
+	if st, _ := d.cmd(t, "status"); st["mode"] != "dry_run" || !strings.Contains(attentionKinds(st), "config_rejected") {
+		t.Errorf("status: %v", st)
+	}
+	os.Chmod(dir, 0o750)
+	if _, err := d.cmd(t, "reload"); err != nil {
+		t.Errorf("with write access: %v", err)
+	}
+	if st, _ := d.cmd(t, "status"); st["mode"] != "supervised" {
+		t.Errorf("status: %v", st)
+	}
+}

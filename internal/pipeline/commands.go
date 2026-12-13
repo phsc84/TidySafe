@@ -237,6 +237,9 @@ func (d *Daemon) reload(trigger string) error {
 	if err == nil {
 		err = restartOnly(d.cfg.Policy, l.Policy)
 	}
+	if err == nil && l.Policy.Runtime.Mode != d.cfg.Policy.Runtime.Mode {
+		err = archiveWritable(l.Policy)
+	}
 	if err != nil {
 		d.appendEvent("config_rejected", "", map[string]any{"file": d.opts.PolicyPath, "error": err.Error()})
 		if !d.configBad {

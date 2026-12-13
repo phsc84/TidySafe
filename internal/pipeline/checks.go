@@ -109,6 +109,9 @@ func RunChecks(env CheckEnv) []CheckResult {
 				return "", fmt.Errorf("paths.archive_folders: %q is not a folder in %s", f, p.Paths.ArchiveRoot)
 			}
 		}
+		if err := archiveWritable(p); err != nil {
+			return "", err
+		}
 		return "", fsx.CheckMarker(p.Paths.ArchiveRoot, p.Paths.ArchiveRootID)
 	})
 	add("S5", "no-replace rename probe (EEXIST on collision)", OnRefuse, func() (string, error) {
@@ -215,6 +218,27 @@ func RunChecks(env CheckEnv) []CheckResult {
 		return "", nil
 	})
 	return out
+}
+
+// archiveWritable: outside dry_run the daemon files documents, so it needs write access to the
+// archive folders. The installation gives it only then (§22.5, C51).
+func archiveWritable(p *config.Policy) error {
+	if p.Runtime.Mode == config.ModeDryRun {
+		return nil
+	}
+	folders := []string{p.Paths.ArchiveRoot}
+	if len(p.Paths.ArchiveFolders) > 0 {
+		folders = nil
+		for _, f := range p.Paths.ArchiveFolders {
+			folders = append(folders, filepath.Join(p.Paths.ArchiveRoot, f))
+		}
+	}
+	for _, f := range folders {
+		if err := writable(f); err != nil {
+			return fmt.Errorf("mode %s needs write access to the archive; run the installer (docs/INSTALL-MAC.md, B2): %w", p.Runtime.Mode, err)
+		}
+	}
+	return nil
 }
 
 // DoctorOnlyChecks are S14 and S15 (§6.7). They need external programs (sshd -T, launchctl),

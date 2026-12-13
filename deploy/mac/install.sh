@@ -9,6 +9,8 @@ HOME_TS="/Users/tidysafe"; ETC="/usr/local/etc/tidysafe"; BIN="/usr/local/bin/ti
 DAEMON="local.tidysafe.daemon"; AGENT="local.tidysafe.ingest"
 CERT="TidySafe Local Signing"
 READ_ACL="group:tidysafe allow list,search,readattr,readextattr,readsecurity"
+WRITE_ACL="group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity"
+INHERIT=",file_inherit,directory_inherit"
 
 say()  { printf '\n== %s\n' "$1"; }
 die()  { printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
@@ -55,6 +57,12 @@ DISK=$(df -P "$ARCHIVE" | awk 'NR==2{for(i=6;i<=NF;i++) printf "%s%s",$i,(i<NF?"
 diskutil info "$DISK" | grep -qE 'Owners: +Enabled' || die "the disk ignores ownership; run: sudo diskutil enableOwnership \"$DISK\""
 [ -d "$UPLOAD" ] || die "the iCloud folder is missing: $UPLOAD"
 for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(sed -n "s/^    $t: *//p" policy.yaml | head -1)" ] || die "$t is missing: brew install poppler tesseract tesseract-lang"; done
+case "$MODE" in
+  dry_run)    ACCESS=read;  WHAT="nothing is filed: it only shows what it would do" ;;
+  supervised) ACCESS=write; WHAT="nothing is filed without your approval in Review" ;;
+  live)       ACCESS=write; WHAT="clear documents are filed without asking, the others wait in Review" ;;
+  *) die "unknown mode in policy.yaml: $MODE" ;;
+esac
 case "$DISK" in /Volumes/*) OWN="$DISK" ;; *) OWN="$ARCHIVE" ;; esac   # an external disk as a whole
 
 names() { awk -v k="$1:" '$0 ~ "^"k {on=1; next} /^[^ #]/ {on=0} on && /^ +"/ {sub(/^[^:]*: */,""); sub(/ +#.*/,""); gsub(/"/,""); print "    " $0}' policy.yaml; }
@@ -66,9 +74,10 @@ This will
   - install $BIN, and create $ETC, $RUN, $HOME_TS and $WORK
   - enter $ADMIN as the owner of everything on $OWN
     (content, names and dates stay as they are)
-  - give the user tidysafe read access to ${#FOLDERS[@]} folders in $ARCHIVE
+  - give the user tidysafe $ACCESS access to ${#FOLDERS[@]} folders in $ARCHIVE
     and put two small hidden entries there (.tidysafe-root, .tidysafe-probe)
-  - start TidySafe in the background, mode: $MODE
+  - start TidySafe in the background, mode $MODE:
+    $WHAT
   - start the upload agent: files you put into $(basename "$UPLOAD") in iCloud Drive are copied
     into TidySafe's inbox, and the originals go to its folder _ingested
 T
@@ -177,13 +186,17 @@ if [ "$OWN" = "$ARCHIVE" ]; then own "$ARCHIVE"; else
 fi
 echo "  done"
 
-say "Archive: marker and read access"
+say "Archive: marker and $ACCESS access"
 M="$ARCHIVE/.tidysafe-root"
 if [ -e "$M" ]; then [ "$(tr '[:upper:]' '[:lower:]' <"$M")" = "$(echo "$ID" | tr '[:upper:]' '[:lower:]')" ] || die "$M belongs to another installation"
 else echo "$ID" >"$M"; chown "$ADMIN:tidysafe" "$M"; chmod 0640 "$M"; chflags hidden,uchg "$M"; fi
 dir "$ARCHIVE/.tidysafe-probe" tidysafe:tidysafe 0750; chflags hidden "$ARCHIVE/.tidysafe-probe"
 chmod +a "$READ_ACL" "$ARCHIVE"
-for d in "${FOLDERS[@]}"; do chmod -R +a "$READ_ACL,file_inherit,directory_inherit" "$ARCHIVE/$d"; echo "  read access: $d"; done
+set_access() { # folder: exactly one entry. chmod -a takes single rights away, so remove first, then add
+  for a in "$WRITE_ACL" "$READ_ACL"; do chmod -R -a "$a$INHERIT" "$1" 2>/dev/null || true; done
+  if [ "$ACCESS" = write ]; then chmod -R +a "$WRITE_ACL$INHERIT" "$1"; else chmod -R +a "$READ_ACL$INHERIT" "$1"; fi
+}
+for d in "${FOLDERS[@]}"; do set_access "$ARCHIVE/$d"; echo "  $ACCESS access: $d"; done
 
 say "Check: what the user tidysafe can and cannot do"
 count() { as_ts perl -e 'use File::Find; my($what,$root,@f)=@ARGV; my $n=0; find({no_chdir=>1,wanted=>sub{ my @s=lstat($_); return if !@s || -l _; if($what eq "mine"){ $n++ if $s[4]==$<; return } my $ok=-d _ ? opendir(my $d,$_) : open(my $f,"<",$_); $n++ unless $ok }}, map{"$root/$_"} @f); print $n' "$1" "$ARCHIVE" "${FOLDERS[@]}"; }
@@ -191,11 +204,13 @@ n=$(count mine); [ "$n" = 0 ] || die "$n entries in the archive folders have no 
 echo "  ok: your files belong to $ADMIN"
 n=$(count closed); [ "$n" = 0 ] || die "$n entries in the archive folders are not readable for TidySafe"
 echo "  ok: everything in the ${#FOLDERS[@]} folders is readable"
-if [ "$MODE" = dry_run ]; then
-  t="$ARCHIVE/${FOLDERS[0]}/.tidysafe-write-test"
-  if as_ts touch "$t" 2>/dev/null; then rm -f "$t"; die "TidySafe could write into the archive"; fi
-  echo "  ok: it cannot write there"
-fi
+for d in "${FOLDERS[@]}"; do
+  t="$ARCHIVE/$d/.tidysafe-write-test"; w=no
+  if as_ts touch "$t" 2>/dev/null; then rm -f "$t"; w=yes; fi
+  if [ "$ACCESS" = read ] && [ $w = yes ]; then die "TidySafe could write into $d"; fi
+  if [ "$ACCESS" = write ] && [ $w = no ]; then die "TidySafe cannot write into $d"; fi
+done
+if [ "$ACCESS" = read ]; then echo "  ok: it cannot write there"; else echo "  ok: it can file documents there"; fi
 for d in "$ARCHIVE"/*/; do b=$(basename "$d"); k=0; for f in "${FOLDERS[@]}"; do [ "$f" = "$b" ] && k=1; done
   [ $k = 1 ] || ! as_ts ls "$d" >/dev/null 2>&1 || die "TidySafe could read the folder $b"; done
 echo "  ok: it cannot open the other folders in $(basename "$ARCHIVE")"

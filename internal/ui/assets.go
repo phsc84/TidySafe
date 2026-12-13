@@ -66,7 +66,8 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 // loadTemplates parses every page together with the shell (layout.html).
 func loadTemplates(urls map[string]string) (map[string]*template.Template, error) {
 	layout, err := template.New("layout.html").Funcs(template.FuncMap{
-		"asset": func(name string) string { return urls[name] },
+		"repeats": repeatText,
+		"asset":   func(name string) string { return urls[name] },
 	}).ParseFS(files, "templates/layout.html", "templates/parts.html")
 	if err != nil {
 		return nil, err

@@ -58,6 +58,8 @@ type fileBody struct {
 	Available   bool // there is a file to show and download
 	Preview     previewBody
 	Outcome     *outcome
+	Decided     []decidedRow
+	Steps       []trailStep
 	Facts       []fact
 	How         string
 	RuleID      string
@@ -151,6 +153,13 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 	}
 
 	if b.Outcome, err = s.loadOutcome(p, f); err != nil {
+		s.unavailable(w, r, user, "File", err)
+		return
+	}
+	if err := s.b.Read(func(db *sql.DB) (err error) {
+		b.Decided, b.Steps, err = loadTrail(db, p, show, f, b.Outcome, s.b.Text(f.id))
+		return err
+	}); err != nil {
 		s.unavailable(w, r, user, "File", err)
 		return
 	}

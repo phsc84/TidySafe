@@ -48,12 +48,29 @@
     </section>{{end}}
   </div>
 </div>
+{{if .Decided}}<section class="card panel trail" aria-labelledby="h-decided">
+  <h2 id="h-decided">Who decided what</h2>
+  <div class="table-host auto"><table class="list">
+    <thead><tr><th class="w-what"></th><th>Value</th><th class="w-by">Decided by</th><th>Why</th></tr></thead>
+    <tbody>
+    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{.Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table></div>
+</section>{{end}}
+{{if .Steps}}<section class="card panel trail" aria-labelledby="h-steps">
+  <h2 id="h-steps">What happened</h2>
+  <ol class="rows steps">
+    {{range .Steps}}<li><span class="when">{{.When}}</span><div class="what"><strong>{{.Title}}</strong>{{range .Lines}}<br>{{.}}{{end}}{{if .Repeats}}<br><span class="muted">Checked {{repeats .Repeats}} with the same result, last on {{.Last}}.</span>{{end}}</div><span class="how">{{.Who}}</span></li>
+    {{end}}
+  </ol>
+</section>{{end}}
 <section class="card panel timeline" aria-labelledby="h-timeline">
-  <h2 id="h-timeline">Timeline</h2>
+  <details><summary id="h-timeline">Technical log</summary>
   {{if .Events}}<ol class="rows">
     {{range .Events}}<li><span class="when">{{.When}}</span><div class="what"><strong>{{.Event}}</strong> {{.Text}}{{if .Data}}
       <details><summary>Data</summary><pre>{{.Data}}</pre></details>{{end}}</div><span class="how">{{.Actor}} · {{.Seq}}</span></li>
     {{end}}
   </ol>{{else}}<p class="empty">No events.</p>{{end}}
+  </details>
 </section>
 {{end}}{{end}}
