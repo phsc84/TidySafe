@@ -118,7 +118,7 @@ func TestDaemonServesUI(t *testing.T) {
 	if r := httpGet(addr, "/", ""); !strings.HasPrefix(r, "HTTP/1.1 401") {
 		t.Errorf("without login: %.100s", r)
 	}
-	if r := httpGet(addr, "/", "admin:correct horse battery"); !strings.HasPrefix(r, "HTTP/1.1 200") || !strings.Contains(r, "Filed today") {
+	if r := httpGet(addr, "/", "admin:correct horse battery"); !strings.HasPrefix(r, "HTTP/1.1 200") || !strings.Contains(r, "Need your decision") {
 		t.Errorf("dashboard: %.300s", r)
 	}
 	if self, err := os.FindProcess(os.Getpid()); err != nil || self.Signal(syscall.SIGTERM) != nil {
