@@ -1,0 +1,35 @@
+{{define "content"}}{{with .Body}}
+{{if not .Nothing}}<form class="bar seen" method="post" action="/since/seen">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="to_seq" value="{{.To}}">
+  <button class="primary">Mark as seen</button>
+  <span class="info">What arrives after you opened this page stays new.</span>
+</form>{{end}}
+<section class="card panel" aria-labelledby="h-attention">
+  <h2 id="h-attention">Needs your attention</h2>
+  {{template "attention" .Attention}}
+</section>
+{{if .Nothing}}<section class="card panel"><p class="empty">Nothing new since then.</p></section>{{else}}
+<div class="tiles">
+  {{range .Summary}}<a class="tile{{if .Alert}} alert{{else if not .Value}} zero{{end}}" href="{{.Link}}"><span class="tile-value">{{.Value}}</span><span class="tile-name">{{.Name}}</span></a>
+  {{end}}
+</div>
+{{if .Changes}}<section class="card panel" aria-labelledby="h-changes">
+  <h2 id="h-changes">Changes to TidySafe</h2>
+  <ul class="rows">
+    {{range .Changes}}<li><span class="when">{{.Time}}</span><span class="what sentence">{{.Text}}</span><span class="how">{{.By}}</span></li>
+    {{end}}
+  </ul>
+</section>{{end}}
+<section class="card panel" aria-labelledby="h-activity">
+  <h2 id="h-activity">Documents</h2>
+  {{with .More}}<p class="note">{{.}}. <a href="/history?event=archive_added">Show them</a></p>{{end}}
+  {{range .Days}}<h3>{{.Name}}</h3>
+  <ul class="rows">
+    {{range .Rows}}<li><span class="when">{{.Time}}</span><span class="what">{{if .FileID}}<a href="/files/{{.FileID}}">{{or .Name "document"}}</a> {{end}}{{.Text}}</span><span class="how">{{.By}}</span></li>
+    {{end}}
+  </ul>
+  {{else}}<p class="empty">No document was decided.</p>{{end}}
+</section>
+{{if gt .Pages 1}}<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}{{end}}
+<p class="muted anchor">Events {{.From}} to {{.To}}{{with .Hash}} · {{.}}{{end}}</p>
+{{end}}{{end}}

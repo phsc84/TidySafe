@@ -1,4 +1,8 @@
 {{define "marked"}}{{range marked .}}{{if .Open}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "attention"}}{{if .}}<ul class="rows">
+        {{range .}}<li><span class="state {{.Severity}}">{{.Severity}}</span><span class="what">{{.Text}}{{with .Since}} <span class="muted">since {{.}}</span>{{end}}</span>{{if .Link}}<a href="{{.Link}}">Open</a>{{end}}</li>
+        {{end}}
+      </ul>{{else}}<p class="empty">Nothing needs your attention.</p>{{end}}{{end}}
 {{define "edit"}}<section class="card panel edit" aria-labelledby="h-edit">
   <h2 id="h-edit">Change it</h2>
   <dl class="health"><dt>File on the Mac</dt><dd class="path">{{.Path}}</dd><dt>Edit with vim</dt><dd><code class="path" id="edit-command">{{.Command}}</code> <button type="button" data-copy="edit-command" hidden>Copy</button></dd></dl>

@@ -14,10 +14,7 @@
   <div class="stack">
     <section class="card panel" aria-labelledby="h-attention">
       <h2 id="h-attention">Needs your attention</h2>
-      {{if .Attention}}<ul class="rows">
-        {{range .Attention}}<li><span class="state {{.Severity}}">{{.Severity}}</span><span class="what">{{.Text}}{{with .Since}} <span class="muted">since {{.}}</span>{{end}}</span>{{if .Link}}<a href="{{.Link}}">Open</a>{{end}}</li>
-        {{end}}
-      </ul>{{else}}<p class="empty">Nothing needs your attention.</p>{{end}}
+      {{template "attention" .Attention}}
     </section>
     <section class="card panel" aria-labelledby="h-oldest">
       <h2 id="h-oldest">Waiting for you the longest</h2>

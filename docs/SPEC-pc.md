@@ -19,6 +19,8 @@ The SSH key authenticates the tunnel; the UI password authenticates the user in 
 
 ### 20.2 Mac side
 
+The installer does all of this if the PC's key is there (`pc-tunnel.pub`, C59), after TidySafe has started again, so that a problem here does not stop it. It checks with `sshd -T` that the restrictions of App. H apply to the user, and otherwise removes the access again. It adds the user to `com.apple.access_ssh` if Remote Login is limited to selected users. The home folder of the user belongs to root.
+
 1. Create `tidysafe-tunnel` (non-admin, shell `/usr/bin/false`, hidden; not in group `tidysafe`).
 2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` and the admin user. The admin login is used during development to copy and run test binaries from the PC (D28, §23.6; host `tidysafe-admin` in App. I, key `tidysafe_admin` with a passphrase in the Windows agent; `scripts\setup-ssh.ps1` sets this up, §23.6).
 3. Install `/etc/ssh/sshd_config.d/tidysafe.conf` (App. H) and run `sudo sshd -t` to validate it. macOS includes `sshd_config.d/*` by default; verify that `/etc/ssh/sshd_config` contains the `Include` line.
@@ -26,6 +28,8 @@ The SSH key authenticates the tunnel; the UI password authenticates the user in 
 5. The Mac has the fixed IP `10.10.10.10` (D16). Record its host key fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) for step 20.3(4). If the IP ever changes, update `HostName` in the PC's SSH config and re-pin the host key.
 
 ### 20.3 PC side (one-time)
+
+**One script** (M4.3, C59): `scripts\setup-pc.ps1` does steps 1 to 7 and needs the admin login of `scripts\setup-ssh.ps1`. The first run creates the key, the SSH host and hands the public key to the Mac (`~/tidysafe-install/pc-tunnel.pub`). Then the Mac installer creates the tunnel user with it, switches on `ui.api` and leaves a token in `~/tidysafe-install/api-token` (0600, admin). The second run takes the token over into `token.xml`, deletes it on the Mac, and runs `install-pc.ps1`. The steps by hand:
 
 1. **Key:** `ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\tidysafe_tunnel -C "tidysafe-tunnel@pc"`, with a strong passphrase.
 2. **Agent** (admin PowerShell, once):
@@ -114,13 +118,13 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
   "after": 1012,
   "mode": "live",
   "halted": false,
-  "counts": { "filed_rule": 2, "filed_llm": 0, "filed_user": 1, "review": 1, "duplicate": 1,
+  "counts": { "filed_rule": 2, "filed_archive": 3, "filed_llm": 0, "filed_user": 1, "review": 1, "duplicate": 1,
               "ingested": 1, "rules_created": 0, "errors": 0 },
   "attention": [ { "kind": "review_open", "severity": "info", "count": 1, "since": "2026-12-04T13:31:08.000Z" } ]
 }
 ```
 
-- Counts cover notable events (§19.2) with `after < seq ≤ tail_seq`: `filed_*` = `action_result` ok with op `file`/`resolve` by method; `review` = `review_created` (not virtual); `duplicate` = `action_result` ok with op `to_duplicates`; `ingested` = `ingest_result` ok; `errors` = `error` events and failed results. In `dry_run`, `filed_*` count `decision` events with decision `file`.
+- Counts cover notable events (§19.2) with `after < seq ≤ tail_seq`: `filed_*` = `action_result` ok with op `file`/`resolve` by method; `review` = `review_created` (not virtual); `duplicate` = `action_result` ok with op `to_duplicates`; `ingested` = `ingest_result` ok; `errors` = `error` events and failed results. `filed_archive` = like an earlier document of the sender. In `dry_run`, `filed_*` and `review` count the documents whose last decision in the range is `file` or `review`, each once.
 - `attention` lists all active items (§19.3); `count` is always present (0 if not applicable).
 - `after > tail_seq` → 400. Ranges longer than 100,000 events are capped (`"capped": true`).
 - The response contains **no** file names, issuers, categories, paths, amounts or IBANs. It is safe to show on a lock-screen toast.
@@ -132,7 +136,7 @@ Each run:
 1. If the tunnel port is closed, exit silently. The notifier never opens the tunnel.
 2. Read `token.xml`. Without `notify-state.json`, call `/api/summary` without `after`, store `last_seq = tail_seq` and the active attention kinds, and show nothing else (first run).
 3. Otherwise call `/api/summary?after=<last_seq>`:
-   - non-zero counts → one summary toast ("TidySafe: 3 filed · 1 to review"; body with filed-by split, and "dry run: nothing was moved" in `dry_run`);
+   - non-zero counts → one summary toast ("TidySafe: 3 filed · 1 to review"; body with filed-by split; in `dry_run` "3 would be filed · 1 would need you" and "Dry run: nothing was moved");
    - each **critical** attention item → a toast with scenario `reminder` (stays on screen) on **every** run while active;
    - each **warning** item that was not active in the previous run → one toast;
    - info items → no toast (visible in the app).
@@ -183,314 +187,13 @@ Host tidysafe-admin
     ServerAliveInterval 30
 ```
 
-### `tidysafe-start.ps1` (repo: `deploy/pc/tidysafe-start.ps1`)
+### Scripts (repo: `deploy/pc`)
 
-```powershell
-# TidySafe PC start script (SPEC 20.4). Started by the "TidySafe" shortcut, the Startup shortcut
-# and the tidysafe: protocol (toast "Open"). Opens the SSH tunnel (key from the Windows ssh-agent),
-# checks the journal anchor and opens "Since your last visit" in an app window.
-# Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less files as ANSI.
-# Requires Windows PowerShell 5.1 (powershell.exe).
-$ErrorActionPreference = 'Stop'
-$Dir        = Join-Path $env:USERPROFILE 'tidysafe'
-$ConfigFile = Join-Path $Dir 'config.json'
-$AnchorLog  = Join-Path $Dir 'anchors.log'
-$StateFile  = Join-Path $Dir 'notify-state.json'
-$Ssh        = Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'
+The files in the repository are the reference; they are not repeated here.
 
-$Config = @{ port = 8484; ssh_host = 'tidysafe' }
-if (Test-Path $ConfigFile) {
-    (Get-Content $ConfigFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $Config[$_.Name] = $_.Value }
-}
-$Port = [int]$Config.port
-$Base = "http://127.0.0.1:$Port"   # never localhost (SPEC 18.3)
-
-Add-Type -AssemblyName PresentationFramework
-function Show-Box([string]$Text, [string]$Icon = 'Warning') {
-    [System.Windows.MessageBox]::Show($Text, 'TidySafe', 'OK', $Icon) | Out-Null
-}
-function Test-Port {
-    $c = [System.Net.Sockets.TcpClient]::new()
-    try { return $c.ConnectAsync('127.0.0.1', $Port).Wait(300) } catch { return $false } finally { $c.Dispose() }
-}
-# Browser rule shared with DeskSafe (SPEC D24): Chrome, else Edge, else the default browser.
-function Get-AppPath([string]$Exe) {
-    foreach ($root in 'HKLM:', 'HKCU:') {
-        $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$Exe"
-        if (Test-Path $key) {
-            $p = (Get-ItemProperty $key).'(default)'
-            if ($p -and (Test-Path $p)) { return $p }
-        }
-    }
-    return $null
-}
-# Own profile per browser (SPEC 20.4): a running browser would take the window over and ignore
-# its size. The path is quoted because Start-Process in PowerShell 5.1 does not quote arguments.
-function Open-App([string]$Url) {
-    foreach ($b in @(@('chrome.exe', 'Chrome'), @('msedge.exe', 'Edge'))) {
-        $browser = Get-AppPath $b[0]
-        if ($browser) {
-            $profileDir = Join-Path $Dir $b[1]
-            Start-Process -FilePath $browser -ArgumentList "--app=$Url", '--window-size=1000,720', "--user-data-dir=`"$profileDir`"", '--no-first-run', '--no-default-browser-check'
-            return
-        }
-    }
-    Start-Process $Url
-}
-
-New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-
-# 1-2. Tunnel
-if (-not (Test-Port)) {
-    $agent = Get-Service ssh-agent -ErrorAction SilentlyContinue
-    if (-not $agent -or $agent.Status -ne 'Running') {
-        $mode = if ($agent) { $agent.StartType } else { 'missing' }
-        Show-Box "TidySafe: the Windows 'OpenSSH Authentication Agent' service is not running (start type: $mode).`nSet it to Automatic and start it (admin PowerShell):`n`nSet-Service ssh-agent -StartupType Automatic; Start-Service ssh-agent" 'Error'
-        exit 1
-    }
-    Start-Process -FilePath $Ssh -ArgumentList @('-N', $Config.ssh_host) -WindowStyle Hidden
-    $ok = $false
-    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 500; if (Test-Port) { $ok = $true; break } }
-    if (-not $ok) { Show-Box 'TidySafe: Mac not reachable (tunnel could not be opened).' 'Error'; exit 1 }
-}
-
-# 3. Anchor check (SPEC 20.5)
-$tail = $null
-try {
-    $tail = Invoke-RestMethod -Uri "$Base/anchor" -TimeoutSec 5
-    if (Test-Path $AnchorLog) {
-        $last = Get-Content $AnchorLog -Tail 1
-        if ($last) {
-            $parts = $last -split ' '
-            $s = [int64]$parts[1]; $h = $parts[2]
-            if ([int64]$tail.seq -lt $s) {
-                Show-Box "TidySafe: journal anchor regression (tail $($tail.seq) < recorded $s). Run 'tidysafe verify-log' on the Mac."
-            } else {
-                $then = Invoke-RestMethod -Uri "$Base/anchor?seq=$s" -TimeoutSec 5
-                if ($then.hash -ne $h) {
-                    Show-Box "TidySafe: journal anchor mismatch at seq $s. Run 'tidysafe verify-log' on the Mac."
-                }
-            }
-        }
-    }
-    Add-Content -Path $AnchorLog -Value ("{0} {1} {2}" -f (Get-Date -Format o), $tail.seq, $tail.hash)
-} catch {
-    Show-Box "TidySafe: could not read the journal anchor ($($_.Exception.Message))."
-}
-
-# 4. Open the app window
-Open-App "$Base/since"
-
-# 5. The user now sees everything up to the tail: the notifier starts after it (SPEC 20.7.4).
-if ($tail) {
-    $state = @{ last_seq = [int64]$tail.seq; attention = @() }
-    if (Test-Path $StateFile) {
-        try { $old = Get-Content $StateFile -Raw | ConvertFrom-Json; $state.attention = @($old.attention) } catch { }
-    }
-    $state | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8
-}
-```
-
-### `tidysafe-notify.ps1` (repo: `deploy/pc/tidysafe-notify.ps1`)
-
-```powershell
-# TidySafe notifier (SPEC 20.7.4). Run by the scheduled task "TidySafe notify" every 15 minutes.
-# Polls GET /api/summary through the tunnel and shows Windows toasts. It never opens the tunnel,
-# never changes anything on the Mac and does not move the seen cursor.
-# Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less files as ANSI.
-# Requires Windows PowerShell 5.1 (powershell.exe; the WinRT toast API is not available in pwsh 7).
-param([switch]$Test)
-$ErrorActionPreference = 'Stop'
-$Dir        = Join-Path $env:USERPROFILE 'tidysafe'
-$ConfigFile = Join-Path $Dir 'config.json'
-$TokenFile  = Join-Path $Dir 'token.xml'
-$StateFile  = Join-Path $Dir 'notify-state.json'
-$LogFile    = Join-Path $Dir 'notify.log'
-# Sender shown on the toast: PowerShell's registered AppUserModelID (no registration needed).
-$AppId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-
-$Config = @{ port = 8484 }
-if (Test-Path $ConfigFile) {
-    (Get-Content $ConfigFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $Config[$_.Name] = $_.Value }
-}
-$Port = [int]$Config.port
-
-function Write-Log([string]$Msg) {
-    if ((Test-Path $LogFile) -and (Get-Item $LogFile).Length -gt 1MB) { Remove-Item $LogFile }
-    Add-Content -Path $LogFile -Value ("{0} {1}" -f (Get-Date -Format o), $Msg)
-}
-function Esc([string]$s) { [System.Security.SecurityElement]::Escape($s) }
-function Show-Toast([string]$Title, [string]$Body, [switch]$Critical) {
-    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-    $scenario = if ($Critical) { ' scenario="reminder"' } else { '' }
-    $xml = @"
-<toast launch="tidysafe:open" activationType="protocol"$scenario>
-  <visual><binding template="ToastGeneric"><text>$(Esc $Title)</text><text>$(Esc $Body)</text></binding></visual>
-  <actions><action content="Open" arguments="tidysafe:open" activationType="protocol"/></actions>
-</toast>
-"@
-    $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
-    $doc.LoadXml($xml)
-    $toast = [Windows.UI.Notifications.ToastNotification]::new($doc)
-    $toast.Tag = if ($Critical) { 'critical' } else { 'summary' }
-    $toast.Group = 'tidysafe'
-    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($AppId).Show($toast)
-}
-function Test-Port {
-    $c = [System.Net.Sockets.TcpClient]::new()
-    try { return $c.ConnectAsync('127.0.0.1', $Port).Wait(300) } catch { return $false } finally { $c.Dispose() }
-}
-
-if ($Test) { Show-Toast 'TidySafe' 'Notifications work. Click Open to show the app.'; exit 0 }
-
-# The tunnel belongs to tidysafe-start.ps1; without it, stay silent.
-if (-not (Test-Port)) { exit 0 }
-
-if (-not (Test-Path $TokenFile)) { Write-Log 'no token.xml; run install-pc.ps1'; exit 1 }
-$token = [System.Net.NetworkCredential]::new('', (Import-Clixml $TokenFile)).Password
-$headers = @{ Authorization = "Bearer $token" }
-
-$state = $null
-if (Test-Path $StateFile) { try { $state = Get-Content $StateFile -Raw | ConvertFrom-Json } catch { $state = $null } }
-
-try {
-    $uri = "http://127.0.0.1:$Port/api/summary"
-    if ($state) { $uri += "?after=$([int64]$state.last_seq)" }
-    $s = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 10
-} catch {
-    $code = $null
-    if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
-    Write-Log "summary failed (HTTP $code): $($_.Exception.Message)"
-    if ($code -eq 401 -and -not (Test-Path "$StateFile.auth-warned")) {
-        Show-Toast 'TidySafe: token rejected' 'Run install-pc.ps1 again with a new API token.'
-        New-Item -ItemType File -Path "$StateFile.auth-warned" | Out-Null
-    }
-    exit 1
-}
-Remove-Item "$StateFile.auth-warned" -ErrorAction SilentlyContinue
-
-$prevKinds = @()
-if ($state -and $state.attention) { $prevKinds = @($state.attention) }
-
-if ($state) {
-    # 1. Summary toast for new notable events
-    $c = $s.counts
-    $filed = [int]$c.filed_rule + [int]$c.filed_llm + [int]$c.filed_user
-    $parts = @()
-    if ($filed)               { $parts += "$filed filed" }
-    if ([int]$c.review)       { $parts += "$([int]$c.review) to review" }
-    if ([int]$c.duplicate)    { $parts += "$([int]$c.duplicate) duplicate" }
-    if ([int]$c.ingested)     { $parts += "$([int]$c.ingested) ingested" }
-    if ([int]$c.errors)       { $parts += "$([int]$c.errors) errors" }
-    if ($parts.Count -gt 0) {
-        $detail = @()
-        if ($filed) { $detail += "filed: $([int]$c.filed_rule) by rule, $([int]$c.filed_llm) by LLM, $([int]$c.filed_user) by you" }
-        if ($s.mode -eq 'dry_run') { $detail += 'dry run: nothing was moved' }
-        Show-Toast ("TidySafe: " + ($parts -join " $([char]0x00B7) ")) (($detail -join '. ') + '.')
-    }
-}
-
-# 2. Attention items: critical ones on every run, warnings once when they appear
-$kinds = @()
-foreach ($a in @($s.attention)) {
-    $kinds += $a.kind
-    $label = $a.kind -replace '_', ' '
-    if ($a.count) { $label = "$label ($($a.count))" }
-    if ($a.severity -eq 'critical') {
-        Show-Toast "TidySafe: $label" 'Open TidySafe for details. No files are moved while this lasts.' -Critical
-    } elseif ($a.severity -eq 'warning' -and $prevKinds -notcontains $a.kind) {
-        Show-Toast "TidySafe: $label" 'Open TidySafe for details.'
-    }
-}
-
-@{ last_seq = [int64]$s.tail_seq; attention = $kinds } | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8
-```
-
-### `install-pc.ps1` (repo: `deploy/pc/install-pc.ps1`)
-
-```powershell
-# TidySafe PC installer (SPEC 20.7.2). Run once from a normal (non-admin) PowerShell window:
-#   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\tidysafe\install-pc.ps1"
-# Creates: desktop + Startup shortcuts, the tidysafe: protocol (toast "Open"), the notifier task,
-# config.json and the DPAPI-protected API token. -Uninstall removes all of it and the app window's
-# browser profiles (keeps anchors.log).
-param(
-    [switch]$Uninstall,
-    [int]$Port = 8484,
-    [string]$SshHost = 'tidysafe',
-    [int]$IntervalMinutes = 15
-)
-$ErrorActionPreference = 'Stop'
-$Dir      = Join-Path $env:USERPROFILE 'tidysafe'
-$Start    = Join-Path $Dir 'tidysafe-start.ps1'
-$Notify   = Join-Path $Dir 'tidysafe-notify.ps1'
-$TaskName = 'TidySafe notify'
-$Desktop  = Join-Path ([Environment]::GetFolderPath('Desktop')) 'TidySafe.lnk'
-$Startup  = Join-Path ([Environment]::GetFolderPath('Startup')) 'TidySafe.lnk'
-$Proto    = 'HKCU:\Software\Classes\tidysafe'
-# Hidden launch without a flashing console window (Windows 10 1809+ / 11).
-$Conhost  = Join-Path $env:WINDIR 'System32\conhost.exe'
-$PS       = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-function Hidden-Args([string]$Script) { "--headless `"$PS`" -NoProfile -ExecutionPolicy Bypass -File `"$Script`"" }
-
-if ($Uninstall) {
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item $Desktop, $Startup -ErrorAction SilentlyContinue
-    Remove-Item $Proto -Recurse -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $Dir 'token.xml'), (Join-Path $Dir 'notify-state.json'), (Join-Path $Dir 'config.json') -ErrorAction SilentlyContinue
-    # App window profiles (SPEC 20.4): they hold the saved UI password.
-    Remove-Item (Join-Path $Dir 'Chrome'), (Join-Path $Dir 'Edge') -Recurse -Force -ErrorAction SilentlyContinue
-    foreach ($p in 'Chrome', 'Edge') {
-        if (Test-Path (Join-Path $Dir $p)) { Write-Warning "Could not delete $Dir\$p completely. Close the TidySafe window and run -Uninstall again." }
-    }
-    Write-Host 'TidySafe removed from this PC (anchors.log kept).'
-    exit 0
-}
-
-foreach ($f in $Start, $Notify) {
-    if (-not (Test-Path $f)) { throw "Missing $f. Copy deploy/pc/*.ps1 to $Dir first." }
-}
-if (-not (Test-Path (Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'))) {
-    throw 'Windows OpenSSH client not found. Install it under Settings > System > Optional features.'
-}
-
-# 1. Config shared by the scripts
-@{ port = $Port; ssh_host = $SshHost } | ConvertTo-Json | Set-Content (Join-Path $Dir 'config.json') -Encoding UTF8
-
-# 2. API token (created on the Mac with: tidysafe secrets set api-token). DPAPI: only this Windows account can decrypt it.
-$tok = Read-Host -AsSecureString 'Paste the TidySafe API token'
-if ($tok.Length -lt 20) { throw 'Token too short.' }
-$tok | Export-Clixml (Join-Path $Dir 'token.xml')
-
-# 3. Shortcuts (desktop and Startup) running the start script hidden
-$shell = New-Object -ComObject WScript.Shell
-foreach ($path in $Desktop, $Startup) {
-    $lnk = $shell.CreateShortcut($path)
-    $lnk.TargetPath = $Conhost
-    $lnk.Arguments = Hidden-Args $Start
-    $lnk.WorkingDirectory = $Dir
-    $lnk.Description = 'TidySafe: open tunnel and activity'
-    $lnk.IconLocation = "$env:WINDIR\System32\shell32.dll,4"   # folder icon; replace with a .ico if you like
-    $lnk.Save()
-}
-
-# 4. tidysafe: protocol, so the toast's "Open" runs the start script (tunnel first, then the app window)
-New-Item -Path "$Proto\shell\open\command" -Force | Out-Null
-Set-ItemProperty -Path $Proto -Name '(default)' -Value 'URL:TidySafe'
-Set-ItemProperty -Path $Proto -Name 'URL Protocol' -Value ''
-Set-ItemProperty -Path "$Proto\shell\open\command" -Name '(default)' -Value "`"$Conhost`" $(Hidden-Args $Start)"
-
-# 5. Notifier task: every N minutes while the user is logged on (no admin rights needed)
-$action    = New-ScheduledTaskAction -Execute $Conhost -Argument (Hidden-Args $Notify) -WorkingDirectory $Dir
-$trigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-$settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-
-# 6. Test toast (shows at once whether Windows allows notifications)
-& $PS -NoProfile -ExecutionPolicy Bypass -File $Notify -Test
-
-Write-Host "TidySafe installed: desktop shortcut, Startup shortcut, protocol tidysafe:, task '$TaskName' every $IntervalMinutes min."
-Write-Host 'A test notification should have appeared. If not, check Settings > System > Notifications.'
-```
+| File | Purpose |
+|---|---|
+| `tidysafe-start.ps1` | tunnel, anchor check, app window (§20.4, §20.5) |
+| `tidysafe-notify.ps1` | notifier (§20.7.4) |
+| `install-pc.ps1` | shortcuts, protocol, scheduled task; `-NewToken`, `-Uninstall` (§20.7.2) |
+| `../../scripts/setup-pc.ps1` | everything above in two runs, with the Mac installer in between (§20.3) |

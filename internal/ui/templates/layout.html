@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
 <title>{{.Title}} – TidySafe</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="{{asset "icon.svg"}}">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0F6CBD">
 <link rel="stylesheet" href="{{asset "app.css"}}">
 {{if .Script}}<script src="{{asset "app.js"}}" defer></script>
 {{end}}</head>
@@ -15,7 +17,7 @@
     <div class="brand">TidySafe</div>
     <div class="nav">
       {{range .Nav}}<a class="nav-item" href="{{.Path}}" accesskey="{{.Key}}" title="Alt+{{.Key}}"{{if .Current}} aria-current="page"{{end}}>
-        <span class="glyph" aria-hidden="true">{{.Glyph}}</span>{{.Name}}{{if .Count}} <span class="nav-count">{{.Count}}</span>{{end}}</a>
+        <span class="glyph" aria-hidden="true">{{.Glyph}}</span>{{.Name}}{{if .Count}} <span class="nav-count">{{if gt .Count 99}}99+{{else}}{{.Count}}{{end}}</span>{{end}}</a>
       {{end}}
     </div>
     <div class="sidebar-foot foot">

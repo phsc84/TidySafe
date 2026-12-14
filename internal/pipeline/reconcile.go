@@ -435,7 +435,7 @@ func (d *Daemon) learnFromMove(m syncMove) (any, error) {
 		if cats := d.categoriesOf(dir); len(cats) == 1 {
 			after = cats[0]
 		}
-		dirPattern = d.dirScheme(dir, after, date)
+		dirPattern = d.dirScheme(dir, after, folderDate(d.cfg.Policy, after, d.cachedText(m.entry.fileID), date))
 	}
 	base := baseName(m.to.rel)
 	if p.HasPayment(after) { // the new name says who was paid, when and how

@@ -106,16 +106,7 @@ func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 // classifyLLM asks the model, checks its answer (§10.5) and journals classification.
 func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderHint, w dates.Window) *decide.LLM {
 	p := d.cfg.Policy
-	in := llm.Input{Today: w.Today.String(), Text: f.Text}
-	var words []string // category names are no senders
-	for id, c := range p.Categories {
-		in.Categories = append(in.Categories, llm.Category{ID: id, Label: c.Label, Description: c.Description, Precedence: c.Precedence})
-		words = append(words, id, c.Label)
-	}
-	sort.Slice(in.Categories, func(i, j int) bool {
-		a, b := in.Categories[i], in.Categories[j]
-		return a.Precedence < b.Precedence || a.Precedence == b.Precedence && a.ID < b.ID
-	})
+	in := llm.Input{Today: w.Today.String(), Text: f.Text, Categories: LLMCategories(p)}
 	if hint != nil {
 		in.SenderCategories = hint.categories
 	}
@@ -131,37 +122,16 @@ func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderH
 	}
 
 	o := res.Output
-	out := &decide.LLM{Proposal: decide.Proposal{Method: "llm", ConfidencePM: o.ConfidencePM}}
+	out, checks, allGrounded := GroundLLM(p, f.Text, o, w)
 	pr := &out.Proposal
-	if o.Category != "unknown" {
-		pr.Category = o.Category
-	}
-	checks := map[string]any{"issuer": grounding.Issuer(f.Text, o.Issuer, words...)}
-	allGrounded := checks["issuer"].(bool)
 	var known []reference
 	switch {
 	case hint != nil: // the archive knows the sender; only the category was open
-		pr.Issuer, pr.IssuerText, known = hint.issuer, hint.issuerText, hint.refs
-	case checks["issuer"].(bool):
-		pr.Issuer, pr.IssuerText = o.Issuer, foldCase.String(o.Issuer)
+		pr.Issuer, pr.IssuerText, pr.Issuers, known = hint.issuer, hint.issuerText, nil, hint.refs
+	case pr.Issuer != "":
 		if label, refs := d.knownSender(fileID, o.Issuer); label != "" {
 			pr.Issuer, known = label, refs
 		}
-	case o.Issuer != "":
-		pr.Issuers = []string{o.Issuer}
-	}
-	if o.DocumentDate != "" {
-		date, err := parseDate(o.DocumentDate)
-		ok := err == nil && w.Contains(date) && grounding.Date(f.Text, date, w)
-		if checks["date"] = ok; ok {
-			out.Date = &date
-		}
-		allGrounded = allGrounded && ok
-	}
-	if o.Amount != nil {
-		ok := grounding.Amount(f.Text, o.Amount.Value)
-		checks["amount"] = ok
-		allGrounded = allGrounded && ok
 	}
 	schemeRef := ""
 	if p.Categories[pr.Category].SeparateBy != "" {
@@ -188,6 +158,53 @@ func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderH
 		return &decide.LLM{Fail: decide.ReasonLLMUnavailable} // the journal failed: halted
 	}
 	return out
+}
+
+// LLMCategories are the categories as the model gets them, by precedence (§10.2).
+func LLMCategories(p *config.Policy) []llm.Category {
+	var out []llm.Category
+	for id, c := range p.Categories {
+		out = append(out, llm.Category{ID: id, Label: c.Label, Description: c.Description, Precedence: c.Precedence})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Precedence < out[j].Precedence || out[i].Precedence == out[j].Precedence && out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// GroundLLM checks the model's answer against the document (§10.5): the proposal with what stands
+// in it, the result of each check, and whether all of them passed.
+func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*decide.LLM, map[string]any, bool) {
+	out := &decide.LLM{Proposal: decide.Proposal{Method: "llm", ConfidencePM: o.ConfidencePM}}
+	pr := &out.Proposal
+	if o.Category != "unknown" {
+		pr.Category = o.Category
+	}
+	var words []string // category names are no senders
+	for id, c := range p.Categories {
+		words = append(words, id, c.Label)
+	}
+	all := grounding.Issuer(text, o.Issuer, words...)
+	checks := map[string]any{"issuer": all}
+	if all {
+		pr.Issuer, pr.IssuerText = o.Issuer, foldCase.String(o.Issuer)
+	} else if o.Issuer != "" {
+		pr.Issuers = []string{o.Issuer}
+	}
+	if o.DocumentDate != "" {
+		date, err := parseDate(o.DocumentDate)
+		ok := err == nil && w.Contains(date) && grounding.Date(text, date, w)
+		if checks["date"] = ok; ok {
+			out.Date = &date
+		}
+		all = all && ok
+	}
+	if o.Amount != nil {
+		ok := grounding.Amount(text, o.Amount.Value)
+		checks["amount"] = ok
+		all = all && ok
+	}
+	return out, checks, all
 }
 
 // autoFile is the part of the auto-file gate (§10.7) about policy, confidence and approvals.
@@ -273,3 +290,10 @@ func (d *Daemon) waitsForLLM(e scan.Entry) bool {
 
 // llmEnabled: the model may be asked.
 func llmEnabled(p *config.Policy) bool { return p.Classification.LLM.Enabled }
+
+// SameSender reports whether two names mean the same sender: the same words without legal forms,
+// or one is contained in the other ("Muster" and "Muster Energie AG").
+func SameSender(a, b string) bool {
+	x, y := senderKeyOf(a), senderKeyOf(b)
+	return x != "" && y != "" && (containsWord(x, y) || containsWord(y, x))
+}

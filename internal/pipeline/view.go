@@ -24,6 +24,7 @@ type View struct {
 	Waiting     int // inbox files deferred in the last scan
 	Health      map[string]ComponentHealth
 	DiskFreeMB  uint64
+	Counts      map[string]int // of the attention items that count something
 
 	Rules         []rules.Rule // of the rules file in force
 	Fingerprint   string       // of the last config_loaded (§8.5)
@@ -43,6 +44,10 @@ var ErrNoIndex = errors.New("pipeline: index not available")
 func (d *Daemon) publish() {
 	v := &View{Policy: d.cfg.Policy, IndexOK: !d.indexBroken, Started: d.started, ModelDigest: d.modelDigest,
 		Health: map[string]ComponentHealth{}, DiskFreeMB: d.diskFreeMB, Fingerprint: d.fingerprint, FingerprintOf: d.fingerprintOf}
+	v.Counts = map[string]int{}
+	for k, n := range d.attentionCounts {
+		v.Counts[k] = n
+	}
 	if d.halted != nil {
 		h := *d.halted
 		v.Halted = &h

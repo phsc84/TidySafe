@@ -326,7 +326,7 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	}
 	if v.LearnScheme && (v.Dir != "" || v.Name != "") {
 		if v.Dir != "" {
-			data["dir_pattern"] = naming.DirPattern(dir, date)
+			data["dir_pattern"] = naming.DirPattern(dir, folderDate(p, v.Category, text, date))
 		}
 		if v.Name != "" {
 			data["name_pattern"] = naming.NamePattern(name, naming.SchemeParams{Date: date, Issuer: v.Issuer,

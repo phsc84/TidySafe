@@ -416,6 +416,14 @@ func eventText(event string, data map[string]any) string {
 		}
 		return d.values() + paren(how)
 	case "decision":
+		if d.str("mode") == config.ModeDryRun {
+			switch d.str("decision") {
+			case "file":
+				return "would be filed"
+			case "review":
+				return "would need you" + paren(shortReason(d.str("reason")))
+			}
+		}
 		return "decided: " + d.str("decision") + paren(d.str("reason"))
 	case "mkdir":
 		return "folder created: " + d.place("dir")

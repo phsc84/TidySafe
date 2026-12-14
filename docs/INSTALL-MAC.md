@@ -36,6 +36,7 @@ here, it is not needed.
 | B1–B3 | Build, install, allow the disk | PC, Screen | yes |
 | B4 | Check | PC | – |
 | B5 | With the first stable release: switch to filing with your approval | PC | yes |
+| B6 | The PC: app window without a tunnel command, notifications | PC, Mac | yes |
 
 ---
 
@@ -169,9 +170,10 @@ Keep the `LANG=…` part: without it, an editor over SSH can destroy umlauts. (`
 | `categories.<name>.dir` | a folder that begins with one of `archive_folders`; `separate_by` where every account or client has its own folder |
 | `name_templates` | how files are named |
 | `archive_sync.old_folders` | names of folders for old documents, e.g. `["_old"]` |
+| `categories.<name>.tax_year` | `true` where the folder year is the year a document is about, not that of its date (tax documents) |
 | `classification.llm.model` | the model of A4 |
 | `ui.archive_shown_as` | the archive as you see it on the PC, e.g. `'M:\Archive'` |
-| `ui.api.enabled` | `false`, until the notifier of milestone M4 is set up |
+| `ui.api.enabled` | `false`; the installer switches it on with the PC's setup (B6) |
 | `ingest.source` | replace `ADMIN` |
 
 Leave `runtime.mode: dry_run`, `paths.state_dir`, `paths.rules_repo` and `secrets.file` as they
@@ -358,6 +360,44 @@ takes the write access away again. To stop all filing at once, use the kill swit
 **Later to `live`:** the steps 1 and 2 with `mode: live`, after some weeks in `supervised` without
 corrections, and after A7, 4.
 
+### B6 The PC: app window and notifications
+
+After this, a shortcut opens TidySafe in its own window, and no tunnel has to be typed any more. It
+works in every mode. For each PC, in the folder of the repository:
+
+1. **PC:**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup-pc.ps1
+   ```
+   It creates a second key only for the web page. Choose a passphrase; you type it twice, then never
+   again on this PC. It ends with the two commands that follow.
+2. **PC:** the installer on the Mac:
+   ```powershell
+   ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
+   ```
+   The summary names the hidden user `tidysafe-tunnel`. With the new key it can open the web page
+   through SSH and nothing else; the installer checks that. It ends with a hint to step 3.
+3. **PC:** close a window in which `ssh -N -L 8484…` still runs, then the script again:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup-pc.ps1
+   ```
+   It creates the shortcuts *TidySafe* on the desktop and at sign-in, and checks for news every
+   15 minutes. A test notification appears.
+4. Double-click **TidySafe** on the desktop. Log in once (user `admin`, the password of B2) and let the
+   browser save the password. It is saved for this window only.
+
+The window opens with *Since your last visit*. *Mark as seen* there, and next time only what is new is
+listed. Notifications contain numbers only, never names.
+
+| If | Then |
+|---|---|
+| no test notification | Windows *Settings → System → Notifications*: on, also for *Windows PowerShell* |
+| *Mac not reachable* | Mac on and user logged in? `ssh -N tidysafe` in PowerShell shows the reason |
+| *the key is not accepted* after step 2 | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list |
+| *journal anchor mismatch* | the history on the Mac was changed or replaced, e.g. by restoring a backup. Check: part C, *Check the journal* |
+| *token rejected* | delete `token.xml` in `%USERPROFILE%\tidysafe`, then steps 1 to 3 |
+| remove it from this PC | `powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\tidysafe\install-pc.ps1" -Uninstall` |
+
 ---
 
 ## Part C — later
@@ -451,7 +491,7 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | Left | Remove |
 |---|---|
 | journal, settings, own folder | `sudo rm -r /Users/tidysafe /usr/local/etc/tidysafe /usr/local/var/tidysafe` and TidySafe's own folder in Finder |
-| user and group | `sudo dscl . -delete /Users/tidysafe; sudo dscl . -delete /Groups/tidysafe` |
+| users and groups | `for n in tidysafe tidysafe-tunnel; do sudo dscl . -delete /Users/$n; sudo dscl . -delete /Groups/$n; done; sudo rm -r /Users/tidysafe-tunnel` |
 | permission | *Privacy & Security → Full Disk Access*: `tidysafe`, **−** |
 | certificate | Keychain Access: *TidySafe Local Signing*, delete |
 | tools | `brew services stop ollama; brew uninstall ollama poppler tesseract tesseract-lang` |
@@ -473,5 +513,4 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | TidySafe's own folder | `inbox`, `review`, `duplicates` | `tidysafe` |
 | archive folder | `.tidysafe-root` and `.tidysafe-probe/`, both hidden: **do not delete** | |
 
-Not part of this guide yet, because it comes with later milestones: the separate SSH user for the
-tunnel and the firewall rules (M4, M5).
+Not part of this guide yet, because it comes with a later milestone: the firewall rules (M5).

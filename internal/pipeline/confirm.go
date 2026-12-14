@@ -102,7 +102,7 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 	}
 	dirPattern, namePattern := "", ""
 	if v.LearnScheme {
-		dirPattern = d.dirScheme(path.Dir(rel), v.Category, date)
+		dirPattern = d.dirScheme(path.Dir(rel), v.Category, folderDate(p, v.Category, text, date))
 		namePattern = d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(extract.IBANs(text), p.Accounts))
 	} else if p.Categories[v.Category].SeparateBy != "" {
 		s := d.ownScheme(v.Category, fileID) // not that of the sender's other accounts (C42)

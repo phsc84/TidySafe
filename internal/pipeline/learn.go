@@ -71,7 +71,7 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 		}
 	}
 	return &importTarget{category: id, parsed: naming.Parsed{Issuer: res.Winner.Set.Issuer, Date: date}, issuerText: res.ContainsHit,
-		dirPattern: d.dirScheme(path.Dir(rel), id, date), namePattern: pattern}
+		dirPattern: d.dirScheme(path.Dir(rel), id, folderDate(p, id, text, date)), namePattern: pattern}
 }
 
 // payment gathers what is known about the payment of a document (C44); nil if its category is not

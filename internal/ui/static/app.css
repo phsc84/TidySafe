@@ -305,6 +305,10 @@ a.tile:hover { border-color: var(--accent); background: var(--surface-alt); }
 .filters input.find { width: 230px; }
 .sentence::first-letter { text-transform: uppercase; }
 .phrases { display: grid; gap: 6px; }
+h3 { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 14px 0 4px; }
+.seen button.primary { width: auto; }
+.panel > .note + h3 { margin-top: 8px; }
+.anchor { font-size: 11px; margin: 0; overflow-wrap: anywhere; }
 table.list.narrow { min-width: 0; }
 .create { margin-top: 12px; }
 .create button.primary { width: auto; }

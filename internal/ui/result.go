@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,7 +112,7 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 	case !known:
 		r.Dir = open("folder of this " + c.SeparateBy)
 	default:
-		r.Dir = fill(params.DirTemplate)
+		r.Dir = fill(statedYear(c, params.DirTemplate, text))
 	}
 	r.File = v.Name + ext
 	if v.Name == "" {
@@ -131,6 +132,14 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 		open("valid name")
 	}
 	return r
+}
+
+// statedYear fills {year} of a folder by tax year if the document says which year it is about (C58).
+func statedYear(c config.Category, dir, text string) string {
+	if y := dates.StatedYear(text); c.TaxYear && y != 0 {
+		return strings.ReplaceAll(dir, "{year}", strconv.Itoa(y))
+	}
+	return dir
 }
 
 // markedPart is a piece of a folder or name; Open: the marker of a value that is missing.

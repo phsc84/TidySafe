@@ -174,6 +174,8 @@ type Category struct {
 	Precedence  int      `yaml:"precedence"`
 	SignalTerms []string `yaml:"signal_terms"`
 	SeparateBy  string   `yaml:"separate_by"` // "", account or client: whose folders it uses (§10.8)
+	// TaxYear: {year} of the folder is the year the document is about, not that of its date (C58).
+	TaxYear bool `yaml:"tax_year"`
 }
 
 // Values of categories.<id>.separate_by.

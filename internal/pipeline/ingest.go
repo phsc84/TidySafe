@@ -22,6 +22,7 @@ type ingestState struct {
 	lastSign               time.Time // last command of the agent; before the first one, the start
 	sourceOK               bool
 	pending, notDownloaded int
+	notDownloadedSince     time.Time
 	deferred               map[string]bool // name + reason already journaled (§15.5)
 }
 
@@ -57,6 +58,9 @@ func (d *Daemon) ingestCommand(c control.Command) (func() (any, error), error) {
 		step = func() (any, error) { return nil, d.ingestDeferred(a, c.Peer) }
 	case *control.IngestHeartbeatArgs:
 		step = func() (any, error) {
+			if a.NotDownloaded > 0 && d.ingest.notDownloaded == 0 {
+				d.ingest.notDownloadedSince = d.clk.Now()
+			}
 			d.ingest.pending, d.ingest.notDownloaded = a.Pending, a.NotDownloaded
 			return control.IngestHeartbeatResult{Hello: !d.ingest.hello}, nil
 		}

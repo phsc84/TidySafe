@@ -58,10 +58,22 @@ type basicAuth struct {
 	mu    sync.Mutex
 	known map[string]time.Time // HMAC of accepted credentials → valid until
 	fails []time.Time
+
+	hash   func(*secrets.File) string
+	verify func(f *secrets.File, pw string) bool
 }
 
 func newBasicAuth(clk clock.Clock, load func() (*secrets.File, error)) *basicAuth {
-	return &basicAuth{clk: clk, load: load, sleep: sleepCtx, key: newKey(), turn: make(chan struct{}, 1), known: map[string]time.Time{}}
+	return &basicAuth{clk: clk, load: load, sleep: sleepCtx, key: newKey(), turn: make(chan struct{}, 1), known: map[string]time.Time{},
+		hash: func(f *secrets.File) string { return f.UIPasswordBcrypt }, verify: func(f *secrets.File, pw string) bool { return f.PasswordOK([]byte(pw)) }}
+}
+
+// newTokenAuth checks the API token with the same cache and delay (§18.3).
+func newTokenAuth(clk clock.Clock, load func() (*secrets.File, error)) *basicAuth {
+	a := newBasicAuth(clk, load)
+	a.hash = func(f *secrets.File) string { return f.APITokenBcrypt }
+	a.verify = func(f *secrets.File, token string) bool { return f.TokenOK(token) }
+	return a
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -81,7 +93,7 @@ func (a *basicAuth) check(ctx context.Context, wantUser, user, pw string) (bool,
 	if err != nil {
 		return false, err
 	}
-	id := string(mac(a.key, wantUser, user, pw, f.UIPasswordBcrypt))
+	id := string(mac(a.key, wantUser, user, pw, a.hash(f)))
 	if a.remembered(id) {
 		return true, nil
 	}
@@ -100,7 +112,7 @@ func (a *basicAuth) check(ctx context.Context, wantUser, user, pw string) (bool,
 		}
 	}
 	userOK := hmac.Equal(mac(a.key, user), mac(a.key, wantUser))
-	ok := f.PasswordOK([]byte(pw)) && userOK // the password is always checked: same time for a wrong user
+	ok := a.verify(f, pw) && userOK // the password is always checked: same time for a wrong user
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.clk.Now()

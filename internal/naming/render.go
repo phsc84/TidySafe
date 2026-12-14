@@ -41,6 +41,7 @@ type Params struct {
 	Label        string            // category label (passes the sanitizer unchanged, §7.1)
 	Issuer       string            // issuer label from the proposal
 	Date         dates.Date        // document date
+	Year         int               // {year} of the folder if it is not that of the date (C58); 0 = the date's
 	IBANs        []string          // IBANs of the document (normalized)
 	Accounts     map[string]string // policy.accounts: IBAN → label
 	Payment      string            // payment method of an invoice ({payment}, C44)
@@ -51,7 +52,11 @@ type Params struct {
 
 // Target returns the folder (relative to archive_root, "/"-separated) and the file name.
 func Target(p Params) (dir, name string, err error) {
-	dir, err = Render(p.DirTemplate, dirValues(p.Date))
+	in := dirValues(p.Date)
+	if p.Year != 0 {
+		in["{year}"] = fmt.Sprintf("%04d", p.Year)
+	}
+	dir, err = Render(p.DirTemplate, in)
 	if err != nil {
 		return "", "", err
 	}

@@ -28,7 +28,7 @@ func runCLI(args ...string) (int, string, string) {
 
 const fid = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-func TestLaterCommandsParse(t *testing.T) {
+func TestUsageErrors(t *testing.T) {
 	tests := []struct {
 		args []string
 		want string // substring of stderr; exit code is always 2 (§17.3 usage)
@@ -44,7 +44,6 @@ func TestLaterCommandsParse(t *testing.T) {
 		{[]string{"retry", fid, "x"}, "usage: tidysafe retry"},
 		{[]string{"index-archive", "x"}, "usage: tidysafe index-archive"},
 		{[]string{"index-archive", "--limit", "-1"}, "must not be negative"},
-		{[]string{"eval", "--testset", "/x", "--thinking", "on", "--max-tokens", "4096", "--no-rules", "--json", "r.json"}, "not yet implemented (M4)"},
 		{[]string{"eval"}, "--testset is required"},
 		{[]string{"eval", "--testset", "/x", "--thinking", "maybe"}, "on or off"},
 		{[]string{"ingest", "x"}, "usage: tidysafe ingest"},
@@ -245,14 +244,7 @@ func TestSocketForbidden(t *testing.T) {
 	}
 }
 
-func TestLaterCommandsPolicyFlag(t *testing.T) {
-	for _, args := range [][]string{
-		{"eval", "--testset", "/x", "--policy", "/p.yaml"},
-	} {
-		if rc, _, stderr := runCLI(args...); rc != exitUsage || !strings.Contains(stderr, "not yet implemented") {
-			t.Errorf("%v: %d %q", args, rc, stderr)
-		}
-	}
+func TestFlagAfterArgument(t *testing.T) {
 	if _, _, stderr := runCLI("undo", "1045", "--policy", "/p.yaml"); !strings.Contains(stderr, "usage: tidysafe undo") {
 		t.Errorf("flag after the argument: %q", stderr)
 	}

@@ -367,7 +367,7 @@ func categoryOptions(p *config.Policy, it reviewItem, selected, text string) []o
 		if !known {
 			params.DirTemplate = "" // the user has to enter the folder
 		}
-		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: params.DirTemplate, Paid: p.HasPayment(id), By: c.SeparateBy,
+		out = append(out, option{ID: id, Label: c.Label, Selected: id == selected, Dir: statedYear(c, params.DirTemplate, text), Paid: p.HasPayment(id), By: c.SeparateBy,
 			Name: strings.NewReplacer("{label}", c.Label, "{category}", id, "{account?}", naming.AccountPart(params.IBANs, p.Accounts)).Replace(params.NameTemplate)})
 	}
 	byPrecedence(p, out)

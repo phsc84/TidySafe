@@ -80,18 +80,25 @@ if ($state -and $state.attention) { $prevKinds = @($state.attention) }
 if ($state) {
     # 1. Summary toast for new notable events
     $c = $s.counts
-    $filed = [int]$c.filed_rule + [int]$c.filed_llm + [int]$c.filed_user
+    $dry = $s.mode -eq 'dry_run'
+    $filed = [int]$c.filed_rule + [int]$c.filed_archive + [int]$c.filed_llm + [int]$c.filed_user
     $parts = @()
-    if ($filed)               { $parts += "$filed filed" }
-    if ([int]$c.review)       { $parts += "$([int]$c.review) to review" }
+    if ($filed)               { $parts += $(if ($dry) { "$filed would be filed" } else { "$filed filed" }) }
+    if ([int]$c.review)       { $parts += $(if ($dry) { "$([int]$c.review) would need you" } else { "$([int]$c.review) to review" }) }
     if ([int]$c.duplicate)    { $parts += "$([int]$c.duplicate) duplicate" }
-    if ([int]$c.ingested)     { $parts += "$([int]$c.ingested) ingested" }
+    if ([int]$c.ingested)     { $parts += "$([int]$c.ingested) uploaded" }
     if ([int]$c.errors)       { $parts += "$([int]$c.errors) errors" }
     if ($parts.Count -gt 0) {
         $detail = @()
-        if ($filed) { $detail += "filed: $([int]$c.filed_rule) by rule, $([int]$c.filed_llm) by LLM, $([int]$c.filed_user) by you" }
-        if ($s.mode -eq 'dry_run') { $detail += 'dry run: nothing was moved' }
-        Show-Toast ("TidySafe: " + ($parts -join " $([char]0x00B7) ")) (($detail -join '. ') + '.')
+        $by = @()
+        if ([int]$c.filed_archive) { $by += "$([int]$c.filed_archive) like the last one" }
+        if ([int]$c.filed_rule)    { $by += "$([int]$c.filed_rule) by rule" }
+        if ([int]$c.filed_llm)     { $by += "$([int]$c.filed_llm) by the language model" }
+        if ([int]$c.filed_user)    { $by += "$([int]$c.filed_user) by you" }
+        if ($by.Count) { $detail += 'Filed: ' + ($by -join ', ') }
+        if ($dry) { $detail += 'Dry run: nothing was moved' }
+        $body = if ($detail.Count) { ($detail -join '. ') + '.' } else { 'Click to see the details.' }
+        Show-Toast ("TidySafe: " + ($parts -join " $([char]0x00B7) ")) $body
     }
 }
 
