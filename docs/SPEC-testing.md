@@ -75,6 +75,8 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 **Forms as a browser sends them** (C55): the test client sends `Origin` and `Sec-Fetch-Site` as the Fetch standard requires for the page's referrer policy. All actions (approve, unfile, bulk approve, correct, create rule) were also clicked in Edge against a trial instance.
 
+**M4 tests** (implemented): attention items and their transitions, seen cursor, anchor (`pipeline/attention_test.go`); Since, anchor, summary (token only, rate limit, nothing of a document in it), manifest (`ui/since_test.go`); tax year from text to learned folder (`dates/about_test.go`, `pipeline/taxyear_test.go`); `eval` (`cmd/tidysafe/eval_test.go`). The PC scripts were run on Windows 11 against a trial instance: first and second notifier run, anchor unchanged, rewritten and shortened.
+
 **Write access by mode** (C51; `archivefolders_test.go`, implemented): without write access to one archive folder, a reload to `supervised` is rejected and the old mode stays; with it, the mode changes. The installer's ACL change was tried on the target Mac in every order on a throwaway folder: exactly one entry is left, and files and folders created later inherit it.
 
 **Test processes** (`scripts/mac/run-tests.sh`): after the test binaries, no process started from the staged `tests/` folder may be left; otherwise the run fails and they are stopped. A package whose tests start the daemon or the tool runner needs a `TestMain` that answers `internal-exec`, because the runner calls its own binary.
@@ -132,10 +134,11 @@ A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (al
 
 **`tidysafe eval --testset DIR`**
 
-- `DIR` (outside the repo) contains the documents plus `labels.yaml` with entries `{file, category, issuer, date}`.
-- Runs the pipeline without the executor, the journal or the persistent index.
+- `DIR` (outside the repo) contains `labels.yaml` with entries `{file, category, issuer, date}`; `file` is below `DIR` or absolute, so documents of the archive need no copy. `category: unknown` marks a document that fits none; `issuer` and `date` are optional.
+- Reads documents like the daemon, then asks the rules (`--rules FILE`, optional) and the model. It needs neither the daemon nor its index; the archive match is not measured, because labeled documents usually are the archive itself (C60). Texts are kept in `DIR/.texts`, so that several models read them only once.
+- The report names no document; `--list` names those with a wrong category.
 - Reports:
-  - rule coverage and archive-match coverage (archive matching uses a read-only snapshot of the index; `--no-archive` disables it);
+  - rule coverage;
   - LLM accuracy per field;
   - grounding pass rate;
   - review rate;

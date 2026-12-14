@@ -23,5 +23,6 @@ chmod -a "$READ_ACL" "$ARCHIVE" 2>/dev/null
 left=$(ls -leR "$ARCHIVE" 2>/dev/null | grep -c 'group:tidysafe'); echo "access entries left in the archive: $left"
 [ -f "$ARCHIVE/.tidysafe-root" ] && chflags nouchg "$ARCHIVE/.tidysafe-root" && rm "$ARCHIVE/.tidysafe-root"
 rmdir "$ARCHIVE/.tidysafe-probe" 2>/dev/null
+rm -f /etc/ssh/sshd_config.d/tidysafe.conf /Users/tidysafe-tunnel/.ssh/authorized_keys # no way in for the PC any more
 echo "Done. Your documents are unchanged. Documents may still be in $WORK (inbox, review)."
 echo "By hand, if you want: remove tidysafe under Privacy & Security > Full Disk Access."

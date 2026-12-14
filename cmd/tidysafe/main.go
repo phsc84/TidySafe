@@ -70,7 +70,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "ingest":
 		return cmdIngest(args[1:], stderr)
 	case "eval":
-		return cmdLater(args[0], args[1:], stderr)
+		return cmdEval(args[1:], stdout, stderr)
 	case "rules":
 		return cmdRules(args[1:], stdout, stderr)
 	case "internal-exec":
@@ -107,7 +107,7 @@ func usage(w io.Writer) {
   undo <seq|file_id>                     move an archived file back to review
   index-archive [--limit N] [--rekey]    hash the files already in the archive and learn from them
   ingest                                 bring uploads from iCloud into the inbox (LaunchAgent of the admin user)
-  not yet implemented:
-  eval --testset DIR … (M4)
+  eval --testset DIR [--model NAME] [--thinking on|off] [--rules FILE] [--list]
+                                         measure rules and language model on labeled documents
 `)
 }

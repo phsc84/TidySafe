@@ -99,6 +99,8 @@ type Daemon struct {
 
 	ingest ingestState // what the daemon knows about the ingest agent (§22.4)
 
+	attentionCounts map[string]int // by kind, of the last attentionTick
+
 	queue   chan job
 	quick   chan job        // ingest commands and page images: also served between two files of a scan (§8.1)
 	again   chan struct{}   // a scan made way for the user's commands and has to go on
@@ -160,7 +162,7 @@ func Start(opts Options) (*Daemon, error) {
 		stateDir: p.Paths.StateDir, auditDir: filepath.Join(p.Paths.StateDir, "audit"),
 		dbPath: filepath.Join(p.Paths.StateDir, "tidysafe.db"),
 		health: map[string]componentState{}, queue: make(chan job, 64), quick: make(chan job, 64), stopped: make(chan struct{}),
-		again: make(chan struct{}, 1), ctx: context.Background(),
+		again: make(chan struct{}, 1), ctx: context.Background(), attentionCounts: map[string]int{},
 	}
 	// state_dir itself is never created (S2, App. J.1 step 3); its subdirectories are.
 	if fi, err := os.Stat(d.stateDir); err == nil && fi.IsDir() {
@@ -308,6 +310,7 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 					}
 				}
 				d.runScan("timer", false)
+				d.attentionTick()
 				d.publish()
 			}
 		}
@@ -395,6 +398,7 @@ func (d *Daemon) tick() {
 	d.syncTick()
 	d.runQuick() // a waiting heartbeat counts before the check
 	d.ingestTick()
+	d.attentionTick()
 }
 
 func (d *Daemon) healthLoop(ctx context.Context) {

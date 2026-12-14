@@ -110,15 +110,8 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 		return err
 	}
 
-	if err := each(db, `SELECT kind, severity, since, COALESCE(detail, '') FROM attention
-		ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, since`, func(rows *sql.Rows) error {
-		var kind, severity, since, detail string
-		if err := rows.Scan(&kind, &severity, &since, &detail); err != nil {
-			return err
-		}
-		b.Attention = append(b.Attention, attentionItem(kind, severity, localTime(since, loc), detail))
-		return nil
-	}); err != nil {
+	var err error
+	if b.Attention, err = loadAttention(db, v); err != nil {
 		return err
 	}
 
@@ -219,6 +212,10 @@ var attentionTexts = map[string][2]string{
 	"llm_unavailable":       {"The language model is not available", ""},
 	"file_blocked":          {"Files are blocked after repeated errors", "/history?event=action_result"},
 	"review_open":           {"Documents are waiting for your review", "/review"},
+	"deferred":              {"Documents have been waiting for more than an hour", "/history?event=file_deferred"},
+	"ingest_stale":          {"The upload agent does not answer; is somebody logged in at the Mac?", ""},
+	"icloud_not_downloaded": {"Uploads are not downloaded by iCloud yet", "/history?event=ingest_deferred"},
+	"ingest_failed":         {"Uploads could not be taken over", "/history?event=ingest_result"},
 	"rules_commit_failed":   {"A new rule is in force, but git did not record it; see the log on the Mac", "/rules"},
 	"rules_repo_has_remote": {"The rules repository has a remote; new rules are not recorded, because they could leave the Mac", "/rules"},
 }

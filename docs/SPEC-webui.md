@@ -73,7 +73,7 @@ Details (M2.7):
 - The daemon opens `ui.bind` before anything else and does not start if the port is taken. If the web server fails later, the daemon stops with exit code 1 and launchd starts it again. `ui.bind` is read only at start (§7.4).
 - `secrets.yaml` is read for every login check and the cache is bound to the stored hash, so a new UI password works at once and the old one stops at once. Only one password check runs at a time, so parallel attempts do not avoid the 2 s delay; a remembered login is never delayed. A correct login resets the failure count.
 - The flash cookie is `HttpOnly`, `SameSite=Strict`, valid for one minute and removed when it is shown. Form bodies are limited to 64 KiB.
-- *Since* is not in the menu until its page is built (M4, C52); `/since` shows a short notice.
+- **Since (M4.2, C57):** as §19.4. The count in the menu and the list contain what is about documents: `review_created`, `review_resolved`, results of moves except those into and out of review, `undo`, `retry`, changes in the archive, uploads, errors; in `dry_run` the last decision of each document. If more than 20 files were found in the archive, they are only counted, with a link to the history. *Mark as seen* posts the number of the last event on the page; later pages keep showing the same range.
 - **UX review (M2.11k, C52):**
   - **Dry run** is explained where it matters: in the description of dashboard and review and as the tooltip of the mode badge. The count in the menu and the dashboard include the virtual items the queue lists.
   - **Dashboard:** every tile is a link; the first one is *Need your decision*, marked if it is not 0. In `dry_run` the next two are *Would be filed* (inbox files whose last decision is `file`) and *In the archive*; in the other modes *Filed today* and *Duplicates today*. Then *Postponed* and *Blocked after errors*. *Recent documents* lists each document once, with its last result.
@@ -197,7 +197,8 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 | `icloud_not_downloaded` | warning | ≥ 1 upload file still a cloud placeholder for > `ingest.not_downloaded_after` (count) | `/history?event=ingest_deferred` |
 | `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | `/history?event=ingest_result` |
 
-`ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. `icloud_not_downloaded` and `ingest_failed` come with M4.
+`ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. 
+Details (M4.1, C57; `pipeline/attention.go`): `file_blocked`, `review_open`, `deferred`, `icloud_not_downloaded` and `ingest_failed` are evaluated after every scan. Only transitions are journaled: active, ended, other severity. Their counts are not part of the events; pages and `/api/summary` show the current ones. `deferred` and `icloud_not_downloaded` measure since the daemon's start. `ingest_failed` looks at the last attempt of each file within 7 days.
 
 Transitions emit `attention_changed`. The `attention` table holds the active set.
 

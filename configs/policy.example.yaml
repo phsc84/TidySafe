@@ -60,6 +60,7 @@ categories:
     label: Steuerdokument
     precedence: 10
     signal_terms: [Steuerauszug, Steuerverzeichnis, Steuererklärung, Veranlagung, Lohnausweis, Zinsausweis, Spendenbestätigung]
+    # tax_year: true               # {year} = the year the document is about, e.g. 2025 for a certificate of January 2026
     description: "Tax statements and all tax-relevant documents: tax returns, assessments, tax invoices, salary statements, bank tax statements, donation receipts, documents issued for tax purposes"
   versicherung:
     dir: "Versicherungen/{year}"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"html/template"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -34,6 +35,9 @@ type Backend interface {
 	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)
 	DraftRule(ctx context.Context, reviewID string, in pipeline.RuleInput) (pipeline.RuleDraft, error)
 	CreateRule(ctx context.Context, reviewID string, in pipeline.RuleInput, accept bool, actorID string) (pipeline.RuleDraft, error)
+	MarkSeen(ctx context.Context, to int64, actorID string) error
+	// AnchorAt reads the journal; 0 is its last record (§20.5).
+	AnchorAt(seq int64) (number int64, hash, ts string, err error)
 }
 
 // Options configure the UI server.
@@ -60,6 +64,11 @@ type Server struct {
 	pages   map[string]*template.Template
 	mux     *http.ServeMux
 	handler http.Handler
+
+	urls      map[string]string // served names of the static files
+	token     *basicAuth        // of /api (§18.3)
+	anchors   *limiter
+	summaries *limiter
 }
 
 // New builds the server; Serve runs it.
@@ -77,7 +86,8 @@ func New(o Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{b: o.Backend, clk: o.Clock, log: o.Logger, version: o.Version, policy: o.Policy, auth: newBasicAuth(o.Clock, o.Secrets),
-		key: newKey(), assets: assets, pages: pages, mux: http.NewServeMux()}
+		key: newKey(), assets: assets, pages: pages, mux: http.NewServeMux(), urls: urls, token: newTokenAuth(o.Clock, o.Secrets),
+		anchors: &limiter{clk: o.Clock, per: time.Minute}, summaries: &limiter{clk: o.Clock, per: time.Hour}}
 	s.handler = g.Wrap(s.mux)
 
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
@@ -100,9 +110,11 @@ func New(o Options) (*Server, error) {
 	s.get("/rules", s.rulesPage)
 	s.get("/rules/{id}", s.rulePage)
 	s.get("/config", s.configPage)
-	s.get("/since", func(w http.ResponseWriter, r *http.Request, user string) { // M4
-		s.message(w, r, user, http.StatusOK, "Since", "This page is not built yet.")
-	})
+	s.get("/since", s.since)
+	s.post("/since/seen", true, s.markSeen) // it moves no files
+	s.mux.HandleFunc("GET /anchor", s.anchor)
+	s.mux.HandleFunc("GET /api/summary", s.summary)
+	s.mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
 	s.mux.Handle("/", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
 		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no page at this address.")
 	}))
@@ -200,8 +212,8 @@ type navItem struct {
 	Current                bool
 }
 
-// navItems: Since (Alt+0) comes with its page in M4.
 var navItems = []navItem{
+	{Name: "Since", Path: "/since", Glyph: "", Key: "0"},
 	{Name: "Dashboard", Path: "/", Glyph: "", Key: "1"},
 	{Name: "Review", Path: "/review", Glyph: "", Key: "2"},
 	{Name: "History", Path: "/history", Glyph: "", Key: "3"},
@@ -248,14 +260,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	case v.KillSwitch:
 		p.Stopped = "The kill switch is on."
 	}
-	review := 0
-	s.b.Read(func(db *sql.DB) error { // without an index the count stays 0
+	review, unseen := 0, 0
+	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
 		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
+		unseen = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceActivity, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
 		return nil
 	})
 	for _, n := range navItems {
 		n.Current = n.Path == path
-		n.Count = map[string]int{"/review": review}[n.Path]
+		n.Count = map[string]int{"/review": review, "/since": unseen}[n.Path]
 		p.Nav = append(p.Nav, n)
 	}
 	var buf bytes.Buffer

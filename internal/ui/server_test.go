@@ -94,6 +94,7 @@ func newTestUI(t *testing.T) *testUI {
 		t.Fatal(err)
 	}
 	u.auth.sleep = func(context.Context, time.Duration) error { u.slept++; return nil }
+	u.token.sleep = u.auth.sleep
 	return u
 }
 
@@ -289,7 +290,7 @@ func TestPost(t *testing.T) {
 func TestShell(t *testing.T) {
 	u := newTestUI(t)
 	body := u.page("/").Body.String()
-	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="5"`,
+	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="0"`, `accesskey="5"`,
 		`class="badge live" title="Clear documents`, ">LIVE<", "admin", "v-test", `http-equiv="refresh" content="60"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)
@@ -388,9 +389,6 @@ func TestDashboard(t *testing.T) {
 	}
 	if strings.Count(raw, `<a href="/files/`) > 0 || strings.Count(text, "brief.pdf") != 2 { // its last result, and waiting
 		t.Error("a document is listed more than once")
-	}
-	if strings.Contains(raw, `href="/since"`) {
-		t.Error("the menu leads to a page that is not built")
 	}
 	if t.Failed() {
 		t.Log(text)

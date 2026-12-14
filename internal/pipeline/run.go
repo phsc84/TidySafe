@@ -54,6 +54,7 @@ type runner struct {
 	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
 	answersFor string                 // policy, model and prompt they belong to
 	llmWait    map[string]*llmWait    // inbox name → waiting for the model server
+	waitSince  map[string]time.Time   // inbox name → deferred since
 	sync       syncState
 	n          int // per-file tmp dir counter
 }
@@ -99,7 +100,7 @@ func (d *Daemon) initRun() error {
 	x := &extract.Extractor{
 		Runner: &extract.Runner{Self: self, Timeout: p.Extraction.Timeout.D(), CPUSeconds: int(p.Extraction.Timeout.D().Seconds()),
 			FileSizeBytes: extract.ToolFileSize},
-		Opts: extractOptions(p),
+		Opts: ExtractOptions(p),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	x.Versions = x.DetectVersions(ctx, filepath.Join(d.stateDir, "tmp"))
@@ -115,15 +116,16 @@ func (d *Daemon) initRun() error {
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		noPreview: map[string]bool{}, profiles: map[string]textProfile{}, checked: map[string]string{},
-		llmWait: map[string]*llmWait{},
-		sync:    syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		llmWait: map[string]*llmWait{}, waitSince: map[string]time.Time{},
+		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
 	return nil
 }
 
-func extractOptions(p *config.Policy) extract.Options {
+// ExtractOptions are the settings for reading documents (§9).
+func ExtractOptions(p *config.Policy) extract.Options {
 	t := p.Paths.Tools
 	return extract.Options{
 		Tools:      extract.Tools{Pdfinfo: t.Pdfinfo, Pdftotext: t.Pdftotext, Pdftoppm: t.Pdftoppm, Tesseract: t.Tesseract, Sips: t.Sips},
@@ -272,6 +274,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		return res
 	}
 	d.run.waiting = map[string]bool{}
+	defer d.keepWaiting()
 	for _, s := range d.run.skips.New(listing.Skips) {
 		d.runEvent("file_skipped", "", map[string]any{"original_name": s.Name, "reason": s.Reason})
 		res.Counts.Skipped++
@@ -740,7 +743,7 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 	case decide.File:
 		pr := dec.Proposal
 		date, _ := parseDate(pr.Date)
-		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, IBANs: f.IBANs, Payment: pr.Payment, Ext: ext},
+		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, Year: folderYear(p, pr.Category, f.Text, date), IBANs: f.IBANs, Payment: pr.Payment, Ext: ext},
 			pr.DirPattern, pr.NamePattern)
 		names, err := executor.Names(func(suffix string) (string, error) {
 			q := params

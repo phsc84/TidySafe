@@ -1,10 +1,12 @@
-# TidySafe PC installer (SPEC 20.7.2). Run once from a normal (non-admin) PowerShell window:
+# TidySafe PC installer (SPEC 20.7.2). scripts\setup-pc.ps1 runs it; by hand, from a normal
+# (non-admin) PowerShell window:
 #   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\tidysafe\install-pc.ps1"
 # Creates: desktop + Startup shortcuts, the tidysafe: protocol (toast "Open"), the notifier task,
 # config.json and the DPAPI-protected API token. -Uninstall removes all of it and the app window's
 # browser profiles (keeps anchors.log).
 param(
     [switch]$Uninstall,
+    [switch]$NewToken,
     [int]$Port = 8484,
     [string]$SshHost = 'tidysafe',
     [int]$IntervalMinutes = 15
@@ -47,9 +49,12 @@ if (-not (Test-Path (Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'))) {
 @{ port = $Port; ssh_host = $SshHost } | ConvertTo-Json | Set-Content (Join-Path $Dir 'config.json') -Encoding UTF8
 
 # 2. API token (created on the Mac with: tidysafe secrets set api-token). DPAPI: only this Windows account can decrypt it.
-$tok = Read-Host -AsSecureString 'Paste the TidySafe API token'
-if ($tok.Length -lt 20) { throw 'Token too short.' }
-$tok | Export-Clixml (Join-Path $Dir 'token.xml')
+$TokenFile = Join-Path $Dir 'token.xml'
+if ($NewToken -or -not (Test-Path $TokenFile)) {
+    $tok = Read-Host -AsSecureString 'Paste the TidySafe API token'
+    if ($tok.Length -lt 20) { throw 'Token too short.' }
+    $tok | Export-Clixml $TokenFile
+}
 
 # 3. Shortcuts (desktop and Startup) running the start script hidden
 $shell = New-Object -ComObject WScript.Shell

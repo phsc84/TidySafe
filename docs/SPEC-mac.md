@@ -136,6 +136,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `payments` | map name→`bank`\|`card` | `{}` | payment methods as they stand in invoice names (one part between `_`, §11); needed by a name template with `{payment}` |
 | `archive_sync.old_folders` | []string | `[]` | names of folders the user moves old documents to, e.g. `_old` (§12.7) |
 | `clients` | map number→label | `{}` | own client numbers at banks as printed on their documents: 5–20 digits, with `.`, `-` or space between them, unique; label not empty (§10.8) |
+| `categories.<id>.tax_year` | bool | false | `{year}` of the folder is the year the document is about (§7.5, C58) |
 | `categories.<id>.separate_by` | enum | — | `account` (needs `accounts`) or `client` (needs `clients`): each own account or client has its own folder (§10.8, C42) |
 | `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
 | `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description required, ≤ 300; label passes the sanitizer unchanged (§11; it is inserted into file names); template is a key of `name_templates` |
@@ -256,6 +257,8 @@ Precedence is applied in three places:
 
 **Signal terms.** A category may list `signal_terms`: words that are typical for it and rare elsewhere (App. C). They are used only by the archive match (§10.8 step 5): a document from a sender whose references are all `kontoauszug` is not filed by the archive match if its `text_head` contains a `steuern` signal term such as "Steuerauszug". It goes to the LLM and to review instead, so the first document of a new kind from a known sender is never filed silently. Signal terms are a guard, not a classifier; keep them short and specific.
 
+**Tax year** (C58). A category with `tax_year: true` uses the year a document is **about** for `{year}` in its folder: a salary certificate about 2025, dated January 2026, goes into 2025. The document states its year by a word like *Steuerjahr*, *Jahr* or *Lohnausweis* with a year, a period from 1 January to 31 December, or *per 31.12.*, at its beginning. It counts if it is the year of the date or the year before; otherwise, and if the document names several years, the year of the date is used. Folders set or moved by the user are learned with the same year. `{date}` in the name stays the document's date.
+
 **Extending the set** is a user action in `policy.yaml`. Add an entry with a new, never-used ID, a folder, a template, a label, a description and a unique precedence, then reload (§7.4).
 
 - Existing archived files are not moved or renamed.
@@ -321,7 +324,7 @@ tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sen
 tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]   # journal: state_dir/audit, or --audit-dir
 tidysafe rules check [FILE]
 tidysafe secrets set ui-password | api-token [--policy PATH]
-tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--no-rules] [--no-archive] [--json OUT]
+tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]
 tidysafe llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]   # development helper; settings from the policy (default: the example policy), flags override
 tidysafe ingest [--policy PATH]   # ingest agent, runs as the admin user (LaunchAgent, §22.4)
 tidysafe version
@@ -568,6 +571,7 @@ categories:
     label: Steuerdokument
     precedence: 10
     signal_terms: [Steuerauszug, Steuerverzeichnis, Steuererklärung, Veranlagung, Lohnausweis, Zinsausweis, Spendenbestätigung]
+    # tax_year: true               # {year} = the year the document is about, e.g. 2025 for a certificate of January 2026
     description: "Tax statements and all tax-relevant documents: tax returns, assessments, tax invoices, salary statements, bank tax statements, donation receipts, documents issued for tax purposes"
   versicherung:
     dir: "Versicherungen/{year}"

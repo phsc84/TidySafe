@@ -38,6 +38,16 @@ same_or_ask() { # file here, installed file
 }
 same_or_ask policy.yaml "$ETC/policy.yaml"; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml"
 
+# A PC was set up (scripts/setup-pc.ps1 on the PC): its key is here. The notifications need the
+# interface for them, which is off by default.
+PC_KEY=""; API=no
+if [ -f pc-tunnel.pub ]; then
+  PC_KEY=$(cat pc-tunnel.pub)
+  printf '%s\n' "$PC_KEY" | grep -qE '^ssh-ed25519 [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$' || die "pc-tunnel.pub is not a public ed25519 key"
+  if grep -qE '^  api: *\{ *enabled: *false' policy.yaml; then API=switch; sed -i '' -E 's/^(  api: *\{ *enabled: *)false/\1true/' policy.yaml; fi
+fi
+grep -qE '^  api: *\{ *enabled: *true' policy.yaml && [ "$API" = no ] && API=on
+
 as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "policy.yaml or rules.yaml is not valid (see above); nothing was changed"
 val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
 ARCHIVE=$(val archive_root); ID=$(val archive_root_id); INBOX=$(val inbox); REVIEW=$(val review); DUPS=$(val duplicates)
@@ -81,6 +91,11 @@ This will
   - start the upload agent: files you put into $(basename "$UPLOAD") in iCloud Drive are copied
     into TidySafe's inbox, and the originals go to its folder _ingested
 T
+[ -z "$PC_KEY" ] || cat <<T
+  - create the hidden user "tidysafe-tunnel" for your PC: with its key it can only open the web
+    page of TidySafe through SSH; no login, no commands, no files
+T
+[ $API != switch ] || echo "  - switch on the numbers for notifications on the PC (ui.api in policy.yaml)"
 read -r -p 'Continue? Type yes: ' a; [ "$a" = yes ] || die "not confirmed"
 
 dir() { # path owner:group mode
@@ -223,6 +238,17 @@ say "Password for the web page"
 if [ -f "$HOME_TS/state/secrets.yaml" ]; then echo "kept as it is"
 else echo "Choose a password for TidySafe (at least 12 characters, user name: $(val username))."; as_ts "$BIN" secrets set ui-password; fi
 
+if [ $API != no ]; then
+  say "Access for notifications on the PC"
+  if as_ts grep -q '^api_token_bcrypt:' "$HOME_TS/state/secrets.yaml" && [ ! -f pc-wants-token ]; then echo "kept as it is"
+  else # the PC's setup script fetches the token from here and deletes it
+    install -o "$ADMIN" -m 0600 /dev/null api-token
+    as_ts "$BIN" secrets set api-token | grep -oE 'ts_[A-Za-z0-9_-]{20,}' | head -1 >api-token
+    [ -s api-token ] || { rm -f api-token; die "the token for notifications could not be created"; }
+    rm -f pc-wants-token; echo "new token created; the PC fetches it"
+  fi
+fi
+
 say "Startup checks"
 as_ts "$BIN" doctor || die "a startup check failed (see above); TidySafe was not started"
 
@@ -249,4 +275,40 @@ chown "$ADMIN:staff" "$AHOME/Library/LaunchAgents/$AGENT.plist"; chmod 0644 "$AH
 start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/$AGENT.plist" || echo "  the upload agent could not be started; are you logged in at the Mac's screen?"
 for _ in $(seq 1 20); do if status | grep -q 'agent running'; then break; fi; sleep 2; done
 status
+
+# After the start: a problem here does not stop TidySafe.
+if [ -n "$PC_KEY" ]; then
+  say "Tunnel user for the PC"
+  TU=tidysafe-tunnel; TH="/Users/$TU"
+  if ! dscl . -read "/Groups/$TU" PrimaryGroupID >/dev/null 2>&1; then
+    i=$(free_id); dscl . -create "/Groups/$TU"; dscl . -create "/Groups/$TU" PrimaryGroupID "$i"; dscl . -create "/Groups/$TU" Password '*'
+  fi
+  TG=$(dscl . -read "/Groups/$TU" PrimaryGroupID | awk '{print $2}')
+  if ! dscl . -read "/Users/$TU" UniqueID >/dev/null 2>&1; then
+    i=$TG; if dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$i"; then i=$(free_id); fi
+    dscl . -create "/Users/$TU"
+    dscl . -create "/Users/$TU" UserShell /usr/bin/false; dscl . -create "/Users/$TU" RealName "TidySafe tunnel"
+    dscl . -create "/Users/$TU" UniqueID "$i"; dscl . -create "/Users/$TU" PrimaryGroupID "$TG"
+    dscl . -create "/Users/$TU" NFSHomeDirectory "$TH"; dscl . -create "/Users/$TU" Password '*'
+    dscl . -create "/Users/$TU" IsHidden 1
+  fi
+  # Remote Login for selected users only (INSTALL-MAC.md, A2): the tunnel user has to be one of them.
+  if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then dseditgroup -o edit -a "$TU" -t user com.apple.access_ssh; fi
+  dir "$TH" root:wheel 0755; dir "$TH/.ssh" root:wheel 0755 # the user itself can change nothing here
+  K="$TH/.ssh/authorized_keys"; [ ! -L "$K" ] || die "$K is a symlink"
+  touch "$K"; chown root:wheel "$K"; chmod 0644 "$K"
+  PORT=$(val bind); PORT=${PORT##*:}; BODY=$(printf '%s\n' "$PC_KEY" | awk '{print $2}')
+  grep -qF "$BODY" "$K" || printf 'restrict,port-forwarding,permitopen="127.0.0.1:%s",command="/usr/bin/false" %s\n' "$PORT" "$PC_KEY" >>"$K"
+  C=/etc/ssh/sshd_config.d/tidysafe.conf
+  sed "s/127\.0\.0\.1:8484/127.0.0.1:$PORT/" tidysafe-sshd.conf >"$C.new"; chown root:wheel "$C.new"; chmod 0644 "$C.new"; mv "$C.new" "$C"
+  if ! /usr/sbin/sshd -t; then rm -f "$C"; die "the SSH settings for the tunnel are not valid; they were removed again"; fi
+  # What sshd really applies to this user (I15).
+  E=$(/usr/sbin/sshd -T -C user=$TU,host=pc,addr=127.0.0.1 | tr '[:upper:]' '[:lower:]')
+  for want in "permitopen 127.0.0.1:$PORT" "allowtcpforwarding local" "permittty no" "x11forwarding no" "allowagentforwarding no" "allowstreamlocalforwarding no" \
+    "passwordauthentication no" "permittunnel no" "gatewayports no" "forcecommand /usr/bin/false"; do
+    printf '%s\n' "$E" | grep -qxF "$want" || { rm -f "$C" "$K"; die "sshd does not apply \"$want\" to $TU; the access was removed again"; }
+  done
+  echo "  ok: the PC's key opens only the web page"
+fi
 say "Installed. TidySafe runs in $MODE. Signed: $SIGNED."
+[ ! -f api-token ] && [ -z "$PC_KEY" ] || echo "Now on the PC, run scripts\\setup-pc.ps1 again; it finishes the setup there."
