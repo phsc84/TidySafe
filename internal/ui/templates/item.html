@@ -18,7 +18,7 @@
         <dt>Please add</dt><dd id="result-open">{{range $i, $o := .Result.Open}}{{if $i}}, {{end}}{{$o}}{{else}}Nothing, this is complete.{{end}}</dd>
         <dt>Full path</dt><dd id="result-path" class="path" data-root="{{.Root}}" data-sep="{{.Sep}}">{{template "marked" .Path}}</dd>
       </dl>
-      {{if .Taken}}<p class="note">There is already a document with this name. Add a suffix to tell them apart; otherwise TidySafe adds _2.</p>{{end}}
+      <p class="note" id="taken" role="status">{{if .Taken}}There is already a document with this name. Add a suffix to tell them apart; otherwise TidySafe adds _2.{{end}}</p>
       <form class="fields" {{if .CanFile}}method="post" action="/review/{{.ID}}/file"{{else}}method="get" action="/review/{{.ID}}"{{end}} data-ext="{{.Ext}}">
         {{if .CanFile}}<input type="hidden" name="csrf" value="{{.CSRFFile}}"><input type="hidden" name="version" value="{{.Version}}">{{end}}
         <label for="category">Category</label>
@@ -49,7 +49,7 @@
             {{if .CanFile}}<label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>{{end}}
           </div>
         </details>
-        <div class="wide actions">{{if .CanTry}}<button class="primary">Show result</button>{{else}}<button class="primary"{{if .Disabled}} disabled{{end}}>Approve &amp; file</button>
+        <div class="wide actions">{{if .CanTry}}<button class="primary" data-try>Show result</button>{{else}}<button class="primary"{{if .Disabled}} disabled{{end}}>Approve &amp; file</button>
           <button form="unfile" title="The file stays in the review folder; it can be opened again later."{{if .Disabled}} disabled{{end}}>Leave unfiled</button>{{end}}</div>
       </form>
       {{if .CanFile}}<form id="unfile" method="post" action="/review/{{.ID}}/unfile">

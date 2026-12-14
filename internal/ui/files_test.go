@@ -60,7 +60,7 @@ func TestFilePage(t *testing.T) {
 
 	// In review: the item, how it was classified, the pages; no actions here.
 	body = u.page("/files/" + fileB).Body.String()
-	if !strings.Contains(body, `<a href="/review/rv-000002">`) || !strings.Contains(body, `Like an earlier document of this sender: <a href="/files/`+fileC+`">2026-10-01_Anna_Brief.pdf of 2026-10-01</a>`) ||
+	if !strings.Contains(body, `<a href="/review/rv-000002">`) || !strings.Contains(body, `Like an earlier document of this sender: <a href="/files/`+fileC+`">2026-10-01_Anna_Brief.pdf</a>`) ||
 		strings.Contains(body, "<form") {
 		t.Error("file in review")
 	}

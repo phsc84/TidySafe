@@ -103,4 +103,36 @@ if (form) {
   };
   form.addEventListener("input", update);
   update(); // the browser may have restored earlier input
+
+  // Dry run: what only the server can check (allowed characters, name taken) is checked while
+  // typing, as soon as nothing is missing. Without this script there is the button.
+  const button = document.querySelector("[data-try]");
+  if (button) {
+    button.hidden = true;
+    let timer, running;
+    const parts = (doc) => [...doc.querySelectorAll("#taken, form[data-ext] .field-error")];
+    const check = async () => {
+      running?.abort();
+      running = new AbortController();
+      let found = [];
+      if (form.checkValidity()) {
+        try {
+          const r = await fetch(`${form.action}?${new URLSearchParams(new FormData(form))}`, { signal: running.signal });
+          if (!r.ok) return;
+          found = parts(new DOMParser().parseFromString(await r.text(), "text/html"));
+        } catch { return; } // a newer check, or the tunnel is closed
+      }
+      parts(document).forEach((p, i) => {
+        p.textContent = found[i]?.textContent ?? "";
+        if (p.textContent && p.closest("#more")) document.getElementById("more").open = true;
+      });
+      if (found.some((p) => p.className === "field-error" && p.textContent)) {
+        document.getElementById("result-open").textContent = "Please correct the marked value.";
+      }
+      if (document.getElementById("taken").textContent) document.getElementById("more").open = true; // the suffix
+    };
+    form.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 400); });
+    form.addEventListener("submit", (e) => { e.preventDefault(); check(); });
+    check();
+  }
 }

@@ -4,7 +4,7 @@
   <dl class="health"><dt>File on the Mac</dt><dd class="path">{{.Path}}</dd><dt>Edit with vim</dt><dd><code class="path" id="edit-command">{{.Command}}</code> <button type="button" data-copy="edit-command" hidden>Copy</button></dd></dl>
   <p class="note">{{.Note}}</p>
 </section>{{end}}
-{{define "field-error"}}{{with .}}<span class="field-error">{{.}}</span>{{end}}{{end}}
+{{define "field-error"}}<span class="field-error">{{with .}}{{.}}{{end}}</span>{{end}}
 {{define "preview"}}{{$b := .}}{{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
       {{range .Pages}}<img id="page-{{.}}" src="/files/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">
       {{end}}

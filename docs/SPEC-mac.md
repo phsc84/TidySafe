@@ -493,7 +493,7 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
 
   The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 
-  *Verify on the target in M2* that files created from Windows inherit the ACL and that the daemon can rename them.
+  Verified on the target (2026-12-14): files and folders created from Windows inherit the ACL. That the user `tidysafe` can rename them is checked with the switch to `supervised` (`INSTALL-MAC.md`, B5).
 - **What the user can do from the PC:** move, rename, create and delete files and folders anywhere in the archive. TidySafe records each change on `/since` and learns from moves and renames (§12.7). Moving the newest document of a sender to another folder or giving it another name scheme changes where the next one goes.
 - **What to avoid:** renaming or deleting `archive_root` itself or the hidden `.tidysafe-root` (the daemon then stops moving files, `archive_unavailable`); editing documents in place (an edited file has a new hash and is treated as replaced).
 - Windows adds `Thumbs.db` and `desktop.ini`, Office creates `~$…` lock files; these are ignored (`archive_sync.ignore_patterns`). Windows sends NFC names; comparisons are NFC and case-insensitive like APFS.
