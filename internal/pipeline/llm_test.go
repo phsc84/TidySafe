@@ -226,6 +226,27 @@ func TestModelAway(t *testing.T) {
 	}
 }
 
+// The server works, but the model never finishes with this document: after three attempts the user
+// decides it (C61).
+func TestModelTimeout(t *testing.T) {
+	e := newEnv(t)
+	m, opt := e.withModel(t, "live")
+	m.set(func(llm.Input) (llm.Output, error) { return llm.Output{}, fmt.Errorf("%w: slow", llm.ErrTimeout) })
+	d := e.startProcessing(t, opt)
+	e.inbox("a.pdf", docgen.TextPDF("Gartenbau Muster\nDatum: 12.11.2026"))
+	d.settle(t, e)
+	for i := range 4 {
+		if i < 2 && len(d.items(t)) != 0 {
+			t.Errorf("given up after %d attempts", i+1)
+		}
+		e.clk.Advance(time.Hour)
+		d.runOnce(t)
+	}
+	if it := d.lastItem(t); m.calls() != 3 || it.reason != "llm_invalid_output" {
+		t.Errorf("asked %d times: %+v", m.calls(), it)
+	}
+}
+
 // Dry run: the answer is asked for once, however often the archive teaches.
 func TestModelAskedOnce(t *testing.T) {
 	e := newEnv(t)

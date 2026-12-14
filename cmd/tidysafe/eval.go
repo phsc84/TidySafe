@@ -51,6 +51,7 @@ type evalReport struct {
 	RuleWrong     int                       `json:"rule_wrong"` // of them with a wrong category
 	Asked         int                       `json:"asked"`
 	Valid         int                       `json:"valid"` // usable answers, after the one retry
+	Timeouts      int                       `json:"timeouts"`
 	CategoryRight int                       `json:"category_right"`
 	Confusion     map[string]map[string]int `json:"confusion"` // right category → answer
 	UnknownTotal  int                       `json:"unknown_total"`
@@ -270,6 +271,7 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 	labels []evalLabel, now time.Time, progress io.Writer) error {
 	w := dates.Window{Today: dates.FromTime(now.In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears, FutureDays: p.Extraction.DateWindow.FutureDays}
 	var took []time.Duration
+	failed := 0 // without an answer, one after the other
 	for i, l := range labels {
 		if i > 0 && i%10 == 0 {
 			fmt.Fprintf(progress, "%d of %d\n", i, len(labels))
@@ -294,9 +296,18 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 			}
 		}
 		r.Asked++
+		start := time.Now()
 		ans, err := c.Propose(ctx, llm.Input{Categories: pipeline.LLMCategories(p), Today: w.Today.String(), Text: text})
-		if errors.Is(err, llm.ErrUnavailable) {
+		if errors.Is(err, llm.ErrTimeout) && ctx.Err() == nil { // no answer, but the server works
+			r.Timeouts++
+			if failed++; failed >= 5 {
+				return fmt.Errorf("%d documents in a row without an answer: %w", failed, err)
+			}
+			ans.Duration = time.Since(start)
+		} else if errors.Is(err, llm.ErrUnavailable) {
 			return err
+		} else {
+			failed = 0
 		}
 		took = append(took, ans.Duration)
 		got := ans.Output.Category
@@ -377,8 +388,8 @@ func (r *evalReport) print(w io.Writer) {
 	if r.ByRule > 0 {
 		fmt.Fprintf(w, "by rule       %d, wrong %d\n", r.ByRule, r.RuleWrong)
 	}
-	fmt.Fprintf(w, "valid answers %s\ncategory      %s\nunknown       %s\nsender        %s, printed in the document %s\ndate          %s\n",
-		rate(r.Valid, r.Asked), rate(r.CategoryRight, r.Asked), rate(r.UnknownRight, r.UnknownTotal), rate(r.IssuerRight, r.IssuerTotal), rate(r.IssuerPrinted, r.Valid), rate(r.DateRight, r.DateTotal))
+	fmt.Fprintf(w, "valid answers %s, timeouts %d\ncategory      %s\nunknown       %s\nsender        %s, printed in the document %s\ndate          %s\n",
+		rate(r.Valid, r.Asked), r.Timeouts, rate(r.CategoryRight, r.Asked), rate(r.UnknownRight, r.UnknownTotal), rate(r.IssuerRight, r.IssuerTotal), rate(r.IssuerPrinted, r.Valid), rate(r.DateRight, r.DateTotal))
 	fmt.Fprintf(w, "auto-file     %d would pass the gate, critical errors %d, minor %d\ntime          median %.1f s, p95 %.1f s\n",
 		r.WouldAutoFile, r.Critical, r.Minor, float64(r.P50MS)/1000, float64(r.P95MS)/1000)
 	var cats []string

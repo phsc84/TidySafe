@@ -21,6 +21,9 @@ import (
 // timed out, or does not have the configured model. The pipeline defers (SPEC §10.6 row 19).
 var ErrUnavailable = errors.New("llm unavailable")
 
+// ErrTimeout: the server answers, but not within the time limit. It is an ErrUnavailable, too.
+var ErrTimeout = fmt.Errorf("%w: timeout", ErrUnavailable)
+
 // Provider names accepted in policy.yaml (classification.llm.provider).
 const (
 	ProviderOllama       = "ollama"
@@ -160,6 +163,10 @@ func doJSON(ctx context.Context, hc *http.Client, method, url string, body, out 
 	req.Header.Set("Accept", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() && ctx.Err() == nil {
+			return fmt.Errorf("%w: %v", ErrTimeout, err)
+		}
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()

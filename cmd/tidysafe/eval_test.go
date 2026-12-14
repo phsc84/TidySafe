@@ -69,7 +69,7 @@ func TestEvalReport(t *testing.T) {
 	}
 	var out bytes.Buffer
 	r.print(&out)
-	for _, want := range []string{"documents     6, not readable 1", "by rule       1, wrong 0", "valid answers 3 of 4", "category      2 of 4", "unknown       1 of 1", "sender        2 of 2",
+	for _, want := range []string{"documents     6, not readable 1", "by rule       1, wrong 0", "valid answers 3 of 4 (75 %), timeouts 0", "category      2 of 4", "unknown       1 of 1", "sender        2 of 2",
 		"printed in the document 2 of 3", "date          1 of 2", "2 would pass the gate, critical errors 1, minor 0", "median 1.0 s, p95 3.0 s", "steuern          → (no answer) 1, rechnung 1"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, out.String())

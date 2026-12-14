@@ -150,7 +150,7 @@ PC scripts tested on Windows, `tidysafe eval`, optional QR-bill, **model selecti
 | 4.2 | ✅ `/since`, `/anchor`, `/api/summary`, manifest, icon | §18.2, §19.4, §20.5, §20.7 | done (C57): `ui/since.go`, `ui/api.go` |
 | 4.3 | ✅ PC: tunnel user by the Mac installer, `setup-pc.ps1`, app window, notifier | §20 | done (C59); scripts run on Windows 11 against a trial instance. Open: the tunnel user on the target, with the user |
 | 4.4 | ✅ Tax year; tax folder of the user split into five categories | §7.5, §11 | done (C58): 43 of 47 tax documents right, the others 35 of 35 (counts only) |
-| 4.5 | `tidysafe eval`, model selection | §23.7, §23.8 | `eval` done (C60); comparison of `gemma4:12b` and `qwen3.5:9b`, with and without thinking, on 108 documents running |
+| 4.5 | ✅ `tidysafe eval`, model selection | §23.7, §23.8 | done (C60, C61): `gemma4:12b` without thinking |
 | 4.6 | QR-bill | §9.6 | optional; not started: the IBAN of a QR-bill is printed as text, too |
 
 ## M5 — Hardening and go-live

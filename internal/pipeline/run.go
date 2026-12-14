@@ -54,6 +54,7 @@ type runner struct {
 	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
 	answersFor string                 // policy, model and prompt they belong to
 	llmWait    map[string]*llmWait    // inbox name → waiting for the model server
+	timeouts   map[string]int         // of the model, like answers
 	waitSince  map[string]time.Time   // inbox name → deferred since
 	sync       syncState
 	n          int // per-file tmp dir counter

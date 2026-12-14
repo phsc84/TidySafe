@@ -19,7 +19,15 @@ var aboutREs = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(?:(?:für|im|in) )?(?:das |dem )?(?:jahr|year)\b\D{0,8}\b(20\d{2})\b`),
 	regexp.MustCompile(`(?i)\b(?:lohnausweis|steuerausweis|steuerauszug|steuererklärung|kostenzusammenstellung|kostenübersicht|bescheinigung)\b\D{0,40}\b(20\d{2})\b`),
 	regexp.MustCompile(`(?i)\b(?:per|am|zum|stand|bis)\s+31\.\s?(?:12\.|dezember)\s?(20\d{2})\b`),
+	regexp.MustCompile(`(?i)\b31\.\s?12\.\s?(20\d{2})\s+(?:jahr|année|year)\b`), // the official salary certificate, read line by line
 }
+
+// firstLast: the first and the last day of one year, anywhere at the beginning; forms print them in
+// separate fields.
+var (
+	firstDayRE = regexp.MustCompile(`\b0?1\.\s?0?1\.\s?(20\d{2})\b`)
+	lastDayRE  = regexp.MustCompile(`\b31\.\s?12\.\s?(20\d{2})\b`)
+)
 
 // StatedYear is the year the document says it is about; 0 if it does not, or not clearly.
 func StatedYear(text string) int {
@@ -40,6 +48,21 @@ func StatedYear(text string) int {
 			for y := range years {
 				return y
 			}
+		}
+	}
+	first, both := map[string]bool{}, map[string]bool{}
+	for _, m := range firstDayRE.FindAllStringSubmatch(text, -1) {
+		first[m[1]] = true
+	}
+	for _, m := range lastDayRE.FindAllStringSubmatch(text, -1) {
+		if first[m[1]] {
+			both[m[1]] = true
+		}
+	}
+	if len(both) == 1 {
+		for s := range both {
+			y, _ := strconv.Atoi(s)
+			return y
 		}
 	}
 	return 0
