@@ -31,7 +31,7 @@ var (
 
 // methodFilters are the choices of the method filter: how the file of an event is filed now.
 var methodFilters = []struct{ id, label, methods string }{
-	{"rule", "Rule", "rule"}, {"archive", "Like the last one", "archive"}, {"llm", "LLM", "llm,llm_auto"},
+	{"rule", "Rule", "rule"}, {"archive", "Like the last one", "archive"}, {"llm", "Language model", "llm,llm_auto"},
 	{"user", "You", "user"}, {"imported", "Imported", "imported"},
 }
 

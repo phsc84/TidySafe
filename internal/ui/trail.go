@@ -40,6 +40,7 @@ const (
 	byLearned  = "Learned from your archive"
 	bySettings = "Settings"
 	byRead     = "Read from the document"
+	byModel    = "Language model"
 	byNobody   = "Open"
 )
 
@@ -403,12 +404,17 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 			row.By, row.Why, row.RefID, row.Ref = byLearned, keyWords(r.class.str("key_kind"), features), r.class.str("ref_file_id"), ref
 		case r.method == "imported":
 			row.By, row.Why = byYou, "from the folder and name you gave it"
+		case r.method == "llm" || r.method == "llm_auto":
+			row.By = byModel
 		default:
 			row.By = byYou
 		}
 		return row
 	}
 	rows := []decidedRow{base("Category", t.label(category), t.label(proposed.Category)), base("Sender", issuer, proposed.Issuer)}
+	if r.method == "llm" || r.method == "llm_auto" {
+		t.modelReasons(&rows[0], &rows[1], issuer)
+	}
 
 	paid := p.HasPayment(category)
 	day := decidedRow{What: either(paid, "Paid on", "Date"), Value: orDash(date), By: byNobody}
@@ -421,6 +427,8 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 		day.By, day.Why = byYou, "from the name you gave it"
 	case source == decide.DateFromRule:
 		day.By, day.RuleID, day.Why = "Rule "+r.class.str("rule_id"), r.class.str("rule_id"), "it says where the date stands"
+	case source == decide.DateFromLLM:
+		day.By, day.Why = byModel, "it is printed in the document"
 	case source == decide.DateFromPrint:
 		day.By, day.Why = byLearned, "the date printed on the invoice; it was the payment date of the sender's latest three"
 	default:
@@ -474,6 +482,36 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 	rows = append(rows, place("Folder", dir, r.class.str("dir_pattern"), r.user.str("dir"), "folder of the category "+t.label(category)),
 		place("File name", name, r.class.str("name_pattern"), r.user.str("name"), "name template of the category "+t.label(category)))
 	return rows, nil
+}
+
+// modelReasons says what the language model's proposal of category and sender is worth.
+func (t *trail) modelReasons(category, sender *decidedRow, issuer string) {
+	c := t.run.class
+	several := false
+	if l, ok := c["sender_categories"].([]any); ok && len(l) > 0 {
+		several = true
+	}
+	switch {
+	case category.By == byModel:
+		category.Why = "a suggestion; please check it"
+		if several {
+			category.Why = "a suggestion, because this sender sends several kinds of documents, or this one is of another kind than usual"
+		}
+	case category.By == byNobody:
+		category.Why = "the language model found no matching category"
+	}
+	read := c.str("issuer_read")
+	switch {
+	case sender.By == byNobody && read != "":
+		sender.Why = "the language model read “" + t.show(read) + "”, but that does not stand in the document"
+	case sender.By != byModel:
+	case several:
+		sender.By, sender.Why = byLearned, "the sender is known, only the category was open"
+	case read != issuer:
+		sender.Why = "it read “" + t.show(read) + "”, which your archive calls “" + t.show(issuer) + "”"
+	default:
+		sender.Why = "it stands in the document"
+	}
 }
 
 func proposedSource(r trailRun) string {

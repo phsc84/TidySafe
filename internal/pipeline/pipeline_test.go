@@ -88,6 +88,7 @@ func newEnv(t *testing.T) *env {
 		"file: /Users/tidysafe/state/secrets.yaml":       "file: ROOT/state/secrets.yaml",
 		"allowed_uids: [501]":                            fmt.Sprintf("allowed_uids: [%d]", os.Getuid()),
 		"  enabled: true\n  source:":                     "  enabled: false\n  source:",
+		"  llm:\n    enabled: true":                      "  llm:\n    enabled: false",
 		"/usr/bin/git":                                   "ROOT/tools/git",
 		"/usr/bin/sips":                                  "ROOT/tools/sips",
 	} {

@@ -22,7 +22,7 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 // Guard checks every request before it reaches a handler:
 //   - Host must be exactly "127.0.0.1:<port>" (DNS rebinding), else 421;
 //   - Origin, when present, must be "http://127.0.0.1:<port>", else 403;
-//   - every response carries nosniff, no-referrer and the CSP;
+//   - every response carries nosniff, the referrer policy and the CSP;
 //   - responses other than static assets carry Cache-Control: no-store.
 type Guard struct {
 	host   string // "127.0.0.1:8484"
@@ -58,7 +58,9 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hdr := w.Header()
 		hdr.Set("X-Content-Type-Options", "nosniff")
-		hdr.Set("Referrer-Policy", "no-referrer")
+		// Not "no-referrer": with it browsers send "Origin: null" for every form, which is refused
+		// below. Other sites get nothing either way.
+		hdr.Set("Referrer-Policy", "same-origin")
 		hdr.Set("Content-Security-Policy", CSP)
 		if r.Host != g.host {
 			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)

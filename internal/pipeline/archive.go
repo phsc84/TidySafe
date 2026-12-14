@@ -41,12 +41,13 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 
 // archiveMatch runs steps 1–6 of §10.8. It returns the proposal (category, issuer label,
 // issuer_text, learned patterns; the date is resolved by decide) or nil, and journals the
-// classification for a match or a signal-term conflict.
-func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Proposal {
+// classification for a match or a signal-term conflict. If only the category is open, the hint
+// says what is known about the sender.
+func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Proposal, *senderHint) {
 	p := d.cfg.Policy
 	am := p.Classification.ArchiveMatch
 	if !am.Enabled {
-		return nil
+		return nil, nil
 	}
 	head := foldCase.String(f.TextHead)
 
@@ -87,12 +88,12 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 	if kind == "" || len(issuersOf(group)) > 1 {
 		var err error
 		if all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
-			return nil
+			return nil, nil
 		}
 	}
 	if kind == "" {
 		if group = byText(nil); len(group) == 0 {
-			return nil
+			return nil, nil
 		}
 	}
 
@@ -119,7 +120,7 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 			one = latestSender(group)
 		}
 		if one == nil {
-			return d.severalSenders(fileID, name, kind, group, issuers)
+			return d.severalSenders(fileID, name, kind, group, issuers), nil
 		}
 		group = one
 	}
@@ -133,7 +134,8 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 	}
 	sort.Strings(catList)
 	schemeRef := group[0].fileID
-	ref := group[0]                                  // step 6: the latest document of the group
+	ref := group[0] // step 6: the latest document of the group
+	hint := &senderHint{issuer: ref.issuer, issuerText: ref.issuerText, categories: catList, refs: group}
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
 		s := d.ownScheme(ref.category, fileID)
 		ref.dirPattern, ref.namePattern = s.Dir, s.Name
@@ -145,21 +147,21 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) *decide.Prop
 		"group_categories": catList, "archive_signal_conflict": false,
 		"dir_pattern": ref.dirPattern, "name_pattern": ref.namePattern, "scheme_ref": schemeRef, "features": features}
 
-	// Step 4: an ambiguous sender is not matched (the LLM gets the categories as a hint, M3).
+	// Step 4: an ambiguous sender is not matched; the LLM gets the categories as a hint.
 	if len(cats) > 1 {
-		return nil
+		return nil, hint
 	}
 	// Step 5: a signal term of another category and none of the reference's category.
 	if signalConflict(head, ref.category, p.Categories) {
 		data["archive_signal_conflict"] = true
 		d.runEvent("classification", fileID, data)
-		return nil
+		return nil, hint
 	}
 	if _, err := d.runEvent("classification", fileID, data); err != nil {
-		return nil
+		return nil, nil
 	}
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
-		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}
+		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}, nil
 }
 
 // latestSender restricts a group (latest first) to the issuer of its latest three references, e.g.

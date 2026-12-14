@@ -131,6 +131,14 @@ gate (§10.7), rule drafts, impact analysis, append and commit (§14.2–§14.4)
 **Done when:** the injection corpus is green, impact analysis < 5 s for 10k texts, a rules repo
 with a remote is refused.
 
+| Task | What | Spec | State |
+|---|---|---|---|
+| 3.1 | ✅ Language model in the pipeline: rows 18–27, grounding, hint for known senders, waiting for the server, worker stays responsive, auto-file gate, approvals | §10.2–§10.7 | done (C54): `pipeline/llm.go`, `grounding`, `decide/llm.go` |
+| 3.2 | ✅ Rules from the review: draft, origin and impact check, append, commit, page *New rule* | §14.2–§14.4 | done (C55): `pipeline/ruledraft.go`, `rulesrepo/append.go`, `ui/ruledraft.go`. The test set comes with `eval` (M4) |
+| 3.3 | ✅ Acceptance: adversarial corpus, 10,000 texts, remote refused; real model and real browser on the target | §24 | done 2026-12-14 (C56): 84 archived documents of the user, counts only: category right in 71 (bank and insurance 42 of 42, invoices 24 of 28, tax folder 5 of 14), sender printed in the document in 77, about 12 s per document |
+
+**✅ M3 done (2026-12-14).** Open for M4/M5: the tax folder holds many documents that look like invoices (SPEC §25 question 1); descriptions or rules have to say which ones belong there.
+
 ## M4 — Since, PC side, evaluation
 
 Attention (§19.3), `/since` and seen, `/anchor`, `/api/summary`, manifest, tunnel setup (App. H, I),

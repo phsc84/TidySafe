@@ -386,6 +386,14 @@ which one to use: **Enter** takes the one in force.
 | Read the keys again after changing `accounts` or `clients` (after B2) | `ssh tidysafe-admin "/usr/local/bin/tidysafe index-archive --rekey"` |
 | Update the reading tools | `ssh -t tidysafe-admin "/opt/homebrew/bin/brew upgrade"` |
 
+**Rules without an editor.** Most special cases need no editor: open the document under *Review* and choose
+*Create a rule*. The page shows what the rule would do before it is created. TidySafe adds it to the end of
+`rules.yaml` and records it in the local git repository in `/Users/tidysafe/rules`.
+
+**The language model** is asked only about documents that neither a rule nor the archive decides. It
+proposes, you decide. Leave `auto_file` off. To work without the model: `classification.llm.enabled: false`.
+Unknown senders then come to *Review* without a proposal.
+
 **If something does not work**
 
 | What you see | Reason and what to do |
@@ -399,6 +407,8 @@ which one to use: **Enter** takes the one in force.
 | `the disk ignores ownership` | A5, 2 (also after moving the disk to another Mac) |
 | `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories in `policy.yaml`, then B2 |
 | `mode … needs write access to the archive` | B5, 2: run the installer |
+| Documents stay *Postponed* with `llm_unavailable` | Ollama does not answer (A4): `ssh tidysafe-admin "/opt/homebrew/bin/brew services restart ollama"`. They go on by themselves. |
+| *A new rule is in force, but git did not record it* | `ssh -t tidysafe-admin "cd /; sudo -u tidysafe git -C /Users/tidysafe/rules status"` says why. The rule works anyway. |
 | `HALTED` | the reason stands behind it; after fixing it: `tidysafe resume` |
 | Details | `ssh -t tidysafe-admin "sudo tail -20 /Users/tidysafe/state/log/tidysafe.log"`, upload agent: `~/Library/Logs/tidysafe-ingest.err` |
 

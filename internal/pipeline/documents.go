@@ -98,7 +98,7 @@ func (d *Daemon) Preview(ctx context.Context, fileID string, n int) ([]byte, err
 	if b, err := os.ReadFile(page); err == nil {
 		return b, nil
 	}
-	if _, err := d.submit(ctx, func() (any, error) { return nil, d.renderPreview(fileID) }); err != nil {
+	if _, err := d.submitTo(ctx, d.quick, func() (any, error) { return nil, d.renderPreview(fileID) }); err != nil { // it moves nothing
 		return nil, err
 	}
 	b, err := os.ReadFile(page)

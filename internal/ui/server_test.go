@@ -39,6 +39,8 @@ type fakeBackend struct {
 	calls     []call
 	bulk      pipeline.BulkResult
 	confirmed pipeline.ConfirmResult
+	rules     []ruleCall
+	draft     pipeline.RuleDraft
 	err       error
 }
 

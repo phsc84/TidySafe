@@ -74,7 +74,7 @@ func loadTemplates(urls map[string]string) (map[string]*template.Template, error
 		return nil, err
 	}
 	out := map[string]*template.Template{}
-	for _, name := range []string{"dashboard", "message", "review", "item", "history", "file", "rules", "rule", "config"} {
+	for _, name := range []string{"dashboard", "message", "review", "item", "history", "file", "rules", "rule", "ruledraft", "config"} {
 		t, err := layout.Clone()
 		if err == nil {
 			t, err = t.ParseFS(files, "templates/"+name+".html")

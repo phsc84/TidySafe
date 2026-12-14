@@ -69,6 +69,11 @@
       </dl>
       {{if .Masked}}<p><a href="/review/{{.ID}}?reveal=1">Show the full IBAN</a></p>{{end}}
     </section>
+    {{if .CanRule}}<section class="card panel" aria-labelledby="h-rule">
+      <h2 id="h-rule">Always the same?</h2>
+      <p class="note">{{if .SeveralKinds}}This sender sends documents of several kinds. A rule can tell them apart.{{else}}TidySafe learns from what you file. A rule is only needed for special cases.{{end}}</p>
+      <p><a href="/review/{{.ID}}/rule">{{if .SeveralKinds}}Create a rule (recommended){{else}}Create a rule{{end}}</a></p>
+    </section>{{end}}
   </div>
 </div>
 {{end}}{{end}}

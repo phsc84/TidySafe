@@ -34,6 +34,7 @@ type Options struct {
 	Clock          clock.Clock
 	Logger         *slog.Logger
 	Prober         Prober        // nil: NewProber(policy)
+	Proposer       Proposer      // nil: the model server of the policy
 	HealthInterval time.Duration // 0: 60 s (§5.2)
 	StopTimeout    time.Duration // 0: 30 s (§6.4)
 	IndexSlice     time.Duration // 0: 20 s per index_archive call; negative: one file (tests)
@@ -99,7 +100,9 @@ type Daemon struct {
 	ingest ingestState // what the daemon knows about the ingest agent (§22.4)
 
 	queue   chan job
-	quick   chan job // ingest commands: also served between two files of a scan (§8.1)
+	quick   chan job        // ingest commands and page images: also served between two files of a scan (§8.1)
+	again   chan struct{}   // a scan made way for the user's commands and has to go on
+	ctx     context.Context // ends with Run
 	srv     *control.Server
 	stopped chan struct{}
 }
@@ -157,6 +160,7 @@ func Start(opts Options) (*Daemon, error) {
 		stateDir: p.Paths.StateDir, auditDir: filepath.Join(p.Paths.StateDir, "audit"),
 		dbPath: filepath.Join(p.Paths.StateDir, "tidysafe.db"),
 		health: map[string]componentState{}, queue: make(chan job, 64), quick: make(chan job, 64), stopped: make(chan struct{}),
+		again: make(chan struct{}, 1), ctx: context.Background(),
 	}
 	// state_dir itself is never created (S2, App. J.1 step 3); its subdirectories are.
 	if fi, err := os.Stat(d.stateDir); err == nil && fi.IsDir() {
@@ -269,6 +273,7 @@ func (d *Daemon) closeStores() {
 // Then it finishes the current step (at most StopTimeout), logs daemon_stopped with reason and
 // closes everything (§6.4).
 func (d *Daemon) Run(ctx context.Context, reason func() string) error {
+	d.ctx = ctx
 	if d.srv != nil {
 		go d.srv.Serve()
 	}
@@ -293,6 +298,17 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 				d.runJob(jb)
 			case <-tick.C:
 				d.tick()
+			case <-d.again:
+				for waiting := true; waiting; { // first what the user asked for
+					select {
+					case jb := <-d.queue:
+						d.runJob(jb)
+					default:
+						waiting = false
+					}
+				}
+				d.runScan("timer", false)
+				d.publish()
 			}
 		}
 	}()

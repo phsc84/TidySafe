@@ -49,9 +49,13 @@ func (e *env) inbox(name string, data []byte) {
 	}
 }
 
+func runOnceCommand() control.Command {
+	return control.Command{Name: "run_once", Args: &control.RunOnceArgs{}, Peer: control.Peer{UID: 501}}
+}
+
 func (r *running) runOnce(t *testing.T) RunResult {
 	t.Helper()
-	v, err := r.Handle(context.Background(), control.Command{Name: "run_once", Args: &control.RunOnceArgs{}, Peer: control.Peer{UID: 501}})
+	v, err := r.Handle(context.Background(), runOnceCommand())
 	if err != nil {
 		t.Fatal(err)
 	}

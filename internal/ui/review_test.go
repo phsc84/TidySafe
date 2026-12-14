@@ -108,7 +108,16 @@ func (u *testUI) submit(path string, form url.Values) *httptest.ResponseRecorder
 		form = url.Values{}
 	}
 	form.Set("csrf", u.csrfToken("admin", path, u.clk.Now()))
-	return u.do("POST", path, "admin", testPassword, form)
+	return u.do("POST", path, "admin", testPassword, form, "Sec-Fetch-Site", "same-origin", "Origin", u.browserOrigin())
+}
+
+// browserOrigin is what a browser sends with a form of our pages (Fetch standard, "append a request
+// Origin header"): the origin, but "null" under the referrer policy no-referrer.
+func (u *testUI) browserOrigin() string {
+	if u.page("/rules").Header().Get("Referrer-Policy") == "no-referrer" {
+		return "null"
+	}
+	return "http://127.0.0.1:8484"
 }
 
 // shownFlash follows a redirect and returns the page.
