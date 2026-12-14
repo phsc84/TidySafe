@@ -1,29 +1,22 @@
 {{define "content"}}{{with .Body}}
-<div class="columns item">
+{{if and .Pos (gt .Total 1)}}<nav class="pager" aria-label="Documents in review">{{if .Prev}}<a href="/review/{{.Prev}}" rel="prev">‹ Previous</a>{{else}}<span class="muted">‹ Previous</span>{{end}} <span>{{.Pos}} of {{.Total}}</span> {{if .Next}}<a href="/review/{{.Next}}" rel="next">Next ›</a>{{else}}<span class="muted">Next ›</span>{{end}}</nav>{{end}}
+<div class="columns item review">
   <section class="card panel" aria-labelledby="h-preview">
     <h2 id="h-preview">Preview</h2>
     {{template "preview" .Preview}}
     <p><a href="/files/{{.FileID}}/download">Download original</a> · <a href="/files/{{.FileID}}">Who decided what, and why</a></p>
   </section>
   <div class="stack">
-    <section class="card panel" aria-labelledby="h-facts">
-      <h2 id="h-facts">Why it is here</h2>
-      <p><span class="reason">{{.Reason}}</span> {{.ReasonText}}</p>
-      {{if .Check}}<p>Please check: {{range $i, $f := .Check}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
-      <dl class="health">
-        {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
-        {{end}}<dt>Proposal</dt><dd>{{.Source}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.RefName}}</a>{{end}}</dd>
-      </dl>
-      {{if .Masked}}<p><a href="/review/{{.ID}}?reveal=1">Show the full IBAN</a></p>{{end}}
-    </section>
     <section class="card panel" aria-labelledby="h-file">
       <h2 id="h-file">{{if .CanFile}}File this document{{else if .CanTry}}What TidySafe would do{{else}}Status{{end}}</h2>
+      <p><span class="reason">{{.Reason}}</span> {{.ReasonText}}</p>
+      {{if .Check}}<p>Please check: {{range $i, $f := .Check}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
       {{with .Note}}<p class="note">{{.}}</p>{{end}}
       {{if or .CanFile .CanTry}}<dl class="result" id="result">
-        <dt>Folder</dt><dd id="result-dir">{{.Result.Dir}}</dd>
-        <dt>File name</dt><dd id="result-file">{{.Result.File}}</dd>
+        <dt>Folder</dt><dd id="result-dir">{{template "marked" .Result.Dir}}</dd>
+        <dt>File name</dt><dd id="result-file">{{template "marked" .Result.File}}</dd>
         <dt>Please add</dt><dd id="result-open">{{range $i, $o := .Result.Open}}{{if $i}}, {{end}}{{$o}}{{else}}Nothing, this is complete.{{end}}</dd>
-        <dt>Full path</dt><dd id="result-path" class="path" data-root="{{.Root}}" data-sep="{{.Sep}}">{{.Path}}</dd>
+        <dt>Full path</dt><dd id="result-path" class="path" data-root="{{.Root}}" data-sep="{{.Sep}}">{{template "marked" .Path}}</dd>
       </dl>
       {{if .Taken}}<p class="note">There is already a document with this name. Add a suffix to tell them apart; otherwise TidySafe adds _2.</p>{{end}}
       <form class="fields" {{if .CanFile}}method="post" action="/review/{{.ID}}/file"{{else}}method="get" action="/review/{{.ID}}"{{end}} data-ext="{{.Ext}}">
@@ -44,26 +37,37 @@
           <option value="">Choose…</option>
           {{range .Payments}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
           {{end}}</select>{{template "field-error" index .Errors "payment"}}</div>{{end}}
-        <label for="dir">Folder</label>
-        <div><input id="dir" name="dir" value="{{.Values.Dir}}" placeholder="{{.Dir}}" list="folders" autocomplete="off">{{template "field-error" index .Errors "dir"}}
-          <datalist id="folders">{{range .Folders}}<option value="{{.}}"></option>{{end}}</datalist></div>
-        <label for="name">File name</label>
-        <div><span class="with-ext"><input id="name" name="name" value="{{.Values.Name}}" placeholder="{{.File}}" autocomplete="off"><span>.{{.Ext}}</span></span>{{template "field-error" index .Errors "name"}}</div>
-        <label for="suffix">Suffix</label>
-        <div><input id="suffix" name="suffix" value="{{.Values.Suffix}}" autocomplete="off">{{template "field-error" index .Errors "suffix"}}<span class="hint-line">Optional, added to the name of this document only, e.g. bezahlt-CHF-99.00.</span></div>
-        <div class="wide"><span class="hint-line">Leave folder and file name empty to use the ones above.</span></div>
-        {{if .CanTry}}<div class="wide"><button class="primary">Show result</button></div>
-      </form>{{else}}<label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>
-        <div class="wide"><button class="primary"{{if .Disabled}} disabled{{end}}>Approve &amp; file</button></div>
+        <details class="wide more" id="more"{{if .More}} open{{end}}><summary>Other folder or file name, suffix</summary>
+          <div class="fields">
+            <label for="dir">Folder</label>
+            <div><input id="dir" name="dir" value="{{.Values.Dir}}" placeholder="{{.Dir}}" list="folders" autocomplete="off">{{template "field-error" index .Errors "dir"}}
+              <datalist id="folders">{{range .Folders}}<option value="{{.}}"></option>{{end}}</datalist></div>
+            <label for="name">File name</label>
+            <div><span class="with-ext"><input id="name" name="name" value="{{.Values.Name}}" placeholder="{{.File}}" autocomplete="off"><span>.{{.Ext}}</span></span>{{template "field-error" index .Errors "name"}}<span class="hint-line">Leave folder and file name empty to use the ones above.</span></div>
+            <label for="suffix">Suffix</label>
+            <div><input id="suffix" name="suffix" value="{{.Values.Suffix}}" autocomplete="off">{{template "field-error" index .Errors "suffix"}}<span class="hint-line">Optional, added to the name of this document only, e.g. bezahlt-CHF-99.00.</span></div>
+            {{if .CanFile}}<label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>{{end}}
+          </div>
+        </details>
+        <div class="wide actions">{{if .CanTry}}<button class="primary">Show result</button>{{else}}<button class="primary"{{if .Disabled}} disabled{{end}}>Approve &amp; file</button>
+          <button form="unfile" title="The file stays in the review folder; it can be opened again later."{{if .Disabled}} disabled{{end}}>Leave unfiled</button>{{end}}</div>
       </form>
-      <form method="post" action="/review/{{.ID}}/unfile">
+      {{if .CanFile}}<form id="unfile" method="post" action="/review/{{.ID}}/unfile">
         <input type="hidden" name="csrf" value="{{.CSRFUnfile}}"><input type="hidden" name="version" value="{{.Version}}">
-        <button{{if .Disabled}} disabled{{end}}>Leave unfiled</button>
       </form>{{end}}{{end}}
       {{if .CanReopen}}<form method="post" action="/review/{{.ID}}/reopen">
         <input type="hidden" name="csrf" value="{{.CSRFRe}}"><input type="hidden" name="version" value="{{.Version}}">
         <button class="primary"{{if .Disabled}} disabled{{end}}>Reopen</button>
       </form>{{end}}
+    </section>
+    <section class="card panel" aria-labelledby="h-facts">
+      <h2 id="h-facts">What TidySafe knows</h2>
+      <dl class="health">
+        <dt>Proposal</dt><dd>{{.Source}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.RefName}}</a>{{end}}</dd>
+        {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
+        {{end}}
+      </dl>
+      {{if .Masked}}<p><a href="/review/{{.ID}}?reveal=1">Show the full IBAN</a></p>{{end}}
     </section>
   </div>
 </div>

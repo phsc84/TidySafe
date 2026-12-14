@@ -1,15 +1,15 @@
 {{define "content"}}{{with .Body}}
 <div class="tiles">
-  {{range .Tiles}}<div class="tile"><span class="tile-value">{{.Value}}</span><span class="tile-name">{{.Name}}</span></div>
+  {{range .Tiles}}<a class="tile{{if .Alert}} alert{{else if not .Value}} zero{{end}}" href="{{.Link}}"><span class="tile-value">{{.Value}}</span><span class="tile-name">{{.Name}}</span></a>
   {{end}}
 </div>
 <div class="columns">
   <section class="card panel" aria-labelledby="h-recent">
-    <h2 id="h-recent">Recent actions</h2>
+    <h2 id="h-recent">Recent documents</h2>
     {{if .Recent}}<ul class="rows">
       {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><strong>{{.Kind}}</strong> {{if .FileID}}<a href="/files/{{.FileID}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Target}} → {{.}}{{end}}</span><span class="how">{{.Method}}</span></li>
       {{end}}
-    </ul>{{else}}<p class="empty">Nothing has been filed yet.</p>{{end}}
+    </ul>{{else}}<p class="empty">No document has arrived yet.</p>{{end}}
   </section>
   <div class="stack">
     <section class="card panel" aria-labelledby="h-attention">
@@ -19,9 +19,16 @@
         {{end}}
       </ul>{{else}}<p class="empty">Nothing needs your attention.</p>{{end}}
     </section>
+    <section class="card panel" aria-labelledby="h-oldest">
+      <h2 id="h-oldest">Waiting for you the longest</h2>
+      {{if .Oldest}}<ul class="rows">
+        {{range .Oldest}}<li><span class="what"><a href="/review/{{.ID}}">{{.Name}}</a> <span class="muted">{{.Reason}}</span></span><span class="how">{{.Age}}</span></li>
+        {{end}}
+      </ul>{{else}}<p class="empty">No document is waiting for you.</p>{{end}}
+    </section>
     <section class="card panel" aria-labelledby="h-run">
-      <h2 id="h-run">Last run</h2>
-      {{with .LastRun}}<p>{{.When}} · {{.Took}} · {{.Counts}}</p><p class="muted">{{.ID}}</p>{{else}}<p class="empty">No run yet.</p>{{end}}
+      <h2 id="h-run">Last check of the inbox</h2>
+      {{with .LastRun}}<p>{{.When}} · {{.Took}} · {{.Counts}}</p>{{else}}<p class="empty">None yet.</p>{{end}}
     </section>
     <section class="card panel" aria-labelledby="h-health">
       <h2 id="h-health">Health</h2>
@@ -29,13 +36,6 @@
         {{range .Health}}<dt>{{.Name}}</dt><dd><span class="state {{.State}}">{{.Label}}</span> {{.Text}}</dd>
         {{end}}
       </dl>
-    </section>
-    <section class="card panel" aria-labelledby="h-oldest">
-      <h2 id="h-oldest">Oldest open review</h2>
-      {{if .Oldest}}<ul class="rows">
-        {{range .Oldest}}<li><span class="what"><a href="/review/{{.ID}}">{{.Name}}</a> <span class="muted">{{.Reason}}</span></span><span class="how">{{.Age}}</span></li>
-        {{end}}
-      </ul>{{else}}<p class="empty">No open review items.</p>{{end}}
     </section>
   </div>
 </div>

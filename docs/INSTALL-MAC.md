@@ -35,7 +35,7 @@ here, it is not needed.
 | A9 | Certificate for the signature | Screen | yes |
 | B1–B3 | Build, install, allow the disk | PC, Screen | yes |
 | B4 | Check | PC | – |
-| B5 | Start filing, with your approval for every document | PC | yes |
+| B5 | With the first stable release: switch to filing with your approval | PC | yes |
 
 ---
 
@@ -303,37 +303,60 @@ If macOS asks whether `tidysafe` may access files in iCloud Drive or on a remova
 4. After the first start, TidySafe reads the whole archive in small steps. Some thousand documents
    take about an hour. `journal: seq …` in the status grows until it is done.
 
-### B5 Start filing, with your approval
+### B5 Switch to `supervised`: filing, with your approval
 
-TidySafe starts in `dry_run`: it only shows what it would do. There are three modes:
+**When:** with the first stable release. Until then TidySafe stays in `dry_run`, and this step is
+left out. `dry_run` is the default, and an update never changes the mode.
 
 | `runtime.mode` | What happens | Access to the archive |
 |---|---|---|
-| `dry_run` | nothing is moved or renamed | read only |
+| `dry_run` | nothing is moved or renamed; TidySafe shows what it would do | read only |
 | `supervised` | every document waits in *Review* with its proposed folder and name; it is renamed and filed only after you approve it | write |
 | `live` | clear documents are filed at once, the others wait in *Review* | write |
 
-To switch to `supervised`:
+**Before the switch**
 
-1. **PC:** change the line `mode: dry_run` to `mode: supervised`:
+- The proposals under *Review* and *Recent documents* have been right for some time. What is wrong is
+  easier to correct now, in the settings or the rules, than in filed documents.
+- B4 shows `attention: none`.
+- The last Time Machine backup is recent and contains the archive (part D).
+
+**The switch**
+
+1. **PC:** change the line `mode: dry_run` to `mode: supervised` and save:
    ```powershell
    ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml"
    ```
-   TidySafe reports that it refuses this change, because it cannot write into the archive yet.
-   That is expected.
-2. **PC:** run the installer (B2). At the question which settings to use: **Enter**, the ones in
-   force. The summary must say `write access` and `mode supervised`.
-3. The web page shows **SUPERVISED**. Documents from the inbox are now under *Review*, where each one
-   can be changed and approved, or several approved at once. Until then they lie unchanged in `review`
-   in TidySafe's own folder.
+   Within a minute the dashboard and the page *Config* say that the change was refused, because TidySafe has no
+   write access to the archive. That is expected; the next step gives it.
+2. **PC:** run the installer:
+   ```powershell
+   ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
+   ```
+   - Which settings to use: **Enter**, the ones in force.
+   - The summary must say `write access` and `mode supervised`. Then type `yes`.
+   - It ends with `Installed. TidySafe runs in supervised.`
+3. **Check:** the web page shows **SUPERVISED** at the bottom left, and the refusal is gone.
 
-A filed document can still be changed later: *Correct* on its page puts it back into *Review*.
+**The first documents**
 
-**Back to `dry_run`:** the same two steps with `mode: dry_run`. The mode applies as soon as the file is
-saved; the installer then takes the write access away again. Approve the documents in *Review* first:
-in `dry_run` they cannot be filed.
+4. The documents from the inbox are now under *Review*. Until you decide, they lie in `review` in
+   TidySafe's own folder, with a short code in front of their name. Nothing is in the archive yet.
+5. Open **one**, check *Full path*, add what is marked, and press **Approve & file**. The next document
+   opens by itself.
+6. Look at the filed document in the archive, from the PC: right folder, right name, and you can
+   rename it there. Only then go on with the others. In the list, several complete documents can be
+   approved at once.
 
-**To `live`:** the same with `mode: live`, after some weeks without corrections, and after A7, 4.
+A filed document can still be changed: *Correct* on its page puts it back into *Review*. *Leave
+unfiled* keeps a document out of the archive.
+
+**Back to `dry_run`:** first decide the documents in *Review*; in `dry_run` they cannot be filed. Then
+the steps 1 and 2 with `mode: dry_run`. It applies as soon as the file is saved, and the installer
+takes the write access away again. To stop all filing at once, use the kill switch instead (part C).
+
+**Later to `live`:** the steps 1 and 2 with `mode: live`, after some weeks in `supervised` without
+corrections, and after A7, 4.
 
 ---
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/pipeline"
@@ -25,16 +26,19 @@ type dashboardBody struct {
 	Oldest    []oldestRow
 }
 
+// tile is a number that leads to the documents it counts; Alert: it needs the user.
 type tile struct {
 	Name  string
 	Value int
+	Link  string
+	Alert bool
 }
 
 type recentRow struct{ When, Kind, FileID, Name, Target, Method string }
 
 type attentionRow struct{ Severity, Text, Since, Link string }
 
-type lastRun struct{ ID, When, Took, Counts string }
+type lastRun struct{ When, Took, Counts string }
 
 type healthRow struct{ Name, State, Label, Text string }
 
@@ -44,32 +48,47 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, user string) 
 	v := s.b.View()
 	show := masker(v.Policy, r)
 	b := dashboardBody{}
+	desc := "What TidySafe did today and what is waiting for you."
+	if v.Policy.Runtime.Mode == config.ModeDryRun {
+		desc = "Dry run: " + modeBadges[config.ModeDryRun][2]
+	}
 	err := s.b.Read(func(db *sql.DB) error { return s.loadDashboard(db, v, show, &b) })
 	if err != nil {
 		s.unavailable(w, r, user, "Dashboard", err)
 		return
 	}
 	s.render(w, r, http.StatusOK, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard",
-		Desc: "What TidySafe did today and what is waiting for you.", Refresh: v.Policy.UI.Since.RefreshSeconds, Body: b})
+		Desc: desc, Refresh: v.Policy.UI.Since.RefreshSeconds, Body: b})
 }
 
 func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) string, b *dashboardBody) error {
 	loc, now := v.Policy.Location, s.clk.Now()
 	n := now.In(loc)
 	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, loc).UTC().Format(journal.TimeLayout)
+	dry := v.Policy.Runtime.Mode == config.ModeDryRun
 	var filed, duplicates, review, blocked int
 	const moved = `(SELECT COUNT(*) FROM events WHERE event = 'action_result' AND ts >= ?
 		AND json_extract(data, '$.status') IN ('ok', 'recovered_ok') AND json_extract(data, '$.op') IN `
 	if err := db.QueryRow(`SELECT `+moved+`('file', 'resolve')), `+moved+`('to_duplicates')), (`+openReview+`),
-		(SELECT COUNT(*) FROM files WHERE status = 'blocked')`, today, today).Scan(&filed, &duplicates, &review, &blocked); err != nil {
+		(SELECT COUNT(*) FROM files WHERE status = 'blocked')`, today, today, dry).Scan(&filed, &duplicates, &review, &blocked); err != nil {
 		return err
 	}
-	b.Tiles = []tile{{"Filed today", filed}, {"Open review", review}, {"Duplicates today", duplicates}, {"Deferred now", v.Waiting}, {"Blocked", blocked}}
+	moves := "/history?event=action_result&from=" + n.Format(time.DateOnly)
+	b.Tiles = []tile{{"Need your decision", review, "/review", review > 0}, {"Filed today", filed, moves, false}, {"Duplicates today", duplicates, moves, false},
+		{"Postponed", v.Waiting, "/history?event=file_deferred", false}, {"Blocked after errors", blocked, "/history?event=action_result", blocked > 0}}
+	if dry { // nothing is filed: what would be
+		would := count(db, `SELECT COUNT(*) FROM files f WHERE f.status = 'inbox' AND
+			(SELECT json_extract(e.data, '$.decision') FROM events e WHERE e.file_id = f.file_id AND e.event = 'decision' ORDER BY e.seq DESC LIMIT 1) = 'file'`)
+		b.Tiles[1] = tile{"Would be filed", would, "#h-recent", false}
+		b.Tiles[2] = tile{"In the archive", count(db, `SELECT COUNT(*) FROM files WHERE status = 'archived'`), "/history?event=archive_added", false}
+	}
 
+	// The last result of each document; in dry run the same document may have been decided often.
 	if err := each(db, `SELECT e.ts, json_extract(e.data, '$.op'), json_extract(e.data, '$.status'), COALESCE(json_extract(e.data, '$.dst.root'), ''),
 			COALESCE(json_extract(e.data, '$.dst.path'), ''), COALESCE(f.original_name, ''), COALESCE(f.method, ''), COALESCE(e.file_id, '')
 		FROM events e LEFT JOIN files f ON f.file_id = e.file_id
-		WHERE e.event = 'action_result' AND json_extract(e.data, '$.status') IN ('ok', 'recovered_ok', 'dry_run', 'failed')
+		WHERE e.seq IN (SELECT MAX(seq) FROM events WHERE event = 'action_result' AND json_extract(data, '$.status') IN ('ok', 'recovered_ok', 'dry_run', 'failed')
+			GROUP BY file_id)
 		ORDER BY e.seq DESC LIMIT 10`, func(rows *sql.Rows) error {
 		var ts, op, status, root, path, name, method, id string
 		if err := rows.Scan(&ts, &op, &status, &root, &path, &name, &method, &id); err != nil {
@@ -103,9 +122,9 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 		return err
 	}
 
-	if err := each(db, `SELECT ts, COALESCE(run_id, ''), data FROM events WHERE event = 'run_finished' ORDER BY seq DESC LIMIT 1`, func(rows *sql.Rows) error {
-		var ts, id, data string
-		if err := rows.Scan(&ts, &id, &data); err != nil {
+	if err := each(db, `SELECT ts, data FROM events WHERE event = 'run_finished' ORDER BY seq DESC LIMIT 1`, func(rows *sql.Rows) error {
+		var ts, data string
+		if err := rows.Scan(&ts, &data); err != nil {
 			return err
 		}
 		var d struct {
@@ -115,21 +134,21 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 		if err := json.Unmarshal([]byte(data), &d); err != nil {
 			return err
 		}
-		b.LastRun = &lastRun{ID: id, When: localTime(ts, loc), Took: fmt.Sprintf("%.1f s", float64(d.DurationMS)/1000), Counts: runText(d.Counts)}
+		b.LastRun = &lastRun{When: localTime(ts, loc), Took: fmt.Sprintf("%.1f s", float64(d.DurationMS)/1000), Counts: runText(d.Counts)}
 		return nil
 	}); err != nil {
 		return err
 	}
 
 	if err := each(db, `SELECT r.id, f.original_name, r.reason, r.created_at FROM review_items r JOIN files f ON f.file_id = r.file_id
-		WHERE r.status = 'open' AND r.virtual = 0 ORDER BY r.created_seq LIMIT 5`, func(rows *sql.Rows) error {
+		WHERE r.status = 'open' AND `+listedItem+` ORDER BY r.created_seq LIMIT 5`, func(rows *sql.Rows) error {
 		var id, name, reason, created string
 		if err := rows.Scan(&id, &name, &reason, &created); err != nil {
 			return err
 		}
-		b.Oldest = append(b.Oldest, oldestRow{ID: id, Name: show(name), Reason: reason, Age: age(created, now)})
+		b.Oldest = append(b.Oldest, oldestRow{ID: id, Name: show(name), Reason: shortReason(reason), Age: age(created, now)})
 		return nil
-	}); err != nil {
+	}, dry); err != nil {
 		return err
 	}
 
@@ -159,13 +178,13 @@ func each(db *sql.DB, q string, fn func(*sql.Rows) error, args ...any) error {
 
 // actionText names a move for the user (op of §12.1).
 func actionText(op, status string) string {
-	done := map[string][2]string{"file": {"filed", "file"}, "resolve": {"filed", "file"}, "to_review": {"to review", "send to review"},
+	done := map[string][2]string{"file": {"filed", "file"}, "resolve": {"filed", "file"}, "to_review": {"sent to review", "ask you"},
 		"to_duplicates": {"duplicate", "move to duplicates"}, "undo": {"back to review", "send back to review"}}[op]
 	switch status {
 	case "dry_run":
 		return "would " + done[1]
 	case "failed":
-		return "failed to " + done[1]
+		return "could not be moved"
 	}
 	return done[0]
 }
@@ -218,7 +237,7 @@ func attentionItem(kind, severity, since, detail string) attentionRow {
 func healthRows(v pipeline.View, seq, hash string) []healthRow {
 	var out []healthRow
 	for _, c := range []struct{ id, name, text string }{
-		{"llm", "LLM", strings.TrimSpace(v.Policy.Classification.LLM.Model + " " + short(v.ModelDigest))},
+		{"llm", "Language model", strings.TrimSpace(v.Policy.Classification.LLM.Model + " " + short(v.ModelDigest))},
 		{"archive", "Archive", "marker and volume"},
 		{"disk", "Disk", fmt.Sprintf("%d GB free", v.DiskFreeMB/1024)},
 	} {

@@ -99,7 +99,8 @@ func newReviewUI(t *testing.T) *testUI {
 }
 
 func text(w *httptest.ResponseRecorder) string {
-	return strings.Join(strings.Fields(tags.ReplaceAllString(w.Body.String(), " ")), " ")
+	s := strings.NewReplacer("<mark>", "", "</mark>", "").Replace(w.Body.String()) // inside names
+	return strings.Join(strings.Fields(tags.ReplaceAllString(s, " ")), " ")
 }
 
 func (u *testUI) submit(path string, form url.Values) *httptest.ResponseRecorder {
@@ -402,7 +403,7 @@ func TestScript(t *testing.T) {
 	u := newReviewUI(t)
 	js := regexp.MustCompile(`/static/app\.[0-9a-f]{8}\.js`).FindString(u.page("/review").Body.String())
 	w := u.do("GET", js, "", "", nil)
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Body.Len() > 5<<10 {
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Body.Len() > 8<<10 {
 		t.Errorf("%q: %d %v, %d bytes", js, w.Code, w.Header(), w.Body.Len())
 	}
 }
@@ -540,5 +541,60 @@ func TestTryInDryRun(t *testing.T) {
 	p.Runtime.Mode = config.ModeLive
 	if b := u.page("/review/rv-000001?category=steuern&issuer=Fremd").Body.String(); strings.Contains(b, "Fremd") {
 		t.Error("values of the address are used outside dry run")
+	}
+}
+
+// Working through the queue (C52): the documents around an item, and the next one after a decision.
+func TestReviewNextDocument(t *testing.T) {
+	u := newReviewUI(t) // newest first: 2, 1; 3 is unfiled, 4 virtual
+	if s := text(u.page("/review/rv-000002")); !strings.Contains(s, "‹ Previous 1 of 2 Next ›") {
+		t.Errorf("position: %s", s)
+	}
+	if b := u.page("/review/rv-000002").Body.String(); !strings.Contains(b, `href="/review/rv-000001" rel="next"`) || strings.Contains(b, `rel="prev"`) {
+		t.Error("neighbors of the first item")
+	}
+	if b := u.page("/review/rv-000003").Body.String(); strings.Contains(b, "Previous") {
+		t.Error("a closed item has a place in the queue")
+	}
+	form := func() url.Values {
+		return url.Values{"version": {"1"}, "category": {"steuern"}, "issuer": {"Anna"}, "date": {"2026-11-03"}}
+	}
+	if path, body := u.shownFlash(u.submit("/review/rv-000002/file", form())); path != "/review/rv-000001" || !strings.Contains(body, "was filed as") {
+		t.Errorf("after filing: %s", path)
+	}
+	if path, _ := u.shownFlash(u.submit("/review/rv-000001/unfile", url.Values{"version": {"3"}})); path != "/review" {
+		t.Errorf("after the last one: %s", path)
+	}
+	// In dry run the menu and the dashboard count what waits there, too.
+	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
+	if s := text(u.page("/")); !strings.Contains(s, "Review 3 ") || !strings.Contains(s, "3 Need your decision 0 Would be filed 1 In the archive") || !strings.Contains(s, "Nothing is moved or renamed.") {
+		t.Errorf("dry run: %s", s)
+	}
+	if s := text(u.page("/review/rv-000004")); !strings.Contains(s, "‹ Previous 1 of 3 Next ›") || !strings.Contains(s, "TidySafe would ask you") {
+		t.Errorf("virtual item: %s", s)
+	}
+}
+
+// The seldom used fields are folded away unless they are needed or hold something.
+func TestReviewMoreFields(t *testing.T) {
+	u := newReviewUI(t)
+	const open = `id="more" open`
+	if strings.Contains(u.page("/review/rv-000001").Body.String(), open) {
+		t.Error("open without a reason")
+	}
+	u.backend.err = pipeline.FieldErrors{"suffix": "not allowed"}
+	w := u.submit("/review/rv-000001/file", url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"M"}, "date": {"2026-11-03"}})
+	if b := w.Body.String(); !strings.Contains(b, open) || !strings.Contains(b, "not allowed") {
+		t.Error("an error in a folded field is not visible")
+	}
+	p := u.backend.view.Policy
+	c := p.Categories["rechnung"]
+	c.SeparateBy = config.SeparateByAccount
+	p.Categories["rechnung"] = c
+	if !strings.Contains(u.page("/review/rv-000001").Body.String(), open) {
+		t.Error("the missing folder cannot be seen")
+	}
+	if got := fmt.Sprint(markedParts("a/‹year›_x‹")); got != "[{a/ false} {‹year› true} {_x‹ false}]" {
+		t.Error(got)
 	}
 }

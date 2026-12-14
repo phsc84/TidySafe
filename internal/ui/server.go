@@ -196,8 +196,8 @@ type navItem struct {
 	Current                bool
 }
 
+// navItems: Since (Alt+0) comes with its page in M4.
 var navItems = []navItem{
-	{Name: "Since", Path: "/since", Glyph: "", Key: "0"},
 	{Name: "Dashboard", Path: "/", Glyph: "", Key: "1"},
 	{Name: "Review", Path: "/review", Glyph: "", Key: "2"},
 	{Name: "History", Path: "/history", Glyph: "", Key: "3"},
@@ -216,16 +216,17 @@ type page struct {
 	Stopped     string // banner of §18.4, "" while running
 	Flash       *flash
 	Mode        string // badge text
+	ModeText    string // what the mode means
 	ModeClass   string
 	User        string
 	Version     string
 	Body        any
 }
 
-var modeBadges = map[string][2]string{
-	config.ModeDryRun:     {"DRY RUN", "dry-run"},
-	config.ModeSupervised: {"SUPERVISED", "supervised"},
-	config.ModeLive:       {"LIVE", "live"},
+var modeBadges = map[string][3]string{
+	config.ModeDryRun:     {"DRY RUN", "dry-run", "TidySafe only shows what it would do. Nothing is moved or renamed."},
+	config.ModeSupervised: {"SUPERVISED", "supervised", "Nothing is filed without your approval."},
+	config.ModeLive:       {"LIVE", "live", "Clear documents are filed without asking, the others wait for you."},
 }
 
 // render fills the shell and writes the page. path is the nav entry to mark as current.
@@ -235,23 +236,22 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	if f := s.takeFlash(w, r); p.Flash == nil { // the message of this very request goes first
 		p.Flash = f
 	}
-	p.Mode, p.ModeClass = modeBadges[v.Policy.Runtime.Mode][0], modeBadges[v.Policy.Runtime.Mode][1]
+	badge := modeBadges[v.Policy.Runtime.Mode]
+	p.Mode, p.ModeClass, p.ModeText = badge[0], badge[1], badge[2]
 	switch {
 	case v.Halted != nil:
 		p.Stopped = "Halted since " + localTime(v.Halted.Since, v.Policy.Location) + " — " + v.Halted.Reason + "."
 	case v.KillSwitch:
 		p.Stopped = "The kill switch is on."
 	}
-	unseen, review := 0, 0
-	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
-		unseen = count(db, `SELECT COUNT(*) FROM events WHERE notable = 1
-			AND seq > COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_seen_seq'), 0)`)
-		review = count(db, openReview)
+	review := 0
+	s.b.Read(func(db *sql.DB) error { // without an index the count stays 0
+		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
 		return nil
 	})
 	for _, n := range navItems {
 		n.Current = n.Path == path
-		n.Count = map[string]int{"/since": unseen, "/review": review}[n.Path]
+		n.Count = map[string]int{"/review": review}[n.Path]
 		p.Nav = append(p.Nav, n)
 	}
 	var buf bytes.Buffer
@@ -282,4 +282,5 @@ func count(db *sql.DB, q string, args ...any) int {
 	return n
 }
 
-const openReview = `SELECT COUNT(*) FROM review_items WHERE status = 'open' AND virtual = 0`
+// openReview counts what the queue lists as open; its argument is true in dry run.
+const openReview = `SELECT COUNT(*) FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.status = 'open' AND ` + listedItem

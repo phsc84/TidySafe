@@ -98,7 +98,7 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) 
 		return
 	}
 	s.render(w, r, http.StatusOK, "rules", "/rules", user, page{Title: "Rules", Crumb: "Rules",
-		Desc: "Rules go before everything TidySafe has learned.", Body: b})
+		Desc: "Rules go before everything TidySafe has learned.", Script: true, Body: b})
 }
 
 func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
@@ -236,7 +236,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		s.unavailable(w, r, user, "Config", err)
 		return
 	}
-	b.Edit = newEditHint(p, s.policy, "", "Changes to paths, control, secrets and ui.bind need the installer afterwards.")
+	b.Edit = newEditHint(p, s.policy, "", "Changes to mode, paths, control, secrets and ui.bind need the installer afterwards (docs/INSTALL-MAC.md, B2 and B5).")
 	b.Sections = configSections(p, v.Fingerprint, v.FingerprintOf, show)
 	for id, c := range p.Categories {
 		dir := c.Dir
@@ -251,7 +251,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
 	s.render(w, r, http.StatusOK, "config", "/config", user, page{Title: "Config", Crumb: "Config",
-		Desc: "The configuration in force.", Body: b})
+		Desc: "The settings in force.", Script: true, Body: b})
 }
 
 // configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only
@@ -296,14 +296,11 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			fact{"Agent missing after", dur(ing.StaleAfter)})
 	}
 	return []configSection{
-		{"runtime", "Mode and limits", []fact{{"Mode", rt.Mode},
+		{"runtime", "Mode and limits", []fact{{"Mode", rt.Mode}, {"", modeBadges[rt.Mode][2]},
 			{"Scan", "every " + dur(rt.ScanInterval) + ", files unchanged for " + dur(rt.StableAfter)},
 			{"Files per run", num(rt.MaxFilesPerRun)}, {"Moves per hour", num(rt.MaxMovesPerHour)}, {"Largest file", num(rt.MaxFileSizeMB) + " MB"},
 			{"Stops after", num(rt.CircuitBreaker.ConsecutiveErrors) + " errors in a row"}, {"Free disk", "at least " + num(rt.MinFreeDiskMB) + " MB"},
 			{"File types", list(p.FileTypes)}}},
-		{"fingerprint", "Fingerprint", []fact{{"Fingerprint", orDash(fingerprint)}, {"policy.yaml", orDash(in.PolicySHA256)},
-			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},
-			{"Model digest", orDash(in.ModelDigest)}, {"Prompt", orDash(in.PromptSHA256)}, {"TidySafe", orDash(in.TidysafeVersion)}}},
 		{"paths", "Paths", []fact{{"Inbox", show(p.Paths.Inbox)}, {"Review", show(p.Paths.Review)}, {"Duplicates", show(p.Paths.Duplicates)},
 			{"Archive", show(p.Paths.ArchiveRoot)}, {"Archive folders", folders}, {"State", show(p.Paths.StateDir)}, {"Rules", show(p.Paths.RulesRepo)},
 			{"Kill switch", show(rt.KillSwitchFile)}, {"Secrets", show(p.Secrets.File)}}},
@@ -324,5 +321,8 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 		{"ingest", "Uploads", ingest},
 		{"ui", "Web UI", []fact{{"Address", p.UI.Bind}, {"Time zone", p.UI.Timezone}, {"Hides IBANs", yesNo(p.UI.MaskSensitive)},
 			{"Refresh", num(p.UI.Since.RefreshSeconds) + " s"}}},
+		{"fingerprint", "Fingerprint", []fact{{"Fingerprint", orDash(fingerprint)}, {"policy.yaml", orDash(in.PolicySHA256)},
+			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},
+			{"Model digest", orDash(in.ModelDigest)}, {"Prompt", orDash(in.PromptSHA256)}, {"TidySafe", orDash(in.TidysafeVersion)}}},
 	}
 }

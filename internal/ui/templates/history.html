@@ -1,19 +1,25 @@
 {{define "content"}}{{with .Body}}
 <form class="filters" method="get" action="/history">
+  <label>Document <input class="find" name="file" value="{{.File}}" maxlength="100" placeholder="Name, folder or part of it" autocomplete="off" spellcheck="false" data-shortcut="/" title="Press / to go here"></label>
   <label>From <input type="date" name="from" value="{{.From}}"></label>
   <label>To <input type="date" name="to" value="{{.To}}"></label>
-  <label>Event <select name="event">{{range .Events}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>Show <select name="event">{{range .Events}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
   <label>Filed by <select name="method">{{range .Methods}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-  <label>File ID <input name="file" value="{{.File}}" maxlength="64" autocomplete="off" spellcheck="false" data-shortcut="/" title="Press / to go here"></label>
-  <button class="primary">Filter</button>{{if or .Filtered .Error}} <a href="/history">Show all</a>{{end}}
+  <button class="primary">Filter</button>{{if or .Filtered .Error}} <a href="/history">Clear</a>{{end}}
 </form>
 {{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>
+{{else if and .Rows (not .Technical)}}<div class="table-host auto"><table class="events">
+  <thead><tr><th class="w-time">Time</th><th>Document</th><th class="w-text">What happened</th><th class="w-actor">By</th></tr></thead>
+  <tbody>
+  {{range .Rows}}<tr><td class="muted">{{.Short}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/files/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td class="sentence" title="{{.Text}}">{{.Text}}</td><td class="muted">{{.By}}</td></tr>
+  {{end}}</tbody>
+</table></div>
 {{else if .Rows}}<div class="table-host auto"><table class="events">
-  <thead><tr><th class="w-seq num">Seq</th><th class="w-time">Time</th><th class="w-event">Event</th><th class="w-actor">Actor</th><th>File</th><th class="w-text">Summary</th></tr></thead>
+  <thead><tr><th class="w-seq num">Seq</th><th class="w-time">Time</th><th class="w-event">Event</th><th class="w-actor">Actor</th><th>Document</th><th class="w-text">Summary</th></tr></thead>
   <tbody>
   {{range .Rows}}<tr><td class="num muted">{{.Seq}}</td><td>{{.When}}</td><td title="{{.Event}}">{{.Event}}</td><td class="muted" title="{{.Actor}}">{{.Actor}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/files/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td title="{{.Text}}">{{.Text}}</td></tr>
   {{end}}</tbody>
-</table></div>
-<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} events</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
-{{else}}<p class="empty">{{if .Filtered}}No event matches the filter.{{else}}Nothing happened yet.{{end}}</p>{{end}}
+</table></div>{{end}}
+{{if .Rows}}<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} event{{if ne .Total 1}}s{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
+{{else if not .Error}}<p class="empty">{{if .Filtered}}Nothing matches. Try a part of the name, or “Everything (technical)”.{{else}}Nothing happened yet.{{end}}</p>{{end}}
 {{end}}{{end}}
