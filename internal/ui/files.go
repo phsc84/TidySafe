@@ -295,7 +295,7 @@ func refName(db *sql.DB, show func(string) string, fileID string) (string, error
 		return "", err
 	}
 	name = show(path.Base(name))
-	if date != "" {
+	if date != "" && !strings.Contains(name, date) {
 		name += " of " + date
 	}
 	return name, nil

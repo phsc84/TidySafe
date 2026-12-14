@@ -219,7 +219,7 @@ func TestReviewItem(t *testing.T) {
 	// The archive match names its reference; the learned folder is the one of the live target.
 	w = u.page("/review/rv-000002")
 	body, plain = w.Body.String(), text(w)
-	if !strings.Contains(plain, "Like an earlier document of this sender: 2026-10-01_Anna_Brief.pdf of 2026-10-01") ||
+	if !strings.Contains(plain, "Like an earlier document of this sender: 2026-10-01_Anna_Brief.pdf") ||
 		!strings.Contains(body, `data-dir="Privat/Briefe/{year}" data-name="{date}_{issuer}_Steuerdokument" selected`) || !strings.Contains(plain, "File name ‹date›_Anna_Steuerdokument.pdf Please add date") {
 		t.Errorf("archive match: %s", plain)
 	}

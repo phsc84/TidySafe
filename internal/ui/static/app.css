@@ -241,7 +241,9 @@ th.check, td.check { width: 34px; text-align: center; }
 .fields input:not([type="checkbox"]), .fields select { width: 100%; height: var(--btn-h); padding: 0 8px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); }
 .fields input[type="checkbox"] { margin: 0 4px 0 0; vertical-align: middle; accent-color: var(--accent); }
 .with-ext { display: flex; gap: 4px; align-items: baseline; }
-.field-error { display: block; color: var(--error); font-size: 12px; }
+.field-error:empty, #taken:empty { display: none; }
+.field-error:not(:empty) { display: block; }
+.field-error { color: var(--error); font-size: 12px; }
 .hint-line { display: block; color: var(--text-2); font-size: 12px; }
 .result { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--lines); border-radius: var(--radius); }
 .result dt { color: var(--text-2); }
