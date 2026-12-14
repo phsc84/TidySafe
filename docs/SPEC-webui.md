@@ -9,7 +9,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 ### 18.1 Implementation
 
 - `net/http` with Go 1.22+ patterns and `html/template`; templates and static assets are embedded.
-- No external CSS or JS. `app.js` (≤ 5 KB) adds only progressive enhancement (live target preview, select-all, reveal toggle, `/` shortcut). Every action works without JS.
+- No external CSS or JS. `app.js` (≤ 8 KB) adds only progressive enhancement (live target preview, select-all, *Copy* beside a command, `/` shortcut). Every action works without JS.
 - Look and shell follow DeskSafe (§18.7).
 
 ### 18.2 Routes
@@ -72,7 +72,14 @@ Details (M2.7):
 - The daemon opens `ui.bind` before anything else and does not start if the port is taken. If the web server fails later, the daemon stops with exit code 1 and launchd starts it again. `ui.bind` is read only at start (§7.4).
 - `secrets.yaml` is read for every login check and the cache is bound to the stored hash, so a new UI password works at once and the old one stops at once. Only one password check runs at a time, so parallel attempts do not avoid the 2 s delay; a remembered login is never delayed. A correct login resets the failure count.
 - The flash cookie is `HttpOnly`, `SameSite=Strict`, valid for one minute and removed when it is shown. Form bodies are limited to 64 KiB.
-- Nav entries whose page is not built yet (*Since*, M4) show a short notice.
+- *Since* is not in the menu until its page is built (M4, C52); `/since` shows a short notice.
+- **UX review (M2.11k, C52):**
+  - **Dry run** is explained where it matters: in the description of dashboard and review and as the tooltip of the mode badge. The count in the menu and the dashboard include the virtual items the queue lists.
+  - **Dashboard:** every tile is a link; the first one is *Need your decision*, marked if it is not 0. In `dry_run` the next two are *Would be filed* (inbox files whose last decision is `file`) and *In the archive*; in the other modes *Filed today* and *Duplicates today*. Then *Postponed* and *Blocked after errors*. *Recent documents* lists each document once, with its last result.
+  - **Queue:** status chips only if there is more than one. *Approve selected* only if at least one document on the page is complete; `app.js` shows how many are selected.
+  - **Item:** reason, result, the values to check, and the buttons stand first and fit on a screen of 900 px; the facts follow. Markers of open values and empty required fields are highlighted. Own folder, own file name, suffix and *use this scheme* are folded away; they are open if one of them has a value or an error, the name is taken, or only the user knows the folder. *Previous* and *Next* follow the order of the queue. After *Approve & file* and *Leave unfiled* the next item opens, after the last one the queue.
+  - **File page:** the path stands only once for archived files; the file ID is in the technical log.
+  - The UI says *Sender* everywhere, never *Issuer*.
 - **Review (M2.8):**
   - The queue has chips for the status (*Open*, *Left unfiled*, *Filed*, *Vanished*) above the reason chips. In `dry_run` it also lists the virtual item of a file's last decision while the file is in the inbox; in the other modes virtual items are hidden.
   - *Approve & file* posts the form to `/file`. If nothing was changed, the action is `approve`, otherwise `file`. `/approve` does the same without a form.
@@ -88,7 +95,7 @@ Details (M2.7):
   - Page images are rendered by the worker, one document at a time, and cached (§9.2, §6.3). Pages do not wait for them, only the images do. All pages are in one scroll area and the pager links to them, so paging does not lose input.
   - `/files/{file_id}/download` and the previews check place, link count and hash first; a file that was moved or changed is 404. The original is sent as `application/octet-stream` and never displayed in the UI's origin.
   - The reference of an archive match links to its file page. Grounding, *Create rule* and the categories of an ambiguous sender come with M3, the QR-bill with M4.
-- **History (M2.9):** newest first. `from` and `to` are days in `ui.timezone`, both included. `event` is an event name of §15.5. `method` is how the file of the event is filed now (`llm` includes `llm_auto`). `file` is a `file_id` or its first 8 or more characters. A filter that cannot be read answers 422 with a message and no rows.
+- **History (M2.9, C52):** newest first. Without `event`, only what matters to the user is listed (results of moves, decisions of the user, changes the user made in the archive, mode, refused settings, stops, errors), without the files found by the first reading of the archive, with time, document, what happened and by whom. `event=all` lists everything; with `event` set, number and event name are shown, too. `from` and `to` are days in `ui.timezone`, both included. `event` is an event name of §15.5. `method` is how the file of the event is filed now (`llm` includes `llm_auto`). `file` is a part of the original name or of the place, or a `file_id` or its first 8 or more characters; such a search also finds documents of the first reading of the archive. A filter that cannot be read answers 422 with a message and no rows.
 - **File (M2.9):**
   - The `version` of both forms is the `seq` of the file's last event (`files.last_seq`); if the file changed meanwhile, the answer is 409 and nothing happens.
   - *Correct* is `undo` with `via: ui` (§14.1). It is shown for every archived file and disabled in `dry_run`, where nothing moves.
@@ -261,16 +268,17 @@ Since your last visit — Tue 2 Dec 19:40                         seq 980 … 10
 **Dashboard (`/`)**
 
 ```
-[Filed today 12] [Open review 4] [Duplicates today 1] [Deferred now 2] [Blocked 0]
-┌ Recent actions (10) ─────────────────────┐ ┌ Attention ─────────────────────────┐
+[Need your decision 4] [Filed today 12] [Duplicates today 1] [Postponed 2] [Blocked after errors 0]
+┌ Recent documents (10) ───────────────────┐ ┌ Attention ─────────────────────────┐
 │ time · original → location · method · ok │ │ items as on /since                  │
-└──────────────────────────────────────────┘ ├ Last run ──────────────────────────┤
-                                             │ run_id · 14:31:08 · 6.4 s · counts  │
+└──────────────────────────────────────────┘ ├ Waiting for you the longest (5) ───┤
+                                             │ name · reason                 age   │
+                                             ├ Last check of the inbox ───────────┤
+                                             │ 14:31:08 · 6.4 s · counts           │
                                              ├ Health ────────────────────────────┤
                                              │ LLM ● digest · Archive ● marker     │
                                              │ Disk 812 GB · Journal seq/hash      │
                                              │ checked at start, 03:00             │
-                                             ├ Oldest open review (5) ────────────┤
                                              └────────────────────────────────────┘
 ```
 

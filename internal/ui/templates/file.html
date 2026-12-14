@@ -9,14 +9,14 @@
     <section class="card panel" aria-labelledby="h-facts">
       <h2 id="h-facts">Document</h2>
       {{with .Outcome}}<dl class="result">
-        <dt>{{.Label}}</dt><dd class="path">{{.Path}}</dd>
+        <dt>{{.Label}}</dt><dd class="path">{{template "marked" .Path}}</dd>
         {{if .Open}}<dt>Please add</dt><dd>{{.Open}}</dd>{{end}}
         {{if .ReviewID}}<dt></dt><dd><a href="/review/{{.ReviewID}}">Open in Review</a></dd>{{end}}
       </dl>{{end}}
-      <p><span class="reason neutral">{{.Status}}</span>{{if .ReviewID}} <a href="/review/{{.ReviewID}}">{{.ReviewID}}</a>{{end}}</p>
+      <p><span class="reason neutral">{{.Status}}</span>{{if and .ReviewID (not .Outcome)}} <a href="/review/{{.ReviewID}}">Open in Review</a>{{end}}</p>
       <dl class="health">
         {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
-        {{end}}<dt>Classified</dt><dd>{{.How}}{{if .RuleID}}: <a href="/rules/{{.RuleID}}">{{.RuleID}}</a>{{end}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</dd>
+        {{end}}<dt>Recognized</dt><dd>{{.How}}{{if .RuleID}}: <a href="/rules/{{.RuleID}}">{{.RuleID}}</a>{{end}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</dd>
       </dl>
       {{if .Masked}}<p><a href="/files/{{.ID}}?reveal=1">Show full IBANs</a></p>{{end}}
     </section>
@@ -30,7 +30,7 @@
           <option value="">Choose…</option>
           {{range .Categories}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
           {{end}}</select>{{template "field-error" index .Errors "category"}}</div>
-        <label for="issuer">Issuer</label>
+        <label for="issuer">Sender</label>
         <div><input id="issuer" name="issuer" value="{{.Issuer}}" maxlength="40" required autocomplete="off">{{template "field-error" index .Errors "issuer"}}<span class="hint-line">As it is written in the document, so that TidySafe recognizes the sender.</span></div>
         <label for="date">Date</label>
         <div><input id="date" name="date" type="date" value="{{.Date}}" required>{{template "field-error" index .Errors "date"}}</div>
@@ -53,7 +53,7 @@
   <div class="table-host auto"><table class="list">
     <thead><tr><th class="w-what"></th><th>Value</th><th class="w-by">Decided by</th><th>Why</th></tr></thead>
     <tbody>
-    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{.Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
+    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{template "marked" .Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
     {{end}}</tbody>
   </table></div>
 </section>{{end}}
@@ -66,6 +66,7 @@
 </section>{{end}}
 <section class="card panel timeline" aria-labelledby="h-timeline">
   <details><summary id="h-timeline">Technical log</summary>
+  <p class="muted">File ID {{.ID}}</p>
   {{if .Events}}<ol class="rows">
     {{range .Events}}<li><span class="when">{{.When}}</span><div class="what"><strong>{{.Event}}</strong> {{.Text}}{{if .Data}}
       <details><summary>Data</summary><pre>{{.Data}}</pre></details>{{end}}</div><span class="how">{{.Actor}} · {{.Seq}}</span></li>

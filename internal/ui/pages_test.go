@@ -30,17 +30,19 @@ func TestHistory(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	for path, want := range map[string]string{
-		"/history":                                       "43 42 41 40 31 2 1",
-		"/history?from=2026-12-06&to=2026-12-06":         "42 41",
-		"/history?to=2026-12-05":                         "40",
-		"/history?event=action_result":                   "42 41",
-		"/history?event=file_deferred":                   "",
-		"/history?method=user":                           "41",
-		"/history?method=archive&event=action_result":    "42",
-		"/history?file=" + fileE:                         "31",
-		"/history?file=CCCCCCCC":                         "41",
-		"/history?page=99":                               "43 42 41 40 31 2 1",
-		"/history?event=x%27+OR+1&unknown=1&page=-1&to=": "422",
+		"/history?event=all": "43 42 41 40 31 2 1",
+		"/history?event=all&from=2026-12-06&to=2026-12-06": "42 41",
+		"/history?event=all&to=2026-12-05":                 "40",
+		"/history?event=action_result":                     "42 41",
+		"/history?event=file_deferred":                     "",
+		"/history?event=all&method=user":                   "41",
+		"/history?method=archive&event=action_result":      "42",
+		"/history?event=all&file=" + fileE:                 "31",
+		"/history?event=all&file=CCCCCCCC":                 "41",
+		"/history?event=all&file=anna_":                    "41", // a part of name or folder; _ is no wildcard
+		"/history?event=all&file=n_a":                      "",
+		"/history?event=all&page=99":                       "43 42 41 40 31 2 1",
+		"/history?event=x%27+OR+1&unknown=1&page=-1&to=":   "422",
 	} {
 		if want == "422" {
 			if w := u.page(path); w.Code != 422 {
@@ -53,10 +55,10 @@ func TestHistory(t *testing.T) {
 		}
 	}
 	u.exec(`UPDATE files SET method = 'llm_auto' WHERE file_id = ?`, fileC)
-	if got := rows("/history?method=llm"); got != "41" {
+	if got := rows("/history?event=all&method=llm"); got != "41" {
 		t.Errorf("llm: %s", got)
 	}
-	for _, bad := range []string{"from=6.12.2026", "to=2026-13-01", "method=x", "file=abc", "file=" + strings.Repeat("a", 65), "file=%25%25%25%25%25%25%25%25"} {
+	for _, bad := range []string{"from=6.12.2026", "to=2026-13-01", "method=x"} {
 		w := u.page("/history?" + bad)
 		if b := w.Body.String(); w.Code != 422 || !strings.Contains(b, `role="alert"`) || strings.Contains(b, "<tbody>") {
 			t.Errorf("%s: %d", bad, w.Code)
@@ -80,6 +82,24 @@ func TestHistory(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(plain)
+	}
+
+	// For people: without technical events, the first reading of the archive, and internal words.
+	u.event(44, "2026-12-06T23:01:00.000Z", "archive_added", fileD, `{"trigger":"index_archive","to":{"root":"archive_root","path":"Bank/neu.pdf"}}`)
+	plain = text(u.page("/history"))
+	for _, want := range []string{"7 Dec 2026, 00:00 mode dry_run → live TidySafe", "6 Dec 2026, 00:00 alt.pdf filed → Privat/LI78 •••• 3456.pdf TidySafe",
+		"x.pdf you added Rechnungen/2025/Strom", "4 events"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("history for people lacks %q: %s", want, plain)
+		}
+	}
+	for _, no := range []string{"run started", "Bank/neu.pdf", "action_result"} {
+		if strings.Contains(plain, no) {
+			t.Errorf("history for people shows %q", no)
+		}
+	}
+	if s := text(u.page("/history?file=NEU.pd")); !strings.Contains(s, "found in the archive: Bank/neu.pdf") || !strings.Contains(s, "Bank/neu.pdf TidySafe Page 1/1 · 1 event") {
+		t.Errorf("a search finds every document: %s", s)
 	}
 
 	for i := 100; i < 200; i++ {

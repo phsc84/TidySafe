@@ -66,6 +66,9 @@ type itemBody struct {
 	Facts                          []fact
 	Masked                         bool // offer to reveal
 	Source, RefID, RefName         string
+	Prev, Next                     string // the items around it in the queue
+	Pos, Total                     int    // 0 if it is not open
+	More                           bool   // show the fields for an own folder and name
 
 	CanFile, CanReopen, Disabled bool
 	CanTry                       bool // dry run: the form shows the result, nothing is filed
@@ -166,7 +169,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		}
 		if !b.CanFile && !b.CanTry {
 			add("Category", p.Categories[pr.Category].Label)
-			add("Issuer", pr.Issuer)
+			add("Sender", pr.Issuer)
 			add("Date", pr.Date)
 			add("Paid with", pr.Payment)
 		}
@@ -205,14 +208,26 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 			s.unavailable(w, r, user, "Review", err)
 			return
 		}
+		b.More = b.Taken || b.Values.Dir != "" || b.Values.Name != "" || b.Values.Suffix != "" || strings.Contains(b.Result.Dir, "‹folder of this ")
+		for _, f := range []string{"dir", "name", "suffix"} {
+			b.More = b.More || errs[f] != "" || b.Errors[f] != ""
+		}
 		b.Root, b.Sep = archiveRoot(p)
 		b.Path = show(fullPath(p, b.Result.Dir+"/"+b.Result.File))
 		b.Result.Dir, b.Result.File = show(b.Result.Dir), show(b.Result.File)
 	}
+	if b.Prev, b.Next, b.Pos, b.Total, err = s.neighbors(it.ID); err != nil {
+		s.unavailable(w, r, user, "Review", err)
+		return
+	}
+	desc := "In review since " + localTime(it.Created, p.Location) + "."
+	if it.Virtual {
+		desc = "In the inbox. TidySafe would ask you about it."
+	}
 	now, base := s.clk.Now(), "/review/"+it.ID
 	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
 	s.render(w, r, code, "item", "/review", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Review", Path: "/review"},
-		Desc: "In review since " + localTime(it.Created, p.Location) + ".", Script: true, Flash: fl, Body: b})
+		Desc: desc, Script: true, Flash: fl, Body: b})
 }
 
 func paymentOptions(p *config.Policy, selected string) []option {

@@ -287,8 +287,8 @@ func TestPost(t *testing.T) {
 func TestShell(t *testing.T) {
 	u := newTestUI(t)
 	body := u.page("/").Body.String()
-	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="0"`, `accesskey="5"`,
-		`class="badge live">LIVE`, "admin", "v-test", `http-equiv="refresh" content="60"`} {
+	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="5"`,
+		`class="badge live" title="Clear documents`, ">LIVE<", "admin", "v-test", `http-equiv="refresh" content="60"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)
 		}
@@ -367,16 +367,15 @@ func TestDashboard(t *testing.T) {
 	raw := w.Body.String()
 	text := strings.Join(strings.Fields(tags.ReplaceAllString(raw, " ")), " ")
 	for _, want := range []string{
-		"1 Filed today 1 Open review 1 Duplicates today 2 Deferred now 1 Blocked",
-		"Since 2 ", "Review 1 ",
+		"1 Need your decision 1 Filed today 1 Duplicates today 2 Postponed 1 Blocked after errors",
+		"Review 1 ",
 		"Mon 7 Dec 09:02 would file brief.pdf → Rechnungen/2026/a.pdf rule",
 		"duplicate &lt;b&gt;x&lt;/b&gt;.pdf → duplicates/Rechnungen/2026/a.pdf",
-		"to review brief.pdf",
 		"filed scan LI78 •••• 3456.pdf",
 		"critical The changed configuration is not valid; the previous one stays active (policy) since Mon 7 Dec 10:00 Open warning The language model",
-		"6.4 s · 1 filed, 1 to review, 1 duplicate run-1",
-		"LLM problem timeout", "Archive not checked yet", "Disk OK 812 GB free", "Journal OK seq 0",
-		"brief.pdf no_rule 3 days",
+		"6.4 s · 1 filed, 1 to review, 1 duplicate",
+		"Language model problem timeout", "Archive not checked yet", "Disk OK 812 GB free", "Journal OK seq 0",
+		"brief.pdf Unknown sender 3 days",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("dashboard lacks %q", want)
@@ -384,6 +383,12 @@ func TestDashboard(t *testing.T) {
 	}
 	if strings.Contains(raw, "0001 2345 6") {
 		t.Error("IBAN not masked")
+	}
+	if strings.Count(raw, `<a href="/files/`) > 0 || strings.Count(text, "brief.pdf") != 2 { // its last result, and waiting
+		t.Error("a document is listed more than once")
+	}
+	if strings.Contains(raw, `href="/since"`) {
+		t.Error("the menu leads to a page that is not built")
 	}
 	if t.Failed() {
 		t.Log(text)

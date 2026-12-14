@@ -5,9 +5,31 @@
 const all = document.querySelector("[data-select-all]");
 if (all) {
   const boxes = [...document.querySelectorAll('input[name="ids[]"]:enabled')];
+  const approve = document.querySelector("[data-approve]:enabled");
+  const changed = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    all.checked = n > 0 && n === boxes.length;
+    if (approve) {
+      approve.disabled = n === 0;
+      approve.textContent = n ? `Approve ${n} selected` : "Approve selected";
+    }
+  };
   all.hidden = boxes.length === 0;
-  all.addEventListener("change", () => boxes.forEach((b) => { b.checked = all.checked; }));
-  boxes.forEach((b) => b.addEventListener("change", () => { all.checked = boxes.every((x) => x.checked); }));
+  all.addEventListener("change", () => { boxes.forEach((b) => { b.checked = all.checked; }); changed(); });
+  boxes.forEach((b) => b.addEventListener("change", changed));
+  changed();
+}
+
+// "Copy" beside a command; without a clipboard the button stays hidden.
+if (navigator.clipboard) {
+  document.querySelectorAll("[data-copy]").forEach((b) => {
+    b.hidden = false;
+    b.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      b.textContent = "Copied";
+      setTimeout(() => { b.textContent = "Copy"; }, 2000);
+    });
+  });
 }
 
 // "/" goes to the filter of the page (History).
@@ -25,6 +47,12 @@ if (shortcut) {
 const form = document.querySelector("form[data-ext]");
 if (form) {
   const field = (name) => form.elements.namedItem(name);
+  const show = (id, text) => document.getElementById(id).replaceChildren(...text.split(/(‹[^‹›]+›)/).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const m = document.createElement("mark");
+    m.textContent = part;
+    return m;
+  }));
   const sanitize = (s) => {
     s = s.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
     return [...s].slice(0, 40).join("").replace(/-$/, "");
@@ -40,6 +68,7 @@ if (form) {
     }
     const payment = field("payment") ? field("payment").value : "";
     document.querySelectorAll("[data-paid-only]").forEach((e) => { e.hidden = !paid; });
+    if (field("payment")) field("payment").required = paid;
     document.getElementById("date-label").textContent = paid ? "Paid on" : "Date";
     const open = new Set();
     const mark = (what) => { open.add(what); return `‹${what}›`; };
@@ -57,6 +86,7 @@ if (form) {
       const computedName = fill(c.dataset.name);
       field("dir").placeholder = computedDir;
       field("name").placeholder = computedName;
+      if (!dir && !computedDir) document.getElementById("more").open = true; // only the user knows the folder
       dir ||= computedDir || mark(`folder of this ${c.dataset.by || "document"}`);
       name ||= computedName;
       if (!date) open.add(day);
@@ -65,10 +95,10 @@ if (form) {
     }
     const note = field("suffix").value.replace(/^[_ ]+|[_ ]+$/g, "");
     if (note) name += `_${note}`;
-    document.getElementById("result-dir").textContent = dir;
-    document.getElementById("result-file").textContent = `${name}.${form.dataset.ext}`;
-    const path = document.getElementById("result-path");
-    path.textContent = [path.dataset.root, ...dir.split("/"), `${name}.${form.dataset.ext}`].join(path.dataset.sep);
+    show("result-dir", dir);
+    show("result-file", `${name}.${form.dataset.ext}`);
+    const { root, sep } = document.getElementById("result-path").dataset;
+    show("result-path", [root, ...dir.split("/"), `${name}.${form.dataset.ext}`].join(sep));
     document.getElementById("result-open").textContent = [...open].join(", ") || "Nothing, this is complete.";
   };
   form.addEventListener("input", update);

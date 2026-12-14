@@ -75,7 +75,7 @@ type fileBody struct {
 	Events      []eventRow
 }
 
-var fileStatuses = map[string]string{"inbox": "in the inbox", "review": "in review", "archived": "archived", "duplicate": "duplicate",
+var fileStatuses = map[string]string{"inbox": "in the inbox", "review": "in review", "archived": "in the archive", "duplicate": "duplicate",
 	"blocked": "blocked", "gone": "no longer there"}
 
 func (s *Server) filePage(w http.ResponseWriter, r *http.Request, user string) {
@@ -133,8 +133,11 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 	if c, ok := p.Categories[f.category]; ok {
 		category = c.Label
 	}
-	b.Facts = []fact{{"Original name", show(f.name)}, {"Location", orDash(show(where))}, {"Category", orDash(category)},
-		{"Issuer", orDash(show(f.issuer))}, {"Date", orDash(f.date)}, {"Type", orDash(f.ftype)}}
+	b.Facts = []fact{{"Original name", show(f.name)}}
+	if !archived { // else the path stands above
+		b.Facts = append(b.Facts, fact{"Location", orDash(show(where))})
+	}
+	b.Facts = append(b.Facts, fact{"Category", orDash(category)}, fact{"Sender", orDash(show(f.issuer))}, fact{"Date", orDash(f.date)}, fact{"Type", orDash(f.ftype)})
 	var ibans []string
 	for _, iban := range extract.IBANs(s.b.Text(f.id)) {
 		t := show(iban)
@@ -146,7 +149,6 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 	if len(ibans) > 0 {
 		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
 	}
-	b.Facts = append(b.Facts, fact{"File ID", f.id})
 	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, f) }); err != nil {
 		s.unavailable(w, r, user, "File", err)
 		return
@@ -179,7 +181,7 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 		b.Confirm = &confirmForm{Categories: categoryChoices(p, values.Category), Issuer: values.Issuer, Date: values.Date,
 			Learn: values.LearnScheme, Errors: errs, CSRF: s.csrfToken(user, base+"/confirm", now)}
 	}
-	s.render(w, r, code, "file", "/history", user, page{Title: show(title), Crumb: short(f.id), Parent: &navItem{Name: "History", Path: "/history"},
+	s.render(w, r, code, "file", "/history", user, page{Title: show(title), Crumb: "Document", Parent: &navItem{Name: "History", Path: "/history"},
 		Desc: "One document and everything that happened to it.", Flash: fl, Body: b})
 }
 

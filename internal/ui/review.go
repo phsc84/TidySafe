@@ -146,6 +146,7 @@ type queueBody struct {
 	Statuses, Reasons []chip
 	Rows              []queueRow
 	Bulk              bool // supervised, open items
+	Approvable        bool // at least one of them is complete
 	Disabled          bool
 	CSRF              string
 	Empty             string
@@ -202,6 +203,10 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 	dry := v.Policy.Runtime.Mode == config.ModeDryRun
 	b.Bulk = v.Policy.Runtime.Mode == config.ModeSupervised && status == "open"
 	var items []reviewItem
+	desc := "Documents that need a decision from you."
+	if dry {
+		desc += " Dry run: " + modeBadges[config.ModeDryRun][2]
+	}
 	err := s.b.Read(func(db *sql.DB) error {
 		counts := map[string]int{}
 		if err := each(db, `SELECT r.status, COUNT(*) FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE `+listedItem+` GROUP BY r.status`,
@@ -270,6 +275,7 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 				row.Selectable = false // nothing to approve without a target
 			}
 		}
+		b.Approvable = b.Approvable || row.Selectable
 		b.Rows = append(b.Rows, row)
 	}
 	if b.Page > 1 {
@@ -278,8 +284,35 @@ func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string
 	if b.Page < b.Pages {
 		b.Next = queueURL(status, reason, b.Page+1)
 	}
-	s.render(w, r, code, "review", "/review", user, page{Title: "Review", Crumb: "Review", Desc: "Documents that need a decision from you.",
+	s.render(w, r, code, "review", "/review", user, page{Title: "Review", Crumb: "Review", Desc: desc,
 		Script: true, Flash: fl, Body: b})
+}
+
+// neighbors finds the items before and after an open item in the order of the queue, its
+// position and their number; 0 if the item is not open.
+func (s *Server) neighbors(id string) (prev, next string, pos, total int, err error) {
+	dry := s.b.View().Policy.Runtime.Mode == config.ModeDryRun
+	err = s.b.Read(func(db *sql.DB) error {
+		return each(db, `SELECT r.id FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.status = 'open' AND `+listedItem+`
+			ORDER BY r.created_seq DESC`, func(rows *sql.Rows) error {
+			var other string
+			err := rows.Scan(&other)
+			total++
+			switch {
+			case other == id:
+				pos = total
+			case pos == 0:
+				prev = other
+			case next == "":
+				next = other
+			}
+			return err
+		}, dry)
+	})
+	if pos == 0 {
+		return "", "", 0, total, err
+	}
+	return prev, next, pos, total, err
 }
 
 func orDash(s string) string {
@@ -360,6 +393,10 @@ func (s *Server) resolve(action string) userHandler {
 				act = pipeline.ActionApprove // the proposal as it is: an approval, nothing was entered
 			}
 		}
+		after := "/review" // the next open document, so that the queue can be worked through
+		if _, next, _, _, err := s.neighbors(it.ID); err == nil && next != "" {
+			after += "/" + next
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 		defer cancel()
 		res, err := s.b.ResolveItem(ctx, it.ID, act, v, version, "ui:"+user)
@@ -371,7 +408,7 @@ func (s *Server) resolve(action string) userHandler {
 		show := masker(s.b.View().Policy, r)
 		switch action {
 		case pipeline.ActionUnfile:
-			s.redirect(w, r, "/review", show(it.Name)+" was left unfiled.")
+			s.redirect(w, r, after, show(it.Name)+" was left unfiled.")
 		case pipeline.ActionReopen:
 			s.redirect(w, r, "/review/"+it.ID, "The item is open again.")
 		default:
@@ -379,7 +416,7 @@ func (s *Server) resolve(action string) userHandler {
 			if v != nil && v.LearnScheme && v.Name != "" && !strings.Contains(v.Name, v.Date) { // §11.1
 				text += " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
 			}
-			s.redirect(w, r, "/review", text)
+			s.redirect(w, r, after, text)
 		}
 	}
 }

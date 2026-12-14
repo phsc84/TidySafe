@@ -4,7 +4,7 @@
 <section class="card panel" aria-labelledby="h-categories">
   <h2 id="h-categories">Categories</h2>
   <div class="table-host auto"><table class="list">
-    <thead><tr><th class="w-on num">Prec</th><th class="w-event">ID</th><th class="w-event">Label</th><th>Folder</th><th>Name</th><th>Signal terms</th></tr></thead>
+    <thead><tr><th class="w-order num" title="The lower number wins if a document fits several categories">Order</th><th class="w-event">ID</th><th class="w-event">Label</th><th>Folder</th><th>File name</th><th>Signal terms</th></tr></thead>
     <tbody>
     {{range .Categories}}<tr><td class="num">{{.Precedence}}</td><td title="{{.ID}}">{{.ID}}</td><td title="{{.Label}}">{{.Label}}</td><td title="{{.Dir}}">{{.Dir}}</td><td title="{{.Name}}">{{.Name}}</td><td title="{{.Signals}}">{{.Signals}}</td></tr>
     {{end}}</tbody>

@@ -625,7 +625,7 @@ Details (M2.6):
 | `supervised` | `file` decisions go `to_review` with reason `supervised` and the full proposal. A resolution that changes any field counts as a **correction**. |
 | `live` | As decided. |
 
-Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). The user may shorten `dry_run`: in `supervised` too, nothing reaches the archive without an approval.
+Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). The user stays in `dry_run` until the first stable release and switches to `supervised` then (decided 2026-12-14); the steps are in `INSTALL-MAC.md`, B5. The default stays `dry_run`, and no update changes the mode.
 
 `supervised` and `live` need write access to the archive folders (§22.5). Without it the daemon does not start in these modes (S4), and a reload that switches to one is rejected (§7.4).
 

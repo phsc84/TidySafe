@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -130,6 +131,24 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 		open("valid name")
 	}
 	return r
+}
+
+// markedPart is a piece of a folder or name; Open: the marker of a value that is missing.
+type markedPart struct {
+	Text string
+	Open bool
+}
+
+var markerRE = regexp.MustCompile(`‹[^‹›]+›`)
+
+func markedParts(s string) []markedPart {
+	var out []markedPart
+	last := 0
+	for _, m := range markerRE.FindAllStringIndex(s, -1) {
+		out = append(out, markedPart{Text: s[last:m[0]]}, markedPart{Text: s[m[0]:m[1]], Open: true})
+		last = m[1]
+	}
+	return append(out, markedPart{Text: s[last:]})
 }
 
 // nameTaken reports whether another document is already filed under this path.

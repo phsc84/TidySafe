@@ -16,6 +16,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/pipeline"
+	"golang.org/x/text/unicode/norm"
 )
 
 // History: the journal's events with filters (§18.2, §18.5), and how events are shown.
@@ -24,7 +25,7 @@ const historyPageSize = 50
 
 var (
 	eventNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{1,40}$`)
-	filePartRE  = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+	filePartRE  = regexp.MustCompile(`^[0-9a-fA-F]{8,64}$`)
 	fileIDRE    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
@@ -34,12 +35,30 @@ var methodFilters = []struct{ id, label, methods string }{
 	{"user", "You", "user"}, {"imported", "Imported", "imported"},
 }
 
+// everything is the choice of the event filter that also shows the technical events.
+const everything = "all"
+
+// essential are the events a user cares about: what became of documents, what the user did, and
+// what stopped or changed TidySafe. Files found by the first reading of the archive are left out.
+const essential = `(e.event IN ('action_result', 'review_resolved', 'undo', 'archive_moved', 'archive_removed', 'archive_added', 'rule_created', 'mode_changed',
+	'config_rejected', 'kill_switch', 'halted', 'resumed', 'journal_repaired', 'error'))`
+const notFirstReading = `NOT (e.event = 'archive_added' AND COALESCE(json_extract(e.data, '$.trigger'), '') = '` + pipeline.TriggerIndexArchive + `')`
+
+// eventNames are the choices of the filter in plain words; the others keep their name of §15.5.
+var eventNames = map[string]string{
+	"action_result": "Filed or sent to review", "review_resolved": "Decided by you", "undo": "Taken back", "archive_moved": "Moved by you",
+	"archive_removed": "Deleted by you", "archive_added": "Found in the archive", "file_detected": "New in the inbox", "file_deferred": "Postponed",
+	"mode_changed": "Mode changed", "config_rejected": "Settings refused", "config_loaded": "Settings loaded", "rule_created": "Rule created",
+	"ingest_result": "Uploaded", "error": "Errors", "run_finished": "Checks of the inbox",
+}
+
 type historyBody struct {
 	From, To, File  string
 	Events, Methods []option
 	Rows            []eventRow
 	Error           string
 	Filtered        bool
+	Technical       bool // with number and event name
 	Total           int
 	Page, Pages     int
 	Prev, Next      string
@@ -51,6 +70,7 @@ type eventRow struct {
 	When, Event, Actor string
 	FileID, Name, Text string
 	Data               string // masked JSON (timeline)
+	Short, By          string // time and actor for people
 }
 
 // eventFilter collects the conditions of a history page.
@@ -78,7 +98,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 	q := r.URL.Query()
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
 	event, method := get("event"), get("method")
-	b := historyBody{From: get("from"), To: get("to"), File: strings.ToLower(get("file")), Page: 1}
+	b := historyBody{From: get("from"), To: get("to"), File: get("file"), Page: 1, Technical: event != ""}
 
 	var f eventFilter
 	day := func(name, value, cond string, plus int) {
@@ -94,7 +114,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 	}
 	day("From", b.From, "e.ts >= ?", 0)
 	day("To", b.To, "e.ts < ?", 1) // the whole day
-	if event != "" {
+	if event != "" && event != everything {
 		if eventNameRE.MatchString(event) {
 			f.add("e.event = ?", event)
 		} else {
@@ -114,13 +134,21 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 		b.Error = "This method does not exist."
 	}
 	if b.File != "" {
+		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(norm.NFC.String(b.File)) + "%"
+		cond, args := `f.original_name LIKE ? ESCAPE '\' OR f.rel_path LIKE ? ESCAPE '\'`, []any{like, like}
 		if filePartRE.MatchString(b.File) {
-			f.add("e.file_id >= ? AND e.file_id < ?", b.File, b.File+"g") // "g" follows every hex digit
-		} else {
-			b.Error = "“File ID” needs at least the first 8 characters of an ID."
+			id := strings.ToLower(b.File)
+			cond, args = cond+" OR (e.file_id >= ? AND e.file_id < ?)", append(args, id, id+"g") // "g" follows every hex digit
+		}
+		f.add("("+cond+")", args...)
+	}
+	b.Filtered = len(f.where) > 0 || event == everything
+	if event == "" {
+		f.add(essential)
+		if b.File == "" { // a search finds every document
+			f.add(notFirstReading)
 		}
 	}
-	b.Filtered = len(f.where) > 0
 	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 1 {
 		b.Page = n
 	}
@@ -180,22 +208,43 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 		code = http.StatusUnprocessableEntity
 	}
 	s.render(w, r, code, "history", "/history", user, page{Title: "History", Crumb: "History",
-		Desc: "Everything TidySafe did and everything you decided, newest first.", Script: true, Body: b})
+		Desc: "What became of your documents, newest first.", Script: true, Body: b})
 }
 
 // eventOptions are the recorded events, and the selected one even if there is none of it yet.
 func eventOptions(names []string, selected string) []option {
-	sort.Strings(names)
-	out := []option{{Label: "Any event", Selected: selected == ""}}
-	listed := selected == ""
+	label := func(n string) string {
+		if t := eventNames[n]; t != "" {
+			return t
+		}
+		return n
+	}
+	sort.Slice(names, func(i, j int) bool { // plain words first
+		_, a := eventNames[names[i]]
+		_, b := eventNames[names[j]]
+		return a && !b || a == b && label(names[i]) < label(names[j])
+	})
+	out := []option{{Label: "What matters", Selected: selected == ""}, {ID: everything, Label: "Everything (technical)", Selected: selected == everything}}
+	listed := selected == "" || selected == everything
 	for _, n := range names {
-		out = append(out, option{ID: n, Label: n, Selected: n == selected})
+		out = append(out, option{ID: n, Label: label(n), Selected: n == selected})
 		listed = listed || n == selected
 	}
 	if !listed {
-		out = append(out, option{ID: selected, Label: selected, Selected: true})
+		out = append(out, option{ID: selected, Label: label(selected), Selected: true})
 	}
 	return out
+}
+
+// byWhom names an actor for people; changes found in the archive were made by the user.
+func byWhom(event, actor string) string {
+	switch {
+	case actor == "user", event == "archive_moved", event == "archive_removed", event == "archive_added":
+		return byYou
+	case strings.HasPrefix(event, "ingest_"):
+		return "Upload"
+	}
+	return "TidySafe"
 }
 
 const eventColumns = `SELECT e.seq, e.ts, e.event, e.actor, COALESCE(e.actor_id, ''), COALESCE(e.file_id, ''), COALESCE(f.original_name, ''), e.data `
@@ -210,8 +259,9 @@ func scanEvent(rows *sql.Rows, show func(string) string, loc *time.Location) (ev
 		return row, err
 	}
 	if t, err := time.Parse(journal.TimeLayout, ts); err == nil {
-		row.When = t.In(loc).Format(historyTime)
+		row.When, row.Short = t.In(loc).Format(historyTime), t.In(loc).Format("2 Jan 2006, 15:04")
 	}
+	row.By = byWhom(row.Event, actor)
 	row.Actor = actor
 	if actorID != "" {
 		row.Actor = actorID
@@ -224,6 +274,9 @@ func scanEvent(rows *sql.Rows, show func(string) string, loc *time.Location) (ev
 	var d map[string]any
 	if err := dec.Decode(&d); err != nil {
 		return row, err
+	}
+	if d["trigger"] == pipeline.TriggerIndexArchive { // TidySafe read the archive
+		row.By = "TidySafe"
 	}
 	maskData(d, show)
 	row.Name, row.Text, row.Data = show(name), eventText(row.Event, d), prettyData(d)
@@ -371,6 +424,9 @@ func eventText(event string, data map[string]any) string {
 	case "action_result":
 		switch st := d.str("status"); st {
 		case "ok", "recovered_ok", "dry_run":
+			if d.str("op") == "to_review" { // its place there says nothing
+				return actionText("to_review", st)
+			}
 			return actionText(d.str("op"), st) + arrow(d.place("dst"))
 		default:
 			e, _ := d["error"].(map[string]any)
