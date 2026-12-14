@@ -40,8 +40,10 @@ var reasonTexts = map[string]string{
 	"undone":               "It was moved back from the archive.",
 	"name_exhausted":       "All names up to _99 are taken in the target folder.",
 	"action_failed":        "Moving it failed repeatedly.",
-	"llm_proposal":         "The language model made a proposal.",
-	"llm_ungrounded_field": "The proposal of the language model does not appear in the document.",
+	"llm_proposal":         "TidySafe does not know this sender, or not this kind of document of it. The language model made a proposal; please check it.",
+	"llm_ungrounded_field": "The language model read a sender that does not stand in the document. Please enter it.",
+	"llm_context_overflow": "The document is too long for the language model.",
+	"llm_invalid_output":   "The language model gave no usable answer.",
 	"sender_open":          "Several senders you know could have sent this. Please choose the right one.",
 	"payment_open":         "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
 	"name_taken":           "An invoice of this sender, day and payment method is already filed. Please add a suffix to tell them apart.",
@@ -69,6 +71,7 @@ type itemBody struct {
 	Prev, Next                     string // the items around it in the queue
 	Pos, Total                     int    // 0 if it is not open
 	More                           bool   // show the fields for an own folder and name
+	CanRule, SeveralKinds          bool   // a rule can be made; it is suggested
 
 	CanFile, CanReopen, Disabled bool
 	CanTry                       bool // dry run: the form shows the result, nothing is filed
@@ -249,6 +252,9 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		Method   string `json:"method"`
 		RefID    string `json:"ref_file_id"`
 		Conflict bool   `json:"archive_signal_conflict"`
+		Model    string `json:"model"`
+		// SenderCategories: the sender sends documents of several kinds.
+		SenderCategories []string `json:"sender_categories"`
 	}
 	var cls classification
 	if err := each(db, `SELECT event, data FROM events WHERE file_id = ? AND event IN ('extraction_done', 'classification') AND seq < ? ORDER BY seq`,
@@ -259,13 +265,16 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 			}
 			if event == "classification" {
 				cls = classification{}
-				return json.Unmarshal([]byte(data), &cls)
+				err := json.Unmarshal([]byte(data), &cls)
+				b.SeveralKinds = b.SeveralKinds || cls.Conflict || len(cls.SenderCategories) > 0
+				return err
 			}
 			return json.Unmarshal([]byte(data), &ex) // a rekey has no page count and keeps the old one (§15.5)
 		}, it.FileID, it.CreatedSeq); err != nil {
 		return err
 	}
 
+	b.CanRule = text != ""
 	b.Facts = []fact{{"Type", orDash(it.Type)}}
 	if ex.Pages > 0 {
 		b.Facts = append(b.Facts, fact{"Pages", strconv.Itoa(ex.Pages)})
@@ -308,6 +317,8 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		if ref != "" {
 			b.RefID, b.RefName = cls.RefID, ref
 		}
+	case pr.Method == "llm":
+		b.Source = strings.TrimSpace("Language model " + cls.Model) // its confidence says nothing (C54)
 	default:
 		b.Source = orDash(methodNames[pr.Method])
 	}

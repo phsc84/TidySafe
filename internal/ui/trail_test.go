@@ -101,6 +101,28 @@ func TestTrail(t *testing.T) {
 	u.exec(`UPDATE files SET rel_path = 'Wohnen/b.pdf' WHERE file_id = ?`, fileA)
 	has(fileA, "Folder Wohnen You", "File name b.pdf You", `You moved or renamed it From M:\Archiv\Rechnungen\2026\a.pdf To M:\Archiv\Wohnen\b.pdf`)
 
+	// Proposals of the language model: what it read, against what is known.
+	model := func(seq int, data string, proposal string) string {
+		u.event(seq, "2026-12-14T10:00:00.000Z", "classification", fileB, `{"method":"llm","model":"gemma4:12b","confidence_pm":990,"dir_pattern":"","name_pattern":"",`+data+`}`)
+		u.event(seq+1, "2026-12-14T10:00:00.000Z", "decision", fileB, `{"decision":"review","reason":"llm_proposal","mode":"dry_run","date":"2026-12-01","date_source":"llm"}`)
+		u.event(seq+2, "2026-12-14T10:00:00.000Z", "review_created", fileB, `{"review_id":"rv-000002","proposal":`+proposal+`}`)
+		s := text(u.page("/files/" + fileB))
+		return s[strings.Index(s, "Who decided what")+1:]
+	}
+	for i, c := range []struct{ data, proposal, want string }{
+		{`"category":"steuern","issuer":"Amt","issuer_read":"Amt"`, `{"method":"llm","category":"steuern","issuer":"Amt","date":"2026-12-01","date_source":"llm"}`,
+			"Category Steuerdokument Language model a suggestion; please check it Sender Amt Language model it stands in the document Date 2026-12-01 Language model it is printed in the document"},
+		{`"category":"steuern","issuer":"Muster","issuer_read":"Muster AG"`, `{"method":"llm","category":"steuern","issuer":"Muster"}`, "Sender Muster Language model it read “Muster AG”, which your archive calls “Muster”"},
+		{`"category":"steuern","issuer":"Muster","issuer_read":"Bank","sender_categories":["steuern","konto"]`, `{"method":"llm","category":"steuern","issuer":"Muster"}`,
+			"several kinds of documents, or this one is of another kind than usual Sender Muster Learned from your archive the sender is known"},
+		{`"category":"","issuer":"","issuer_read":"Erfunden <b>"`, `{"method":"llm","category":"","issuer":"","issuers":["Erfunden <b>"]}`,
+			"Category — Open the language model found no matching category Sender — Open the language model read “Erfunden &lt;b&gt;”, but that does not stand in the document"},
+	} {
+		if s := model(400+10*i, c.data, c.proposal); !strings.Contains(s, c.want) || strings.Contains(s[:strings.Index(s, "Technical log")], "99") {
+			t.Errorf("model %d: %s", i, s[:min(len(s), 900)])
+		}
+	}
+
 	// A file that is only tracked has steps, but nobody decided anything.
 	if b := u.page("/files/" + fileC).Body.String(); strings.Contains(b, "style=") {
 		t.Error("inline style")

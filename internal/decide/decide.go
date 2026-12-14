@@ -2,8 +2,7 @@
 // the facts (scan, stability, memo, size, type, duplicate check, extraction, rules, dates) and
 // Decide applies the rows in order; the first matching row wins.
 //
-// Rows 1–13 and 15–18 are implemented: until the LLM (M3), a document that neither a rule nor
-// the archive match (§10.8) classifies goes to review with reason no_rule.
+// Rows 18–27 (the language model) are in llm.go.
 package decide
 
 import (
@@ -21,7 +20,7 @@ const (
 	Skip      = "skip"
 )
 
-// Reasons of §10.6 used in M1.
+// Reasons of §10.6.
 const (
 	ReasonNotStable        = "not_stable"
 	ReasonBlocked          = "blocked"
@@ -77,6 +76,8 @@ type Proposal struct {
 	Suffix      string `json:"suffix,omitempty"`       // the user's free suffix, after undo (C48)
 	DueDate     string `json:"due_date,omitempty"`     // printed on the invoice: due or charged
 	InvoiceDate string `json:"invoice_date,omitempty"` // printed on the invoice
+	// Confidence of the language model, per mille (method llm).
+	ConfidencePM int `json:"confidence_pm,omitempty"`
 }
 
 // Payment are the facts about the payment of an invoice (C44).
@@ -118,6 +119,7 @@ type Input struct {
 	RuleDates []dates.Date  // the winner's dates inside the window (§10.1)
 	Generic   dates.Result  // the generic extractor (§10.4)
 	Archive   *Proposal     // archive match (§10.8): category, issuer, patterns; nil = none
+	LLM       *LLM          // the language model's answer; nil = disabled or not asked
 	Mode      string        // runtime.mode
 
 	// Payment is set if the category of the proposal is named by payment date and method.
@@ -152,7 +154,7 @@ func Decide(in Input) Decision {
 	}
 	if in.Rules == nil || (in.Rules.Winner == nil && !in.Rules.Conflict) {
 		if in.Archive == nil {
-			return Decision{Kind: Review, Reason: ReasonNoRule} // 18 (no LLM until M3)
+			return decideLLM(in) // 18–27
 		}
 		// 15–17: the date comes from the generic extractor only (§10.6).
 		p := *in.Archive

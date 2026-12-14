@@ -189,7 +189,7 @@ func actionText(op, status string) string {
 	return done[0]
 }
 
-var methodNames = map[string]string{"rule": "rule", "archive": "like the last one", "user": "you", "llm": "LLM", "llm_auto": "LLM", "imported": "imported"}
+var methodNames = map[string]string{"rule": "rule", "archive": "like the last one", "user": "you", "llm": "language model", "llm_auto": "language model", "imported": "imported"}
 
 func runText(c pipeline.RunCounts) string {
 	var parts []string
@@ -209,16 +209,18 @@ func runText(c pipeline.RunCounts) string {
 
 // attentionTexts are the items of §19.3: what is wrong, and the page that helps.
 var attentionTexts = map[string][2]string{
-	"halted":              {"TidySafe is stopped", ""},
-	"kill_switch":         {"The kill switch is on", ""},
-	"chain_mismatch":      {"Journal and index do not match; run tidysafe verify-log on the Mac", ""},
-	"config_rejected":     {"The changed configuration is not valid; the previous one stays active", "/config"},
-	"config_tamper":       {"The policy file is writable for TidySafe", "/config"},
-	"archive_unavailable": {"The archive is not available", ""},
-	"disk_low":            {"The disk is almost full", ""},
-	"llm_unavailable":     {"The language model is not available", ""},
-	"file_blocked":        {"Files are blocked after repeated errors", "/history?event=action_result"},
-	"review_open":         {"Documents are waiting for your review", "/review"},
+	"halted":                {"TidySafe is stopped", ""},
+	"kill_switch":           {"The kill switch is on", ""},
+	"chain_mismatch":        {"Journal and index do not match; run tidysafe verify-log on the Mac", ""},
+	"config_rejected":       {"The changed configuration is not valid; the previous one stays active", "/config"},
+	"config_tamper":         {"The policy file is writable for TidySafe", "/config"},
+	"archive_unavailable":   {"The archive is not available", ""},
+	"disk_low":              {"The disk is almost full", ""},
+	"llm_unavailable":       {"The language model is not available", ""},
+	"file_blocked":          {"Files are blocked after repeated errors", "/history?event=action_result"},
+	"review_open":           {"Documents are waiting for your review", "/review"},
+	"rules_commit_failed":   {"A new rule is in force, but git did not record it; see the log on the Mac", "/rules"},
+	"rules_repo_has_remote": {"The rules repository has a remote; new rules are not recorded, because they could leave the Mac", "/rules"},
 }
 
 func attentionItem(kind, severity, since, detail string) attentionRow {

@@ -32,6 +32,8 @@ type Backend interface {
 	CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (pipeline.UndoResult, error)
 	ConfirmFile(ctx context.Context, fileID string, version int64, v pipeline.ConfirmValues, actorID string) (pipeline.ConfirmResult, error)
 	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)
+	DraftRule(ctx context.Context, reviewID string, in pipeline.RuleInput) (pipeline.RuleDraft, error)
+	CreateRule(ctx context.Context, reviewID string, in pipeline.RuleInput, accept bool, actorID string) (pipeline.RuleDraft, error)
 }
 
 // Options configure the UI server.
@@ -87,6 +89,8 @@ func New(o Options) (*Server, error) {
 	for _, a := range []string{pipeline.ActionApprove, pipeline.ActionFile, pipeline.ActionUnfile, pipeline.ActionReopen} {
 		s.post("/review/{id}/"+a, false, s.resolve(a))
 	}
+	s.get("/review/{id}/rule", s.ruleDraftPage)
+	s.post("/review/{id}/rule", false, s.createRule)
 	s.get("/history", s.history)
 	s.get("/files/{file_id}", s.filePage)
 	s.post("/files/{file_id}/correct", false, s.correct)

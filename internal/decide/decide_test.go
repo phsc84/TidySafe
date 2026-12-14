@@ -21,6 +21,37 @@ func ok() Input {
 		Generic: dates.Result{Date: nov3, Found: true}, Mode: "live"}
 }
 
+// model is a document that neither a rule nor the archive decides, with a good answer of the model.
+func model(mut func(*Input)) func(*Input) {
+	return func(i *Input) {
+		i.Rules = &rules.Result{}
+		i.LLM = &LLM{Proposal: Proposal{Category: "rechnung", Issuer: "Neue AG", ConfidencePM: 900}}
+		mut(i)
+	}
+}
+
+// The proposal keeps what is known, and the date comes from the model only if nothing else has one.
+func TestModelProposal(t *testing.T) {
+	in := ok()
+	nov4 := dates.Date{Y: 2026, M: 11, D: 4}
+	model(func(i *Input) { i.LLM.Date = &nov4 })(&in)
+	if p := Decide(in).Proposal; p.Method != "llm" || p.Date != "2026-11-03" || p.DateSource != DateFromGeneric || p.ConfidencePM != 900 {
+		t.Errorf("%+v", p)
+	}
+	in.Generic = dates.Result{}
+	if p := Decide(in).Proposal; p.Date != "2026-11-04" || p.DateSource != DateFromLLM {
+		t.Errorf("%+v", p)
+	}
+	in.Payment = &Payment{Method: "Hausbank"}
+	if d := Decide(in); d.Proposal.Date != "" || d.Proposal.Payment != "Hausbank" || strings.Join(d.Fields, ",") != "date" {
+		t.Errorf("payment: %+v %+v", d, d.Proposal)
+	}
+	in.LLM.Proposal.Category, in.LLM.Proposal.Issuer, in.Payment, in.LLM.Date = "", "", nil, nil
+	if d := Decide(in); strings.Join(d.Fields, ",") != "category,issuer,date" {
+		t.Errorf("nothing known: %v", d.Fields)
+	}
+}
+
 func TestRows(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -48,6 +79,20 @@ func TestRows(t *testing.T) {
 		{"13 supervised", func(i *Input) { i.Mode = "supervised" }, Review, ReasonSupervised},
 		{"18 no rule", func(i *Input) { i.Rules = &rules.Result{} }, Review, ReasonNoRule},
 		{"18 rules not evaluated", func(i *Input) { i.Rules = nil }, Review, ReasonNoRule},
+		{"19 model away", model(func(i *Input) { i.LLM.Fail = ReasonLLMUnavailable }), Defer, ReasonLLMUnavailable},
+		{"20 overflow", model(func(i *Input) { i.LLM.Fail = ReasonLLMContextOverflow }), Review, ReasonLLMContextOverflow},
+		{"21 invalid", model(func(i *Input) { i.LLM.Fail = ReasonLLMInvalidOutput }), Review, ReasonLLMInvalidOutput},
+		{"22 unknown", model(func(i *Input) { i.LLM.Proposal.Category = "" }), Review, ReasonUnknownCategory},
+		{"23 issuer not in the document", model(func(i *Input) { i.LLM.Proposal.Issuer = "" }), Review, ReasonLLMUngrounded},
+		{"24 no date", model(func(i *Input) { i.Generic = dates.Result{} }), Review, ReasonNoDate},
+		{"25 ambiguous", model(func(i *Input) { i.Generic, i.LLM.Date = dates.Result{Ambiguous: true}, &nov3 }), Review, ReasonDateAmbiguous},
+		{"new account", model(func(i *Input) { i.NewAccount = true }), Review, ReasonNewAccount},
+		{"26 auto", model(func(i *Input) { i.LLM.Auto = true }), File, ReasonLLMAuto},
+		{"26 not in supervised", model(func(i *Input) { i.LLM.Auto, i.Mode = true, "supervised" }), Review, ReasonLLMProposal},
+		{"26 not in dry run", model(func(i *Input) { i.LLM.Auto, i.Mode = true, "dry_run" }), Review, ReasonLLMProposal},
+		{"26 payment open", model(func(i *Input) { i.LLM.Auto, i.Payment = true, &Payment{} }), Review, ReasonLLMProposal},
+		{"27 proposal", model(func(i *Input) {}), Review, ReasonLLMProposal},
+		{"rules go first", func(i *Input) { i.LLM = &LLM{Fail: ReasonLLMInvalidOutput} }, File, ReasonRuleMatch},
 	}
 	for _, tc := range tests {
 		in := ok()

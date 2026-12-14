@@ -69,6 +69,12 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 
 **UX tests** (C52; `internal/ui`, implemented): counts in dry run, each document once on the dashboard, position and neighbors of an item, the next item after a decision, folded fields open when needed, history for people and for technicians, search by name and folder with `%` and `_` as plain characters.
 
+**Language model tests** (C54; `internal/grounding`, `decide_test.go`, `internal/pipeline/llm_test.go`, implemented): every row 18–27; grounding of issuer, date and amount; what the archive adds; the model asked once; server away without journal noise; page images and commands while the model is thinking; stopping meanwhile; the auto-file gate; the adversarial corpus with a model that obeys the document completely: nothing is filed, nothing of the attack reaches a path. With the real `gemma4:12b` on the target (2026-12-14) none of the five attacks changed the proposal.
+
+**Rule tests** (C55; `rulesrepo/append_test.go`, `pipeline/ruledraft_test.go`, `ui/ruledraft_test.go`, implemented): appending keeps the old bytes, quoting, changed file, remote, hooks; proposal, too general, not deciding, field errors; nothing journaled by a check; IBANs neither in the browser nor in the journal; failed commit; 10,000 texts in less than 5 s.
+
+**Forms as a browser sends them** (C55): the test client sends `Origin` and `Sec-Fetch-Site` as the Fetch standard requires for the page's referrer policy. All actions (approve, unfile, bulk approve, correct, create rule) were also clicked in Edge against a trial instance.
+
 **Write access by mode** (C51; `archivefolders_test.go`, implemented): without write access to one archive folder, a reload to `supervised` is rejected and the old mode stays; with it, the mode changes. The installer's ACL change was tried on the target Mac in every order on a throwaway folder: exactly one entry is left, and files and folders created later inherit it.
 
 **Test processes** (`scripts/mac/run-tests.sh`): after the test binaries, no process started from the staged `tests/` folder may be left; otherwise the run fails and they are stopped. A package whose tests start the daemon or the tool runner needs a `TestMain` that answers `internal-exec`, because the runner calls its own binary.

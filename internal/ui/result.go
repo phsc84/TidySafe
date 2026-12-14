@@ -237,7 +237,7 @@ var shortReasons = map[string]string{
 	"invalid_issuer": "Sender unusable", "too_large": "Too large", "unsupported_type": "Type not supported", "extraction_failed": "Not readable",
 	"supervised": "Your approval", "undone": "Taken back", "name_exhausted": "Names used up", "action_failed": "Moving failed",
 	"name_taken": "Name taken", "new_account": "New account", "payment_open": "Payment open", "sender_open": "Several senders", "llm_proposal": "Model proposal",
-	"llm_ungrounded_field": "Proposal unsure", "unknown_category": "No category",
+	"llm_ungrounded_field": "Sender unsure", "unknown_category": "No category", "llm_context_overflow": "Too long", "llm_invalid_output": "No proposal",
 }
 
 func shortReason(r string) string {

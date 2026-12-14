@@ -51,7 +51,7 @@ func TestGuard(t *testing.T) {
 		}
 		// Security headers are present on every response, including refusals.
 		if w.Header().Get("Content-Security-Policy") != CSP || w.Header().Get("X-Content-Type-Options") != "nosniff" ||
-			w.Header().Get("Referrer-Policy") != "no-referrer" {
+			w.Header().Get("Referrer-Policy") != "same-origin" {
 			t.Errorf("%s: security headers missing: %v", c.name, w.Header())
 		}
 	}

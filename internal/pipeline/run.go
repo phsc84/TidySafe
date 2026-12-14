@@ -38,21 +38,24 @@ var backoff = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
 
 // runner holds the worker-owned state of the run loop.
 type runner struct {
-	tracker   *scan.Tracker
-	skips     *scan.SkipLog
-	deferred  map[string]bool // name + reason already logged (file_deferred once, §15.5)
-	waiting   map[string]bool // names deferred in the last scan (dashboard)
-	failures  map[string]*failure
-	extractor *extract.Extractor
-	exec      *executor.Executor
-	rules     *rules.Compiled
-	senderKey []byte
-	profiles  map[string]textProfile // texts of the references (features.go)
-	checked   map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
-	trial     bool                   // runEvent journals nothing
-	noPreview map[string]bool        // documents the tools cannot render (§18.5)
-	sync      syncState
-	n         int // per-file tmp dir counter
+	tracker    *scan.Tracker
+	skips      *scan.SkipLog
+	deferred   map[string]bool // name + reason already logged (file_deferred once, §15.5)
+	waiting    map[string]bool // names deferred in the last scan (dashboard)
+	failures   map[string]*failure
+	extractor  *extract.Extractor
+	exec       *executor.Executor
+	rules      *rules.Compiled
+	senderKey  []byte
+	profiles   map[string]textProfile // texts of the references (features.go)
+	checked    map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
+	trial      bool                   // runEvent journals nothing
+	noPreview  map[string]bool        // documents the tools cannot render (§18.5)
+	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
+	answersFor string                 // policy, model and prompt they belong to
+	llmWait    map[string]*llmWait    // inbox name → waiting for the model server
+	sync       syncState
+	n          int // per-file tmp dir counter
 }
 
 type failure struct {
@@ -112,7 +115,8 @@ func (d *Daemon) initRun() error {
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		noPreview: map[string]bool{}, profiles: map[string]textProfile{}, checked: map[string]string{},
-		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		llmWait: map[string]*llmWait{},
+		sync:    syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
@@ -277,7 +281,14 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 	processed := 0
 	for _, e := range listing.Files {
 		d.runQuick()
-		if processed >= p.Runtime.MaxFilesPerRun || d.halted != nil {
+		if processed >= p.Runtime.MaxFilesPerRun || d.halted != nil || d.ctx.Err() != nil {
+			break
+		}
+		if processed > 0 && len(d.queue) > 0 { // the user does not wait for a whole inbox (§5.2)
+			select {
+			case d.again <- struct{}{}:
+			default:
+			}
 			break
 		}
 		d.checkKillSwitch()
@@ -339,6 +350,10 @@ func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
 	complete, _ := scan.PDFComplete(path)
 	if !d.run.tracker.Observe(e.Name, e.Info.Identity, now) || !complete {
 		return d.deferOnce(e.Name, decide.ReasonNotStable)
+	}
+	if d.waitsForLLM(e) {
+		d.run.waiting[e.Name] = true
+		return "" // row 19, already journaled
 	}
 	kind, err := d.handleStable(e, path, forceDryRun)
 	if errors.Is(err, errChangedSinceScan) {
@@ -435,6 +450,14 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		}
 	}
 	dec := decide.Decide(in)
+	if dec.Kind == decide.Defer { // row 19: no decision before the model server is back
+		if d.ctx.Err() != nil {
+			return "", nil // the daemon is stopping
+		}
+		d.waitForLLM(e)
+		return d.deferOnce(e.Name, dec.Reason), nil
+	}
+	delete(d.run.llmWait, e.Name)
 	if d.nameTaken(e, fileID, ftype, dec, facts, mode) {
 		dec = decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
 	}
@@ -478,6 +501,10 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 		dec = decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
 	}
 	d.run.trial = false
+	if dec.Kind == decide.Defer { // the model server is away: the last decision stays until it is back
+		d.waitForLLM(e)
+		return true
+	}
 
 	now, _ := json.Marshal(nonNil(dec.Fields))
 	if dec.Kind != kind || dec.Reason != reason || string(now) != fields {
@@ -576,10 +603,17 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		}
 		d.runEvent("classification", fileID, data)
 	} else if !res.Conflict {
-		if in.Archive = d.archiveMatch(fileID, name, f); in.Archive != nil {
-			c := p.Categories[in.Archive.Category]
+		var hint *senderHint
+		in.Archive, hint = d.archiveMatch(fileID, name, f)
+		pr := in.Archive
+		if pr == nil && llmEnabled(p) {
+			in.LLM = d.classifyLLM(fileID, name, f, hint, w)
+			pr = &in.LLM.Proposal
+		}
+		if pr != nil {
+			c := p.Categories[pr.Category]
 			statement = c.Template == "statement"
-			in.NewAccount = c.SeparateBy != "" && in.Archive.DirPattern == ""
+			in.NewAccount = c.SeparateBy != "" && pr.DirPattern == ""
 		}
 	}
 	in.Generic = dates.Generic(f.Text, w, statement)
@@ -588,6 +622,8 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		in.Payment = d.payment(res.Winner.Set.Category, res.Winner.Set.Issuer, f.Text, w)
 	case in.Archive != nil:
 		in.Payment = d.payment(in.Archive.Category, in.Archive.Issuer, f.Text, w)
+	case in.LLM != nil && in.LLM.Fail == "":
+		in.Payment = d.payment(in.LLM.Proposal.Category, in.LLM.Proposal.Issuer, f.Text, w)
 	}
 }
 

@@ -1,0 +1,78 @@
+# Generic words of documents (de/en). They are no sender, however clearly they are printed (§10.5).
+# Category IDs and labels are added by the caller.
+rechnung
+abrechnung
+faktura
+invoice
+bill
+receipt
+quittung
+beleg
+kontoauszug
+auszug
+statement
+account statement
+steuerauszug
+steuerausweis
+mahnung
+zahlungserinnerung
+reminder
+offerte
+angebot
+quote
+vertrag
+contract
+police
+versicherung
+insurance
+bank
+konto
+account
+kunde
+kundin
+customer
+kundennummer
+kundendienst
+customer service
+kundenservice
+datum
+date
+seite
+page
+total
+betrag
+amount
+summe
+zahlung
+payment
+zahlungsempfänger
+empfänger
+absender
+sender
+adresse
+address
+telefon
+phone
+e-mail
+email
+internet
+website
+information
+informationen
+herr
+frau
+familie
+damen und herren
+sehr geehrte damen und herren
+dear customer
+schweiz
+liechtenstein
+deutschland
+österreich
+switzerland
+germany
+austria
+unknown
+unbekannt
+administrator
+system

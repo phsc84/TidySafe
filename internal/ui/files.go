@@ -197,13 +197,12 @@ func (b *fileBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 	}
 
 	type classification struct {
-		Method     string `json:"method"`
-		Conflict   bool   `json:"archive_signal_conflict"`
-		RuleID     string `json:"rule_id"`
-		RefID      string `json:"ref_file_id"`
-		Model      string `json:"model"`
-		Confidence int    `json:"confidence_pm"`
-		actor      string
+		Method   string `json:"method"`
+		Conflict bool   `json:"archive_signal_conflict"`
+		RuleID   string `json:"rule_id"`
+		RefID    string `json:"ref_file_id"`
+		Model    string `json:"model"`
+		actor    string
 	}
 	var cls classification // the one the document has now
 	pages := 0
@@ -262,7 +261,7 @@ func (b *fileBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 	case "llm", "llm_auto":
 		b.How = "By the language model"
 		if cls.Model != "" {
-			b.How += fmt.Sprintf(" %s, confidence %.2f", cls.Model, float64(cls.Confidence)/1000)
+			b.How += " " + cls.Model
 		}
 	default:
 		b.How = "Not yet"

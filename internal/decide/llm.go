@@ -1,0 +1,80 @@
+package decide
+
+import "github.com/phsc84/tidysafe/internal/dates"
+
+// Reasons of the rows 19–27 (§10.6).
+const (
+	ReasonLLMUnavailable     = "llm_unavailable"
+	ReasonLLMContextOverflow = "llm_context_overflow"
+	ReasonLLMInvalidOutput   = "llm_invalid_output"
+	ReasonUnknownCategory    = "unknown_category"
+	ReasonLLMUngrounded      = "llm_ungrounded_field"
+	ReasonLLMAuto            = "llm_auto"
+	ReasonLLMProposal        = "llm_proposal"
+)
+
+// DateFromLLM: no other source has a date, and the model's stands in the document.
+const DateFromLLM = "llm"
+
+// LLM is what the language model says about a document, after grounding (§10.5).
+type LLM struct {
+	// Fail is the reason if there is no usable answer (rows 19–21), else "".
+	Fail string
+	// Proposal has the category ("" = unknown), the issuer if it stands in the document or is known
+	// from the archive, its confidence, and the scheme known for them. An issuer that does not stand
+	// in the document is in Issuers only, as a hint for the user.
+	Proposal Proposal
+	Date     *dates.Date // the model's date if it is printed and inside the window
+	// Auto: everything of the auto-file gate (§10.7) that does not depend on the date.
+	Auto bool
+}
+
+// decideLLM applies the rows 18–27. Nothing the model says is filed without the user, unless the
+// auto-file gate is open.
+func decideLLM(in Input) Decision {
+	l := in.LLM
+	switch {
+	case l == nil: // 18
+		return Decision{Kind: Review, Reason: ReasonNoRule}
+	case l.Fail == ReasonLLMUnavailable: // 19
+		return Decision{Kind: Defer, Reason: l.Fail}
+	case l.Fail != "": // 20, 21
+		return Decision{Kind: Review, Reason: l.Fail}
+	}
+	p := l.Proposal
+	p.Method = "llm"
+	var open []string
+	if p.Issuer == "" {
+		open = append(open, "issuer")
+	}
+	switch {
+	case in.Payment != nil: // the document date is the payment date (C44)
+		if d := payment(in.Payment, &p); d != nil {
+			open = append(open, d.Fields...)
+		}
+	case in.Generic.Found:
+		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+	case l.Date != nil && !in.Generic.Ambiguous:
+		p.Date, p.DateSource = l.Date.String(), DateFromLLM
+	default:
+		open = append(open, "date")
+	}
+	review := func(reason string, fields []string) Decision {
+		return Decision{Kind: Review, Reason: reason, Proposal: &p, Fields: fields}
+	}
+	switch {
+	case p.Category == "": // 22
+		return review(ReasonUnknownCategory, append([]string{"category"}, open...))
+	case p.Issuer == "": // 23
+		return review(ReasonLLMUngrounded, open)
+	case in.Payment == nil && p.Date == "" && in.Generic.Ambiguous: // 25
+		return review(ReasonDateAmbiguous, open)
+	case in.Payment == nil && p.Date == "": // 24
+		return review(ReasonNoDate, open)
+	case in.NewAccount: // the folder of this account or client is not known (§10.8)
+		return review(ReasonNewAccount, append(open, "dir"))
+	case len(open) == 0 && l.Auto && in.Mode == "live": // 26
+		return Decision{Kind: File, Reason: ReasonLLMAuto, Proposal: &p}
+	}
+	return review(ReasonLLMProposal, open) // 27
+}

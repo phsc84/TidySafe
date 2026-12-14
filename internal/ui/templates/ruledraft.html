@@ -1,0 +1,49 @@
+{{define "content"}}{{with .Body}}
+<div class="columns even">
+  <section class="card panel" aria-labelledby="h-draft">
+    <h2 id="h-draft">What the rule says</h2>
+    <p class="note">{{if .Suggested}}This sender sends documents of several kinds. A rule can tell them apart: name a word that only this kind of document has.{{else}}Usually you need no rule: TidySafe files the next documents of a sender like the last one. A rule helps if a sender sends different kinds of documents, or to teach TidySafe a sender during the dry run.{{end}}</p>
+    <form class="fields" method="get" action="/review/{{.ID}}/rule">
+      <div class="wide"><strong>If all of this applies:</strong>{{template "field-error" index .Errors "conditions"}}</div>
+      {{range .Conditions}}<label class="wide"><input type="checkbox" name="use" value="{{.Key}}"{{if .Used}} checked{{end}}> {{.Text}}</label>
+      {{end}}
+      <span class="label">It contains</span>
+      <div class="phrases">{{range .Phrases}}<input name="p" value="{{.Value}}" maxlength="200" autocomplete="off" aria-label="Words the document contains">{{template "field-error" .Error}}{{end}}<span class="hint-line">Words or names at the beginning of the document (about the first page), exactly as they stand there. Each line has to occur.</span></div>
+      <div class="wide"><strong>then it is:</strong></div>
+      <label for="category">Category</label>
+      <div><select id="category" name="category" required>
+        <option value="">Choose…</option>
+        {{range .Categories}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+        {{end}}</select>{{template "field-error" index .Errors "category"}}</div>
+      <label for="issuer">Sender</label>
+      <div><input id="issuer" name="issuer" value="{{.Issuer}}" maxlength="40" required autocomplete="off">{{template "field-error" index .Errors "issuer"}}<span class="hint-line">As it shall stand in file names.</span></div>
+      <details class="wide more"{{if .More}} open{{end}}><summary>Order</summary>
+        <div class="fields"><label for="priority">Order</label>
+        <div><input id="priority" name="priority" type="number" min="0" max="10000" value="{{.Priority}}" required>{{template "field-error" index .Errors "priority"}}<span class="hint-line">If several rules apply, the lowest number decides.</span></div></div>
+      </details>
+      <div class="wide"><button class="primary">Check</button></div>
+    </form>
+    {{if .Masked}}<p><a href="/review/{{.ID}}/rule?reveal=1">Show full IBANs</a></p>{{end}}
+  </section>
+  <section class="card panel" aria-labelledby="h-check">
+    <h2 id="h-check">What it would do</h2>
+    {{if not .Checked}}<p class="empty">Complete the rule and press Check.</p>{{else}}
+    <ul class="rows">
+      <li>{{if .OK}}<span class="state ok">OK</span><span class="what">It decides this document.</span>{{else}}<span class="state bad">problem</span><span class="what">It does not decide this document: {{.Origin}}.</span>{{end}}</li>
+      {{if .DateOpen}}<li><span class="state warning">note</span><span class="what">This document has no clear date, so you will be asked for it.</span></li>{{end}}
+      <li><span class="state {{if .Changed}}warning{{else}}ok{{end}}">{{if .Changed}}check{{else}}OK{{end}}</span><span class="what">{{if .Matches}}It also applies to {{.Matches}} document{{if ne .Matches 1}}s{{end}} in your archive.{{else}}It applies to no other document in your archive.{{end}} {{if .Changed}}{{.Changed}} of your archived documents would be treated differently than now. They stay where they are, but the rule may be too general.{{else}}None of them is filed differently.{{end}}</span></li>
+    </ul>
+    {{if .Changes}}<div class="table-host auto"><table class="list narrow">
+      <thead><tr><th>Document</th><th class="w-event">Filed as</th><th class="w-event">Sender</th></tr></thead>
+      <tbody>{{range .Changes}}<tr><td title="{{.Name}}"><a href="/files/{{.ID}}">{{.Name}}</a></td><td title="{{.Category}}">{{.Category}}</td><td title="{{.Issuer}}">{{.Issuer}}</td></tr>
+      {{end}}</tbody>
+    </table></div>{{end}}
+    {{if .OK}}<form class="fields create" method="post" action="/review/{{.ID}}/rule">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Text}}">{{end}}
+      {{if .Changed}}<label class="wide"><input type="checkbox" name="accept" value="1" required> I have looked at them, the rule is right</label>{{end}}
+      <div class="wide actions"><button class="primary"{{if .Disabled}} disabled{{end}}>Create rule {{.RuleID}}</button></div>
+      <span class="hint-line wide">It is added to rules.yaml and works at once, also in dry run. Changed the rule on the left? Press Check first.</span>
+    </form>{{end}}{{end}}
+  </section>
+</div>
+{{end}}{{end}}

@@ -51,7 +51,7 @@ Unexpected errors count as per-file errors for the circuit breaker. A successful
 
 Details (M1.10):
 - `run_started` is appended before the first event of a run and `run_finished` only if the run started, so a scan with nothing to do writes nothing (otherwise every tick would add two events, and re-scans could not be event-free).
-- Between two files only the commands of the ingest agent are drained (M2.10); they move nothing and do not depend on the scan. Other commands wait for the end of the scan.
+- Between two files only the commands of the ingest agent are drained (M2.10); they move nothing and do not depend on the scan. Other commands wait for the end of the current document; the scan then goes on by itself (M3.1). Page images are drained like the agent's commands, also while the model is thinking.
 - Rows 3 and 4 (blocked, memoized) are silent. `file_skipped` is logged once per (name, identity, reason) and `file_deferred` once per name and reason. A file whose identity changed between the scan and the open is tried again at the next scan without an event.
 - A review decision journals `review_created` after its move (virtual in `dry_run`, §14.1); review IDs continue from the highest in the index.
 - The IBAN sender key (§10.8) is computed at extraction and journaled in `extraction_done`; the QR-bill key follows with M4.
@@ -286,6 +286,17 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 | amount | Integer part grouped with `'`, `’`, `.`, space or nothing; decimal `.` or `,`; whole amounts also as `.–`/`.-`. Skipped if null. |
 | category | `!= "unknown"` |
 
+Details (M3.1, C54; `internal/grounding`):
+- An issuer with `/ \ < > { } |` or `..` is a path or a command, not a name: not grounded.
+- The date counts if it is one of the candidates of §10.4 in the text and inside the window.
+- An **ungrounded issuer** is never pre-filled. What the model read is kept in `issuers` as a hint for the user, and the document goes to review (`llm_ungrounded_field`).
+- An **ungrounded date** is dropped, as if the model had given none. An **ungrounded amount** is only recorded; amounts are not used for filing. Each of them closes the auto-file gate.
+
+**What the archive adds:**
+- If the archive match found the sender but not the category (§10.8 steps 4 and 5), the proposal takes the issuer label, and the folder and name scheme of the sender's latest document of the proposed category; the model's issuer is only recorded.
+- Otherwise the grounded issuer is compared with the labels of the references, without legal forms (`AG`, `GmbH`, `Ltd` …) and punctuation. If exactly one label fits, it is used, with its scheme: `Muster` for `Muster AG`.
+- `separate_by` and invoices named by payment work as for an archive match (§10.8). If only the payment is open, the reason stays `llm_proposal`, because the model's values need a check anyway; `fields` says what is missing.
+
 ### 10.6 Decision table and reasons
 
 The first matching row wins.
@@ -319,15 +330,18 @@ The first matching row wins.
 | 20 | LLM context overflow | review | `llm_context_overflow` |
 | 21 | LLM invalid output | review | `llm_invalid_output` |
 | 22 | LLM category unknown | review | `unknown_category` |
-| 23 | LLM grounding failed | review | `llm_ungrounded_field` |
+| 23 | LLM issuer not grounded | review | `llm_ungrounded_field` |
 | 24 | no date from any source | review | `no_date` |
 | 25 | date ambiguous | review | `date_ambiguous` |
+| 25a | category with `separate_by`, no folder known for the account or client | review | `new_account` |
 | 26 | auto-file gate met (§10.7) | file | `llm_auto` |
 | 27 | otherwise | review | `llm_proposal` |
 
 - In `supervised`, rows 13 and 17 go to review with reason `supervised` and the full proposal (§13).
 - For an archive match the date comes from the generic extractor (§10.4) only; the reference is never a source for the date.
-- Details (M1.7): review decisions of rows 10–12 keep the rule's proposal (the review form is pre-filled) and name the missing field in `fields` (`date` or `issuer`); a rule match decides `file` in `dry_run` as in `live` (the executor records `status: dry_run`, §13); `supervised` applies only after rows 10–12 have passed. Until the archive match (M2) and the LLM (M3) exist, a document without a rule match is decided by row 18 (`no_rule`).
+- Details (M1.7): review decisions of rows 10–12 keep the rule's proposal (the review form is pre-filled) and name the missing field in `fields` (`date` or `issuer`); a rule match decides `file` in `dry_run` as in `live` (the executor records `status: dry_run`, §13); `supervised` applies only after rows 10–12 have passed.
+- **Model server away** (row 19, M3.1): the document is deferred (`file_deferred`, once) without a decision. It is tried again after 1, 2, 4 … 30 minutes, and only while the health probe finds the server or if rules or references have changed. Documents that a rule or the archive decides are not affected. In `dry_run` the last decision stays.
+- **Answers are kept in memory** for the current fingerprint: while the archive teaches, a waiting document is decided again and again, but the model is asked once.
 - Executor reasons: `rate_limited`, `archive_unavailable`, `disk_low`, `halted` (defer); `name_exhausted`, `content_changed`, `action_failed` (review).
 - Mode and user reasons: `supervised`, `undone` (review); `user_resolved` (file).
 
@@ -667,7 +681,10 @@ Input: the item's facts and the resolved category C and issuer I.
 4. `match = {all: [...]}`. With no leaves there is no draft; the user can add conditions manually.
 5. Defaults: priority 100, `set {category: C, issuer: I}`, no `date`, `meta.created_by: review`, `meta.origin: <rv-id>`.
 
-The user can edit the leaves, priority and date extractor. Each edit re-runs §14.3.
+Details (M3.2, C55; `pipeline/ruledraft.go`):
+- **Conditions** are offered by key: `iban` (the one foreign IBAN), `sender` (the sender as printed in `text_head`), `own` (the own account of a statement; not for a category with `separate_by: account`), and `term:<word>` for the label and each signal term of the category that stands in `text_head`. `iban`, `sender` and `own` are ticked; the terms are ticked if the sender sends several kinds of documents (a classification of the document has `sender_categories` or `archive_signal_conflict`). Then the review item recommends a rule, too.
+- The user can add up to three **phrases** (3–200 characters, `text_head contains`) and change category, sender and priority. Every condition has to apply. Other fields, operators and a date extractor are entered in `rules.yaml` with an editor.
+- A draft belongs to a review item, whatever its status or mode. It needs the text of the document. Rules can be made in `dry_run`; halted and kill switch refuse it.
 
 ### 14.3 Origin check and impact analysis
 
@@ -679,6 +696,8 @@ The analysis must take < 5 s for 10,000 cached texts.
 
 Logged as `rule_proposed{draft, origin_ok, testset_changes, archive_changes_count}`.
 
+Details (M3.2): checks are journaled only when the rule is created; trying is free. IBANs in `draft` are reduced to their last 4 characters. If no date resolves, the rule can be created, with a note that the user will be asked for the date. An archived document is listed if the new rule decides it and it is filed under another category or sender, or another rule decided it before, or if the new rule causes a conflict. At most 50 are listed, all are counted. Documents without category count as matches only. The test set follows with `eval` (M4). Measured on the target: 1.8 s for 10,000 texts.
+
 ### 14.4 Append and commit
 
 1. `id = r-` + (max + 1), at least 4 digits.
@@ -688,7 +707,9 @@ Logged as `rule_proposed{draft, origin_ok, testset_changes, archive_changes_coun
 5. Check that `git remote` is empty, then run `git add rules.yaml` and `git -c user.name=tidysafe -c user.email=tidysafe@localhost commit -m "rule r-NNNN from rv-NNNNNN"`.
 6. Log `rule_created{rule_id, origin, commit, rules_sha256}` and reload the rules.
 
-If step 5 fails, the file change stays, and the attention item `rules_commit_failed` is raised.
+If step 5 fails, the file change stays, and the attention item `rules_commit_failed` (or `rules_repo_has_remote`) is raised. The next successful commit clears it.
+
+Details (M3.2): the rule is created only if it decides its document and the user has accepted the changes, if there are any. Step 4 refuses if the file has changed since it was read. A file that does not end with the list of rules (e.g. `rules: []`) is not extended. git runs without hooks, signatures and the settings of any user. The answers of the language model are kept, because the model does not see the rules.
 
 
 ---
@@ -751,7 +772,7 @@ Append(ev):
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
 | `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
-| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding`, `doc_type`, `duration_ms` |
+| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding` {issuer, date, amount: true/false; only what the model gave}, `doc_type`, `issuer_read`, `date_read` (as the model wrote them), `sender_categories` (the hint), `dir_pattern`, `name_pattern`, `scheme_ref`, `duration_ms`. `category` is empty for `unknown` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |

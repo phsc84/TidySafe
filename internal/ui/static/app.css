@@ -304,5 +304,10 @@ a.tile:hover { border-color: var(--accent); background: var(--surface-alt); }
 .columns.review .pages { height: max(400px, calc(100vh - 290px)); }
 .filters input.find { width: 230px; }
 .sentence::first-letter { text-transform: uppercase; }
+.phrases { display: grid; gap: 6px; }
+table.list.narrow { min-width: 0; }
+.create { margin-top: 12px; }
+.create button.primary { width: auto; }
+.panel > .note + .fields { margin-top: 12px; }
 @media (max-width: 800px) { .columns.review > .panel { position: static; } .columns.review .pages { height: 480px; } }
 @media (forced-colors: active) { mark, .tile.alert { border: 1px solid CanvasText; } }

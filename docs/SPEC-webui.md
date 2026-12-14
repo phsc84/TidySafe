@@ -25,7 +25,8 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 | POST | `/review/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `dir`, `name`, `learn_scheme`, `create_rule` |
 | POST | `/review/{id}/unfile`, `/reopen` | yes | `csrf`, `version` |
 | POST | `/review/bulk-approve` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` (`<id>:<version>` of every listed item, because a browser sends only the checked `ids[]`) |
-| GET/POST | `/review/{id}/rule` | yes | rule draft, checks / confirm (`accept_archive_changes`) |
+| GET | `/review/{id}/rule?category=&issuer=&use=&p=&priority=` | yes | rule draft and its checks; stores nothing; without `priority`: TidySafe's proposal (C55) |
+| POST | `/review/{id}/rule` | yes | `csrf`, the checked values, `accept`: creates the rule |
 | GET | `/history?from=&to=&event=&method=&file=&page=` | yes | Events (50 per page) |
 | GET | `/files/{file_id}` | yes | File detail |
 | GET | `/files/{file_id}/preview/{n}.png` | yes | n ≤ 5 |
@@ -53,7 +54,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 - **CSRF:** `token = base64url(HMAC-SHA256(k, user|path|day))`, with `k` random per process; today and yesterday are accepted. If present, `Sec-Fetch-Site` must be `same-origin` or `none`.
 - **Headers:**
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` — DeskSafe's policy, except `form-action 'self'` (DeskSafe has no forms and uses `'none'`)
-  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (C55; with `no-referrer` browsers send `Origin: null` for forms, and the guard refuses them)
   - `Cache-Control: no-store` (except static)
 - **Concurrency:** the form `version` must match, otherwise 409 with a re-render and the message "This item changed. Review again."
 
@@ -80,6 +81,8 @@ Details (M2.7):
   - **Item:** reason, result, the values to check, and the buttons stand first and fit on a screen of 900 px; the facts follow. Markers of open values and empty required fields are highlighted. Own folder, own file name, suffix and *use this scheme* are folded away; they are open if one of them has a value or an error, the name is taken, or only the user knows the folder. *Previous* and *Next* follow the order of the queue. After *Approve & file* and *Leave unfiled* the next item opens, after the last one the queue.
   - **File page:** the path stands only once for archived files; the file ID is in the technical log.
   - The UI says *Sender* everywhere, never *Issuer*.
+- **Proposals of the language model (M3.1, C54, C56):** the item names the model as the source and asks for a check. A sender that does not stand in the document is not filled in, but shown as *Possible senders*. The audit trail says what the model read, and what the archive or the settings made of it. The confidence is only in the technical log.
+- **New rule (M3.2, C55):** left *What the rule says* (conditions as sentences, phrases, category, sender; the order is folded away), right *What it would do* (decides this document or why not, number of archived documents it applies to, list of those that would be treated differently). *Create rule* sends exactly what was checked. Every review item with a text has the link *Create a rule*, recommended for a sender with several kinds of documents.
 - **Review (M2.8):**
   - The queue has chips for the status (*Open*, *Left unfiled*, *Filed*, *Vanished*) above the reason chips. In `dry_run` it also lists the virtual item of a file's last decision while the file is in the inbox; in the other modes virtual items are hidden.
   - *Approve & file* posts the form to `/file`. If nothing was changed, the action is `approve`, otherwise `file`. `/approve` does the same without a form.
