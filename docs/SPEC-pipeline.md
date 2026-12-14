@@ -223,7 +223,7 @@ type ModelInfo struct{ Provider, Model, Digest string }
   ```
 
 - **Response handling:**
-  - Transport error, non-2xx or a timeout → LLM unavailable (`defer`).
+  - Transport error, non-2xx or a timeout → LLM unavailable (`defer`). The third timeout of the same document while the server answers counts as invalid output (C61), so that it does not wait for ever.
   - Generation not finished (`done != true` or `done_reason`/`finish_reason` other than `stop`) → invalid output.
   - `num_ctx > 0` and prompt tokens `≥ num_ctx - 256` → `llm_context_overflow`. (`openai_compat` servers set the context size themselves; configure it there at least as large as `num_ctx`.)
   - Decode the content strictly with `DisallowUnknownFields`, reject trailing data, and validate in Go (§10.3) regardless of what the server enforced. Retry once on invalid output, then `llm_invalid_output`.

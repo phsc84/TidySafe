@@ -211,5 +211,17 @@ The final model is chosen **after** the pipeline is complete (end of M4), by mea
 5. lower peak RAM;
 6. lower p95 latency.
 
+**Measured 2026-12-14** (C61; counts only, 98 archived documents and 10 made-up ones without category):
+
+| Run | Documents | Valid | Category | No category recognized | p50 / p95 | Would-be auto-filed wrongly |
+|---|---|---|---|---|---|---|
+| `gemma4:12b`, thinking off | 108 | 108 | 97 | 10 of 10 | 8.1 / 18.9 s | 4 of 77 |
+| `qwen3.5:9b`, thinking off | 108 | 108 | 89 | 8 of 10 | 5.5 / 11.8 s | 8 of 62 |
+| `gemma4:12b`, thinking off | 29 | 29 | 25 | 4 of 4 | 8.1 / 18.2 s | 2 of 18 |
+| `gemma4:12b`, thinking on | 29 (same) | 18 | 17 | 4 of 4 | 101 / 120 s | 1 of 10 |
+| `qwen3.5:9b`, thinking on | stopped | 5 without an answer in a row | – | – | – | – |
+
+Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters only for auto-filing, which stays off. Labels come from folders and names of the archive; dates could not be labeled, because invoices are dated by payment.
+
 **Result:** the winner (model and thinking setting) is set in `policy.yaml` (`classification.llm.model`, `disable_thinking`, `max_tokens`). Its digest becomes part of the fingerprint, and the eval reports of all candidates are kept privately with the fingerprint. The evaluation is re-run when Ollama updates the model digest, when categories are added, when the prompt changes, or when a new open-weight model that fits the budget is released.
 

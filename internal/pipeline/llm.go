@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -49,7 +50,12 @@ type llmWait struct {
 	tries    int
 }
 
-const llmWaitMax = 30 * time.Minute
+const (
+	llmWaitMax = 30 * time.Minute
+	// llmMaxTimeouts: a document on which the model runs into the time limit so often is too much
+	// for it; the user decides. A server that is away does not count.
+	llmMaxTimeouts = 3
+)
 
 func (d *Daemon) proposer() (Proposer, error) {
 	if d.opts.Proposer != nil {
@@ -70,7 +76,7 @@ func (d *Daemon) proposer() (Proposer, error) {
 func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 	f := d.fingerprintOf // without the rules: the model does not see them
 	if question := strings.Join([]string{f.PolicySHA256, f.Provider, f.Model, f.ModelDigest, f.PromptSHA256}, "|"); d.run.answersFor != question {
-		d.run.answers, d.run.answersFor = map[string]llmAnswer{}, question
+		d.run.answers, d.run.answersFor, d.run.timeouts = map[string]llmAnswer{}, question, map[string]int{}
 	}
 	key := fileID + "|" + strings.Join(in.SenderCategories, ",")
 	if a, ok := d.run.answers[key]; ok {
@@ -91,6 +97,11 @@ func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 	for {
 		select {
 		case a := <-done:
+			if errors.Is(a.err, llm.ErrTimeout) {
+				if d.run.timeouts[key]++; d.run.timeouts[key] >= llmMaxTimeouts {
+					a.err = fmt.Errorf("%w: no answer within the time limit", llm.ErrInvalidOutput)
+				}
+			}
 			if a.err == nil || errors.Is(a.err, llm.ErrInvalidOutput) || errors.Is(a.err, llm.ErrContextOverflow) {
 				d.run.answers[key] = a
 			}

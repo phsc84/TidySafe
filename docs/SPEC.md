@@ -86,6 +86,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C58 | **Tax year** (M4.4, from the user's archive): categories with `tax_year: true` file by the year a document is about. Answers question 1 of §25; the user's tax folder got the categories salary certificate, pension fund, purchase of pension benefits, health costs and other tax documents. | §7.1, §7.5, §11 |
 | C59 | **PC setup in one script** (M4.3): `scripts\setup-pc.ps1`; the Mac installer creates the tunnel user and the API token. App. I no longer repeats the scripts. | §20.2, §20.3, App. I |
 | C60 | **`eval`** (M4.5) works on labels with absolute paths, without index and archive match; flags `--rules FILE` and `--list` instead of `--no-rules` and `--no-archive`. | §17.2, §23.7 |
+| C61 | **Model selected** (M4.5): `gemma4:12b` without thinking. 108 documents of the user (counts only): category right in 97, all 10 documents without category recognized, p95 19 s; `qwen3.5:9b` 89, 8 of 10, 12 s. With thinking, 10 of 29 (Gemma) and 5 in a row (Qwen, then stopped) had no answer within 120 s. No candidate passes gate 1 of §23.8 (wrong answers with full confidence), so `auto_file` stays off. A document that runs into the time limit three times goes to review (`llm_invalid_output`). | §23.8, §10.2, §10.7 |
 
 Earlier versions: v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.
 
@@ -514,7 +515,7 @@ The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-li
    - whether tax documents are filed by tax year (a `{tax_year}` placeholder) or by document year.
 
    The samples also seed the private evaluation set (§23.8) and stay outside the source repo.
-2. **Model:** decided by §23.8 at the end of M4 (shortlist: Gemma 4 12B primary, Qwen 3.5 9B challenger; no action now).
+2. **Model:** decided (C61): `gemma4:12b` without thinking.
 3. **Doctor checks S14 and S15** run `sshd -T` and `launchctl print`, but §5.1 allows `os/exec` only in `extract` and `rulesrepo`. Decide with M2/M4: allow a small, fixed-argument runner for doctor (e.g. in `extract`'s tool runner), or check the files directly (sshd config, LaunchAgent plist) without executing anything.
 
 

@@ -272,3 +272,27 @@ func TestRedirectNotFollowed(t *testing.T) {
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// A server that is too slow is told from one that is away.
+func TestTimeout(t *testing.T) {
+	release := make(chan bool)
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	p, err := New(Config{Provider: ProviderOllama, Endpoint: srv.URL, Model: "m", Timeout: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Complete(context.Background(), Request{}); !errors.Is(err, ErrTimeout) || !errors.Is(err, ErrUnavailable) {
+		t.Errorf("slow: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.Complete(ctx, Request{}); errors.Is(err, ErrTimeout) {
+		t.Errorf("stopped by us: %v", err)
+	}
+	p, _ = New(Config{Provider: ProviderOllama, Endpoint: "http://127.0.0.1:1", Model: "m", Timeout: time.Second})
+	if _, err := p.Complete(context.Background(), Request{}); !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrTimeout) {
+		t.Errorf("away: %v", err)
+	}
+}
