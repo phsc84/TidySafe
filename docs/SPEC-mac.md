@@ -466,7 +466,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
 
 #### 22.4.6 Behavior notes
 
-- Uploaded files are owned by the admin user. The daemon can still move them, because moving needs write access to the directories (group `tidysafe`), not ownership of the file.
+- Uploaded files belong to the admin user and the group `staff`, like the user's other files (C69): the agent gives its copy its own primary group (`fchown`) right after creating it; the inbox would give it the group `tidysafe`. The daemon reads it through an ACL entry the copy inherits from the inbox (`group:tidysafe allow list,readattr,readextattr,readsecurity,file_inherit`, set by the installer) and keeps through every move, also into the archive. It can move the file, because moving needs write access to the directories, not ownership of the file. The installer gives copies of older versions (group `tidysafe`) in inbox, review and duplicates the same entry and the group `staff`, and checks the mechanism with a test file.
 - Folders inside `tidysafe-upload` are skipped (except `_ingested`, which is never scanned). Upload files individually.
 - The same document uploaded twice is detected by its hash: the agent moves the second original to `_ingested/` without copying it (`duplicate_skipped`).
 - iCloud conflict copies (e.g. `scan 2.pdf`) are ordinary files and are handled by the hash check.
@@ -478,7 +478,7 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
 - An admin user can also open whole volumes over SMB without any share. If the archive is already used this way, no share is needed.
 - **Share only `archive_root`.** Inbox, review, duplicates, `state_dir` and the rules repo are not shared. New documents reach TidySafe through iCloud (§22.4); review decisions are made in the TidySafe UI, not by moving files in `review/` (a file removed from there is closed as `vanished`, §14.1).
 - **Account:** the admin user (SMB login from the PC, stored in the Windows Credential Manager). It is in group `tidysafe`.
-- **Permissions:** folders and files created by the daemon are `tidysafe:tidysafe`; folders and files created via SMB belong to the admin user. An inherited ACL on `archive_root` gives group `tidysafe` full access to both, so either side can move, rename and delete:
+- **Permissions:** folders and files created via SMB belong to the admin user, and so do the documents the daemon files (§22.4.6). Folders the daemon creates belong to the user `tidysafe` (only root can give them away) until the next installer run gives them to the admin user. An inherited ACL on `archive_root` gives group `tidysafe` full access to both, so either side can move, rename and delete:
 
   ```
   sudo chmod -R +a "group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,file_inherit,directory_inherit" /Volumes/Data/Archive
@@ -490,9 +490,11 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
   sudo chmod +a "group:tidysafe allow list,search,readattr,readextattr,readsecurity" <archive_root>
   ```
 
-  **Files without a real owner:** on a disk that ignored ownership before, files have the owner 99 (`_unknown`), and macOS treats **every** user as their owner, also after `diskutil enableOwnership`: modes and ACLs then protect nothing, and `ls` shows each user their own name. Before setting the ACLs, give everything in `archive_root` to the admin user (`chown -h`, without `.tidysafe-root` and `.tidysafe-probe`) and check it as the user `tidysafe`: `sudo -u tidysafe stat -f %u <folder>` must not show the ID of `tidysafe`, and it must not be able to write into the archive folders or open the others.
+  **Files without a real owner:** on a disk that ignored ownership before, files have the owner 99 (`_unknown`), and macOS treats **every** user as their owner, also after `diskutil enableOwnership`: modes and ACLs then protect nothing, and `ls` shows each user their own name. Before setting the ACLs, give everything in `archive_root` to the admin user (`chown -h` to `<admin>:staff`, without `.tidysafe-root` and `.tidysafe-probe`) and check it as the user `tidysafe`: `sudo -u tidysafe stat -f %u <folder>` must not show the ID of `tidysafe`, and it must not be able to write into the archive folders or open the others.
 
-  While `mode` is `dry_run`, read access is enough for the archive folders (`list,search,readattr,readextattr,readsecurity,file_inherit,directory_inherit`); the full ACL above is set when `supervised` or `live` is switched on. The installer does this by the mode in `policy.yaml` (C51): it removes both entries and adds the one for the mode, because `chmod -a` takes single rights out of an entry instead of removing only an identical one. Then it checks as the user `tidysafe`, in every folder, that writing is possible or not possible.
+  **Change time (C69):** a change of owner, group or ACL gives a file a new change time (`ctime`), and backup programs that compare it count the file as changed: RestoreSafe's differential backup reads the archive over SMB and then saves every file again. The installer therefore changes only what is not yet right: owner and group only of entries with another owner or group than `<admin>:staff`, and the ACL of an archive folder only when the check below fails for it (first installation, change of mode). Running the installer again changes no file that is already right.
+
+  While `mode` is `dry_run`, read access is enough for the archive folders (`list,search,readattr,readextattr,readsecurity,file_inherit,directory_inherit`); the full ACL above is set when `supervised` or `live` is switched on. The installer does this by the mode in `policy.yaml` (C51), in each folder where TidySafe cannot read everything or can write when the mode does not file, or the other way round: it removes both entries and adds the one for the mode, because `chmod -a` takes single rights out of an entry instead of removing only an identical one. Then it checks as the user `tidysafe`, in every folder, that writing is possible or not possible.
 
   The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 

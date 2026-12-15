@@ -297,6 +297,9 @@ func (a *Agent) copyToInbox(src *os.File, hash, name string) (dst string, err er
 			a.removeTemp(temp)
 		}
 	}()
+	if err := ownGroup(tf); err != nil {
+		return "", err
+	}
 	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
