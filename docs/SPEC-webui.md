@@ -143,12 +143,14 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 
 | Topic | DeskSafe | TidySafe | Why |
 |---|---|---|---|
-| Lifecycle | process ends with the window | permanent daemon | TidySafe works while nobody looks |
+| Lifecycle | process ends with the window | permanent daemon; on the PC a resident tray app (§20.4) | TidySafe works while nobody looks |
 | Authentication | session token in the URL fragment | Basic auth, CSRF, API token | persistent login through the tunnel |
 | JavaScript | required (JS modules) | optional (server-rendered) | every action moves files and is journaled; forms must work without JS |
 | Port | random per start | fixed (`ui.bind`) | the tunnel, saved password and installed app need a stable origin |
 | Window place | remembered between starts (DeskSafe AR-7) | always 1000 × 720 (§20.7.1) | the PC app starts the browser window but does not own it, so it cannot see its place |
 | Platform | Windows, offline | macOS daemon, PC via tunnel | |
+
+The Windows side of both programs (browser launcher, data folder, resources, build) is aligned in §20.8.
 
 
 ---
