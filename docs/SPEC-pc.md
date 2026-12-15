@@ -252,6 +252,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 | Manifest | `asInvoker`, Windows 10 minimum, per-monitor DPI awareness v2, Common Controls 6, long paths | `winres/winres.json` | App. I.4 |
 | Windows APIs | `golang.org/x/sys/windows` (and `…/registry`) only; no cgo, no DLL beside the exe | section 7 | App. I.5, §4.5 |
 | Build | `go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=…"`, version from `git describe --tags --always --dirty` | `build.ps1` | §4.4 |
+| Platform | Windows 10/11, amd64 only (no arm64 build) | `build.ps1` | D7, App. I (TidySafe needs 1809+ for its OpenSSH client) |
 | Go version, licence | Go 1.27, GPL-3.0 | | D25 |
 
 Deliberately different (besides the UI differences of §18.7):
@@ -262,7 +263,6 @@ Deliberately different (besides the UI differences of §18.7):
 | Lifecycle | ends with its window | resident in the tray from logon | it watches the Mac while no window is open |
 | Window place | remembered (AR-7) | always 1000 × 720 | the page comes from the Mac and cannot report its place to the app (§18.7) |
 | Settings file | an implausible value means the default; never stops the start | unknown keys or values out of range → *Error* naming the key (App. I.1) | `config.json` holds the pinned host key; a silent default could hide a mistake |
-| Platforms | amd64 and arm64 | amd64 (D7) | |
 
 ---
 
