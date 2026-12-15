@@ -109,7 +109,7 @@ No service, no scheduled task, no script, no entry in *Settings → Apps*.
 #### 20.4.1 Process
 
 - One instance per Windows session (mutex `Local\TidySafePC`), with a hidden message window. `tidysafe-pc.exe open` and `quit` post a registered message to a running instance; `open` starts one (`run`) if none runs.
-- GUI subsystem (`-H=windowsgui`): no console window. `setup` and `uninstall` always allocate their own console (`AllocConsole`) and wait for Enter before it closes: a GUI program started from `cmd` does not make it wait, so attaching to the caller's console would mix both programs' input. The child `ssh.exe` of setup gets that console's `CONIN$`/`CONOUT$` handles, so `sudo` can read the password. `status`, `diag` and `version` only write: they attach to the caller's console (`AttachConsole(ATTACH_PARENT_PROCESS)`) or, if there is none, allocate one.
+- GUI subsystem (`-H=windowsgui`): no console window. An error before the tray icon exists (the message window or the icon cannot be created) shows in a native message box titled "TidySafe" and ends the program, as DeskSafe's start errors do (its AR-6); every later error is a tray state (§20.4.4). `setup` and `uninstall` always allocate their own console (`AllocConsole`) and wait for Enter before it closes: a GUI program started from `cmd` does not make it wait, so attaching to the caller's console would mix both programs' input. The child `ssh.exe` of setup gets that console's `CONIN$`/`CONOUT$` handles, so `sudo` can read the password. `status`, `diag` and `version` only write: they attach to the caller's console (`AttachConsole(ATTACH_PARENT_PROCESS)`) or, if there is none, allocate one.
 - **What a start without a command does** (I.3): not set up, or started from outside the install folder → `setup` (install, repair, update); otherwise → `open`.
 - Closing the browser window does not stop the app. *Quit* in the tray menu stops it until the next logon or `open`.
 
@@ -123,7 +123,7 @@ No service, no scheduled task, no script, no entry in *Settings → Apps*.
 #### 20.4.3 The tunnel
 
 - **Client:** `golang.org/x/crypto/ssh`; user `tidysafe-tunnel`; public-key authentication only, with the DPAPI key; `HostKeyCallback` = the pinned key (`ssh.FixedHostKey`), `HostKeyAlgorithms` `ssh-ed25519`; connect timeout 10 s. **No session channel is ever opened**: the only channel is `direct-tcpip` to `127.0.0.1:<ui port>`, the one thing the tunnel user may do (I15).
-- **Local port:** the app listens on `127.0.0.1:<ui port>` (never `localhost`) for its whole life. Each accepted connection: tunnel up → `direct-tcpip` and copy both ways; otherwise, or if the `direct-tcpip` open is refused (daemon down) → offline page (§20.4.5). At most 32 connections at once; further ones wait for a free slot. The bytes are copied, never parsed or logged.
+- **Local port:** the app listens on `127.0.0.1:<ui port>` (never `localhost`) for its whole life. Each accepted connection: tunnel up → `direct-tcpip` and copy both ways; otherwise, or if the `direct-tcpip` open is refused (daemon down) → offline page (§20.4.5). At most 32 connections at once; further ones wait for a free slot. The bytes are copied, never parsed or logged. DeskSafe's random port comes from the Windows dynamic range (49152–65535), so it cannot take `8484`; a `ui_port` in that range could collide with it or with any other program, so `setup` refuses one (App. I.1).
 - **Poller and anchor check** dial `direct-tcpip` themselves (not through the local port), so they work even if the port is taken; requests carry `Host: 127.0.0.1:<ui port>`. A new HTTP transport per SSH connection.
 - **Keepalive:** global request `keepalive@openssh.com` (want-reply) every 30 s, reply within 10 s; any reply counts, including a failure reply (OpenSSH answers unknown requests that way; `SendRequest` then returns `false, nil`). 3 misses in a row → the connection is dead and closed. Any transport error ends it at once. TCP keepalive on. The Mac side ends dead sessions with `ClientAliveInterval` (App. H).
 - **Reconnect:** at once, then after 1, 2, 4, 8, 16, 30, 60 s (cap 60 s, ±20 % jitter). Reset after a connection that lasted ≥ 30 s, on *Reconnect now*, on resume and on a network address change.
@@ -190,7 +190,7 @@ The app does not track the window: *Open* while a window is open opens another o
 
 #### 20.7.1 App window
 
-- Browser rule (D24): `chrome.exe`, else `msedge.exe` (each via its *App Paths* key, `HKLM` then `HKCU`), started with `--app=<url> --window-size=1000,720 --user-data-dir=%LOCALAPPDATA%\TidySafe\Chrome` (or `…\Edge`) `--no-first-run --no-default-browser-check`; else the default browser with the URL only. The own profile is required: without it a running browser takes the window over and ignores the size, and the user's extensions would see the TidySafe pages. Same rule as DeskSafe (its AR-2).
+- Browser rule (D24): `chrome.exe`, else `msedge.exe` (each via its *App Paths* key, `HKLM` then `HKCU`), started with `--app=<url> --window-size=1000,720 --user-data-dir=%LOCALAPPDATA%\TidySafe\Chrome` (or `…\Edge`) `--no-first-run --no-default-browser-check`; else the default browser with the URL only. The own profile is required: without it a running browser takes the window over and ignores the size, and the user's extensions would see the TidySafe pages. Same rule as DeskSafe (its AR-2); the code is a copy of DeskSafe's `internal/launch` (§20.8) without the window place (DeskSafe AR-7, §18.7). The browser is started and reaped, never waited for: a running browser may take the window over and the started process exits at once.
 - The UI serves `/manifest.webmanifest`: `name` "TidySafe", `short_name` "TidySafe", `start_url` "/since", `display` "standalone", `scope` "/", icon `/static/icon.svg` (`sizes: "any"`, `purpose: "any"`), theme colors from the UI palette. Every page links it. Installing the page as an app is optional and not needed.
 - The app window is the place to check what happened: `/since` (default), Dashboard, History and the per-file timeline (§18.5).
 
@@ -238,6 +238,32 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 - The token grants only `GET /api/summary` (counts and attention kinds). A stolen token plus the key reveals that, nothing more.
 - Stored with DPAPI; it crosses the network once, over the admin login, and is deleted on the Mac after the hand-over (§20.3 step 7). Never logged.
 
+### 20.8 Shared with DeskSafe
+
+`tidysafe-pc.exe` and DeskSafe are both Windows programs that open a browser app window for a page on `127.0.0.1`. The parts they have in common are built the same way, so a fix found in one applies to the other (D25). Code is copied with an origin note in the file header, not shared as a module; a change to the DeskSafe original is made to the copy too, and a fix found in the copy goes back to DeskSafe (DeskSafe's SPEC-webui AR-2 and decision 13 say the same).
+
+| Part | Both programs | DeskSafe | TidySafe |
+|---|---|---|---|
+| Browser app window | Chrome, else Edge (App Paths, `HKLM` then `HKCU`), else the default browser (`ShellExecuteW`); `--app=<url> --user-data-dir=<data>\Chrome` (or `\Edge`) `--no-first-run --no-default-browser-check`; 1000 × 720 | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
+| Address | `http://127.0.0.1:<port>`, never `localhost`; listener on `127.0.0.1` only | SEC-1 | D2, §20.4.3 |
+| Data folder | `%LOCALAPPDATA%\<Name>` (local, not roaming); JSON files written atomically (temp file in the same folder, then rename); the browser profiles beside them | AR-7, `settings.json` | App. I, `config.json`, `state.json` |
+| Process | GUI subsystem (`-H=windowsgui`), no console; start errors in a native message box | AR-6 | §20.4.1 |
+| Windows resources | `go-winres` from a `winres.json` with icon, manifest and version information; the `.syso` is committed, so a build needs no tool | `winres/`, README *Build* | App. I.4 |
+| Manifest | `asInvoker`, Windows 10 minimum, per-monitor DPI awareness v2, Common Controls 6, long paths | `winres/winres.json` | App. I.4 |
+| Windows APIs | `golang.org/x/sys/windows` (and `…/registry`) only; no cgo, no DLL beside the exe | section 7 | App. I.5, §4.5 |
+| Build | `go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=…"`, version from `git describe --tags --always --dirty` | `build.ps1` | §4.4 |
+| Go version, licence | Go 1.27, GPL-3.0 | | D25 |
+
+Deliberately different (besides the UI differences of §18.7):
+
+| Topic | DeskSafe | `tidysafe-pc` | Why |
+|---|---|---|---|
+| Instances | several, each with its own port | one per Windows session (§20.4.1) | the local port is fixed |
+| Lifecycle | ends with its window | resident in the tray from logon | it watches the Mac while no window is open |
+| Window place | remembered (AR-7) | always 1000 × 720 | the page comes from the Mac and cannot report its place to the app (§18.7) |
+| Settings file | an implausible value means the default; never stops the start | unknown keys or values out of range → *Error* naming the key (App. I.1) | `config.json` holds the pinned host key; a silent default could hide a mistake |
+| Platforms | amd64 and arm64 | amd64 (D7) | |
+
 ---
 
 # Appendices
@@ -248,13 +274,13 @@ The program is built on the PC (D28): `scripts\build.ps1` writes `dist\tidysafe-
 
 ### I.1 `config.json`
 
-Written by `setup` on the first run; later runs add missing keys and update only `host_key` (§20.3 step 3), so hand edits stay. `show_notifications` and `open_at_logon` also change through the tray menu. The app reads the file at start; after a hand edit, *Quit* and start it again. Unknown keys or values out of range → *Error* naming the key.
+Written by `setup` on the first run; later runs add missing keys and update only `host_key` (§20.3 step 3), so hand edits stay. `show_notifications` and `open_at_logon` also change through the tray menu. The app reads the file at start; after a hand edit, *Quit* and start it again. Unknown keys or values out of range → *Error* naming the key. `config.json` and `state.json` are written atomically (temp file in the same folder, then rename), as DeskSafe's `settings.json` (§20.8).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `v` | `1` | schema version |
 | `host`, `ssh_port` | from the admin host (`ssh -G tidysafe-admin`) | Mac address (D16) |
-| `ui_port` | `8484` | MUST equal the port of `ui.bind` |
+| `ui_port` | `8484` | MUST equal the port of `ui.bind`; 1024–49151, outside the Windows dynamic range (§20.4.3) |
 | `host_key` | from `known_hosts` | pinned Mac host key |
 | `admin_host` | `tidysafe-admin` | SSH host used by `setup` |
 | `poll_interval_seconds` | `120` | 90–3600 |
@@ -285,7 +311,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 
 ### I.4 Resources
 
-Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `error`) and the application icon in `deploy/pc/icons/`; manifest `deploy/pc/tidysafe-pc.manifest` (`asInvoker`, per-monitor DPI awareness, Windows 10/11, Common Controls 6); version information with `FileDescription` "TidySafe" and `ProductName` "TidySafe" (Windows shows `FileDescription` as the sender of balloons in the notification center). The `.syso` resource file is generated by `scripts\build.ps1` and committed, so the build needs no tool and no module beyond §4.5.
+Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `error`) in `deploy/pc/icons/` (`go:embed`). Application icon, manifest and version information come from `deploy/pc/winres/winres.json`, in the same form as DeskSafe's `winres/winres.json` (§20.8): manifest `asInvoker`, `minimum-os` `win10`, `dpi-awareness` `per monitor v2`, `use-common-controls-v6`, `long-path-aware`; version information with `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of balloons in the notification center). The resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` is generated with the same command as in DeskSafe, `go run github.com/tc-hib/go-winres@latest make --in deploy/pc/winres/winres.json --out cmd/tidysafe-pc/rsrc --arch amd64`, only when `winres.json` or the icon changes (and its version at each release), and committed. `go-winres` is a build tool run by hand: it is not in `go.mod`, not in the binary and not a module of §4.5, and `scripts\build.ps1` does not need it.
 
 ### I.5 Windows APIs (verify on Windows 11)
 

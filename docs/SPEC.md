@@ -1,6 +1,6 @@
 # TidySafe — Specification
 
-Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C69 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
+Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C70 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
 Audience: implementers (Go). Language of UI, logs and code: English.
 Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
 
@@ -14,7 +14,7 @@ The specification is split into files by area (see "Documents" below). Together 
 | `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist |
 | `SPEC-pipeline.md` | 8 pipeline; 9 extraction; 10 classification and LLM; 11 naming; 12 executor; 13 modes; 14 review and rules; 15 journal; 16 index | E system prompt |
 | `SPEC-webui.md` | 18 web UI (incl. 18.7 alignment with DeskSafe); 19 since and attention | J.2 wireframes |
-| `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup) | I PC files |
+| `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup; 20.8 shared with DeskSafe) | I PC files |
 | `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
 | `CHANGES.md` | change log (C1 …) | — |
 | `INSTALL-MAC.md` | the installation guide on the Mac and the PC (user-facing, not normative); App. J.1 points to it | — |
@@ -97,7 +97,7 @@ The following are out of scope for v1:
 | D22 | The system is **LLM-agnostic**: model and model server are policy settings behind a provider interface. Default server: Ollama. | Confirmed by the user; allows switching models and servers without code changes |
 | D23 | The product name is **TidySafe** (`tidysafe`). | Confirmed by the user |
 | D24 | On the PC, the UI opens in an app window of **Chrome if installed, else Edge, else the default browser** (1000 × 720), the same rule as DeskSafe. Chrome and Edge run the window with **their own profile** in `%LOCALAPPDATA%\TidySafe\` (§20.7.1). No browser setting. | Confirmed by the user; one rule for both tools. The own profile is required: a running browser takes an `--app` window over and ignores its size (tested with Chrome and Edge 158, 2026-12-07) |
-| D25 | TidySafe is **aligned with DeskSafe**: same look and shell, request guard and headers, browser rule with own profile, `127.0.0.1`, license (GPL-3.0), Go version and repo conventions. Lifecycle, authentication and the no-JS requirement stay different (§18.7). Code is copied with an origin note, not shared as a module. | Confirmed by the user |
+| D25 | TidySafe is **aligned with DeskSafe**: same look and shell, request guard and headers, browser rule with own profile, `127.0.0.1`, license (GPL-3.0), Go version and repo conventions. On the PC, `tidysafe-pc` shares DeskSafe's browser launcher, data folder conventions, Windows resources and build (§20.8). Lifecycle, authentication and the no-JS requirement stay different (§18.7, §20.8). Code is copied with an origin note, not shared as a module; a change to one copy is made to the other. | Confirmed by the user |
 | D26 | **Classification order:** explicit rules, then the archive match (latest confirmed document of the same sender), then the LLM. The system learns from approvals and corrections; rules are only needed where one sender sends several kinds of documents. | Confirmed by the user |
 | D27 | The user organizes the archive **from the PC via SMB**. TidySafe reconciles the archive with its index and treats moves and renames as corrections it learns from. | Confirmed by the user |
 | D28 | **Development happens on the Windows PC; the Mac has no source checkout.** The PC cross-compiles (`CGO_ENABLED=0`, darwin/arm64) the release binary and the test binaries (`go test -c`), copies them to the Mac with `scp` as the admin user and runs them there over `ssh` (`scripts/mac-test.ps1`, §23.6). The installed binary also comes from the PC build. | Confirmed by the user; no Go toolchain or source on the Mac, one place to build |

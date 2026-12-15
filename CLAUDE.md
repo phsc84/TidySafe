@@ -44,6 +44,8 @@ web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this 
 - PowerShell scripts (`scripts\*.ps1`) stay **ASCII-only** (Windows PowerShell 5.1 reads BOM-less
   files as ANSI) and target Windows PowerShell 5.1 (`powershell.exe`), not pwsh 7.
 - UI styles: `internal/ui/static/app.css` keeps DeskSafe's token block unchanged (§18.7).
+- PC app: the parts shared with DeskSafe (browser launcher, data folder, resources, build) follow
+  §20.8; a change to one copy is made to the other.
 
 ## Commands
 
