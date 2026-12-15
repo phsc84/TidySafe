@@ -1,20 +1,20 @@
 # CLAUDE.md — working rules for TidySafe
 
 TidySafe is a deliberately limited, fully local document-filing agent (Go, macOS daemon,
-web UI through an SSH tunnel, PowerShell on the PC). Read this file before changing anything.
+web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this file before changing anything.
 
 ## Sources of truth
 
-- **Specification first.** `docs/SPEC.md` (overview, decisions D1–D27, invariants I1–I16,
-  document map) and `docs/SPEC-*.md` by area. Section numbers (§) are global across the files.
+- **Specification first.** `docs/SPEC.md` (overview, decisions D1–D33, invariants I1–I17,
+  document map) and `docs/SPEC-*.md` by area; change log in `docs/CHANGES.md`. Section numbers (§) are global across the files.
 - Implement what the spec says. If the code needs something the spec does not cover, or
-  the spec looks wrong, **stop and propose a spec change** (with a new row in §0) before coding.
+  the spec looks wrong, **stop and propose a spec change** (with a new row in `docs/CHANGES.md`) before coding.
 - The current work plan is `docs/IMPLEMENTATION-PLAN.md`. Work milestone by milestone, task by task.
 
 ## Non-negotiable rules
 
 1. **Invariants (SPEC §2) are never weakened.** Every change that touches moving files, the
-   journal, the LLM, the UI or the network must keep I1–I16 and their tests (§23.4) green.
+   journal, the LLM, the UI or the network must keep I1–I17 and their tests (§23.4) green.
 2. **No private data in this public repo (I14).** Never add real documents, policies, rules,
    journals, IBANs, e-mail addresses or keys, not even in tests. Fixtures are generated at test
    time with fictitious values (bank code `99999`, allowlisted in `scripts/privacy-allowlist.txt`).
@@ -23,7 +23,9 @@ web UI through an SSH tunnel, PowerShell on the PC). Read this file before chang
    No cgo in the release build (`CGO_ENABLED=0`).
 4. **Single mover:** only `executor`, `rulesrepo`, `journal` and `ingest` may import
    `internal/fsx/mutate` (§5.1, enforced by `internal/archtest`). Only `extract` and `rulesrepo`
-   may use `os/exec`. No package except `llm` makes HTTP requests; nothing imports `net/smtp`.
+   may use `os/exec` (on the PC also `pcsetup`, for the one-time hand-over, §5.1). No package except
+   `llm` (and `pcapp` in the PC binary) makes HTTP requests; nothing imports `net/smtp`. The PC
+   packages (`pcapp`, `pcsetup`, `cmd/tidysafe-pc`) never import daemon packages (I17).
 5. **Log before act:** every move is preceded by a fsynced `action_intent` (I7). A journal or
    index failure halts the daemon.
 6. **127.0.0.1 only**, never `localhost`, for the UI bind, Host checks and PC URLs (D2, §18.3).
@@ -39,7 +41,7 @@ web UI through an SSH tunnel, PowerShell on the PC). Read this file before chang
 - Errors: wrap with `%w`, sentinel errors for conditions callers branch on.
 - Time comes from `internal/clock` (tests use `clock.Fake`), never `time.Now()` in logic.
 - Tests: table tests, `t.TempDir()` roots, generated fixtures; fuzz targets per §23.3.
-- PowerShell scripts in `deploy/pc` stay **ASCII-only** (Windows PowerShell 5.1 reads BOM-less
+- PowerShell scripts (`scripts\*.ps1`) stay **ASCII-only** (Windows PowerShell 5.1 reads BOM-less
   files as ANSI) and target Windows PowerShell 5.1 (`powershell.exe`), not pwsh 7.
 - UI styles: `internal/ui/static/app.css` keeps DeskSafe's token block unchanged (§18.7).
 
@@ -54,11 +56,13 @@ scripts\setup-ssh.ps1 -AdminUser NAME   # once per PC: SSH key, agent, config, h
 scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet + staticcheck (windows, darwin), govulncheck, go test
 scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
-scripts\mac-kit.ps1                     # release build + installer to ~/tidysafe-install on the Mac (docs/INSTALL-MAC.md); installs nothing
+scripts\build.ps1                       # dist\tidysafe (Mac) and dist\tidysafe-pc.exe (PC app)
+scripts\mac-kit.ps1                     # dist\tidysafe + installer to ~/tidysafe-install on the Mac (docs/INSTALL-MAC.md); installs nothing
 scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting
 ```
 
-TidySafe runs on macOS only (D7). On the PC the code compiles and the portable tests run;
+The daemon runs on macOS only (D7); the PC app (`cmd/tidysafe-pc`) runs on Windows and its tests run
+in `check.ps1`. On the PC the daemon code compiles and the portable tests run;
 file-locking and filesystem tests skip themselves there. They run on the Mac via
 `mac-test.ps1`, where no test may skip. A task touching platform code is done only when
 `mac-test.ps1` is green. Test code must not depend on files in the package directory (the test

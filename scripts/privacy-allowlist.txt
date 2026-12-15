@@ -6,3 +6,5 @@ CH1299999000000654321
 # E-mail addresses outside the always-allowed example domains
 tidysafe@localhost
 tidysafe-tunnel@pc
+# OpenSSH protocol name of the keepalive request (SPEC-pc section 20.4), not an address
+keepalive@openssh.com

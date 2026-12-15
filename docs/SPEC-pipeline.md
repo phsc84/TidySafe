@@ -1,6 +1,6 @@
 # TidySafe — Specification: Processing pipeline, classification, executor, journal and index
 
-Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
 
 ---
 

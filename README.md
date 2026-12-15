@@ -17,17 +17,20 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Index (`internal/index`): SQLite projection of the journal, catch-up, `reindex`, tail check | done, tested (replay == live on 10k events) |
 | Control socket (`internal/control`): NDJSON, peer UID check, client | done, tested on the Mac |
 | Daemon (`internal/pipeline`): worker, halted state, kill switch, reload, health, startup checks S1–S13 | done for M0 (no scanning yet), tested on the Mac |
-| CLI: `daemon`, `doctor`, `status`, `stop`, `resume`, `reindex`, `verify-log`, `secrets`, `llm-check`, `run`, `retry`, `undo`, `index-archive`, `ingest`, `version`; later commands parse | done so far; `eval` (M4) next |
+| CLI: `daemon`, `doctor`, `status`, `stop`, `resume`, `reindex`, `verify-log`, `secrets`, `llm-check`, `run`, `retry`, `undo`, `index-archive`, `ingest`, `version`; `eval` | done |
 | Architecture rules (`internal/archtest`) | done, tested |
 | Test fixtures (`internal/testutil/docgen`): text and scanned PDFs, PNG/JPEG/TIFF/HEIC, adversarial corpus | done, tested on the Mac |
 | Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
-| Web UI (`internal/ui`): request guard, login, CSRF, shell in DeskSafe's look, dashboard, review, history, file, rules and config pages | done, tested on the Mac; *Since* comes with M4 |
-| PC scripts (`deploy/pc`): start (tunnel + app window), notifier (toasts), installer | written, test on Windows |
+| Web UI (`internal/ui`): request guard, login, CSRF, shell in DeskSafe's look, dashboard, review, history, file, rules and config pages | done, tested on the Mac; *Since* and the summary API in M4 |
+| PC side: scripts (`deploy/pc`, `setup-pc.ps1`) | done (M4.3), to be replaced by the PC app `tidysafe-pc` (M4b, SPEC v0.12) |
 | **M0 foundations** | **done (2026-12-08)** |
 | **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |
 | Executor live, review actions, archive match, `index-archive`, archive reconciliation (M2.1–2.6) | done, tested on the Mac |
 | Ingest agent (`internal/ingest`): iCloud upload folder to inbox, reconciliation after a crash | done, tested on the Mac with a local folder; real iCloud in M2.11 |
-| Setup on the target Mac (M2.11), M2 acceptance (M2.12); … | next: see `docs/IMPLEMENTATION-PLAN.md` |
+| **M2 filing, archive learning, review UI, ingest** | **done (2026-12-14)**, installed on the target in `dry_run` |
+| **M3 language model, rules from review** | **done (2026-12-14)** |
+| M4 since, summary, eval, model selection (`gemma4:12b`) | done except the optional QR-bill |
+| M4b PC app, M5 hardening and go-live | next: see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## Getting started
 
@@ -35,8 +38,9 @@ Development happens on the Windows PC; the Mac has no source checkout (SPEC D28)
 
 1. Clone, open the folder in VS Code and install the recommended extensions.
 2. `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook` (pre-commit privacy guard).
-3. From the PC: `scripts\setup-ssh.ps1 -AdminUser <name>` (SSH access), Ollama on the Mac over SSH, then the first test: [`docs/SMOKE-TEST-MAC.md`](docs/SMOKE-TEST-MAC.md).
-4. Continue with `docs/IMPLEMENTATION-PLAN.md` (M0). Working rules for the coding agent: `CLAUDE.md`.
+3. PC tools: Go 1.27+, Git for Windows, `go install honnef.co/go/tools/cmd/staticcheck@latest` and `go install golang.org/x/vuln/cmd/govulncheck@latest`.
+4. The Mac: [`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) A1–A4 (SSH access with `scripts\setup-ssh.ps1`, Homebrew, Ollama). Then `scripts\check.ps1` must end with `CHECK OK` and `scripts\mac-test.ps1` with `RESULT: OK` (SPEC §23.6; a skipped test on the Mac counts as a failure).
+5. Continue with `docs/IMPLEMENTATION-PLAN.md`. Working rules for the coding agent: `CLAUDE.md`.
 
 ## Installing on the Mac
 

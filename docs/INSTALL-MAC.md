@@ -36,7 +36,7 @@ here, it is not needed.
 | B1–B3 | Build, install, allow the disk | PC, Screen | yes |
 | B4 | Check | PC | – |
 | B5 | With the first stable release: switch to filing with your approval | PC | yes |
-| B6 | The PC: app window without a tunnel command, notifications | PC, Mac | yes |
+| B6 | The PC: TidySafe app (tray, window, notifications) | PC | yes |
 
 ---
 
@@ -72,8 +72,18 @@ Requirements: a Mac with Apple silicon, an admin user, a current macOS.
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\setup-ssh.ps1 -AdminUser ADMIN
    ```
-   It creates the key, asks once for the Mac password and ends with a login test. Details:
-   [`SMOKE-TEST-MAC.md`](SMOKE-TEST-MAC.md), 1.2.
+   Use the built-in Windows `ssh`, not PuTTY. The script is safe to re-run; each step is skipped
+   when already done. It asks for:
+   - a UAC confirmation, only if the Windows ssh-agent service is not yet automatic and running;
+   - a new passphrase for the key `~/.ssh/tidysafe_admin` (twice), then once for `ssh-add`; the
+     agent keeps the key across reboots;
+   - `yes` for the Mac's host key fingerprint. A real check compares it with
+     `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` **at the Mac's screen** (over SSH it proves
+     nothing). The key is pinned from then on, and the PC app takes it from there (SPEC §20.3);
+   - the Mac password of `ADMIN`, once, to install the public key.
+
+   It adds the host `tidysafe-admin` to `~/.ssh/config` and ends with a login test that must pass
+   without a prompt.
 
 ### A3 Homebrew and the reading tools
 
@@ -363,43 +373,44 @@ takes the write access away again. To stop all filing at once, use the kill swit
 **Later to `live`:** the steps 1 and 2 with `mode: live`, after some weeks in `supervised` without
 corrections, and after A7, 4.
 
-### B6 The PC: app window and notifications
+### B6 The PC: the TidySafe app
 
-After this, a shortcut opens TidySafe in its own window, and no tunnel has to be typed any more. It
-works in every mode. For each PC, in the folder of the repository:
+After this, the tray icon keeps the connection to the Mac, shows its state and notifies you; the
+window opens with one click. It works in every mode. For each PC:
 
-1. **PC:**
+1. **PC:** build it (or take it from a release):
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\setup-pc.ps1
+   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
    ```
-   It creates a second key only for the web page. Choose a passphrase; you type it twice, then never
-   again on this PC. It ends with the two commands that follow.
-2. **PC:** the installer on the Mac:
-   ```powershell
-   ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
-   ```
-   The summary names the hidden user `tidysafe-tunnel`. With the new key it can open the web page
-   through SSH and nothing else; the installer checks that. It ends with a hint to step 3.
-3. **PC:** close a window in which `ssh -N -L 8484…` still runs, then the script again:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\setup-pc.ps1
-   ```
-   It creates the shortcuts *TidySafe* on the desktop and at sign-in, and checks for news every
-   15 minutes. A test notification appears.
-4. Double-click **TidySafe** on the desktop. Log in once (user `admin`, the password of B2) and let the
-   browser save the password. It is saved for this window only.
+2. **PC:** double-click `dist\tidysafe-pc.exe`. It installs itself for your Windows user, creates its
+   key, hands it to the Mac and asks *Run the installer on the Mac now?* Answer **Enter** and type the
+   Mac password. The installer creates the hidden user `tidysafe-tunnel` (it can open the web page
+   through SSH and nothing else; the installer checks that) and a token for notifications, which the
+   app fetches. No passphrase: the key is protected by your Windows login.
+3. The app tests the connection, shows a test notification and opens the window. Log in once (user
+   `admin`, the password of B2) and let the browser save the password. It is saved for this window only.
+
+On a PC that still has the scripts of an earlier version (`setup-pc.ps1`), step 2 asks once for the
+passphrase of the old tunnel key and takes the key over, so the Mac installer need not run again
+(Enter instead creates a new key and runs it). It removes the scripts and takes over the token, the
+anchors and the saved password.
+
+**Update:** build again and double-click `dist\tidysafe-pc.exe`. It replaces the installed app and
+restarts it; everything else stays.
 
 The window opens with *Since your last visit*. *Mark as seen* there, and next time only what is new is
-listed. Notifications contain numbers only, never names.
+listed. Notifications contain numbers only, never names. The tray icon is grey while the Mac cannot
+be reached, amber when something needs you, red when TidySafe stopped itself.
 
 | If | Then |
 |---|---|
-| no test notification | Windows *Settings → System → Notifications*: on, also for *Windows PowerShell* |
-| *Mac not reachable* | Mac on and user logged in? `ssh -N tidysafe` in PowerShell shows the reason |
-| *the key is not accepted* after step 2 | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list |
+| no test notification | Windows *Settings → System → Notifications*: on, also for *TidySafe* |
+| grey icon (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `%LOCALAPPDATA%\Programs\TidySafe`) names the cause |
+| *the key is not accepted* | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list; then run `tidysafe-pc.exe` again |
+| *the Mac's host key differs* | the app stops on purpose. Check the Mac with `scripts\setup-ssh.ps1` (it shows the fingerprint), then `tidysafe-pc.exe setup` |
 | *journal anchor mismatch* | the history on the Mac was changed or replaced, e.g. by restoring a backup. Check: part C, *Check the journal* |
-| *token rejected* | delete `token.xml` in `%USERPROFILE%\tidysafe`, then steps 1 to 3 |
-| remove it from this PC | `powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\tidysafe\install-pc.ps1" -Uninstall` |
+| *token rejected* | `tidysafe-pc.exe setup --new-token` (only one PC gets notifications: setting up another PC replaces the token) |
+| remove it from this PC | `tidysafe-pc.exe uninstall` (`--remove-data` also removes key, token and the saved password) |
 
 ---
 
@@ -471,6 +482,11 @@ Time Machine covers everything below if none of these folders is excluded:
 | The archive | the archive folder | – |
 | Certificate | *login* keychain | create a new one (A9), then B3 once |
 
+Time Machine's target must be another disk than the archive disk. **Second copy of the documents
+with RestoreSafe (PC):** add the archive drive (A6, e.g. `T:\`) as a source in RestoreSafe and back it
+up to a disk or NAS other than the Mac, as often as you file new documents. It holds the documents
+and their folders; journal, rules and settings are covered by Time Machine only (SPEC §22.3).
+
 Check: `tmutil isexcluded /Users/tidysafe /usr/local/etc/tidysafe /Volumes/Data` must say `[Included]`
 everywhere. Other volumes are often excluded by default.
 
@@ -485,6 +501,8 @@ created the user: `sudo chown -R tidysafe:tidysafe /Users/tidysafe`, then B2 aga
 ```powershell
 ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/uninstall.sh"
 ```
+On each PC first: `tidysafe-pc.exe uninstall --remove-data`.
+
 It stops TidySafe and removes the program, both start entries, its rights on the archive and its
 two hidden entries there. Documents stay where they are. **Look into TidySafe's own folder first:**
 documents in `inbox` and `review` are not in the archive yet.

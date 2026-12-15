@@ -1,6 +1,6 @@
 # TidySafe — Specification: Testing, evaluation and model selection
 
-Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
 
 ---
 
@@ -15,7 +15,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 | Integration | full daemon, temp roots, fake Ollama; dry_run → supervised → live; since/seen flow | tag `integration` |
 | Crash | re-exec with `TIDYSAFE_CRASH_AT=after_intent\|after_rename\|before_result\|mid_journal_write`, `os.Exit(99)` | tag `faultinject` |
 | Platform | APFS case-insensitivity, `RenamexNp`, `sips`, HEIC | test binaries built on the PC, run natively on the Mac by `scripts/mac-test.ps1` (D28); none may skip there |
-| PC script | `tidysafe-start.ps1` against a local `httptest`-like stub (PowerShell Pester, manual in M4) | manual checklist |
+| PC app | `pcapp` (platform-neutral, fake SSH dialer, fake clock, `httptest` behind a fake tunnel) and `pcapp/win`, `pcsetup` (real Windows APIs) | `go test` on the PC in `check.ps1`; manual checklist §23.9 |
 
 ### 23.2 Fixtures
 
@@ -48,7 +48,7 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 | I12 | second process cannot lock; `run --once` with a daemon uses the socket |
 | I13 | socket rejects foreign UIDs; UI POST without auth/CSRF/Host/version → 401/403/421/409 |
 | I14 | privacy guard self-test with planted violations; rulesrepo refuses a remote |
-| I15 | `doctor` S14 on the target; manual: `ssh tidysafe-tunnel@mac` gives no shell; `-L` to another port is refused |
+| I15 | `doctor` S14 on the target; manual: `ssh tidysafe-tunnel@mac` gives no shell; `-L` to another port is refused; PC app: only `direct-tcpip` to the UI port, never a session channel (fake dialer) |
 | I16 | `archtest` import limits for `ingest`. With a fake upload dir and an injectable stat function: dataless files deferred, unstable files skipped, intent refused → nothing touched, `known` → no copy, hash mismatch → own temp removed, inbox name collision → prefixed name, crash between copy and source move → `recovered_ok`, daemon unreachable → no action, no deletion of any non-temp file |
 
 **Archive match tests** (§10.8): unique-category sender → file with the latest reference's category and label; a later correction changes the next outcome; several categories within the lookback → no match and category hint in the LLM message; signal term of another category → no match; `llm_auto` files are not references, confirmed ones are; undone files drop out; bank statement with many counterparty IBANs gets no `iban` key; `issuer_text` needs word boundaries and the minimum length, the longest text wins; IBANs never appear in journal or index (only HMAC hashes); a memo with an older `refs_version` is re-evaluated; `index-archive` imports only template-conforming files in category folders, changes nothing in the archive, adds no events when repeated, and an imported reference files the sender's next document; a duplicate leaves the archived file's row and reference in place; `--rekey` replaces the IBAN keys.
@@ -76,6 +76,15 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 **Forms as a browser sends them** (C55): the test client sends `Origin` and `Sec-Fetch-Site` as the Fetch standard requires for the page's referrer policy. All actions (approve, unfile, bulk approve, correct, create rule) were also clicked in Edge against a trial instance.
 
 **M4 tests** (implemented): attention items and their transitions, seen cursor, anchor (`pipeline/attention_test.go`); Since, anchor, summary (token only, rate limit, nothing of a document in it), manifest (`ui/since_test.go`); tax year from text to learned folder (`dates/about_test.go`, `pipeline/taxyear_test.go`); `eval` (`cmd/tidysafe/eval_test.go`). The PC scripts were run on Windows 11 against a trial instance: first and second notifier run, anchor unchanged, rewritten and shortened.
+
+**PC app tests** (M4b, §20; run on the PC in `check.ps1`, where `pcapp/win` and `pcsetup` use the real Windows APIs):
+
+- **I17:** `archtest` import limits of §5.1 for `pcapp`, `pcsetup`, `cmd/tidysafe-pc`, and that no daemon package imports them or `x/crypto/ssh`; `go list -deps ./cmd/tidysafe-pc` has no SQLite; fake dialer: only the pinned host key is accepted, a mismatch is not retried; the listener binds `127.0.0.1` only; no code path reads or forwards the UI password; files are written only below the data folder.
+- **Supervisor:** three missed keepalives → down; backoff 1 … 60 s with jitter bounds, reset after ≥ 30 s up; resume resets and starts the grace period; authentication failure → retry every 5 min; refused forward → *Daemon down* only after three failed polls.
+- **Local port:** bridges both ways while up (limit 32); offline page while down (`GET` with refresh, other methods "not sent" without refresh, `default-src 'none'`, `no-store`, nothing logged); a taken port → *Error* while tunnel and poller keep working.
+- **States and balloons** (table-driven, §20.4.4, §20.7.4): priority; first run silent; one summary balloon per interval with accumulated counts; critical once and every 60 min; warning once; offline after 10 min and "restored" only after it; 401 once; 429 pauses; notifications off keeps states; *Open* sets `last_seq`.
+- **Anchor check:** match, rewritten record, regression, first run, file format.
+- **Setup:** golden `--plan` for a fresh PC, a second run with no changes (hand edits in `config.json` kept), an update from a newer `dist` copy, `--new-token` (creates `pc-wants-token`), `--new-key`, a changed host key in `known_hosts`, the hand-over skipped when probe and token are fine, migration from the C59 scripts (key imported with its passphrase and removed from the agent, or skipped; `token.xml` taken over; task, shortcuts and the `Host tidysafe` block removed; a modified block left alone; `anchors.log` and profiles moved), refusal when elevated, uninstall with and without `--remove-data`, also from the install folder; hand-over steps against a fake runner; DPAPI round trip; Run entry, protocol and shortcuts created and removed.
 
 **Write access by mode** (C51; `archivefolders_test.go`, implemented): without write access to one archive folder, a reload to `supervised` is rejected and the old mode stays; with it, the mode changes. The installer's ACL change was tried on the target Mac in every order on a throwaway folder: exactly one entry is left, and files and folders created later inherit it.
 
@@ -112,7 +121,8 @@ No CI service is required (D17). Development happens on the Windows PC and the M
 | Script (PC, Windows PowerShell 5.1) | Runs |
 |---|---|
 | `scripts\setup-ssh.ps1 -AdminUser NAME` | once per PC, idempotent: ssh-agent service automatic and running (UAC only if needed), key `tidysafe_admin` with a passphrase in the agent, host `tidysafe-admin` (App. I) in `~/.ssh/config`, Mac host key pinned after the user confirms its fingerprint, public key installed with one password login, login test |
-| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | privacy guard (via Git Bash), `gofmt -l`, `go vet` and `staticcheck` for windows/amd64 and darwin/arm64, `govulncheck` for darwin/arm64, `go test ./...` (`-race` when a C compiler is installed), the fuzz targets of §23.3 with `-Fuzz` |
+| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | privacy guard (via Git Bash), `gofmt -l`, `go vet` and `staticcheck` for windows/amd64 and darwin/arm64, `govulncheck` for darwin/arm64, `go test ./...` (`-race` when a C compiler is installed; includes the PC app tests with the real Windows APIs), the fuzz targets of §23.3 with `-Fuzz` |
+| `scripts\build.ps1` | release builds of §4.4 into `dist\`: `tidysafe` (darwin/arm64) and `tidysafe-pc.exe` (windows/amd64, with the resource file of App. I.4) |
 | `scripts\mac-test.ps1 [-MacHost tidysafe-admin] [-Model NAME] [-Tags integration,faultinject] [-BuildOnly]` | cross-compiles the release binary (§4.4) and the test binaries (`go test -c`, darwin/arm64, no cgo), copies them to `~/tidysafe-test` on the Mac (`scp`, admin user, key in the Windows ssh-agent) and runs `scripts/mac/run-tests.sh` there: every test binary (none may skip), `tidysafe version`, `verify-log` on an empty journal, the loopback refusal of `llm-check`, the Ollama listen address and, with `-Model`, `llm-check`. Nothing is installed on the Mac. |
 
 `internal/archtest` reads the source tree and is therefore excluded from the Mac test binaries; it runs on the PC in `check.ps1`. The race detector needs cgo and runs on the PC only when a C compiler is installed; the cross-compiled Mac test binaries are built without it. On the Mac, `extract` tests need `poppler`, `tesseract` and `tesseract-lang` (Homebrew) from M1. `staticcheck` and `govulncheck` are installed on the PC with `go install`.
@@ -125,7 +135,7 @@ The `Makefile` targets below remain the equivalent for an optional checkout on a
 | `make check` | `scripts/check-private.sh`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...` |
 | `make test-integration` | `go test -race -tags integration,faultinject ./...` |
 | `make eval TESTSET=DIR` | `tidysafe eval --testset DIR --json eval-report.json` (output is git-ignored) |
-| `make build` | the release build from §4.4 into `bin/tidysafe` |
+| `make build` | the Mac release build from §4.4 into `bin/tidysafe` (the reference is `scripts\build.ps1`) |
 | `make install` | prints the install steps of App. J.1 (it does not change the system by itself) |
 
 A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (also with `-Tags integration,faultinject`) pass, or `make check` and `make test-integration` on a Mac checkout.
@@ -192,7 +202,7 @@ The final model is chosen **after** the pipeline is complete (end of M4), by mea
 - Must include documents that fit **no** category (expected: `unknown` → review).
 - Labels per document: category, issuer, date.
 
-**Procedure:** run `tidysafe eval --testset DIR --model <name> --thinking on|off` for every candidate and thinking variant (at least four runs: `gemma4:12b` and `qwen3.5:9b`, each with thinking off and on), with the production prompt and policy, and with rules and archive match **disabled** (`--no-rules --no-archive`) so that the LLM alone is measured. Peak resident memory of the model server is recorded per run.
+**Procedure:** run `tidysafe eval --testset DIR --model <name> --thinking on|off` for every candidate and thinking variant (at least four runs: `gemma4:12b` and `qwen3.5:9b`, each with thinking off and on), with the production prompt and policy, and without `--rules`, so that the LLM alone is measured (`eval` never uses the archive match, C60). Peak resident memory of the model server is recorded per run.
 
 **Hard gates** (a candidate failing any gate is excluded):
 
@@ -225,3 +235,22 @@ Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters on
 
 **Result:** the winner (model and thinking setting) is set in `policy.yaml` (`classification.llm.model`, `disable_thinking`, `max_tokens`). Its digest becomes part of the fingerprint, and the eval reports of all candidates are kept privately with the fingerprint. The evaluation is re-run when Ollama updates the model digest, when categories are added, when the prompt changes, or when a new open-weight model that fits the budget is released.
 
+### 23.9 PC checklist (M4b, and again before go-live)
+
+On the user's PC, with the Mac running:
+
+1. Double-click `dist\tidysafe-pc.exe`. Setup ends without an administrator prompt; the connection test says OK, the window opens. On the user's PC with the C59 scripts: the old key is imported with its passphrase (no Mac installer run needed), the scheduled task, the shortcuts, the scripts, the `Host tidysafe` block and the old key files are gone, `token.xml`, `anchors.log` and the saved UI password were taken over.
+2. Build a new version and double-click `dist\tidysafe-pc.exe` again: the running app quits, is replaced and starts again; nothing else changes.
+3. Log off and on: tray icon, window opens without any prompt (G6).
+4. Network off: *Offline* within 2 minutes; the open window shows the offline page and recovers by itself; a review form sent while offline says "not sent"; one balloon after 10 minutes, "Connection restored" afterwards.
+5. Sleep and resume the PC: connected again within seconds, no balloon.
+6. Restart the Mac: reconnects by itself; no balloon if back within 10 minutes.
+7. Remove the PC's line from `authorized_keys`: *Error* and one balloon; `tidysafe-pc.exe setup` repairs it after the installer ran.
+8. Change `host_key` in `config.json`: *Blocked*, no retry.
+9. Stop the daemon: *Daemon down*, one balloon after 10 minutes.
+10. `tidysafe stop` (kill switch): red icon and a balloon within one poll, repeated after 60 minutes.
+11. Another program on port 8484 before the app: *Error* names the port; notifications still work.
+12. `key.dpapi` copied to another Windows account: unreadable, *Error: run setup again*.
+13. Focus assist on: no balloons, states still change.
+14. Chrome only, Edge only, neither: window as in §20.7.1, with its own profile.
+15. `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`.

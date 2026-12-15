@@ -1,6 +1,6 @@
 # TidySafe — Specification: Web UI and "Since your last visit"
 
-Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
 
 ---
 
@@ -42,14 +42,14 @@ Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invar
 | GET | `/static/{file}` | no | hashed names, immutable cache |
 
 - POSTs use Post/Redirect/Get (303 + signed one-time flash cookie). Validation errors return 422.
-- `/anchor` and `/healthz` reveal no document data. They are unauthenticated so the PC script needs no password.
+- `/anchor` and `/healthz` reveal no document data. They are unauthenticated so the PC app needs no password for them.
 
 ### 18.3 Authentication and request checks
 
 - **Basic auth:** `ui.username` plus bcrypt, with a 10-min in-memory verify cache. After 5 failures in 5 min, add a 2 s delay per attempt. Applies to all routes marked *yes*.
 - **API token:** `/api/*` accepts only `Authorization: Bearer <token>` (checked against `api_token_bcrypt`, same cache and delay), never Basic auth or cookies; the UI routes never accept the token. Missing or wrong token → 401 with no body. Rate limit `ui.api.rate_limit_per_hour` → 429. API responses are `application/json`, `Cache-Control: no-store`, and are not affected by halted state (read-only).
 - **Request guard** (`internal/ui/secure.go`, same rules as DeskSafe SEC-3/SEC-4/SEC-5), applied to every request including static files and refusals:
-  - `Host` must be exactly `127.0.0.1:<port>`, otherwise 421. `localhost:<port>` is refused too; the PC scripts and the SSH forward use `127.0.0.1`.
+  - `Host` must be exactly `127.0.0.1:<port>`, otherwise 421. `localhost:<port>` is refused too; the PC app and the SSH forward use `127.0.0.1`.
   - `Origin`, when present, must be exactly `http://127.0.0.1:<port>`, otherwise 403.
 - **CSRF:** `token = base64url(HMAC-SHA256(k, user|path|day))`, with `k` random per process; today and yesterday are accepted. If present, `Sec-Fetch-Site` must be `same-origin` or `none`.
 - **Headers:**
@@ -147,7 +147,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 | Authentication | session token in the URL fragment | Basic auth, CSRF, API token | persistent login through the tunnel |
 | JavaScript | required (JS modules) | optional (server-rendered) | every action moves files and is journaled; forms must work without JS |
 | Port | random per start | fixed (`ui.bind`) | the tunnel, saved password and installed app need a stable origin |
-| Window place | remembered between starts (DeskSafe AR-7) | always 1000 × 720 (§20.4) | DeskSafe's exe sees the window close; TidySafe's start script ends right after opening it |
+| Window place | remembered between starts (DeskSafe AR-7) | always 1000 × 720 (§20.7.1) | the PC app starts the browser window but does not own it, so it cannot see its place |
 | Platform | Windows, offline | macOS daemon, PC via tunnel | |
 
 

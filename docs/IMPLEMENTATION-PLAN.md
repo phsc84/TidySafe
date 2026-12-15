@@ -11,11 +11,9 @@ normative; this file only orders the work. Tick tasks off in this file as they a
 | LLM layer: `Provider` interface, `ollama` + `openai_compat` backends, classifier, strict decoding, sender-category hint | `internal/llm` | unit with `httptest` servers |
 | UI request guard (Host/Origin/headers/CSP) and DeskSafe styles | `internal/ui/secure.go`, `internal/ui/static/app.css` | unit |
 | CLI: `version`, `verify-log`, `llm-check` | `cmd/tidysafe` | smoke |
-| PC scripts: start, notifier, installer | `deploy/pc` | manual on Windows (§23.1) |
+| PC scripts: start, notifier, installer | `deploy/pc` | manual on Windows (§23.1); replaced by the PC app in M4b |
 | Deploy templates, example configs, privacy guard, `Makefile` | `deploy/`, `configs/`, `scripts/` | guard self-check |
 
-Before M0: run the first test deployment from the PC (`docs/SMOKE-TEST-MAC.md`: `scripts\check.ps1`,
-then `scripts\mac-test.ps1`; no checkout on the Mac, SPEC D28).
 
 Known gaps in the done parts (fix in M0):
 
@@ -137,7 +135,7 @@ with a remote is refused.
 | 3.2 | ✅ Rules from the review: draft, origin and impact check, append, commit, page *New rule* | §14.2–§14.4 | done (C55): `pipeline/ruledraft.go`, `rulesrepo/append.go`, `ui/ruledraft.go`. The test set comes with `eval` (M4) |
 | 3.3 | ✅ Acceptance: adversarial corpus, 10,000 texts, remote refused; real model and real browser on the target | §24 | done 2026-12-14 (C56): 84 archived documents of the user, counts only: category right in 71 (bank and insurance 42 of 42, invoices 24 of 28, tax folder 5 of 14), sender printed in the document in 77, about 12 s per document |
 
-**✅ M3 done (2026-12-14).** Open for M4/M5: the tax folder holds many documents that look like invoices (SPEC §25 question 1); descriptions or rules have to say which ones belong there.
+**✅ M3 done (2026-12-14).** Open for M4/M5: the tax folder holds many documents that look like invoices (SPEC §25 question 1); descriptions or rules have to say which ones belong there. Answered by 4.4 (C58).
 
 ## M4 — Since, PC side, evaluation
 
@@ -148,16 +146,42 @@ PC scripts tested on Windows, `tidysafe eval`, optional QR-bill, **model selecti
 |---|---|---|---|
 | 4.1 | ✅ Attention items of documents and uploads, seen cursor, counts | §19.1–§19.3 | done (C57): `pipeline/attention.go` |
 | 4.2 | ✅ `/since`, `/anchor`, `/api/summary`, manifest, icon | §18.2, §19.4, §20.5, §20.7 | done (C57): `ui/since.go`, `ui/api.go` |
-| 4.3 | ✅ PC: tunnel user by the Mac installer, `setup-pc.ps1`, app window, notifier | §20 | done (C59); scripts run on Windows 11 against a trial instance. Open: the tunnel user on the target, with the user |
+| 4.3 | ✅ PC: tunnel user by the Mac installer, `setup-pc.ps1`, app window, notifier | §20 | done (C59); scripts run on Windows 11 against a trial instance. The Mac side stays; the PC scripts are replaced in M4b (C62). Open: the tunnel user on the target, with the user (now in 4b.8) |
 | 4.4 | ✅ Tax year; tax folder of the user split into five categories | §7.5, §11 | done (C58): 43 of 47 tax documents right, the others 35 of 35 (counts only) |
 | 4.5 | ✅ `tidysafe eval`, model selection | §23.7, §23.8 | done (C60, C61): `gemma4:12b` without thinking |
 | 4.6 | QR-bill | §9.6 | optional; not started: the IBAN of a QR-bill is printed as text, too |
+| 4.7 | Doctor checks S14 (tunnel) and S15 (ingest): decide SPEC §25 question 3, implement, test on the target. Must be closed before M5. Proposal: check the files without executing anything (S14: `tidysafe.conf` content, owners and modes, every `authorized_keys` line with the App. H prefix; S15: plist present, upload folder readable, inbox writable, ingest heartbeat from the daemon), because `doctor` runs as `tidysafe` and `sshd -T` needs root; the installer keeps its `sshd -T` check (§20.2) | §6.7, §25 | open |
+
+## M4b — PC app (`cmd/tidysafe-pc`, spec v0.12)
+
+Spec: `SPEC-pc.md` §20 and App. I, D29–D33, I17, C62–C68. The Mac side of 4.3 (tunnel user,
+`pc-tunnel.pub`, `api-token`) and `/api/summary` stay as they are; only the PC side is replaced.
+Development and tests run on the PC itself, so the Windows code is tested in `check.ps1`; nothing of
+this milestone needs `mac-test.ps1` except 4b.7.
+
+Order: the platform-neutral core first (testable with fakes), then the Windows layer, then setup and
+the migration, then the checklist with the user.
+
+| Task | What | Spec | State |
+|---|---|---|---|
+| 4b.1 | Spec and rules: §5.1 import rules for `pcapp`, `pcsetup`, `cmd/tidysafe-pc` in `archtest` (HTTP client in `pcapp`, `os/exec` in `pcsetup`, no daemon package, no SQLite, no daemon package importing `x/crypto/ssh`; no call of `NewSession`, `RequestPty` or `OpenChannel` other than `direct-tcpip` anywhere in the packages of `tidysafe-pc`, D30); `CLAUDE.md` rules 4 and the PowerShell convention | §5.1, I17 | |
+| 4b.2 | `scripts\build.ps1`: `dist\tidysafe` and `dist\tidysafe-pc.exe` (stub that prints the version), resource file; `mac-kit.ps1` takes the Mac binary from `dist\` | §4.4, C66 | |
+| 4b.3 | `pcapp` core: `config.json`/`state.json`, DPAPI behind an interface, supervisor on `x/crypto/ssh` (pinned key, `direct-tcpip` only, keepalive, backoff, error classes), sleep/network events as inputs | §20.4.2, §20.4.3 | |
+| 4b.4 | Local port and offline page (GET refresh, POST "not sent"), poller, anchor check, state machine, balloon rules | §20.4.4–§20.4.6, §20.5, §20.7.4 | |
+| 4b.5 | `pcapp/win`: tray icon and menu, balloons, message window (`open`, `quit`), single instance, power and address-change events, DPAPI, browser launch with own profile | §20.7.1, §20.7.2, App. I.5 | |
+| 4b.6 | `pcsetup`: install and update (start from outside the install folder), own console, host key from `known_hosts`, key (new, or imported from the C59 key), probe, hand-over over the admin login (`scp`, `pc-wants-token`, installer run), token, connection test, Run entry, protocol, shortcuts, `--plan`, `--new-token`, `--new-key`, **migration from the C59 scripts** (step 10), `uninstall` (self-move to `%TEMP%`); `status`, `diag`, `test-notify` | §20.3, App. I.3 | |
+| 4b.7 | Mac side: `ClientAliveInterval` in App. H (`deploy/ssh/tidysafe-sshd.conf`, installer check unchanged); `secrets set api-token` message and the installer's closing hint (`install.sh`: "run scripts\\setup-pc.ps1 again") name the PC app | App. H, §6.5 | |
+| 4b.8 | With the user: checklist §23.9 on the PC against the target (also the open item of 4.3); then delete `deploy/pc/*.ps1`, `scripts\setup-pc.ps1` and the host `tidysafe` in `ssh_config.example`; README status table | §23.9 | |
+
+**Done when:** `check.ps1` is green with the PC app tests and the I17 rules; §23.9 passed on the
+user's PC; the C59 PC scripts are gone from the repo and from the PC.
 
 ## M5 — Hardening and go-live
 
-pf anchor, install checklist (App. J.1), go-live criteria (§23.7), `mode: live`.
+pf anchor (App. G) through the installer and the boot entry, install checklist (App. J.1), go-live
+criteria (§23.7, incl. §23.9), backups checked (§22.3: Time Machine not excluding anything and not on
+the archive disk; RestoreSafe job for the archive drive), `mode: supervised`, then `live`.
 
 ## Open inputs from the user
 
-- Folder structure and sample documents (SPEC §25): needed before M2 finishes (categories,
-  signal terms, evaluation set).
+- None for M4b. Open questions of SPEC §25 that are still open are decided before M5.
