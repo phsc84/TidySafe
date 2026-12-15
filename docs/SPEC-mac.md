@@ -1,6 +1,6 @@
 # TidySafe — Specification: Deployment, configuration, operations and CLI on the Mac
 
-Part of the TidySafe specification v0.9 (2026-12-05). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
 
 ---
 
@@ -96,7 +96,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S14 (`doctor` only) | `sshd -T -C user=tidysafe-tunnel,host=pc,addr=127.0.0.1` shows `allowtcpforwarding local`, `permitopen 127.0.0.1:<port>`, `passwordauthentication no`, `permittty no`, `forcecommand /usr/bin/false`. `authorized_keys` lines all start with the restriction prefix (§20.2). Requires sudo; skipped otherwise. | doctor warning |
 | S15 (`doctor` only, run as the admin user) | Ingest: `ingest.source` exists and is readable by the admin user (iCloud Drive access granted), `_ingested/` is creatable, the inbox is writable via group `tidysafe`, and the LaunchAgent `local.tidysafe.ingest` is loaded (`launchctl print gui/<uid>/local.tidysafe.ingest`) | doctor warning |
 
-**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 is reported by the health probe. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Its only writes are the S5 probe files, which it removes again. S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 need external programs (`sshd -T`, `launchctl`), which §5.1 allows only in `extract` and `rulesrepo` (§25 open question 3); doctor shows them as skipped until that is decided. Doctor exits 1 if any check fails.
+**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 is reported by the health probe. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Its only writes are the S5 probe files, which it removes again. S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 need external programs (`sshd -T`, `launchctl`), which §5.1 allows only in `extract` and `rulesrepo` (§25 question 3, decided in M4.7); doctor shows them as skipped until then. Doctor exits 1 if any check fails.
 
 
 ---
@@ -239,7 +239,7 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 | `kontoauszug` | Bank account statements | `Bank/Kontoauszuege/{year}` | `statement` | Kontoauszug | 40 |
 | `rechnung` | Invoices and bills, **including credit card statements**, not covered by a more specific category | `Rechnungen/{year}` | `document` | Rechnung | 90 |
 
-**Provisional:** folders, descriptions and the tax rules are placeholders until the user supplies the full folder structure and sample documents (§25). The mechanism (IDs, precedence, templates) is final.
+**Example only:** the user's own set (C58, §25 question 1) has more categories, among them five for tax documents with `tax_year: true`. The mechanism (IDs, precedence, templates) is final.
 
 **Overlaps.** One document gets exactly one category. If several fit, the category with the lowest `precedence` wins. Examples:
 
@@ -365,7 +365,7 @@ Every command that needs the policy (socket path, kill-switch path, state direct
 | Crash | launchd restart → torn-tail repair → recovery |
 | Halted | `tidysafe resume` only |
 | SQLite corrupt | halted → `tidysafe reindex` |
-| Mac unreachable from the PC | the startup script shows a message box; that is itself the signal |
+| Mac unreachable from the PC | the PC app shows *Offline* in its tray icon within about 2 minutes and a balloon after 10, and reconnects by itself (§20.4) |
 | Clock jump | `seq` authoritative; monotonic clock for the rate limit |
 
 ### 22.2 Operational log
@@ -374,8 +374,17 @@ Every command that needs the policy (socket path, kill-switch path, state direct
 
 ### 22.3 Backups and extensions
 
-- **Back up** (locally or encrypted, never to a public remote): `/usr/local/etc/tidysafe/`, `/Users/tidysafe/rules/`, `state/audit/`, `state/sender.key`. Rebuildable: `tidysafe.db`, `cache/`.
-- **A future `run_backup(profile)`** needs a policy allowlist, its own executor, fixed argv, intent/result journaling and an I1 amendment.
+TidySafe makes no backups itself (D33). Two independent copies:
+
+| Copy | Tool | Covers | Where it is described |
+|---|---|---|---|
+| 1 | **Time Machine** on the Mac | everything: settings, rules repo, `state/` (journal, `sender.key`, `secrets.yaml`), TidySafe's own folder, the archive | `INSTALL-MAC.md` Part D (check that nothing is excluded) |
+| 2 | **RestoreSafe** on the PC | the archive, through the archive drive (§22.5); encrypted, on a disk or NAS other than the Mac's | `INSTALL-MAC.md` Part D |
+
+- What must survive: the archive (irreplaceable), the journal and the rules repo (history; not rebuildable), `sender.key` (without it, IBAN sender keys must be rebuilt with `index-archive --rekey`), the settings. Rebuildable: `tidysafe.db`, `cache/`.
+- The Time Machine target MUST NOT be the archive volume itself. The journal, rules and settings are never on the archive drive, so copy 2 alone restores the documents and their folder structure; TidySafe then learns again from the archive (`index-archive`).
+- Never to a public remote (I14).
+- **Not planned:** a daemon-side `run_backup(profile)` (it would need a policy allowlist, its own executor, fixed argv, intent/result journaling and an I1 amendment).
 
 ### 22.4 Uploading documents via iCloud (ingest agent)
 
@@ -811,6 +820,8 @@ Match User tidysafe-tunnel
     PermitTunnel no
     PermitTTY no
     PermitUserRC no
+    ClientAliveInterval 30
+    ClientAliveCountMax 3
     ForceCommand /usr/bin/false
 ```
 
@@ -819,14 +830,14 @@ Validate with `sudo sshd -t`. Check the effective values with `sudo sshd -T -C u
 ### `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644; one line per PC)
 
 ```text
-restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ssh-ed25519 AAAA…(public key of tidysafe_tunnel.pub)… tidysafe-tunnel@pc
+restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ssh-ed25519 AAAA…(the PC app's key, pc-tunnel.pub)… tidysafe-tunnel@pc
 ```
 
 ## Appendix J.1 — Installation checklist (Mac, then PC)
 
 1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and both launchd entries, signs the program with the user's local certificate (so that Full Disk Access for an external disk survives updates), and checks the result as the user `tidysafe`.
-2. Enable Remote Login for `tidysafe-tunnel`. Install App. H, run `sudo sshd -t`, and note the host key fingerprint of `10.10.10.10`.
-3. PC: run §20.3 steps 1–8 with App. I. Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
-4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 come with M4 and M2). PC: a reboot must open the TidySafe app window without any prompt, and a test event on the Mac must produce a toast within 15 minutes.
+2. The tunnel user, App. H and the API token are set up by the installer when the PC app has handed over its key (§20.2, §20.3).
+3. PC: run `tidysafe-pc.exe` (§20.3). Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
+4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S13 are checked for the daemon user; S14 and S15 follow with M4.7). PC: a reboot must start the tray app and open the TidySafe window without any prompt, and a test event on the Mac must produce a balloon within 3 minutes.
 5. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).
-6. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Back up `state/sender.key` with the journal (§22.3).
+6. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Backups: §22.3.
