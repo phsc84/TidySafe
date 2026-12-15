@@ -13,3 +13,5 @@ var errLocked = errors.New("ingest: upload folder locked by another agent")
 func lockDir(*os.File) error { return nil }
 
 func openNoFollow(path string) (*os.File, error) { return os.Open(path) }
+
+func ownGroup(*os.File) error { return nil }

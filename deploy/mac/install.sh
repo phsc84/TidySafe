@@ -11,6 +11,10 @@ CERT="TidySafe Local Signing"
 READ_ACL="group:tidysafe allow list,search,readattr,readextattr,readsecurity"
 WRITE_ACL="group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity"
 INHERIT=",file_inherit,directory_inherit"
+# Documents belong to the admin user and the group staff, like the user's other files; the daemon
+# reads them through this entry (SPEC-mac §22.4.6). New inbox copies inherit it, a moved file keeps it.
+INBOX_ACL="group:tidysafe allow list,readattr,readextattr,readsecurity,file_inherit"
+FILE_ACL="group:tidysafe allow read,readattr,readextattr,readsecurity"
 
 say()  { printf '\n== %s\n' "$1"; }
 die()  { printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
@@ -82,8 +86,8 @@ cat <<T
 This will
   - create the hidden user and group "tidysafe" and add $ADMIN to the group
   - install $BIN, and create $ETC, $RUN, $HOME_TS and $WORK
-  - enter $ADMIN as the owner of everything on $OWN
-    (content, names and dates stay as they are)
+  - enter $ADMIN (group staff) as the owner of everything on $OWN that has another owner
+    (content, names and dates stay as they are; files that are right are not touched)
   - give the user tidysafe $ACCESS access to ${#FOLDERS[@]} folders in $ARCHIVE
     and put two small hidden entries there (.tidysafe-root, .tidysafe-probe)
   - start TidySafe in the background, mode $MODE:
@@ -182,12 +186,29 @@ as_ts git -C "$HOME_TS/rules" config user.name TidySafe; as_ts git -C "$HOME_TS/
 as_ts git -C "$HOME_TS/rules" add rules.yaml
 as_ts git -C "$HOME_TS/rules" diff --cached --quiet || as_ts git -C "$HOME_TS/rules" commit -q -m "Rules from the installation"
 
+say "Documents in TidySafe's folders: group staff, read access for TidySafe"
+# The upload agent gives its copies the group staff (§22.4.6); copies from older versions have the
+# group tidysafe. Each keeps TidySafe's read access through its own entry, then gets the group.
+chmod -a "$INBOX_ACL" "$INBOX" 2>/dev/null || true; chmod +a "$INBOX_ACL" "$INBOX"
+fix_group() { # files of the admin user with the group tidysafe below $1 (not the marker)
+  find -x "$1" -path "$ARCHIVE/.tidysafe-root" -prune -o -type f -user "$ADMIN" -group tidysafe \
+    -exec sh -c 'a=$1; shift; chmod +a "$a" "$@" && chgrp staff "$@"' sh "$FILE_ACL" {} + ||
+    echo "  some files in $(basename "$1") could not be changed (see above)"
+}
+for d in "$INBOX" "$REVIEW" "$DUPS"; do fix_group "$d"; done
+echo "  done"
+
 say "Owner of everything on $OWN (may take a minute)"
 # Files created while a disk ignored ownership have the owner "unknown" (99), and macOS treats
-# everybody as their owner: the access rights below would mean nothing.
+# everybody as their owner: the access rights below would mean nothing. Folders TidySafe creates in
+# the archive belong to the user tidysafe until this runs again. Only entries with another owner or
+# group are changed: a change of owner gives a file a new change time, and backup programs that
+# compare it (RestoreSafe) would then save every file again.
 own() {
-  find -x "$1" \( -path "$ARCHIVE/.tidysafe-root" -o -path "$ARCHIVE/.tidysafe-probe" \) -prune -o -print0 |
-    xargs -0 chown -h "$ADMIN:staff" || echo "  some entries in $(basename "$1") could not be changed (see above)"
+  fix_group "$1"
+  find -x "$1" \( -path "$ARCHIVE/.tidysafe-root" -o -path "$ARCHIVE/.tidysafe-probe" \) -prune -o \
+    \( ! -user "$ADMIN" -o ! -group staff \) -exec chown -h "$ADMIN:staff" {} + ||
+    echo "  some entries in $(basename "$1") could not be changed (see above)"
   [ "$(as_ts stat -f %u "$1")" = "$ADMIN_UID" ] || die "$1 still has no real owner"
 }
 if [ "$OWN" = "$ARCHIVE" ]; then own "$ARCHIVE"; else
@@ -206,25 +227,42 @@ M="$ARCHIVE/.tidysafe-root"
 if [ -e "$M" ]; then [ "$(tr '[:upper:]' '[:lower:]' <"$M")" = "$(echo "$ID" | tr '[:upper:]' '[:lower:]')" ] || die "$M belongs to another installation"
 else echo "$ID" >"$M"; chown "$ADMIN:tidysafe" "$M"; chmod 0640 "$M"; chflags hidden,uchg "$M"; fi
 dir "$ARCHIVE/.tidysafe-probe" tidysafe:tidysafe 0750; chflags hidden "$ARCHIVE/.tidysafe-probe"
-chmod +a "$READ_ACL" "$ARCHIVE"
+chmod -a "$READ_ACL" "$ARCHIVE" 2>/dev/null || true; chmod +a "$READ_ACL" "$ARCHIVE"
+count() { # mine|closed folder...: entries owned by tidysafe, or not readable for it
+  as_ts perl -e 'use File::Find; my($what,$root,@f)=@ARGV; my $n=0; find({no_chdir=>1,wanted=>sub{ my @s=lstat($_); return if !@s || -l _; if($what eq "mine"){ $n++ if $s[4]==$<; return } my $ok=-d _ ? opendir(my $d,$_) : open(my $f,"<",$_); $n++ unless $ok }}, map{"$root/$_"} @f); print $n' "$1" "$ARCHIVE" "${@:2}"; }
+writable() { # folder: can tidysafe create a file in it?
+  local t="$ARCHIVE/$1/.tidysafe-write-test"
+  if as_ts touch "$t" 2>/dev/null; then rm -f "$t"; return 0; fi; return 1
+}
+access_ok() { # folder: tidysafe reads everything in it, and can write exactly in the modes that file
+  [ "$(count closed "$1")" = 0 ] || return 1
+  if writable "$1"; then [ "$ACCESS" = write ]; else [ "$ACCESS" = read ]; fi
+}
 set_access() { # folder: exactly one entry. chmod -a takes single rights away, so remove first, then add
   for a in "$WRITE_ACL" "$READ_ACL"; do chmod -R -a "$a$INHERIT" "$1" 2>/dev/null || true; done
   if [ "$ACCESS" = write ]; then chmod -R +a "$WRITE_ACL$INHERIT" "$1"; else chmod -R +a "$READ_ACL$INHERIT" "$1"; fi
 }
-for d in "${FOLDERS[@]}"; do set_access "$ARCHIVE/$d"; echo "  $ACCESS access: $d"; done
+# Set only where the access is not yet right (first installation, change of mode): every change
+# gives each file a new change time (see the owner step). New files inherit the entry.
+for d in "${FOLDERS[@]}"; do
+  if access_ok "$d"; then echo "  $ACCESS access (already set): $d"
+  else set_access "$ARCHIVE/$d"; echo "  $ACCESS access: $d"; fi
+done
 
 say "Check: what the user tidysafe can and cannot do"
-count() { as_ts perl -e 'use File::Find; my($what,$root,@f)=@ARGV; my $n=0; find({no_chdir=>1,wanted=>sub{ my @s=lstat($_); return if !@s || -l _; if($what eq "mine"){ $n++ if $s[4]==$<; return } my $ok=-d _ ? opendir(my $d,$_) : open(my $f,"<",$_); $n++ unless $ok }}, map{"$root/$_"} @f); print $n' "$1" "$ARCHIVE" "${FOLDERS[@]}"; }
-n=$(count mine); [ "$n" = 0 ] || die "$n entries in the archive folders have no real owner"
+n=$(count mine "${FOLDERS[@]}"); [ "$n" = 0 ] || die "$n entries in the archive folders have no real owner"
 echo "  ok: your files belong to $ADMIN"
-n=$(count closed); [ "$n" = 0 ] || die "$n entries in the archive folders are not readable for TidySafe"
+n=$(count closed "${FOLDERS[@]}"); [ "$n" = 0 ] || die "$n entries in the archive folders are not readable for TidySafe"
 echo "  ok: everything in the ${#FOLDERS[@]} folders is readable"
 for d in "${FOLDERS[@]}"; do
-  t="$ARCHIVE/$d/.tidysafe-write-test"; w=no
-  if as_ts touch "$t" 2>/dev/null; then rm -f "$t"; w=yes; fi
-  if [ "$ACCESS" = read ] && [ $w = yes ]; then die "TidySafe could write into $d"; fi
-  if [ "$ACCESS" = write ] && [ $w = no ]; then die "TidySafe cannot write into $d"; fi
+  if [ "$ACCESS" = read ] && writable "$d"; then die "TidySafe could write into $d"; fi
+  if [ "$ACCESS" = write ] && ! writable "$d"; then die "TidySafe cannot write into $d"; fi
 done
+t="$INBOX/.tidysafe-group-test"; rm -f "$t"   # like an upload: your file, group staff (§22.4.6)
+as_admin sh -c 'echo test >"$1" && chgrp staff "$1"' sh "$t" || { rm -f "$t"; die "could not create a test file in the inbox"; }
+r=$(as_ts cat "$t" 2>/dev/null || true); g=$(stat -f %Sg "$t"); rm -f "$t"
+[ "$r" = test ] && [ "$g" = staff ] || die "TidySafe cannot read a file with the group staff in its inbox"
+echo "  ok: uploaded documents keep your name and the group staff, and TidySafe can read them"
 if [ "$ACCESS" = read ]; then echo "  ok: it cannot write there"; else echo "  ok: it can file documents there"; fi
 for d in "$ARCHIVE"/*/; do b=$(basename "$d"); k=0; for f in "${FOLDERS[@]}"; do [ "$f" = "$b" ] && k=1; done
   [ $k = 1 ] || ! as_ts ls "$d" >/dev/null 2>&1 || die "TidySafe could read the folder $b"; done

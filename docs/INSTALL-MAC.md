@@ -123,7 +123,10 @@ address. If the start over SSH fails, run the second line once in Terminal at th
 3. Files created before that have **no real owner**; macOS then treats every user as their owner.
    The installer (B2) enters the admin user as the owner of everything on an external disk. Names,
    dates and contents stay as they are. Make a backup first (*Time Machine → Back Up Now*); the
-   next backup can be larger than usual.
+   next backup can be larger than usual. A new owner gives each file a new change time: backup
+   programs that compare it (RestoreSafe's differential backup) save every file again, so start a
+   new full backup there afterwards. Later runs of the installer change only files that are not
+   right yet, and documents TidySafe files already belong to you.
 
 ### A6 Archive reachable from the PC (Screen)
 
