@@ -2,7 +2,11 @@
 
 package pipeline
 
-import "errors"
+import (
+	"errors"
+	"io/fs"
+	"os"
+)
 
 var errAccessUnsupported = errors.New("access checks are only supported on macOS (D7)")
 
@@ -12,3 +16,12 @@ func executable(string) error  { return errAccessUnsupported }
 
 // writable is checked on macOS only (D7).
 func writable(string) error { return nil }
+
+// ownerUID is not known outside unix.
+func ownerUID(fs.FileInfo) (uint32, bool) { return 0, false }
+
+// readableDir lists the folder.
+func readableDir(path string) error {
+	_, err := os.ReadDir(path)
+	return err
+}

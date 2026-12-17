@@ -464,7 +464,7 @@ The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-li
 
 1. **Folder structure and samples:** answered (C58, from the user's archive): final folders and categories, tax documents by tax year (`tax_year: true`), deductible health costs in their own tax category. The samples are the private evaluation set (§23.8).
 2. **Model:** decided (C61): `gemma4:12b` without thinking.
-3. **Doctor checks S14 and S15** (to be decided in M4.7, before M5) run `sshd -T` and `launchctl print`, but §5.1 allows `os/exec` only in `extract` and `rulesrepo`. Options: allow a small, fixed-argument runner for doctor (e.g. in `extract`'s tool runner), or check the files directly (sshd config, LaunchAgent plist) without executing anything.
+3. **Doctor checks S14 and S15:** decided (C71, M4.7): they check the files directly (sshd drop-in, `authorized_keys`, LaunchAgent file, folders) and ask the daemon for the agent's state; they run no program, so §5.1 stays as it is. The installer keeps its `sshd -T` check.
 
 
 ---
