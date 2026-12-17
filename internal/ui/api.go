@@ -14,7 +14,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
-// What the PC's scripts ask for (§18.2): the journal anchor (§20.5), the summary for the notifier
+// What the PC app asks for (§18.2): the journal anchor (§20.5), the summary for the notifier
 // (§20.7.3) and the manifest of the app window (§20.7.1). None of it names a document.
 
 const (
@@ -111,9 +111,10 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 		Mode      string               `json:"mode"`
 		Halted    bool                 `json:"halted"`
 		Capped    bool                 `json:"capped,omitempty"`
+		Version   string               `json:"version"`
 		Counts    pipeline.RangeCounts `json:"counts"`
 		Attention []summaryAttention   `json:"attention"`
-	}{V: 1, Mode: v.Policy.Runtime.Mode, Halted: v.Halted != nil, Attention: []summaryAttention{}}
+	}{V: 1, Mode: v.Policy.Runtime.Mode, Halted: v.Halted != nil, Version: s.version, Attention: []summaryAttention{}}
 	q := r.URL.Query()
 	after, perr := strconv.ParseInt(q.Get("after"), 10, 64)
 	if q.Has("after") && (perr != nil || after < 0) {

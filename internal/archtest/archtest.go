@@ -50,10 +50,25 @@ var testOnlyModules = map[string]bool{}
 var (
 	mutateImporters = set("executor", "rulesrepo", "journal", "ingest")
 	execImporters   = set("extract", "rulesrepo")
-	httpPackages    = set("llm", "ui") // ui serves HTTP; only llm is an HTTP client
+	httpPackages    = set("llm", "ui", "pcapp") // ui serves HTTP; llm and the PC app's pcapp are clients
+	httpClients     = set("llm", "pcapp")
 	pureInternal    = set("rules", "dates", "grounding", "decide", "naming")
 	ingestInternal  = set("config", "fsx", "fsx/mutate", "control", "clock")
 	noExecutor      = set("ui", "control")
+)
+
+// PC side (§5.1, I17): cmd/tidysafe-pc, pcapp (with pcapp/win) and pcsetup import only the standard
+// library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, each other and the embedded icons.
+var (
+	pcPackages    = set("pcapp", "pcapp/win", "pcsetup")
+	pcInternal    = set("clock", "pcapp", "pcapp/win", "pcsetup")
+	pcModulePaths = []string{"golang.org/x/sys/windows", "golang.org/x/crypto/ssh"}
+	// The program's own embedded files outside internal/ (App. I.4).
+	pcOwnPaths = set("deploy/pc/icons")
+	// SSH calls that would open anything but a direct-tcpip channel (I15, D30).
+	sshSessionCalls = set("NewSession", "RequestPty", "OpenChannel", "RequestSubsystem")
+	// Only the browser launcher of pcapp/win runs a program (§20.7.1).
+	pcExecFiles = set("internal/pcapp/win/launch_windows.go")
 )
 
 // Imports a pure package must not use (§5.1: no filesystem, network or clock access).
@@ -132,6 +147,7 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		pkg = ""
 	}
 	internalPrefix := module + "/internal/"
+	isPC := pcPackages[pkg] || dir == "cmd/tidysafe-pc"
 
 	localNames := map[string]string{} // import path -> local name
 	for _, imp := range f.Imports {
@@ -163,8 +179,21 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		if toInternal && target == "fsx/mutate" && pkg != "fsx/mutate" && !mutateImporters[pkg] {
 			add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
 		}
-		if p == "os/exec" && !execImporters[pkg] {
-			add("exec-importer", "only extract and rulesrepo may import os/exec (§5.1)")
+		if p == "os/exec" && !execImporters[pkg] && pkg != "pcsetup" && !pcExecFiles[rel] {
+			add("exec-importer", "only extract, rulesrepo, pcsetup and the browser launcher may import os/exec (§5.1)")
+		}
+		if isPC {
+			own, _ := strings.CutPrefix(p, module+"/")
+			switch {
+			case toInternal && !pcInternal[target]:
+				add("pc-imports", "the PC app must not import the daemon package internal/%s (§5.1, I17)", target)
+			case strings.HasPrefix(p, module+"/") && !toInternal && !pcOwnPaths[own]:
+				add("pc-imports", "the PC app must not import %s (§5.1, I17)", p)
+			case isThirdParty(p) && !strings.HasPrefix(p, module+"/") && !hasAnyPrefix(p, pcModulePaths):
+				add("pc-imports", "the PC app may use only x/sys/windows and x/crypto/ssh, not %s (§5.1)", p)
+			}
+		} else if (toInternal && pcPackages[target]) || p == "golang.org/x/crypto/ssh" || strings.HasPrefix(p, "golang.org/x/crypto/ssh/") {
+			add("daemon-imports-pc", "a daemon package must not import %s (§5.1)", p)
 		}
 		if (p == "net/http" || strings.HasPrefix(p, "net/http/")) && !httpPackages[pkg] {
 			add("http-importer", "only llm (client) and ui (server) may import %s (§5.1, I11)", p)
@@ -198,7 +227,16 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 	// Selector rules: wall clock in pure packages, HTTP client use outside llm.
 	timeName, hasTime := localNames["time"]
 	httpName, hasHTTP := localNames["net/http"]
-	if (pureInternal[pkg] && hasTime) || (pkg != "llm" && hasHTTP) {
+	_, hasSSH := localNames["golang.org/x/crypto/ssh"]
+	if isPC {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sshSessionCalls[sel.Sel.Name] && (hasSSH || pcPackages[pkg]) {
+				add("pc-ssh-session", "%s: the PC app opens only direct-tcpip channels (I15, I17, D30)", sel.Sel.Name)
+			}
+			return true
+		})
+	}
+	if (pureInternal[pkg] && hasTime) || (!httpClients[pkg] && hasHTTP) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
@@ -211,8 +249,8 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 			switch {
 			case pureInternal[pkg] && hasTime && id.Name == timeName && clockFuncs[sel.Sel.Name]:
 				add("pure-clock", "pure package %s calls time.%s; pass the time in (§5.1)", pkg, sel.Sel.Name)
-			case pkg != "llm" && hasHTTP && id.Name == httpName && httpClientIdents[sel.Sel.Name]:
-				add("http-client", "only llm makes HTTP requests, found http.%s (§5.1, I11)", sel.Sel.Name)
+			case !httpClients[pkg] && hasHTTP && id.Name == httpName && httpClientIdents[sel.Sel.Name]:
+				add("http-client", "only llm and pcapp make HTTP requests, found http.%s (§5.1, I11)", sel.Sel.Name)
 			}
 			return true
 		})
@@ -264,6 +302,21 @@ func moduleOf(p string) string {
 		}
 	}
 	return best
+}
+
+// isThirdParty: an import path with a dot in its first element (not the standard library).
+func isThirdParty(p string) bool {
+	first, _, _ := strings.Cut(p, "/")
+	return strings.Contains(first, ".")
+}
+
+func hasAnyPrefix(p string, prefixes []string) bool {
+	for _, x := range prefixes {
+		if p == x || strings.HasPrefix(p, x+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func set(xs ...string) map[string]bool {

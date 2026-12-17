@@ -22,15 +22,16 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Test fixtures (`internal/testutil/docgen`): text and scanned PDFs, PNG/JPEG/TIFF/HEIC, adversarial corpus | done, tested on the Mac |
 | Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
 | Web UI (`internal/ui`): request guard, login, CSRF, shell in DeskSafe's look, dashboard, review, history, file, rules and config pages | done, tested on the Mac; *Since* and the summary API in M4 |
-| PC side: scripts (`deploy/pc`, `setup-pc.ps1`) | done (M4.3), to be replaced by the PC app `tidysafe-pc` (M4b, SPEC v0.12) |
+| PC app `tidysafe-pc` (`cmd/tidysafe-pc`, `internal/pcapp`, `pcsetup`): tray app with its own SSH tunnel, offline page, notifications, setup and uninstall; `scripts\build.ps1` | built and tested on the PC (M4b); the checklist on your PC (4b.8) is next, then the C59 scripts (`deploy/pc/*.ps1`, `setup-pc.ps1`) go |
 | **M0 foundations** | **done (2026-12-08)** |
 | **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |
 | Executor live, review actions, archive match, `index-archive`, archive reconciliation (M2.1–2.6) | done, tested on the Mac |
 | Ingest agent (`internal/ingest`): iCloud upload folder to inbox, reconciliation after a crash | done, tested on the Mac with a local folder; real iCloud in M2.11 |
 | **M2 filing, archive learning, review UI, ingest** | **done (2026-12-14)**, installed on the target in `dry_run` |
 | **M3 language model, rules from review** | **done (2026-12-14)** |
-| M4 since, summary, eval, model selection (`gemma4:12b`) | done except the optional QR-bill |
-| M4b PC app, M5 hardening and go-live | next: see `docs/IMPLEMENTATION-PLAN.md` |
+| M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done except the optional QR-bill |
+| M4b PC app | code done; checklist on the PC open (4b.8) |
+| M5 hardening and go-live | next: see `docs/IMPLEMENTATION-PLAN.md` |
 
 ## Getting started
 

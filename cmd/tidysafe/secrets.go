@@ -54,7 +54,7 @@ func cmdSecrets(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "tidysafe secrets: %v\n", err)
 			return exitError
 		}
-		fmt.Fprintf(stderr, "API token stored as a hash in %s. Copy it now for install-pc.ps1; it is not shown again.\n", path)
+		fmt.Fprintf(stderr, "API token stored as a hash in %s. The PC app (tidysafe-pc.exe setup) fetches it through the installer; it is not shown again.\n", path)
 		fmt.Fprintln(stdout, token)
 	}
 	return exitOK
