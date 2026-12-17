@@ -241,15 +241,6 @@ func archiveWritable(p *config.Policy) error {
 	return nil
 }
 
-// DoctorOnlyChecks are S14 and S15 (§6.7). They need external programs (sshd -T, launchctl),
-// which §5.1 allows only in extract and rulesrepo, and their subjects come with later milestones.
-func DoctorOnlyChecks() []CheckResult {
-	return []CheckResult{
-		{ID: "S14", Title: "sshd restrictions for tidysafe-tunnel", Status: CheckSkip, OnFail: OnWarning, Detail: "comes with the tunnel setup (M4)"},
-		{ID: "S15", Title: "ingest: upload folder, inbox access, LaunchAgent loaded", Status: CheckSkip, OnFail: OnWarning, Detail: "needs launchctl (SPEC §25 question 3); tidysafe status shows whether the agent runs"},
-	}
-}
-
 // Refusing returns the failed checks that refuse the start.
 func Refusing(rs []CheckResult) []CheckResult {
 	var out []CheckResult

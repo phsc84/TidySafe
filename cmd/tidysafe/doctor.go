@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -36,7 +37,18 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 	results := pipeline.RunChecks(pipeline.CheckEnv{PolicyPath: *policy, Loaded: loaded, UID: uid,
 		Prober: pipeline.NewProber(loaded.Policy), Doctor: true})
-	results = append(results, pipeline.DoctorOnlyChecks()...)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	denv := pipeline.DoctorEnv{Policy: loaded.Policy}
+	denv.Home, _ = os.UserHomeDir()
+	raw, statusErr := control.Call(ctx, loaded.Policy.Control.Socket, "status", nil)
+	if statusErr == nil {
+		var st pipeline.StatusResult
+		if json.Unmarshal(raw, &st) == nil {
+			denv.DaemonUp, denv.Ingest = true, st.Ingest
+		}
+	}
+	results = append(results, pipeline.DoctorOnlyChecks(denv)...)
 	fails := 0
 	for _, r := range results {
 		printCheck(stdout, r)
@@ -44,12 +56,10 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 			fails++
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if _, err := control.Call(ctx, loaded.Policy.Control.Socket, "status", nil); err == nil {
+	if statusErr == nil {
 		fmt.Fprintln(stdout, "daemon: running")
 	} else {
-		fmt.Fprintf(stdout, "daemon: not reachable (%v)\n", err)
+		fmt.Fprintf(stdout, "daemon: not reachable (%v)\n", statusErr)
 	}
 	if fails > 0 {
 		fmt.Fprintf(stdout, "%d check(s) failed\n", fails)

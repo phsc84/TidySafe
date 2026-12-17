@@ -150,7 +150,7 @@ PC scripts tested on Windows, `tidysafe eval`, optional QR-bill, **model selecti
 | 4.4 | ✅ Tax year; tax folder of the user split into five categories | §7.5, §11 | done (C58): 43 of 47 tax documents right, the others 35 of 35 (counts only) |
 | 4.5 | ✅ `tidysafe eval`, model selection | §23.7, §23.8 | done (C60, C61): `gemma4:12b` without thinking |
 | 4.6 | QR-bill | §9.6 | optional; not started: the IBAN of a QR-bill is printed as text, too |
-| 4.7 | Doctor checks S14 (tunnel) and S15 (ingest): decide SPEC §25 question 3, implement, test on the target. Must be closed before M5. Proposal: check the files without executing anything (S14: `tidysafe.conf` content, owners and modes, every `authorized_keys` line with the App. H prefix; S15: plist present, upload folder readable, inbox writable, ingest heartbeat from the daemon), because `doctor` runs as `tidysafe` and `sshd -T` needs root; the installer keeps its `sshd -T` check (§20.2) | §6.7, §25 | open |
+| 4.7 | ✅ Doctor checks S14 (tunnel) and S15 (ingest): §25 question 3 decided as proposed, files only, no program run | §6.7, §25 | done (C71): `pipeline/doctoronly.go`; tested on the Mac with temp trees. Open: on the target as part of 4b.8 (S14 needs the tunnel user) |
 
 ## M4b — PC app (`cmd/tidysafe-pc`, spec v0.12)
 
