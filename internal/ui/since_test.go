@@ -163,7 +163,7 @@ func TestSummary(t *testing.T) {
 		return w.Code, m, w.Body.String()
 	}
 	c, m, raw := get("?after=399", "Bearer "+token)
-	if want := "map[duplicate:1 errors:1 filed_archive:1 filed_llm:0 filed_rule:1 filed_user:1 ingested:0 review:1 rules_created:0]"; c != 200 || fmt.Sprint(m["counts"]) != want || m["tail_seq"] != 406.0 || m["mode"] != "live" {
+	if want := "map[duplicate:1 errors:1 filed_archive:1 filed_llm:0 filed_rule:1 filed_user:1 ingested:0 review:1 rules_created:0]"; c != 200 || fmt.Sprint(m["counts"]) != want || m["tail_seq"] != 406.0 || m["mode"] != "live" || m["version"] != "v-test" {
 		t.Errorf("%d %s", c, raw)
 	}
 	if fmt.Sprint(m["attention"]) != "[map[count:2 kind:review_open severity:info since:2026-12-07T08:01:00.000Z]]" {

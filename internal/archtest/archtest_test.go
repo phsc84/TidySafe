@@ -2,6 +2,7 @@ package archtest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -82,7 +83,19 @@ func TestRules(t *testing.T) {
 		{"module not allowed", map[string]string{}, "module " + testModule + "\n\ngo 1.27\n\nrequire (\n\tgithub.com/evil/thing v1.0.0\n\tgolang.org/x/sys v0.1.0\n\tgithub.com/some/indirect v1.0.0 // indirect\n)\n", []string{"module-not-allowed"}},
 		{"single-line require", map[string]string{}, "module " + testModule + "\n\ngo 1.27\n\nrequire github.com/evil/thing v1.0.0\n", []string{"module-not-allowed"}},
 		{"hidden and bin dirs skipped", map[string]string{".git/x.go": src("x", "net/smtp"), "bin/x.go": src("x", "net/smtp")}, "", nil},
-	}
+		{"pc app allowed imports", map[string]string{"internal/pcapp/a.go": src("pcapp", in+"clock", "golang.org/x/crypto/ssh", "net/http"),
+			"internal/pcapp/win/w.go": src("win", in+"pcapp", "golang.org/x/sys/windows/registry", testModule+"/deploy/pc/icons"),
+			"internal/pcsetup/s.go":   src("pcsetup", in+"pcapp", "os/exec", "golang.org/x/crypto/ssh/knownhosts"),
+			"cmd/tidysafe-pc/main.go": src("main", in+"pcapp/win", in+"pcsetup")}, "", nil},
+		{"pc app must not import daemon packages", map[string]string{"internal/pcapp/a.go": src("pcapp", in+"journal"), "cmd/tidysafe-pc/m.go": src("main", in+"config")}, "", []string{"pc-imports", "pc-imports"}},
+		{"pc app must not import sqlite or other modules", map[string]string{"internal/pcsetup/s.go": src("pcsetup", "modernc.org/sqlite", "golang.org/x/text/unicode/norm", testModule+"/configs")}, "", []string{"pc-imports", "pc-imports", "pc-imports"}},
+		{"daemon must not import the pc app or ssh", map[string]string{"internal/ui/u.go": src("ui", in+"pcapp"), "internal/secrets/s.go": src("secrets", "golang.org/x/crypto/ssh"), "cmd/tidysafe/m.go": src("main", in+"pcsetup")}, "", []string{"daemon-imports-pc", "daemon-imports-pc", "daemon-imports-pc"}},
+		{"bcrypt stays allowed in the daemon", map[string]string{"internal/secrets/s.go": src("secrets", "golang.org/x/crypto/bcrypt")}, "", nil},
+		{"pcapp may be an http client", map[string]string{"internal/pcapp/c.go": "package pcapp\n\nimport \"net/http\"\n\nvar _ = http.Client{}\n"}, "", nil},
+		{"pcapp must not run programs", map[string]string{"internal/pcapp/x.go": src("pcapp", "os/exec"), "internal/pcapp/win/tray_windows.go": src("win", "os/exec")}, "", []string{"exec-importer", "exec-importer"}},
+		{"browser launcher may run the browser", map[string]string{"internal/pcapp/win/launch_windows.go": src("win", "os/exec")}, "", nil},
+		{"no ssh session in the pc app", map[string]string{"internal/pcapp/t.go": "package pcapp\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c *ssh.Client) { c.NewSession() }\n",
+			"internal/pcsetup/t.go": "package pcsetup\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c ssh.Conn) { c.OpenChannel(\"session\", nil) }\n"}, "", []string{"pc-ssh-session", "pc-ssh-session"}}}
 	// §4.5 lists no test-only module at present; register one for these cases.
 	AllowedModules[testOnly], testOnlyModules[testOnly] = true, true
 	t.Cleanup(func() { delete(AllowedModules, testOnly); delete(testOnlyModules, testOnly) })
@@ -131,5 +144,28 @@ func TestRepository(t *testing.T) {
 	}
 	for _, v := range vs {
 		t.Error(v)
+	}
+}
+
+// TestPCBinaryDeps: the PC binary links no SQLite and no daemon package (§5.1, I17).
+func TestPCBinaryDeps(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..")
+	cmd := exec.Command("go", "list", "-deps", "./cmd/tidysafe-pc")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	const mod = "github.com/phsc84/tidysafe/"
+	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/clock", mod + "deploy/pc/icons"}
+	for _, p := range strings.Fields(string(out)) {
+		switch {
+		case strings.HasPrefix(p, "modernc.org/"):
+			t.Errorf("the PC binary links %s", p)
+		case strings.HasPrefix(p, mod) && !hasAnyPrefix(p, allowed):
+			t.Errorf("the PC binary links the daemon package %s", p)
+		}
 	}
 }

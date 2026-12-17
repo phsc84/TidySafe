@@ -1,6 +1,6 @@
 # TidySafe — Specification
 
-Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C70 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
+Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C72 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
 Audience: implementers (Go). Language of UI, logs and code: English.
 Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
 
@@ -198,7 +198,8 @@ tidysafe/
 ├── deploy/pf/tidysafe.anchor            # App. G
 ├── deploy/ssh/tidysafe-sshd.conf        # App. H
 ├── deploy/pc/ssh_config.example    # App. I.6 (admin login only)
-├── deploy/pc/icons/, tidysafe-pc.manifest   # App. I.4
+├── deploy/pc/icons/                # App. I.4: state icons and app.ico (gen.go draws them)
+├── deploy/pc/winres/winres.json    # App. I.4: resources → cmd/tidysafe-pc/rsrc_windows_amd64.syso
 ├── deploy/mac/install.sh           # installs and updates on the Mac (docs/INSTALL-MAC.md)
 ├── deploy/mac/uninstall.sh         # removes it
 ├── docs/INSTALL-MAC.md             # every step on the Mac
@@ -306,8 +307,8 @@ Adding a module requires updating this table. `make check` runs `govulncheck`.
 - `ui` and `control` never call `executor`. They submit commands to `pipeline` through a channel.
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
-- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`) and `pcsetup` import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`) and `clock`; no daemon package. No daemon package imports `pcapp`, `pcsetup` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
-- Only `pcsetup` may run a program besides `extract` and `rulesrepo`: `ssh.exe`, `scp.exe` and `ssh-add.exe` from `%WINDIR%\System32\OpenSSH\` and `%WINDIR%\System32\schtasks.exe`, with absolute paths and fixed argv, for the one-time hand-over and migration (§20.3). The running app (`pcapp`) runs no program except the browser (§20.7.1).
+- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`) and `pcsetup` import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. No daemon package imports `pcapp`, `pcsetup` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
+- Only `pcsetup` may run a program besides `extract` and `rulesrepo`: `ssh.exe`, `scp.exe` and `ssh-add.exe` from `%WINDIR%\System32\OpenSSH\` and `%WINDIR%\System32\schtasks.exe`, with absolute paths and fixed argv, for the one-time hand-over and migration (§20.3). The running app (`pcapp`) runs no program except the browser (§20.7.1; only `pcapp/win/launch_windows.go` imports `os/exec`). Opening `app.log`, the default browser and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 11, §20.7.2).
 - Windows-only code is in `pcapp/win` (build tag `windows`); the rest of `pcapp` is platform-neutral behind interfaces (SSH dialer, clock, Windows layer).
 
 ### 5.2 Concurrency model

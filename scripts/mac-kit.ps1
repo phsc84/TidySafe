@@ -1,4 +1,4 @@
-# TidySafe: build the release program on the PC and copy it with the installer to the Mac
+# TidySafe: build the release programs on the PC (scripts\build.ps1, into dist\) and copy the Mac one with the installer to the Mac
 # (docs/INSTALL-MAC.md, part B). Installs nothing: that is done by "sudo bash install.sh" there.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\mac-kit.ps1 [-MacHost tidysafe-admin]
@@ -19,25 +19,18 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)" }
 }
 
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'scripts\build.ps1 failed' }
 Push-Location $root
-$saved = @{ GOOS = $env:GOOS; GOARCH = $env:GOARCH; CGO_ENABLED = $env:CGO_ENABLED }
 try {
-    $version = (& git describe --tags --always --dirty)
-    if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'git describe failed' }
-    if ($version -like '*-dirty') { Write-Host "note: there are uncommitted changes ($version)" -ForegroundColor Yellow }
-    Write-Host "== Build $version"
     if (Test-Path $kit) { Remove-Item -Recurse -Force $kit }
     New-Item -ItemType Directory -Force (Join-Path $kit 'bin') | Out-Null
-    $env:GOOS = 'darwin'; $env:GOARCH = 'arm64'; $env:CGO_ENABLED = '0'
-    Invoke-Native go @('build', '-trimpath', '-ldflags', "-s -w -X main.version=$version", '-o', (Join-Path $kit 'bin\tidysafe'), './cmd/tidysafe')
+    Copy-Item (Join-Path $root 'dist\tidysafe') (Join-Path $kit 'bin\tidysafe')
     foreach ($f in 'deploy\mac\install.sh', 'deploy\mac\uninstall.sh', 'deploy\launchd\tidysafe.plist', 'deploy\launchd\tidysafe-ingest.plist', 'deploy\ssh\tidysafe-sshd.conf') {
         $text = [IO.File]::ReadAllText((Join-Path $root $f)) -replace "`r`n", "`n" # LF for the Mac
         [IO.File]::WriteAllText((Join-Path $kit (Split-Path -Leaf $f)), $text, (New-Object Text.UTF8Encoding($false)))
     }
 } finally {
-    foreach ($k in @($saved.Keys)) {
-        if ($saved[$k]) { Set-Item "env:$k" $saved[$k] } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
-    }
     Pop-Location
 }
 

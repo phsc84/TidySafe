@@ -42,7 +42,7 @@ same_or_ask() { # file here, installed file
 }
 same_or_ask policy.yaml "$ETC/policy.yaml"; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml"
 
-# A PC was set up (scripts/setup-pc.ps1 on the PC): its key is here. The notifications need the
+# A PC was set up (the PC app tidysafe-pc.exe, SPEC 20.3): its key is here. The notifications need the
 # interface for them, which is off by default.
 PC_KEY=""; API=no
 if [ -f pc-tunnel.pub ]; then
@@ -349,4 +349,4 @@ if [ -n "$PC_KEY" ]; then
   echo "  ok: the PC's key opens only the web page"
 fi
 say "Installed. TidySafe runs in $MODE. Signed: $SIGNED."
-[ ! -f api-token ] && [ -z "$PC_KEY" ] || echo "Now on the PC, run scripts\\setup-pc.ps1 again; it finishes the setup there."
+[ ! -f api-token ] && [ -z "$PC_KEY" ] || echo "Back on the PC, the PC app finishes the setup (or run dist\\tidysafe-pc.exe again)."

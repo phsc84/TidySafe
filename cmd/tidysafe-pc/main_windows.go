@@ -1,0 +1,330 @@
+//go:build windows
+
+// Command tidysafe-pc is TidySafe's PC app (SPEC §20, D29): a resident tray app that keeps the
+// SSH tunnel to the Mac, serves the local port, polls for notifications and opens the app
+// window. The same exe is its own setup and uninstaller (App. I.3).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/clock"
+	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/pcapp/win"
+	"github.com/phsc84/tidysafe/internal/pcsetup"
+)
+
+var version = "dev" // set via -ldflags "-X main.version=..."
+
+func main() { os.Exit(run(os.Args[1:])) }
+
+const usage = `usage: tidysafe-pc [command]
+  (none)                 setup when not set up or started from outside the install folder, else open
+  setup [--new-token] [--new-key] [--plan]
+  run [--logon]          the resident app (Run entry)
+  open | quit
+  status | diag | test-notify | version
+  uninstall [--remove-data]`
+
+func run(args []string) int {
+	files, err := pcapp.DataFiles()
+	if err != nil {
+		win.MessageBox("TidySafe: no data folder: "+err.Error(), true)
+		return 1
+	}
+	cmd := ""
+	if len(args) > 0 {
+		cmd, args = args[0], args[1:]
+	}
+	if cmd == "" {
+		cmd = "open"
+		if !isSetUp(files) || !inInstallFolder() {
+			cmd = "setup" // install, repair or update (§20.4.1)
+		}
+	}
+	switch cmd {
+	case "setup":
+		fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+		var o pcsetup.Options
+		fs.BoolVar(&o.NewToken, "new-token", false, "")
+		fs.BoolVar(&o.NewKey, "new-key", false, "")
+		fs.BoolVar(&o.Plan, "plan", false, "")
+		return consoleCommand("TidySafe setup", files, fs, args, true, func(ctx context.Context, e *pcsetup.Env) error {
+			return pcsetup.Setup(ctx, e, o)
+		})
+	case "uninstall":
+		fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+		removeData := fs.Bool("remove-data", false, "")
+		return consoleCommand("TidySafe uninstall", files, fs, args, true, func(_ context.Context, e *pcsetup.Env) error {
+			return pcsetup.Uninstall(e, *removeData)
+		})
+	case "status":
+		return consoleCommand("", files, flag.NewFlagSet("status", flag.ContinueOnError), args, false, func(_ context.Context, e *pcsetup.Env) error {
+			pcsetup.Status(e)
+			return nil
+		})
+	case "diag":
+		return consoleCommand("", files, flag.NewFlagSet("diag", flag.ContinueOnError), args, false, pcsetup.Diag)
+	case "version":
+		return consoleCommand("", files, flag.NewFlagSet("version", flag.ContinueOnError), args, false, func(_ context.Context, e *pcsetup.Env) error {
+			fmt.Fprintf(e.Con, "tidysafe-pc %s (commit %s, %s)\n", version, commit(), runtime.Version())
+			return nil
+		})
+	case "test-notify":
+		if err := testBalloon(); err != nil {
+			win.MessageBox("TidySafe: "+err.Error(), true)
+			return 1
+		}
+		return 0
+	case "quit":
+		win.PostCommand(win.CmdQuit)
+		return 0
+	case "open":
+		if win.PostCommand(win.CmdOpen) {
+			return 0
+		}
+		return runApp(files, false, true)
+	case "run":
+		fs := flag.NewFlagSet("run", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		logon := fs.Bool("logon", false, "")
+		if fs.Parse(args) != nil || fs.NArg() != 0 {
+			win.MessageBox(usage, true)
+			return 2
+		}
+		return runApp(files, *logon, false)
+	}
+	win.MessageBox("TidySafe: unknown command "+cmd+"\n\n"+usage, true)
+	return 2
+}
+
+func isSetUp(f pcapp.Files) bool {
+	for _, p := range []string{f.Config(), f.Key(), f.Token()} {
+		if _, err := os.Stat(p); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func selfPath() string {
+	p, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return p
+}
+
+func inInstallFolder() bool {
+	dir, err := pcapp.ProgramDir()
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(filepath.Dir(selfPath())), filepath.Clean(dir))
+}
+
+func commit() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return "unknown"
+}
+
+// consoleCommand runs a command in a console: its own for setup and uninstall (wait for Enter
+// before it closes), else the caller's (§20.4.1).
+func consoleCommand(title string, files pcapp.Files, fs *flag.FlagSet, args []string, own bool, f func(context.Context, *pcsetup.Env) error) int {
+	var con *win.Console
+	var err error
+	if own {
+		con, err = win.NewConsole(title)
+	} else {
+		con, err = win.AttachConsole()
+	}
+	if err != nil {
+		win.MessageBox("TidySafe: no console: "+err.Error(), true)
+		return 1
+	}
+	defer con.Close()
+	fs.SetOutput(con)
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintln(con, usage)
+		if own {
+			waitEnter(con)
+		}
+		return 2
+	}
+	progDir, _ := pcapp.ProgramDir()
+	env := &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
+		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}, Con: con,
+		Run: &pcsetup.ToolRunner{WinDir: os.Getenv("WINDIR"), Con: con}}
+	err = f(context.Background(), env)
+	code := 0
+	switch {
+	case errors.Is(err, pcsetup.ErrStopped):
+	case err != nil:
+		fmt.Fprintf(con, "\nERROR: %v\n", err)
+		code = 1
+	case own:
+		fmt.Fprintln(con, "\nDone.")
+	}
+	if own {
+		waitEnter(con)
+	}
+	return code
+}
+
+func waitEnter(con *win.Console) {
+	fmt.Fprint(con, "Press Enter to close this window.")
+	con.ReadLine()
+}
+
+// system is pcsetup.System on Windows.
+type system struct{}
+
+func (system) Elevated() bool                           { return win.Elevated() }
+func (system) Protector() pcapp.Protector               { return win.DPAPI{} }
+func (system) UnprotectLegacy(b []byte) ([]byte, error) { return win.UnprotectLegacy(b) }
+func (system) InstanceRunning() bool                    { return win.FindInstance() != 0 }
+func (system) AskQuit() bool                            { return win.PostCommand(win.CmdQuit) }
+func (system) WaitGone(d time.Duration) bool            { return win.WaitGone(d) }
+func (system) SetRunEntry(c string) error               { return win.SetRunEntry(c) }
+func (system) RunEntry() string                         { return win.RunEntry() }
+func (system) DeleteRunEntry() error                    { return win.DeleteRunEntry() }
+func (system) SetProtocol(c, icon string) error         { return win.SetProtocol(c, icon) }
+func (system) ProtocolCommand() string                  { return win.ProtocolCommand() }
+func (system) DeleteProtocol() error                    { return win.DeleteProtocol() }
+func (system) CreateShortcut(l, t, a, d string) error   { return win.CreateShortcut(l, t, a, d) }
+func (system) TestBalloon() error                       { return testBalloon() }
+func (system) Start(exe string, args ...string) error   { return win.StartProgram(exe, args...) }
+func (system) Folders() (string, string, string, error) {
+	f, err := win.KnownFolders()
+	return f.Desktop, f.Programs, f.Startup, err
+}
+
+// testBalloon shows one balloon from a short-lived icon (setup step 9, test-notify).
+func testBalloon() error {
+	t := win.NewTestTray()
+	return t.Run(func() {
+		t.SetIcon(pcapp.IconConnected, "TidySafe")
+		t.Balloon("TidySafe", "Notifications work. A click on a TidySafe notification opens the window.")
+		time.Sleep(8 * time.Second)
+		t.Close()
+	})
+}
+
+// shell is pcapp.Shell on Windows.
+type shell struct {
+	*win.Tray
+	dataDir string
+}
+
+func (s shell) Alert(text string)           { go win.MessageBox(text, false) }
+func (s shell) OpenWindow(url string) error { return win.OpenWindow(url, s.dataDir) }
+
+// runApp is the resident app (§20.4.2).
+func runApp(files pcapp.Files, logon, openNow bool) int {
+	running, err := win.AcquireInstance()
+	if err != nil {
+		win.MessageBox("TidySafe could not start: "+err.Error(), true)
+		return 1
+	}
+	if running {
+		if openNow {
+			for range 20 { // the other instance may still be creating its window
+				if win.PostCommand(win.CmdOpen) {
+					break
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
+		}
+		return 0
+	}
+	os.MkdirAll(files.Dir, 0o700)
+	logw := pcapp.NewRotatingLog(files.Log(), 0)
+	defer logw.Close()
+	log := slog.New(slog.NewTextHandler(logw, nil))
+	log.Info("start", "version", version, "logon", logon)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	app := &pcapp.App{Files: files, Version: version, Clock: clock.System{}, Log: log}
+	cfg, err := pcapp.LoadConfig(files.Config())
+	app.Cfg = cfg
+	var key []byte
+	if err != nil {
+		app.DataErr = fmt.Errorf("%w; run setup again", err)
+	} else if k, err := pcapp.LoadKey(win.DPAPI{}, files.Key()); err != nil {
+		app.DataErr = err
+	} else if t, err := pcapp.LoadToken(win.DPAPI{}, files.Token()); err != nil {
+		app.DataErr = err
+	} else {
+		key, app.Token = k, t
+	}
+	hostKey, _ := cfg.HostPublicKey()
+	sup := &pcapp.Supervisor{Clock: clock.System{}, OnUp: app.OnUp, OnDown: app.OnDown,
+		Dialer: &pcapp.SSHDialer{Addr: cfg.SSHAddr(), HostKey: hostKey, Key: key, UIAddr: cfg.UIAddr()}}
+	lp := &pcapp.LocalPort{Addr: cfg.UIAddr(), Tunnel: sup.Current, Offline: app.OfflineInfo,
+		OnListen: app.OnListen, OnRefused: app.OnRefused}
+	app.Tunnel, app.Reconnect = sup.Current, sup.Reconnect
+
+	var tray *win.Tray
+	tray = win.NewTray(win.Handlers{
+		Open:      func() { app.Open(ctx) },
+		Quit:      func() { log.Info("quit"); cancel(); tray.Close() },
+		Reconnect: sup.Reconnect,
+		Resume:    app.Resume,
+		SetShowNotifications: func(on bool) {
+			if err := app.SetShowNotifications(on); err != nil {
+				log.Warn("config.json not written", "error", err.Error())
+			}
+		},
+		SetOpenAtLogon: func(on bool) {
+			if err := app.SetOpenAtLogon(on); err != nil {
+				log.Warn("config.json not written", "error", err.Error())
+			}
+		},
+		Settings: app.Settings,
+		Status:   func() string { return app.View().Status },
+		OpenLog:  func() { win.ShellOpen(files.Log()) },
+		About: func() {
+			mac := app.MacVersion()
+			if mac == "" {
+				mac = "unknown (not connected)"
+			}
+			win.MessageBox(fmt.Sprintf("TidySafe PC app %s\nMac: TidySafe %s\n\n%s", version, mac, files.Dir), false)
+		},
+	})
+	app.Shell = shell{Tray: tray, dataDir: files.Dir}
+	app.Init()
+	err = tray.Run(func() {
+		win.WatchAddressChanges(app.AddressChanged)
+		go app.Run(ctx, sup, lp, logon)
+		if openNow {
+			go app.Open(ctx)
+		}
+	})
+	if err != nil {
+		log.Error("start failed", "error", err.Error())
+		win.MessageBox("TidySafe could not start: "+err.Error(), true)
+		return 1
+	}
+	return 0
+}

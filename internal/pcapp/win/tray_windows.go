@@ -1,0 +1,440 @@
+//go:build windows
+
+package win
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"runtime"
+	"sync"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/phsc84/tidysafe/deploy/pc/icons"
+	"github.com/phsc84/tidysafe/internal/pcapp"
+)
+
+// ClassName is the class of the hidden message window; other instances find it with FindWindowW
+// to post open and quit (§20.4.1).
+const ClassName = "TidySafePC"
+
+// Commands posted to a running instance with the registered message.
+const (
+	CmdOpen = 1
+	CmdQuit = 2
+)
+
+const commandMessageName = "TidySafePC.Command"
+
+const (
+	callbackMsg = wmApp + 1 // tray icon events
+	updateMsg   = wmApp + 2 // apply a queued icon, tooltip or balloon on the window's thread
+	iconID      = 1
+)
+
+// Menu command ids (§20.7.2).
+const (
+	menuOpen = iota + 1
+	menuStatus
+	menuReconnect
+	menuOpenAtLogon
+	menuShowNotifications
+	menuOpenLog
+	menuAbout
+	menuQuit
+)
+
+// Handlers are what the tray's clicks and the window's messages do. Each runs on its own
+// goroutine, never on the window's thread.
+type Handlers struct {
+	Open                 func()
+	Quit                 func()
+	Reconnect            func()
+	Resume               func()
+	SetShowNotifications func(bool)
+	SetOpenAtLogon       func(bool)
+	Settings             func() (showNotifications, openAtLogon bool)
+	Status               func() string
+	OpenLog              func()
+	About                func()
+}
+
+// Tray is the notification-area icon with its menu and balloons (§20.7.2). It implements the
+// icon and balloon part of pcapp.Shell; all Win32 calls run on the thread of Run.
+type Tray struct {
+	h       Handlers
+	class   string
+	hwnd    windows.HWND
+	icons   []windows.Handle
+	taskbar uint32 // "TaskbarCreated": Explorer restarted, add the icon again
+	command uint32
+
+	mu       sync.Mutex
+	icon     pcapp.Icon
+	tip      string
+	balloons [][2]string
+	added    bool
+}
+
+var (
+	trayMu  sync.Mutex
+	theTray *Tray // the window procedure has no context argument
+)
+
+// NewTray prepares the tray; Run creates the window and the icon.
+func NewTray(h Handlers) *Tray { return &Tray{h: h, class: ClassName, tip: "TidySafe"} }
+
+// NewTestTray is a tray for one test balloon (setup, test-notify). Its window class differs, so
+// it is never taken for a running instance.
+func NewTestTray() *Tray { return &Tray{class: ClassName + "Test", tip: "TidySafe"} }
+
+// SetIcon changes the icon and the tooltip (pcapp.Shell).
+func (t *Tray) SetIcon(icon pcapp.Icon, tooltip string) {
+	t.mu.Lock()
+	t.icon, t.tip = icon, tooltip
+	t.mu.Unlock()
+	t.post(updateMsg)
+}
+
+// Balloon queues a notification (pcapp.Shell).
+func (t *Tray) Balloon(title, text string) {
+	t.mu.Lock()
+	t.balloons = append(t.balloons, [2]string{title, text})
+	t.mu.Unlock()
+	t.post(updateMsg)
+}
+
+func (t *Tray) post(m uint32) {
+	t.mu.Lock()
+	hwnd := t.hwnd
+	t.mu.Unlock()
+	if hwnd != 0 {
+		call(procPostMessageW, uintptr(hwnd), uintptr(m), 0, 0)
+	}
+}
+
+// Close removes the icon and ends Run.
+func (t *Tray) Close() { t.post(wmClose) }
+
+// Run creates the hidden window and the icon, calls ready, and runs the message loop until Close.
+// An error before the icon exists is returned (the caller shows it in a message box, §20.4.1).
+func (t *Tray) Run(ready func()) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	trayMu.Lock()
+	if theTray != nil {
+		trayMu.Unlock()
+		return errors.New("tray already running")
+	}
+	theTray = t
+	trayMu.Unlock()
+
+	var inst windows.Handle
+	if err := windows.GetModuleHandleEx(0, nil, &inst); err != nil {
+		return fmt.Errorf("module handle: %w", err)
+	}
+	t.taskbar = uint32(call(procRegisterWindowMessageW, uintptr(unsafe.Pointer(ptr("TaskbarCreated")))))
+	t.command = uint32(call(procRegisterWindowMessageW, uintptr(unsafe.Pointer(ptr(commandMessageName)))))
+	icons, err := loadIcons()
+	if err != nil {
+		return err
+	}
+	t.icons = icons
+	wc := wndClassEx{Size: uint32(unsafe.Sizeof(wndClassEx{})), WndProc: windows.NewCallback(wndProc),
+		Instance: inst, ClassName: ptr(t.class)}
+	if call(procRegisterClassExW, uintptr(unsafe.Pointer(&wc))) == 0 {
+		return errors.New("the window class could not be registered")
+	}
+	// A hidden top-level window, not a message-only one: only top-level windows receive
+	// WM_POWERBROADCAST and the TaskbarCreated broadcast.
+	hwnd := windows.HWND(call(procCreateWindowExW, 0, uintptr(unsafe.Pointer(ptr(t.class))),
+		uintptr(unsafe.Pointer(ptr("TidySafe"))), 0, 0, 0, 0, 0, 0, 0, uintptr(inst), 0))
+	if hwnd == 0 {
+		return errors.New("the message window could not be created")
+	}
+	t.mu.Lock()
+	t.hwnd = hwnd
+	t.mu.Unlock()
+	if !t.addIcon() {
+		call(procDestroyWindow, uintptr(hwnd))
+		return errors.New("the tray icon could not be created")
+	}
+	if ready != nil {
+		go ready()
+	}
+	var m msg
+	for {
+		r := int32(call(procGetMessageW, uintptr(unsafe.Pointer(&m)), 0, 0, 0))
+		if r <= 0 {
+			break
+		}
+		call(procTranslateMessage, uintptr(unsafe.Pointer(&m)))
+		call(procDispatchMessageW, uintptr(unsafe.Pointer(&m)))
+	}
+	for _, h := range t.icons {
+		call(procDestroyIcon, uintptr(h))
+	}
+	trayMu.Lock()
+	theTray = nil
+	trayMu.Unlock()
+	return nil
+}
+
+func (t *Tray) data() notifyIconData {
+	d := notifyIconData{Wnd: t.hwnd, ID: iconID}
+	d.Size = uint32(unsafe.Sizeof(d))
+	return d
+}
+
+func (t *Tray) addIcon() bool {
+	t.mu.Lock()
+	icon, tip := t.icon, t.tip
+	t.mu.Unlock()
+	d := t.data()
+	d.Flags = nifMessage | nifIcon | nifTip | nifShowTip
+	d.CallbackMessage = callbackMsg
+	d.Icon = t.icons[icon]
+	copyUTF16(d.Tip[:], tip)
+	if call(procShellNotifyIconW, nimAdd, uintptr(unsafe.Pointer(&d))) == 0 {
+		return false
+	}
+	d.Version = notifyIconVersion4
+	call(procShellNotifyIconW, nimSetVersion, uintptr(unsafe.Pointer(&d)))
+	t.mu.Lock()
+	t.added = true
+	t.mu.Unlock()
+	return true
+}
+
+// apply shows the queued state and balloons (window thread).
+func (t *Tray) apply() {
+	t.mu.Lock()
+	icon, tip, balloons := t.icon, t.tip, t.balloons
+	t.balloons = nil
+	t.mu.Unlock()
+	d := t.data()
+	d.Flags = nifIcon | nifTip | nifShowTip
+	d.Icon = t.icons[icon]
+	copyUTF16(d.Tip[:], tip)
+	call(procShellNotifyIconW, nimModify, uintptr(unsafe.Pointer(&d)))
+	for _, b := range balloons {
+		d := t.data()
+		d.Flags = nifInfo
+		copyUTF16(d.InfoTitle[:], b[0])
+		copyUTF16(d.Info[:], b[1])
+		d.InfoFlags = niifUser | niifLargeIcon | niifRespectQuietTime
+		d.BalloonIcon = t.icons[pcapp.IconConnected]
+		call(procShellNotifyIconW, nimModify, uintptr(unsafe.Pointer(&d)))
+	}
+}
+
+func (t *Tray) remove() {
+	d := t.data()
+	call(procShellNotifyIconW, nimDelete, uintptr(unsafe.Pointer(&d)))
+}
+
+func (t *Tray) menu() {
+	show, logon := true, true
+	if t.h.Settings != nil {
+		show, logon = t.h.Settings()
+	}
+	status := "TidySafe"
+	if t.h.Status != nil {
+		status = t.h.Status()
+	}
+	m := call(procCreatePopupMenu)
+	if m == 0 {
+		return
+	}
+	defer call(procDestroyMenu, m)
+	add := func(flags uint32, id int, text string) {
+		var p uintptr
+		if text != "" {
+			p = uintptr(unsafe.Pointer(ptr(text)))
+		}
+		call(procAppendMenuW, m, uintptr(flags), uintptr(id), p)
+	}
+	checked := func(on bool) uint32 {
+		if on {
+			return mfChecked
+		}
+		return 0
+	}
+	add(mfString, menuOpen, "Open TidySafe")
+	add(mfString|mfGrayed, menuStatus, status)
+	add(mfSeparator, 0, "")
+	add(mfString, menuReconnect, "Reconnect now")
+	add(mfString|checked(logon), menuOpenAtLogon, "Open window at logon")
+	add(mfString|checked(show), menuShowNotifications, "Show notifications")
+	add(mfSeparator, 0, "")
+	add(mfString, menuOpenLog, "Open log")
+	add(mfString, menuAbout, "About")
+	add(mfSeparator, 0, "")
+	add(mfString, menuQuit, "Quit")
+	call(procSetMenuDefaultItem, m, menuOpen, 0)
+	var pt point
+	call(procGetCursorPos, uintptr(unsafe.Pointer(&pt)))
+	call(procSetForegroundWindow, uintptr(t.hwnd)) // so the menu closes when the user clicks elsewhere
+	cmd := int(call(procTrackPopupMenu, m, tpmRightButton|tpmReturnCmd|tpmNoNotify, uintptr(pt.X), uintptr(pt.Y), 0, uintptr(t.hwnd), 0))
+	call(procPostMessageW, uintptr(t.hwnd), wmNull, 0, 0)
+	run := func(f func()) {
+		if f != nil {
+			go f()
+		}
+	}
+	switch cmd {
+	case menuOpen:
+		run(t.h.Open)
+	case menuReconnect:
+		run(t.h.Reconnect)
+	case menuOpenAtLogon:
+		if t.h.SetOpenAtLogon != nil {
+			go t.h.SetOpenAtLogon(!logon)
+		}
+	case menuShowNotifications:
+		if t.h.SetShowNotifications != nil {
+			go t.h.SetShowNotifications(!show)
+		}
+	case menuOpenLog:
+		run(t.h.OpenLog)
+	case menuAbout:
+		run(t.h.About)
+	case menuQuit:
+		run(t.h.Quit)
+	}
+}
+
+func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
+	trayMu.Lock()
+	t := theTray
+	trayMu.Unlock()
+	if t == nil {
+		return call(procDefWindowProcW, uintptr(hwnd), uintptr(m), wparam, lparam)
+	}
+	run := func(f func()) {
+		if f != nil {
+			go f()
+		}
+	}
+	switch {
+	case m == callbackMsg:
+		switch lparam & 0xFFFF {
+		case ninSelect, ninKeySelect, ninBalloonUserClick:
+			run(t.h.Open)
+		case wmContextMenu:
+			t.menu()
+		}
+		return 0
+	case m == updateMsg:
+		t.apply()
+		return 0
+	case m == t.taskbar && t.taskbar != 0:
+		t.addIcon()
+		t.apply()
+		return 0
+	case m == t.command && t.command != 0:
+		switch wparam {
+		case CmdOpen:
+			run(t.h.Open)
+		case CmdQuit:
+			run(t.h.Quit)
+		}
+		return 0
+	case m == wmPowerBroadcast:
+		if wparam == pbtAPMResumeAutomatic {
+			run(t.h.Resume)
+		}
+		return 1
+	case m == wmDestroy:
+		t.remove()
+		call(procPostQuitMessage, 0)
+		return 0
+	}
+	return call(procDefWindowProcW, uintptr(hwnd), uintptr(m), wparam, lparam)
+}
+
+// loadIcons loads the state icons in pcapp.Icon order at the small-icon size.
+func loadIcons() ([]windows.Handle, error) {
+	size := int(call(procGetSystemMetrics, smCXSmIcon))
+	if size <= 0 {
+		size = 16
+	}
+	var out []windows.Handle
+	for _, name := range pcapp.IconNames {
+		b, err := icons.FS.ReadFile(name + ".ico")
+		if err != nil {
+			return nil, err
+		}
+		h, err := iconFromICO(b, size)
+		if err != nil {
+			return nil, fmt.Errorf("icon %s: %w", name, err)
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// pickICO returns the image of an .ico file that fits size best: the smallest one at least as
+// large, else the largest.
+func pickICO(b []byte, size int) ([]byte, error) {
+	if len(b) < 6 || binary.LittleEndian.Uint16(b[2:]) != 1 {
+		return nil, errors.New("not an .ico file")
+	}
+	n := int(binary.LittleEndian.Uint16(b[4:]))
+	best, bestW := -1, 0
+	for i := range n {
+		e := 6 + 16*i
+		if e+16 > len(b) {
+			return nil, errors.New("truncated .ico")
+		}
+		w := int(b[e])
+		if w == 0 {
+			w = 256
+		}
+		better := best < 0 || (w >= size && (bestW < size || w < bestW)) || (w < size && bestW < size && w > bestW)
+		if better {
+			best, bestW = i, w
+		}
+	}
+	if best < 0 {
+		return nil, errors.New("empty .ico")
+	}
+	e := 6 + 16*best
+	sz := binary.LittleEndian.Uint32(b[e+8:])
+	off := binary.LittleEndian.Uint32(b[e+12:])
+	if uint64(off)+uint64(sz) > uint64(len(b)) {
+		return nil, errors.New("truncated .ico image")
+	}
+	return b[off : off+sz], nil
+}
+
+func iconFromICO(b []byte, size int) (windows.Handle, error) {
+	img, err := pickICO(b, size)
+	if err != nil {
+		return 0, err
+	}
+	img = bytes.Clone(img)
+	h := call(procCreateIconFromResourceEx, uintptr(unsafe.Pointer(&img[0])), uintptr(len(img)), 1, 0x00030000, uintptr(size), uintptr(size), 0)
+	if h == 0 {
+		return 0, errors.New("CreateIconFromResourceEx failed")
+	}
+	return windows.Handle(h), nil
+}
+
+// PostCommand posts open or quit to a running instance; false if none runs (§20.4.1).
+func PostCommand(cmd int) bool {
+	hwnd := FindInstance()
+	if hwnd == 0 {
+		return false
+	}
+	m := call(procRegisterWindowMessageW, uintptr(unsafe.Pointer(ptr(commandMessageName))))
+	return m != 0 && call(procPostMessageW, uintptr(hwnd), m, uintptr(cmd), 0) != 0
+}
+
+// FindInstance returns the message window of a running instance in this session, or 0.
+func FindInstance() windows.HWND {
+	return windows.HWND(call(procFindWindowW, uintptr(unsafe.Pointer(ptr(ClassName))), 0))
+}

@@ -1,5 +1,5 @@
 # TidySafe: local quality gate on the PC (SPEC 23.6, D28), the PC counterpart of `make check`.
-# Runs: privacy guard, gofmt, go vet + staticcheck (windows and darwin/arm64), govulncheck (darwin),
+# Runs: privacy guard, gofmt, go vet + staticcheck and govulncheck (windows/amd64 and darwin/arm64),
 # go test; go test -race when a C compiler is installed; optional fuzzing (-Fuzz).
 # The platform tests (journal locking, fsync, ...) skip on Windows: run scripts\mac-test.ps1 for them.
 #
@@ -59,8 +59,10 @@ try {
         Invoke-Step "go vet ($target)" { & go vet ./... }
         Invoke-Step "staticcheck ($target)" { & $staticcheck ./... }
     }
-    $env:GOOS = 'darwin'; $env:GOARCH = 'arm64'
-    Invoke-Step 'govulncheck (darwin/arm64)' { & $govulncheck ./... }
+    foreach ($target in @('darwin/arm64', 'windows/amd64')) {
+        $env:GOOS, $env:GOARCH = $target.Split('/')
+        Invoke-Step "govulncheck ($target)" { & $govulncheck ./... }
+    }
     $env:GOOS = $savedGOOS; $env:GOARCH = $savedGOARCH
 
     if ((& go env CC) -and (Get-Command (& go env CC) -ErrorAction SilentlyContinue)) {

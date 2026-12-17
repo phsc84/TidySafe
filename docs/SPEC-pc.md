@@ -58,7 +58,7 @@ Steps, each skipped when already done:
 
 1. **Install or update the program:** a running instance is asked to quit (§20.4.1; after 10 s setup gives up with "close TidySafe in the tray and run setup again"), then setup copies itself to `%LOCALAPPDATA%\Programs\TidySafe\tidysafe-pc.exe`, replacing an older or newer copy.
 2. **Configuration:** on the first run, `host` and `ssh_port` from `ssh.exe -G tidysafe-admin`, `ui_port` from the C59 `config.json` if present, else `8484` (App. I.1).
-3. **Mac host key:** the `ssh-ed25519` entry for `host` (`[host]:port` if the port is not 22) in `%USERPROFILE%\.ssh\known_hosts`, parsed with `ssh.ParseKnownHosts`; hashed names are matched through `knownhosts.HashHostname`. It is stored in `config.json` in `authorized_keys` format. No such entry → stop: "run `scripts\setup-ssh.ps1` first". The tunnel never trusts an unknown key. An existing `host_key` that differs from `known_hosts` is replaced only after the user confirms (the user re-checked it with `setup-ssh.ps1`, §20.4.3 *Blocked*).
+3. **Mac host key:** the `ssh-ed25519` entry for `host` (`[host]:port` if the port is not 22) in `%USERPROFILE%\.ssh\known_hosts`, parsed with `ssh.ParseKnownHosts`; hashed names (`|1|salt|hash`, as `knownhosts.HashHostname` writes them) are matched with each line's salt (HMAC-SHA1); a `@revoked` line for the host stops setup. It is stored in `config.json` in `authorized_keys` format. No such entry → stop: "run `scripts\setup-ssh.ps1` first". The tunnel never trusts an unknown key. An existing `host_key` that differs from `known_hosts` is replaced only after the user confirms (the user re-checked it with `setup-ssh.ps1`, §20.4.3 *Blocked*).
 4. **Key:** if `key.dpapi` is missing: on a PC with the C59 scripts, import `%USERPROFILE%\.ssh\tidysafe_tunnel` (setup asks for its passphrase once; Enter skips the import); otherwise, or when skipped, generate a new ed25519 key pair. The private key is stored with DPAPI (§20.6), the public key in `pc-tunnel.pub` (comment `tidysafe-pc@<COMPUTERNAME>`). Importing keeps the line that is already in `authorized_keys`, so the Mac installer need not run again.
 5. **Probe:** tunnel login through the embedded client. Then the hand-over (step 6) runs only if the key is not accepted or no token is stored; otherwise setup goes on with step 8.
 6. **Hand-over to the Mac** (admin login, `scp.exe`/`ssh.exe`):
@@ -196,7 +196,7 @@ The app does not track the window: *Open* while a window is open opens another o
 
 #### 20.7.2 Tray icon and menu
 
-- Click: *Open*. Right click: **Open TidySafe** (default) · status line (disabled; e.g. "Connected · seq 1046", "Offline since 09:12 — retrying") · *Reconnect now* · *Open window at logon* ✓ · *Show notifications* ✓ · *Open log* · *About* (PC and Mac version) · *Quit*.
+- Click: *Open*. Right click: **Open TidySafe** (default) · status line (disabled; e.g. "Connected · seq 1046", "Offline since 09:12 — retrying") · *Reconnect now* · *Open window at logon* ✓ · *Show notifications* ✓ · *Open log* (`app.log` in the default program for text files) · *About* (PC and Mac version, the Mac's from the last poll) · *Quit*.
 - Tooltip: state and counts, e.g. "TidySafe — connected · 2 to review" (≤ 127 characters).
 - Win32 through `golang.org/x/sys/windows` only (`Shell_NotifyIconW` version 4, popup menu, icon re-added on `TaskbarCreated`); no tray module (D8). Icons are embedded (App. I.4).
 
@@ -211,6 +211,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
   "after": 1012,
   "mode": "live",
   "halted": false,
+  "version": "v0.12.0",
   "counts": { "filed_rule": 2, "filed_archive": 3, "filed_llm": 0, "filed_user": 1, "review": 1, "duplicate": 1,
               "ingested": 1, "rules_created": 0, "errors": 0 },
   "attention": [ { "kind": "review_open", "severity": "info", "count": 1, "since": "2026-12-04T13:31:08.000Z" } ]
@@ -219,6 +220,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 - Counts cover notable events (§19.2) with `after < seq ≤ tail_seq`: `filed_*` = `action_result` ok with op `file`/`resolve` by method; `review` = `review_created` (not virtual); `duplicate` = `action_result` ok with op `to_duplicates`; `ingested` = `ingest_result` ok; `errors` = `error` events and failed results. `filed_archive` = like an earlier document of the sender. In `dry_run`, `filed_*` and `review` count the documents whose last decision in the range is `file` or `review`, each once.
 - `attention` lists all active items (§19.3); `count` is always present (0 if not applicable).
+- `version` is the daemon's version (`tidysafe version`), shown in the tray's *About* (§20.7.2).
 - `after > tail_seq` → 400. Ranges longer than 100,000 events are capped (`"capped": true`).
 - The response contains **no** file names, issuers, categories, paths, amounts or IBANs. It is safe to show on a lock screen.
 
@@ -303,7 +305,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `setup [--new-token] [--new-key] [--plan]` | §20.3 |
 | `run [--logon]` | the resident app (Run entry) |
 | `open`, `quit` | §20.4.1 |
-| `status` | state, tunnel, last poll, versions; no secrets |
+| `status` | what is installed and whether it runs, the configuration with the host key's fingerprint, whether key and token can be read, the poller's `last_seq` and active kinds, and the last lines of `app.log` (the running app's states); no secrets |
 | `diag` | the checks of the connection test (§20.3 step 8) with the exact cause, over its own SSH connection; works while the app runs |
 | `test-notify` | one balloon |
 | `uninstall [--remove-data]` | §20.3 |
@@ -311,11 +313,11 @@ Written by `setup` on the first run; later runs add missing keys and update only
 
 ### I.4 Resources
 
-Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `error`) in `deploy/pc/icons/` (`go:embed`). Application icon, manifest and version information come from `deploy/pc/winres/winres.json`, in the same form as DeskSafe's `winres/winres.json` (§20.8): manifest `asInvoker`, `minimum-os` `win10`, `dpi-awareness` `per monitor v2`, `use-common-controls-v6`, `long-path-aware`; version information with `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of balloons in the notification center). The resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` is generated with the same command as in DeskSafe, `go run github.com/tc-hib/go-winres@latest make --in deploy/pc/winres/winres.json --out cmd/tidysafe-pc/rsrc --arch amd64`, only when `winres.json` or the icon changes (and its version at each release), and committed. `go-winres` is a build tool run by hand: it is not in `go.mod`, not in the binary and not a module of §4.5, and `scripts\build.ps1` does not need it.
+Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `daemondown`, `error`) and the application icon `app.ico`, as `.ico` files with PNG images in `deploy/pc/icons/` (package `icons`, `go:embed`). They are drawn by `go run deploy/pc/icons/gen.go` from the shapes of the UI icon (§20.7.1) with a state mark, so the repository holds no PNG file (§4.3); the generator runs by hand when the design changes. Application icon (`../icons/app.ico`), manifest and version information come from `deploy/pc/winres/winres.json`, in the same form as DeskSafe's `winres/winres.json` (§20.8): manifest `asInvoker`, `minimum-os` `win10`, `dpi-awareness` `per monitor v2`, `use-common-controls-v6`, `long-path-aware`; version information with `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of balloons in the notification center). The resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` is generated with the same command as in DeskSafe, `go run github.com/tc-hib/go-winres@latest make --in deploy/pc/winres/winres.json --out cmd/tidysafe-pc/rsrc --arch amd64`, only when `winres.json` or the icon changes (and its version at each release), and committed. `go-winres` is a build tool run by hand: it is not in `go.mod`, not in the binary and not a module of §4.5, and `scripts\build.ps1` does not need it.
 
 ### I.5 Windows APIs (verify on Windows 11)
 
-DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM); `CreateMutexW`; `AttachConsole`/`AllocConsole`; `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts` and `knownhosts.HashHostname`; the old key is read with `ssh.ParseRawPrivateKeyWithPassphrase`. All through `golang.org/x/sys/windows`, no cgo.
+DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM); `CreateMutexW`; `AttachConsole`/`AllocConsole`; `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names; the old key is read with `ssh.ParseRawPrivateKeyWithPassphrase`. All through `golang.org/x/sys/windows`, no cgo.
 
 ### I.6 `%USERPROFILE%\.ssh\config` (repo: `deploy/pc/ssh_config.example`)
 
