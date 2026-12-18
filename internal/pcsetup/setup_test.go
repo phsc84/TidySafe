@@ -9,7 +9,6 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -51,17 +50,10 @@ type fakeSys struct {
 	started   []string
 	desktop   string
 	programs  string
-	startup   string
 }
 
-func (s *fakeSys) Elevated() bool             { return s.elevated }
-func (s *fakeSys) Protector() pcapp.Protector { return fakeDPAPI{} }
-func (s *fakeSys) UnprotectLegacy(b []byte) ([]byte, error) {
-	if !bytes.HasPrefix(b, []byte("LEGACY")) {
-		return nil, errors.New("invalid")
-	}
-	return bytes.Clone(b[6:]), nil
-}
+func (s *fakeSys) Elevated() bool                { return s.elevated }
+func (s *fakeSys) Protector() pcapp.Protector    { return fakeDPAPI{} }
 func (s *fakeSys) InstanceRunning() bool         { return s.running }
 func (s *fakeSys) AskQuit() bool                 { s.quitAsked = true; s.running = false; return true }
 func (s *fakeSys) WaitGone(time.Duration) bool   { return !s.running }
@@ -76,8 +68,8 @@ func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))
 	return nil
 }
-func (s *fakeSys) Folders() (string, string, string, error) {
-	return s.desktop, s.programs, s.startup, nil
+func (s *fakeSys) Folders() (string, string, error) {
+	return s.desktop, s.programs, nil
 }
 func (s *fakeSys) CreateShortcut(lnk, target, args, _ string) error {
 	s.shortcuts = append(s.shortcuts, lnk)
@@ -93,7 +85,6 @@ type fakeMac struct {
 	wantsToken  bool
 	token       string // left by the installer in ~/tidysafe-install/api-token
 	authorize   func() // the installer adds the key
-	taskExists  bool
 	installerOK bool
 }
 
@@ -134,16 +125,6 @@ func (m *fakeMac) Run(_ context.Context, tool string, args []string, interactive
 		return []byte(m.token + "\n"), nil
 	case tool == "ssh" && strings.HasSuffix(line, "rm -f "+kitToken):
 		m.token = ""
-		return nil, nil
-	case tool == "schtasks" && args[0] == "/Query":
-		if !m.taskExists {
-			return nil, errors.New("exit status 1")
-		}
-		return nil, nil
-	case tool == "schtasks" && args[0] == "/Delete":
-		m.taskExists = false
-		return nil, nil
-	case tool == "ssh-add":
 		return nil, nil
 	}
 	return nil, fmt.Errorf("unexpected: %s", line)
@@ -239,7 +220,7 @@ func newPC(t *testing.T) *pc {
 	home := filepath.Join(root, "Users", "me")
 	local := filepath.Join(home, "AppData", "Local")
 	dist := filepath.Join(root, "dev", "dist")
-	for _, d := range []string{filepath.Join(home, ".ssh"), dist, filepath.Join(home, "Desktop"), filepath.Join(home, "Programs"), filepath.Join(home, "Startup")} {
+	for _, d := range []string{filepath.Join(home, ".ssh"), dist, filepath.Join(home, "Desktop"), filepath.Join(home, "Programs")} {
 		os.MkdirAll(d, 0o755)
 	}
 	self := filepath.Join(dist, pcapp.ExeName)
@@ -267,7 +248,7 @@ func newPC(t *testing.T) *pc {
 	}))
 	t.Cleanup(daemon.Close)
 	p.tunnel = &fakeTunnel{authorized: map[string]bool{}, hostKey: hk, ui: daemon.Listener.Addr().String()}
-	p.sys = &fakeSys{desktop: filepath.Join(home, "Desktop"), programs: filepath.Join(home, "Programs"), startup: filepath.Join(home, "Startup")}
+	p.sys = &fakeSys{desktop: filepath.Join(home, "Desktop"), programs: filepath.Join(home, "Programs")}
 	p.mac = &fakeMac{kit: true, installerOK: true}
 	p.con = &fakeConsole{}
 	files := pcapp.Files{Dir: filepath.Join(local, "TidySafe")}
@@ -351,79 +332,6 @@ func TestSetupFreshPC(t *testing.T) {
 	}
 	if got := strings.Join(p.mac.log(), "\n"); strings.Contains(got, "scp") || !strings.Contains(got, "touch tidysafe-install/pc-wants-token") {
 		t.Errorf("--new-token commands %v", p.mac.log())
-	}
-}
-
-func TestSetupMigratesC59(t *testing.T) {
-	p := newPC(t)
-	old := filepath.Join(p.home, "tidysafe")
-	os.MkdirAll(filepath.Join(old, "Chrome", "Default"), 0o755)
-	os.WriteFile(filepath.Join(old, "Chrome", "Default", "Login Data"), []byte("saved password"), 0o600)
-	for _, f := range oldScripts {
-		os.WriteFile(filepath.Join(old, f), []byte("x"), 0o644)
-	}
-	os.WriteFile(filepath.Join(old, "config.json"), []byte("\ufeff{\"port\":8485,\"ssh_host\":\"tidysafe\"}"), 0o644)
-	os.WriteFile(filepath.Join(old, "anchors.log"), []byte("2026-12-14T10:11:12.1234567+01:00 5 "+strings.Repeat("b", 64)+"\r\n"), 0o644)
-	// token.xml: Export-Clixml of a SecureString (DPAPI without entropy, UTF-16LE).
-	var u16 []byte
-	for _, r := range p.token {
-		u16 = append(u16, byte(r), 0)
-	}
-	blob := append([]byte("LEGACY"), u16...)
-	os.WriteFile(filepath.Join(old, "token.xml"), []byte(`<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">`+"\r\n  <SS>"+fmt.Sprintf("%x", blob)+"</SS>\r\n</Objs>"), 0o644)
-	os.WriteFile(filepath.Join(p.sys.startup, "TidySafe.lnk"), []byte("conhost"), 0o644)
-	sshCfg := "Host tidysafe-admin\n    HostName 10.10.10.10\n    User admin\n" +
-		"\n# TidySafe: forward-only tunnel to its web page (SPEC 20).\nHost tidysafe\n    HostName 10.10.10.10\n    User tidysafe-tunnel\n" +
-		"    IdentityFile ~/.ssh/tidysafe_tunnel\n    IdentitiesOnly yes\n    LocalForward 127.0.0.1:8485 127.0.0.1:8485\n    ExitOnForwardFailure yes\n" +
-		"    ServerAliveInterval 30\n    ServerAliveCountMax 3\n    StrictHostKeyChecking yes\n    RequestTTY no\n"
-	os.WriteFile(filepath.Join(p.home, ".ssh", "config"), []byte(sshCfg), 0o600)
-	// The C59 key with its passphrase, already in authorized_keys.
-	oldKey, _ := pcapp.NewKey()
-	block, _ := ssh.MarshalPrivateKeyWithPassphrase(oldKey, "tidysafe-tunnel@pc", []byte("old secret"))
-	os.WriteFile(filepath.Join(p.home, ".ssh", "tidysafe_tunnel"), pem.EncodeToMemory(block), 0o600)
-	oldPub, _ := pcapp.PublicLine(oldKey, "tidysafe-tunnel@pc")
-	os.WriteFile(filepath.Join(p.home, ".ssh", "tidysafe_tunnel.pub"), []byte(oldPub+"\n"), 0o644)
-	p.tunnel.authorize(oldPub)
-	p.mac.taskExists = true
-
-	if err := p.setup(Options{}, "wrong", "old secret"); err != nil {
-		t.Fatalf("%v\n%s", err, p.con.String())
-	}
-	if k, err := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key()); err != nil || !k.Equal(oldKey) {
-		t.Errorf("the old key was not imported: %v", err)
-	}
-	cfg, _ := pcapp.LoadConfig(p.env.Files.Config())
-	if cfg.UIPort != 8485 {
-		t.Errorf("ui_port %d, want 8485 from the C59 config.json", cfg.UIPort)
-	}
-	log := strings.Join(p.mac.log(), "\n")
-	for _, no := range []string{"scp", "install.sh", "api-token"} {
-		if strings.Contains(log, no) {
-			t.Errorf("no hand-over needed after import and token take-over, but ran %q:\n%s", no, log)
-		}
-	}
-	for _, yes := range []string{"schtasks /Delete /TN TidySafe notify /F", "ssh-add -d " + filepath.Join(p.home, ".ssh", "tidysafe_tunnel.pub")} {
-		if !strings.Contains(log, yes) {
-			t.Errorf("missing %q in\n%s", yes, log)
-		}
-	}
-	for _, gone := range []string{old, filepath.Join(p.sys.startup, "TidySafe.lnk"), filepath.Join(p.home, ".ssh", "tidysafe_tunnel"), filepath.Join(p.home, ".ssh", "tidysafe_tunnel.pub")} {
-		if exists(gone) {
-			t.Errorf("%s still exists", gone)
-		}
-	}
-	if b, _ := os.ReadFile(filepath.Join(p.env.Files.Dir, "Chrome", "Default", "Login Data")); string(b) != "saved password" {
-		t.Error("the browser profile with the saved password was not moved")
-	}
-	if b, _ := os.ReadFile(filepath.Join(p.home, ".ssh", "config")); string(b) != "Host tidysafe-admin\n    HostName 10.10.10.10\n    User admin\n" {
-		t.Errorf("ssh config:\n%s", b)
-	}
-	last, ok, _, _ := pcapp.LastAnchor(p.env.Files.Anchors())
-	if !ok || last.Seq != 5 {
-		t.Errorf("anchors.log not moved: %+v", last)
-	}
-	if !strings.Contains(p.con.String(), "took over the API token") {
-		t.Errorf("output:\n%s", p.con.String())
 	}
 }
 
@@ -552,26 +460,10 @@ func TestToolRunnerAllowsOnlyTheTools(t *testing.T) {
 	}
 }
 
-func TestSetupNewKeySkippedImportAndModifiedBlock(t *testing.T) {
+func TestSetupNewKey(t *testing.T) {
 	p := newPC(t)
-	// An old key whose import the user skips, and a Host tidysafe block edited by hand.
-	oldKey, _ := pcapp.NewKey()
-	block, _ := ssh.MarshalPrivateKeyWithPassphrase(oldKey, "c", []byte("old secret"))
-	os.WriteFile(filepath.Join(p.home, ".ssh", "tidysafe_tunnel"), pem.EncodeToMemory(block), 0o600)
-	edited := "Host tidysafe\n    HostName 10.10.10.10\n    User tidysafe-tunnel\n    LocalForward 127.0.0.1:8484 127.0.0.1:8484\n"
-	os.WriteFile(filepath.Join(p.home, ".ssh", "config"), []byte(edited), 0o600)
-	if err := p.setup(Options{}, "", "y"); err != nil { // Enter skips the import; yes to the installer
+	if err := p.setup(Options{}, "y"); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
-	}
-	if k, _ := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key()); k.Equal(oldKey) {
-		t.Error("the import was not skipped")
-	}
-	if b, _ := os.ReadFile(filepath.Join(p.home, ".ssh", "config")); string(b) != edited {
-		t.Error("a block setup did not write was changed")
-	}
-	out := p.con.String()
-	if !strings.Contains(out, "remove it by hand") || !strings.Contains(out, "Part E") || !exists(filepath.Join(p.home, ".ssh", "tidysafe_tunnel")) {
-		t.Errorf("output:\n%s", out)
 	}
 	// --new-key: a new key, handed over again; the token stays.
 	first, _ := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key())

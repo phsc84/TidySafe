@@ -59,10 +59,6 @@ func (DPAPI) Protect(plain []byte) ([]byte, error) { return dpapi(true, plain, d
 
 func (DPAPI) Unprotect(blob []byte) ([]byte, error) { return dpapi(false, blob, dpapiEntropy) }
 
-// UnprotectLegacy decrypts a blob without entropy, as PowerShell's ConvertFrom-SecureString wrote
-// the C59 token.xml (§20.3 step 7).
-func UnprotectLegacy(blob []byte) ([]byte, error) { return dpapi(false, blob, nil) }
-
 func dpapi(protect bool, data, entropy []byte) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, errors.New("DPAPI: no data")
@@ -109,7 +105,7 @@ func ShellOpen(target string) error {
 }
 
 // StartProgram starts exe with args without waiting (setup's last step starts the installed
-// app, §20.3 step 11). The arguments are fixed words, never user input.
+// app, §20.3 step 10). The arguments are fixed words, never user input.
 func StartProgram(exe string, args ...string) error {
 	return windows.ShellExecute(0, ptr("open"), ptr(exe), ptr(strings.Join(args, " ")), ptr(filepath.Dir(exe)), windows.SW_SHOWNORMAL)
 }
@@ -222,9 +218,9 @@ func DeleteProtocol() error {
 // --- Folders and shortcuts ---
 
 // Folders are the shell folders setup writes to (§20.3).
-type Folders struct{ Desktop, Programs, Startup string }
+type Folders struct{ Desktop, Programs string }
 
-// KnownFolders returns the user's Desktop, Start menu Programs and Startup folders.
+// KnownFolders returns the user's Desktop and Start menu Programs folders.
 func KnownFolders() (Folders, error) {
 	d, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0)
 	if err != nil {
@@ -234,11 +230,7 @@ func KnownFolders() (Folders, error) {
 	if err != nil {
 		return Folders{}, err
 	}
-	s, err := windows.KnownFolderPath(windows.FOLDERID_Startup, 0)
-	if err != nil {
-		return Folders{}, err
-	}
-	return Folders{Desktop: d, Programs: p, Startup: s}, nil
+	return Folders{Desktop: d, Programs: p}, nil
 }
 
 var (

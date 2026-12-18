@@ -33,7 +33,7 @@ func Uninstall(e *Env, removeData bool) error {
 	}
 	var errs []error
 	errs = append(errs, e.Sys.DeleteRunEntry(), e.Sys.DeleteProtocol())
-	if desktop, programs, _, err := e.Sys.Folders(); err == nil {
+	if desktop, programs, err := e.Sys.Folders(); err == nil {
 		for _, d := range []string{desktop, programs} {
 			if err := os.Remove(filepath.Join(d, "TidySafe.lnk")); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
@@ -140,6 +140,8 @@ func Status(e *Env) {
 	}
 }
 
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
 func lastLogLines(path string, n int) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -162,7 +164,7 @@ func lastLogLines(path string, n int) string {
 
 // --- Running the Windows tools (§5.1) ---
 
-// ToolRunner runs the Windows OpenSSH client and schtasks.exe from System32, with absolute paths.
+// ToolRunner runs the Windows OpenSSH client from System32, with absolute paths.
 type ToolRunner struct {
 	WinDir string // %WINDIR%
 	Con    Console
@@ -170,10 +172,8 @@ type ToolRunner struct {
 
 func (r *ToolRunner) path(tool string) (string, error) {
 	switch tool {
-	case "ssh", "scp", "ssh-add":
+	case "ssh", "scp":
 		return filepath.Join(r.WinDir, "System32", "OpenSSH", tool+".exe"), nil
-	case "schtasks":
-		return filepath.Join(r.WinDir, "System32", "schtasks.exe"), nil
 	}
 	return "", fmt.Errorf("tool %q is not allowed (§5.1)", tool)
 }

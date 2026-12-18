@@ -155,21 +155,6 @@ func TestKeyAndTokenAtRest(t *testing.T) {
 	}
 }
 
-func TestParseOldKey(t *testing.T) {
-	k, _ := NewKey()
-	block, err := ssh.MarshalPrivateKeyWithPassphrase(k, "c", []byte("correct horse"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pemBytes := encodePEM(block)
-	if got, err := ParseOldKey(pemBytes, []byte("correct horse")); err != nil || !got.Equal(k) {
-		t.Fatalf("import: %v", err)
-	}
-	if _, err := ParseOldKey(pemBytes, []byte("wrong")); err == nil {
-		t.Error("wrong passphrase accepted")
-	}
-}
-
 func TestState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	if _, ok := LoadState(path); ok {

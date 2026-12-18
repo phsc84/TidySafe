@@ -1,8 +1,7 @@
 // Package pcsetup is the PC app's setup and uninstall (SPEC §20.3): install or update the program,
 // pair the PC with the Mac over the admin login, store key and token with DPAPI, test the
-// connection, integrate with Windows and migrate from the C59 scripts. It is the only PC package
-// that runs programs: the Windows OpenSSH client and schtasks.exe, with absolute paths and fixed
-// argv (§5.1). Windows calls go through System (pcapp/win in the program, fakes in tests).
+// connection and integrate with Windows. It is the only PC package that runs programs: the
+// Windows OpenSSH client, with absolute paths and fixed argv (§5.1). Windows calls go through System (pcapp/win in the program, fakes in tests).
 package pcsetup
 
 import (
@@ -31,8 +30,6 @@ type Console interface {
 type System interface {
 	Elevated() bool
 	Protector() pcapp.Protector
-	// UnprotectLegacy decrypts DPAPI data without entropy (the C59 token.xml).
-	UnprotectLegacy(blob []byte) ([]byte, error)
 	InstanceRunning() bool
 	AskQuit() bool
 	WaitGone(timeout time.Duration) bool
@@ -42,14 +39,14 @@ type System interface {
 	SetProtocol(command, icon string) error
 	ProtocolCommand() string
 	DeleteProtocol() error
-	Folders() (desktop, programs, startup string, err error)
+	Folders() (desktop, programs string, err error)
 	CreateShortcut(lnk, target, args, description string) error
 	TestBalloon() error
-	// Start starts the installed app with fixed arguments (§20.3 step 11).
+	// Start starts the installed app with fixed arguments (§20.3 step 10).
 	Start(exe string, args ...string) error
 }
 
-// Runner runs a Windows tool: "ssh", "scp", "ssh-add" (OpenSSH) or "schtasks", with fixed argv.
+// Runner runs a Windows OpenSSH tool, "ssh" or "scp", with fixed argv.
 // interactive gives the child the console (ssh.exe -t for the installer).
 type Runner interface {
 	Run(ctx context.Context, tool string, args []string, interactive bool) (stdout []byte, err error)

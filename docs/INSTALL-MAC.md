@@ -390,11 +390,6 @@ window opens with one click. It works in every mode. For each PC:
 3. The app tests the connection, shows a test notification and opens the window. Log in once (user
    `admin`, the password of B2) and let the browser save the password. It is saved for this window only.
 
-On a PC that still has the scripts of an earlier version (`setup-pc.ps1`), step 2 asks once for the
-passphrase of the old tunnel key and takes the key over, so the Mac installer need not run again
-(Enter instead creates a new key and runs it). It removes the scripts and takes over the token, the
-anchors and the saved password.
-
 **Update:** build again and double-click `dist\tidysafe-pc.exe`. It replaces the installed app and
 restarts it; everything else stays.
 

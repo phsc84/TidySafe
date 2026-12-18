@@ -199,24 +199,23 @@ func waitEnter(con *win.Console) {
 // system is pcsetup.System on Windows.
 type system struct{}
 
-func (system) Elevated() bool                           { return win.Elevated() }
-func (system) Protector() pcapp.Protector               { return win.DPAPI{} }
-func (system) UnprotectLegacy(b []byte) ([]byte, error) { return win.UnprotectLegacy(b) }
-func (system) InstanceRunning() bool                    { return win.FindInstance() != 0 }
-func (system) AskQuit() bool                            { return win.PostCommand(win.CmdQuit) }
-func (system) WaitGone(d time.Duration) bool            { return win.WaitGone(d) }
-func (system) SetRunEntry(c string) error               { return win.SetRunEntry(c) }
-func (system) RunEntry() string                         { return win.RunEntry() }
-func (system) DeleteRunEntry() error                    { return win.DeleteRunEntry() }
-func (system) SetProtocol(c, icon string) error         { return win.SetProtocol(c, icon) }
-func (system) ProtocolCommand() string                  { return win.ProtocolCommand() }
-func (system) DeleteProtocol() error                    { return win.DeleteProtocol() }
-func (system) CreateShortcut(l, t, a, d string) error   { return win.CreateShortcut(l, t, a, d) }
-func (system) TestBalloon() error                       { return testBalloon() }
-func (system) Start(exe string, args ...string) error   { return win.StartProgram(exe, args...) }
-func (system) Folders() (string, string, string, error) {
+func (system) Elevated() bool                         { return win.Elevated() }
+func (system) Protector() pcapp.Protector             { return win.DPAPI{} }
+func (system) InstanceRunning() bool                  { return win.FindInstance() != 0 }
+func (system) AskQuit() bool                          { return win.PostCommand(win.CmdQuit) }
+func (system) WaitGone(d time.Duration) bool          { return win.WaitGone(d) }
+func (system) SetRunEntry(c string) error             { return win.SetRunEntry(c) }
+func (system) RunEntry() string                       { return win.RunEntry() }
+func (system) DeleteRunEntry() error                  { return win.DeleteRunEntry() }
+func (system) SetProtocol(c, icon string) error       { return win.SetProtocol(c, icon) }
+func (system) ProtocolCommand() string                { return win.ProtocolCommand() }
+func (system) DeleteProtocol() error                  { return win.DeleteProtocol() }
+func (system) CreateShortcut(l, t, a, d string) error { return win.CreateShortcut(l, t, a, d) }
+func (system) TestBalloon() error                     { return testBalloon() }
+func (system) Start(exe string, args ...string) error { return win.StartProgram(exe, args...) }
+func (system) Folders() (string, string, error) {
 	f, err := win.KnownFolders()
-	return f.Desktop, f.Programs, f.Startup, err
+	return f.Desktop, f.Programs, err
 }
 
 // testBalloon shows one balloon from a short-lived icon (setup step 9, test-notify).
