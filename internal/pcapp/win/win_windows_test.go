@@ -27,8 +27,8 @@ func TestDPAPI(t *testing.T) {
 	if err != nil || !bytes.Equal(got, secret) {
 		t.Fatalf("round trip: %q %v", got, err)
 	}
-	// The app's entropy is part of the blob: without it (as PowerShell reads) it does not open.
-	if _, err := UnprotectLegacy(blob); err == nil {
+	// The app's entropy is part of the blob: without it, it does not open.
+	if _, err := dpapi(false, blob, nil); err == nil {
 		t.Error("a blob with the app's entropy opened without it")
 	}
 	blob[len(blob)-1] ^= 1

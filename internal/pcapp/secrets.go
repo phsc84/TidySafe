@@ -90,15 +90,6 @@ func asEd25519(raw any) (ed25519.PrivateKey, error) {
 	return nil, fmt.Errorf("the key is %T, want ed25519", raw)
 }
 
-// ParseOldKey reads the C59 key file ~/.ssh/tidysafe_tunnel with its passphrase (§20.3 step 4).
-func ParseOldKey(pemBytes, passphrase []byte) (ed25519.PrivateKey, error) {
-	raw, err := ssh.ParseRawPrivateKeyWithPassphrase(pemBytes, passphrase)
-	if err != nil {
-		return nil, err
-	}
-	return asEd25519(raw)
-}
-
 // SaveToken stores the API token with DPAPI.
 func SaveToken(p Protector, path, token string) error {
 	if !ValidToken(token) {

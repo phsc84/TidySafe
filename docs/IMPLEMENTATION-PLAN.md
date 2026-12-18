@@ -159,8 +159,7 @@ Spec: `SPEC-pc.md` §20 and App. I, D29–D33, I17, C62–C68. The Mac side of 4
 Development and tests run on the PC itself, so the Windows code is tested in `check.ps1`; nothing of
 this milestone needs `mac-test.ps1` except 4b.7.
 
-Order: the platform-neutral core first (testable with fakes), then the Windows layer, then setup and
-the migration, then the checklist with the user.
+Order: the platform-neutral core first (testable with fakes), then the Windows layer, then setup, then the checklist with the user.
 
 | Task | What | Spec | State |
 |---|---|---|---|
@@ -169,12 +168,12 @@ the migration, then the checklist with the user.
 | 4b.3 | ✅ `pcapp` core: `config.json`/`state.json`, DPAPI behind an interface, supervisor on `x/crypto/ssh` (pinned key, `direct-tcpip` only, keepalive, backoff, error classes), sleep/network events as inputs | §20.4.2, §20.4.3 | done: `pcapp/config.go`, `files.go`, `secrets.go`, `tunnel.go`; tested against an in-process SSH server |
 | 4b.4 | ✅ Local port and offline page (GET refresh, POST "not sent"), poller, anchor check, state machine, balloon rules | §20.4.4–§20.4.6, §20.5, §20.7.4 | done: `localport.go`, `api.go`, `anchor.go`, `app.go`, `notify.go`. Fixed during the tests: two state updates could reach the tray in the wrong order |
 | 4b.5 | ✅ `pcapp/win`: tray icon and menu, balloons, message window (`open`, `quit`), single instance, power and address-change events, DPAPI, browser launch with own profile (copy of DeskSafe's `internal/launch` with its tests), start errors in a message box | §20.7.1, §20.7.2, §20.8, App. I.5 | done; the app ran on the PC against a fake Mac (local SSH server): connected, bridged, offline page for GET and POST, *Quit* |
-| 4b.6 | ✅ `pcsetup`: install and update (start from outside the install folder), own console, host key from `known_hosts`, key (new, or imported from the C59 key), probe, hand-over over the admin login (`scp`, `pc-wants-token`, installer run), token, connection test, Run entry, protocol, shortcuts, `--plan`, `--new-token`, `--new-key`, **migration from the C59 scripts** (step 10), `uninstall` (self-move to `%TEMP%`); `status`, `diag`, `test-notify` | §20.3, App. I.3 | done: `pcsetup/setup.go`, `migrate.go`, `uninstall.go`; tested with a fake Windows layer, fake OpenSSH tools and a fake Mac |
+| 4b.6 | ✅ `pcsetup`: install and update (start from outside the install folder), own console, host key from `known_hosts`, key, probe, hand-over over the admin login (`scp`, `pc-wants-token`, installer run), token, connection test, Run entry, protocol, shortcuts, `--plan`, `--new-token`, `--new-key`, `uninstall` (self-move to `%TEMP%`); `status`, `diag`, `test-notify` | §20.3, App. I.3 | done: `pcsetup/setup.go`, `uninstall.go`; no migration from the C59 scripts, which were never deployed (C73); tested with a fake Windows layer, fake OpenSSH tools and a fake Mac |
 | 4b.7 | ✅ Mac side: `ClientAliveInterval` in App. H (`deploy/ssh/tidysafe-sshd.conf`, installer check unchanged); `secrets set api-token` message and the installer's closing hint (`install.sh`: "run scripts\\setup-pc.ps1 again") name the PC app | App. H, §6.5 | done; `ClientAliveInterval` was already in App. H; `/api/summary` has `version` (C72) |
 | 4b.8 | With the user: checklist §23.9 on the PC against the target (also the open item of 4.3); then delete `deploy/pc/*.ps1`, `scripts\setup-pc.ps1` and the host `tidysafe` in `ssh_config.example`; README status table | §23.9 | |
 
 **Done when:** `check.ps1` is green with the PC app tests and the I17 rules; §23.9 passed on the
-user's PC; the C59 PC scripts are gone from the repo and from the PC.
+user's PC; the C59 PC scripts are gone from the repo.
 
 ## M5 — Hardening and go-live
 

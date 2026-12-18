@@ -84,7 +84,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 - **Local port:** bridges both ways while up (limit 32); offline page while down (`GET` with refresh, other methods "not sent" without refresh, `default-src 'none'`, `no-store`, nothing logged); a taken port → *Error* while tunnel and poller keep working.
 - **States and balloons** (table-driven, §20.4.4, §20.7.4): priority; first run silent; one summary balloon per interval with accumulated counts; critical once and every 60 min; warning once; offline after 10 min and "restored" only after it; 401 once; 429 pauses; notifications off keeps states; *Open* sets `last_seq`.
 - **Anchor check:** match, rewritten record, regression, first run, file format.
-- **Setup:** golden `--plan` for a fresh PC, a second run with no changes (hand edits in `config.json` kept), an update from a newer `dist` copy, `--new-token` (creates `pc-wants-token`), `--new-key`, a changed host key in `known_hosts`, the hand-over skipped when probe and token are fine, migration from the C59 scripts (key imported with its passphrase and removed from the agent, or skipped; `token.xml` taken over; task, shortcuts and the `Host tidysafe` block removed; a modified block left alone; `anchors.log` and profiles moved), refusal when elevated, uninstall with and without `--remove-data`, also from the install folder; hand-over steps against a fake runner; DPAPI round trip; Run entry, protocol and shortcuts created and removed.
+- **Setup:** golden `--plan` for a fresh PC, a second run with no changes (hand edits in `config.json` kept), an update from a newer `dist` copy, `--new-token` (creates `pc-wants-token`), `--new-key`, a changed host key in `known_hosts`, the hand-over skipped when probe and token are fine, refusal when elevated, uninstall with and without `--remove-data`, also from the install folder; hand-over steps against a fake runner; DPAPI round trip; Run entry, protocol and shortcuts created and removed.
 
 **Write access by mode** (C51; `archivefolders_test.go`, implemented): without write access to one archive folder, a reload to `supervised` is rejected and the old mode stays; with it, the mode changes. The installer's ACL change was tried on the target Mac in every order on a throwaway folder: exactly one entry is left, and files and folders created later inherit it.
 
@@ -239,7 +239,7 @@ Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters on
 
 On the user's PC, with the Mac running:
 
-1. Double-click `dist\tidysafe-pc.exe`. Setup ends without an administrator prompt; the connection test says OK, the window opens. On the user's PC with the C59 scripts: the old key is imported with its passphrase (no Mac installer run needed), the scheduled task, the shortcuts, the scripts, the `Host tidysafe` block and the old key files are gone, `token.xml`, `anchors.log` and the saved UI password were taken over.
+1. Double-click `dist\tidysafe-pc.exe`. Setup ends without an administrator prompt; the connection test says OK, the window opens.
 2. Build a new version and double-click `dist\tidysafe-pc.exe` again: the running app quits, is replaced and starts again; nothing else changes.
 3. Log off and on: tray icon, window opens without any prompt (G6).
 4. Network off: *Offline* within 2 minutes; the open window shows the offline page and recovers by itself; a review form sent while offline says "not sent"; one balloon after 10 minutes, "Connection restored" afterwards.

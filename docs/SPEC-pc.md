@@ -52,30 +52,24 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 
 **Prerequisite:** the admin login `tidysafe-admin` of `scripts\setup-ssh.ps1` works (it exists anyway, because TidySafe is installed and updated from the PC, `INSTALL-MAC.md` A2, B1, B2). Nothing else: no extra Windows feature, module or service. The Windows OpenSSH client used by setup ships with Windows 10 1809+/11 and is needed by `setup-ssh.ps1` anyway.
 
-**Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup always opens its own console window (never the caller's, §20.4.1), asks only what it cannot decide itself (at most: the old passphrase during the migration, a changed Mac host key, and whether to run the Mac installer) and is idempotent: a second run on a working PC changes nothing and keeps hand edits in `config.json`. `--plan` prints the steps it would take, without doing them. It refuses to run elevated, because DPAPI and the per-user settings belong to the normal user.
+**Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup always opens its own console window (never the caller's, §20.4.1), asks only what it cannot decide itself (at most: a changed Mac host key and whether to run the Mac installer) and is idempotent: a second run on a working PC changes nothing and keeps hand edits in `config.json`. `--plan` prints the steps it would take, without doing them. It refuses to run elevated, because DPAPI and the per-user settings belong to the normal user.
 
 Steps, each skipped when already done:
 
 1. **Install or update the program:** a running instance is asked to quit (§20.4.1; after 10 s setup gives up with "close TidySafe in the tray and run setup again"), then setup copies itself to `%LOCALAPPDATA%\Programs\TidySafe\tidysafe-pc.exe`, replacing an older or newer copy.
-2. **Configuration:** on the first run, `host` and `ssh_port` from `ssh.exe -G tidysafe-admin`, `ui_port` from the C59 `config.json` if present, else `8484` (App. I.1).
+2. **Configuration:** on the first run, `host` and `ssh_port` from `ssh.exe -G tidysafe-admin`, and `ui_port` 8484 (App. I.1).
 3. **Mac host key:** the `ssh-ed25519` entry for `host` (`[host]:port` if the port is not 22) in `%USERPROFILE%\.ssh\known_hosts`, parsed with `ssh.ParseKnownHosts`; hashed names (`|1|salt|hash`, as `knownhosts.HashHostname` writes them) are matched with each line's salt (HMAC-SHA1); a `@revoked` line for the host stops setup. It is stored in `config.json` in `authorized_keys` format. No such entry → stop: "run `scripts\setup-ssh.ps1` first". The tunnel never trusts an unknown key. An existing `host_key` that differs from `known_hosts` is replaced only after the user confirms (the user re-checked it with `setup-ssh.ps1`, §20.4.3 *Blocked*).
-4. **Key:** if `key.dpapi` is missing: on a PC with the C59 scripts, import `%USERPROFILE%\.ssh\tidysafe_tunnel` (setup asks for its passphrase once; Enter skips the import); otherwise, or when skipped, generate a new ed25519 key pair. The private key is stored with DPAPI (§20.6), the public key in `pc-tunnel.pub` (comment `tidysafe-pc@<COMPUTERNAME>`). Importing keeps the line that is already in `authorized_keys`, so the Mac installer need not run again.
+4. **Key:** if `key.dpapi` is missing, generate a new ed25519 key pair. The private key is stored with DPAPI (§20.6), the public key in `pc-tunnel.pub` (comment `tidysafe-pc@<COMPUTERNAME>`).
 5. **Probe:** tunnel login through the embedded client. Then the hand-over (step 6) runs only if the key is not accepted or no token is stored; otherwise setup goes on with step 8.
 6. **Hand-over to the Mac** (admin login, `scp.exe`/`ssh.exe`):
    - copy `pc-tunnel.pub` to `~/tidysafe-install/pc-tunnel.pub` (if the key was not accepted) and create `~/tidysafe-install/pc-wants-token` (if no token is stored);
    - ask "Run the installer on the Mac now? It asks for the Mac password. [Y/n]" and, on yes, run `ssh.exe -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"` in the console (`INSTALL-MAC.md` B2). The installer adds the key and creates a token because of `pc-wants-token` (§20.2). On no, print that command and stop; the next run continues here.
-7. **Token:** if `~/tidysafe-install/api-token` exists on the Mac, read it, check its form (`ts_` and at least 20 characters of `[A-Za-z0-9_-]`), store it with DPAPI in `token.dpapi` and delete it on the Mac. On a PC with the C59 scripts, the token in `%USERPROFILE%\tidysafe\token.xml` (`Export-Clixml`, DPAPI) is taken over instead and no hand-over is needed for it.
+7. **Token:** if `~/tidysafe-install/api-token` exists on the Mac, read it, check its form (`ts_` and at least 20 characters of `[A-Za-z0-9_-]`), store it with DPAPI in `token.dpapi` and delete it on the Mac.
 8. **Connection test** through the embedded client: tunnel, `GET /anchor`, `GET /api/summary` with the token. "Connection OK (seq N)" or the exact cause and its fix: Mac not reachable; host key differs; key not authorized (installer not run yet); token rejected (`--new-token`); UI port refused (daemon not running, or `ui_port` ≠ `ui.bind`). Setup stops on a failure; nothing after this step runs.
 9. **Integration** (`HKCU` only): Run entry, protocol `tidysafe:`, shortcuts, a test balloon.
-10. **Migration from the C59 scripts** (only if present; each part is skipped if not found):
-    - remove the scheduled task "TidySafe notify", `TidySafe.lnk` in the Startup folder and on the desktop (replaced by step 9);
-    - move `anchors.log`, `Chrome\` and `Edge\` from `%USERPROFILE%\tidysafe\` to the data folder (a profile in use → "close the TidySafe window", then retry); then delete the scripts, `config.json`, `token.xml`, `notify-state.json` and the folder if empty;
-    - remove the `Host tidysafe` block from `%USERPROFILE%\.ssh\config`, but only if it is exactly the block that `setup-pc.ps1` wrote (otherwise print what to remove by hand);
-    - after an import (step 4): `ssh-add.exe -d` for the old key (the Windows agent keeps keys in the registry), then delete `tidysafe_tunnel` and `tidysafe_tunnel.pub`. Without an import, the old key's line stays in `authorized_keys`; setup prints how to remove it (`INSTALL-MAC.md` Part E).
-    - An `ssh.exe` forward of the C59 start script may still hold the UI port until the next logon; the app then shows *Error: port taken* and takes the port as soon as it is free (§20.4.3).
-11. **Start** the installed app (`open`); it opens the window, where the user logs in once and lets the browser save the password in the window's own profile (§20.7.1).
+10. **Start** the installed app (`open`); it opens the window, where the user logs in once and lets the browser save the password in the window's own profile (§20.7.1).
 
-Only steps 2, 6, 7 and the agent clean-up of step 10 run external programs, and only the Windows OpenSSH client (`%WINDIR%\System32\OpenSSH\ssh.exe`, `scp.exe`, `ssh-add.exe`) with a fixed argv, `-o BatchMode=yes` except the installer run; plus `schtasks.exe /Delete` for the old task. The running app uses neither OpenSSH nor the ssh-agent (D30).
+Only steps 2, 6 and 7 run external programs, and only the Windows OpenSSH client (`%WINDIR%\System32\OpenSSH\ssh.exe`, `scp.exe`) with a fixed argv, `-o BatchMode=yes` except the installer run. The running app uses neither OpenSSH nor the ssh-agent (D30).
 
 **Options:**
 - `--new-token`: delete `token.dpapi`, then steps 5–8; the installer creates a new token, which replaces the old one on the Mac.
@@ -136,7 +130,7 @@ No service, no scheduled task, no script, no entry in *Settings → Apps*.
 | Key not authorized | authentication failure | *Error*; retry every 5 min; one balloon |
 | Daemon down | `direct-tcpip` refused, or 3 failed polls in a row | tunnel stays up; *Daemon down* |
 | Token rejected | HTTP 401 | *Error*; one balloon until a poll succeeds |
-| Local port taken | `listen` fails (another program, a C59 `ssh.exe` forward, or the app in another Windows session) | *Error* names the port; tunnel and poller keep working; retry every 30 s |
+| Local port taken | `listen` fails (another program, or the app in another Windows session) | *Error* names the port; tunnel and poller keep working; retry every 30 s |
 
 #### 20.4.4 States
 
@@ -317,11 +311,11 @@ Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `o
 
 ### I.5 Windows APIs (verify on Windows 11)
 
-DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM); `CreateMutexW`; `AttachConsole`/`AllocConsole`; `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names; the old key is read with `ssh.ParseRawPrivateKeyWithPassphrase`. All through `golang.org/x/sys/windows`, no cgo.
+DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM); `CreateMutexW`; `AttachConsole`/`AllocConsole`; `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names. All through `golang.org/x/sys/windows`, no cgo.
 
 ### I.6 `%USERPROFILE%\.ssh\config` (repo: `deploy/pc/ssh_config.example`)
 
-Only the admin login remains; the C59 host `tidysafe` is removed by `setup` (§20.3 step 10).
+Only the admin login is needed; the app makes its own tunnel connection (§20.4).
 
 ```sshconfig
 # Admin login: installs and updates TidySafe from the PC (INSTALL-MAC.md B1, B2), pairs the PC

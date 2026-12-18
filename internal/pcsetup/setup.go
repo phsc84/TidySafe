@@ -1,7 +1,6 @@
 package pcsetup
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -51,7 +50,7 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 	if err != nil {
 		return err
 	}
-	key, imported, err := e.key(o)
+	key, err := e.key(o)
 	if err != nil {
 		return err
 	}
@@ -102,9 +101,6 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 	}
 
 	if err := e.integrate(); err != nil {
-		return err
-	}
-	if err := e.migrate(ctx, imported); err != nil {
 		return err
 	}
 	e.step("start")
@@ -193,9 +189,6 @@ func (e *Env) configure(o Options) (pcapp.Config, error) {
 		if cfg.Host, cfg.SSHPort, err = e.adminAddress(context.Background(), cfg.AdminHost); err != nil {
 			return cfg, err
 		}
-		if p := e.oldPort(); p != 0 {
-			cfg.UIPort = p
-		}
 		e.done(fmt.Sprintf("new: Mac %s, SSH port %d, UI port %d", cfg.Host, cfg.SSHPort, cfg.UIPort))
 	case err != nil:
 		return cfg, err
@@ -271,29 +264,9 @@ func (e *Env) adminAddress(ctx context.Context, admin string) (string, int, erro
 	return host, port, nil
 }
 
-// oldDir is the folder of the C59 scripts.
-func (e *Env) oldDir() string { return filepath.Join(e.Home, "tidysafe") }
-
-// oldPort is the UI port of the C59 config.json (0 if none).
-func (e *Env) oldPort() int {
-	b, err := os.ReadFile(filepath.Join(e.oldDir(), "config.json"))
-	if err != nil {
-		return 0
-	}
-	var c struct {
-		Port int `json:"port"`
-	}
-	if json.Unmarshal(bytes.TrimPrefix(b, []byte("\ufeff")), &c) != nil {
-		return 0
-	}
-	return c.Port
-}
-
 // --- Step 4: the key ---
 
-func (e *Env) oldKey() string { return filepath.Join(e.Home, ".ssh", "tidysafe_tunnel") }
-
-func (e *Env) key(o Options) (key ed25519.PrivateKey, imported bool, err error) {
+func (e *Env) key(o Options) (ed25519.PrivateKey, error) {
 	e.step("key " + e.Files.Key())
 	p := e.Sys.Protector()
 	if !o.NewKey {
@@ -301,55 +274,31 @@ func (e *Env) key(o Options) (key ed25519.PrivateKey, imported bool, err error) 
 		switch {
 		case err == nil:
 			e.done("present")
-			return k, false, nil
+			return k, nil
 		case !errors.Is(err, os.ErrNotExist):
-			return nil, false, fmt.Errorf("%w (setup --new-key makes a new one)", err)
+			return nil, fmt.Errorf("%w (setup --new-key makes a new one)", err)
 		}
 	}
 	if o.Plan {
-		if _, err := os.Stat(e.oldKey()); err == nil && !o.NewKey {
-			e.done("would import " + e.oldKey() + " (asks for its passphrase) or make a new key")
-		} else {
-			e.done("would make a new key")
-		}
-		return nil, false, nil
+		e.done("would make a new key")
+		return nil, nil
 	}
-	if pemBytes, err := os.ReadFile(e.oldKey()); err == nil && !o.NewKey {
-		e.done("found the key of the earlier scripts: " + e.oldKey())
-		for range 3 {
-			e.printf("   its passphrase (Enter makes a new key instead): ")
-			pass, err := e.Con.ReadPassword()
-			if err != nil || pass == "" {
-				break
-			}
-			if k, err := pcapp.ParseOldKey(pemBytes, []byte(pass)); err == nil {
-				key, imported = k, true
-				break
-			}
-			e.done("wrong passphrase")
-		}
-	}
-	if key == nil {
-		if key, err = pcapp.NewKey(); err != nil {
-			return nil, false, err
-		}
+	key, err := pcapp.NewKey()
+	if err != nil {
+		return nil, err
 	}
 	if err := pcapp.SaveKey(p, e.Files.Key(), key); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	line, err := pcapp.PublicLine(key, "tidysafe-pc@"+e.Computer)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if err := pcapp.WriteFileAtomic(e.Files.PubKey(), []byte(line+"\n")); err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	if imported {
-		e.done("imported and stored with DPAPI; the Mac already knows it")
-	} else {
-		e.done("new key stored with DPAPI")
-	}
-	return key, imported, nil
+	e.done("new key stored with DPAPI")
+	return key, nil
 }
 
 // --- Step 5: probe ---
@@ -368,7 +317,7 @@ func (e *Env) probe(ctx context.Context, cfg pcapp.Config, key ed25519.PrivateKe
 	return false, fmt.Errorf("the Mac is not reachable (%v); is it on and on the network?", err)
 }
 
-// storedToken returns the stored token, or takes over the C59 token.xml (§20.3 step 7).
+// storedToken returns the stored token, or "" if there is none (§20.3 step 7).
 func (e *Env) storedToken(o Options) (string, error) {
 	p := e.Sys.Protector()
 	if o.NewToken {
@@ -382,60 +331,7 @@ func (e *Env) storedToken(o Options) (string, error) {
 		e.done(err.Error() + "; a new token is fetched")
 		os.Remove(e.Files.Token())
 	}
-	if o.NewToken {
-		return "", nil
-	}
-	if t, ok := e.oldToken(); ok {
-		if err := pcapp.SaveToken(p, e.Files.Token(), t); err != nil {
-			return "", err
-		}
-		e.done("took over the API token of the earlier scripts")
-		return t, nil
-	}
 	return "", nil
-}
-
-// oldToken reads the C59 token.xml: Export-Clixml of a SecureString, a DPAPI blob in hex.
-func (e *Env) oldToken() (string, bool) {
-	b, err := os.ReadFile(filepath.Join(e.oldDir(), "token.xml"))
-	if err != nil {
-		return "", false
-	}
-	s := string(b)
-	i, j := strings.Index(s, "<SS>"), strings.Index(s, "</SS>")
-	if i < 0 || j < i {
-		return "", false
-	}
-	blob, err := decodeHex(strings.TrimSpace(s[i+4 : j]))
-	if err != nil {
-		return "", false
-	}
-	plain, err := e.Sys.UnprotectLegacy(blob)
-	if err != nil || len(plain)%2 != 0 {
-		return "", false
-	}
-	defer clear(plain)
-	u := make([]rune, 0, len(plain)/2)
-	for k := 0; k+1 < len(plain); k += 2 {
-		u = append(u, rune(plain[k])|rune(plain[k+1])<<8)
-	}
-	t := string(u)
-	return t, pcapp.ValidToken(t)
-}
-
-func decodeHex(s string) ([]byte, error) {
-	if len(s)%2 != 0 {
-		return nil, errors.New("odd length")
-	}
-	out := make([]byte, len(s)/2)
-	for i := range out {
-		v, err := strconv.ParseUint(s[2*i:2*i+2], 16, 8)
-		if err != nil {
-			return nil, err
-		}
-		out[i] = byte(v)
-	}
-	return out, nil
 }
 
 // --- Steps 6 and 7: hand-over and token ---
@@ -557,13 +453,13 @@ func (e *Env) integrate() error {
 		}
 		e.done("protocol tidysafe: opens the window")
 	}
-	desktop, programs, _, err := e.Sys.Folders()
+	desktop, programs, err := e.Sys.Folders()
 	if err != nil {
 		return err
 	}
 	for _, dir := range []string{desktop, programs} {
 		lnk := filepath.Join(dir, "TidySafe.lnk")
-		// Written each time: on the desktop it replaces the shortcut of the earlier scripts.
+		// Written each time, so a moved or changed shortcut is repaired.
 		if err := e.Sys.CreateShortcut(lnk, exe, "open", "TidySafe: documents filed on the Mac"); err != nil {
 			return fmt.Errorf("shortcut %s: %w", lnk, err)
 		}
@@ -587,16 +483,9 @@ func (e *Env) planRest(cfg pcapp.Config, haveKey bool) {
 		e.done("would probe the tunnel; if the Mac does not accept the key, copy pc-tunnel.pub and offer to run the installer")
 	}
 	if terr != nil {
-		if _, ok := e.oldToken(); ok {
-			e.done("would take over the API token of the earlier scripts")
-		} else {
-			e.done("would ask the Mac for an API token and fetch it")
-		}
+		e.done("would ask the Mac for an API token and fetch it")
 	}
 	e.done(fmt.Sprintf("would test the connection to %s, UI port %d", cfg.SSHAddr(), cfg.UIPort))
 	e.done("would set the Run entry, the protocol tidysafe:, the shortcuts and show a test notification")
-	for _, m := range e.oldItems() {
-		e.done("would remove " + m)
-	}
 	e.done("would start " + e.exe())
 }

@@ -1,6 +1,6 @@
 # TidySafe — Specification
 
-Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C72 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
+Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C73 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
 Audience: implementers (Go). Language of UI, logs and code: English.
 Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
 
@@ -132,7 +132,7 @@ Each invariant MUST be covered by automated tests (§23.4).
 | I14 | **No private data in the source repo.** Policy, rules, state, secrets, journals, documents, evaluation sets, SSH keys and anchors are never tracked. This is enforced by `.gitignore` and the pre-commit privacy guard. The daemon refuses to commit rules into a repo that has a remote. |
 | I15 | **Remote access is tunnel-only.** The tunnel user can forward exclusively to `127.0.0.1:<ui port>` and cannot get a shell, a TTY, agent forwarding or other ports. Password authentication is disabled for it. |
 | I16 | **Closed ingest action set.** The ingest agent may only: (a) copy a completed file from the upload folder into the inbox (temp file, then no-replace rename); (b) rename the original within the upload folder into `_ingested/YYYY-MM/`; (c) remove its **own** temp files (`inbox/.tidysafe-ingest-*.part`). It never deletes or modifies user files and never parses document content. It acts only after the daemon has journaled its `ingest_intent`, and it stops while the daemon is halted or the kill switch is present. |
-| I17 | **PC app confinement.** `tidysafe-pc` connects only to the paired Mac (SSH, pinned host key, never trust on first use) and through the tunnel only to `127.0.0.1:<ui port>`; it opens no SSH session channel. It listens only on `127.0.0.1:<ui port>`. It never stores the UI password and never adds credentials to browser requests. It writes only below its data and program folders, `HKCU` and its shortcuts; the one exception is the one-time migration of setup, which removes only what the C59 scripts created (§20.3 step 10). It contains no daemon code (§5.1). |
+| I17 | **PC app confinement.** `tidysafe-pc` connects only to the paired Mac (SSH, pinned host key, never trust on first use) and through the tunnel only to `127.0.0.1:<ui port>`; it opens no SSH session channel. It listens only on `127.0.0.1:<ui port>`. It never stores the UI password and never adds credentials to browser requests. It writes only below its data and program folders, `HKCU` and its shortcuts. It contains no daemon code (§5.1). |
 
 
 ---
@@ -308,7 +308,7 @@ Adding a module requires updating this table. `make check` runs `govulncheck`.
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
 - PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`) and `pcsetup` import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. No daemon package imports `pcapp`, `pcsetup` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
-- Only `pcsetup` may run a program besides `extract` and `rulesrepo`: `ssh.exe`, `scp.exe` and `ssh-add.exe` from `%WINDIR%\System32\OpenSSH\` and `%WINDIR%\System32\schtasks.exe`, with absolute paths and fixed argv, for the one-time hand-over and migration (§20.3). The running app (`pcapp`) runs no program except the browser (§20.7.1; only `pcapp/win/launch_windows.go` imports `os/exec`). Opening `app.log`, the default browser and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 11, §20.7.2).
+- Only `pcsetup` may run a program besides `extract` and `rulesrepo`: `ssh.exe` and `scp.exe` from `%WINDIR%\System32\OpenSSH\`, with absolute paths and fixed argv, for the one-time hand-over (§20.3). The running app (`pcapp`) runs no program except the browser (§20.7.1; only `pcapp/win/launch_windows.go` imports `os/exec`). Opening `app.log`, the default browser and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
 - Windows-only code is in `pcapp/win` (build tag `windows`); the rest of `pcapp` is platform-neutral behind interfaces (SSH dialer, clock, Windows layer).
 
 ### 5.2 Concurrency model
@@ -455,7 +455,7 @@ The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-li
 | M2 | Naming/collisions, duplicates, `index-archive` (incl. sender keys and imported references), **archive match (§10.8)**, *Correct*, **archive reconciliation and SMB share (§12.7, §22.5)**, review store, UI (dashboard, review, history, file, rules, config), supervised + live, undo, retry, halted, kill switch, **ingest agent + iCloud setup (§22.4)** | handler tests incl. 401/403/409/421/423; I1–I3, I7–I10, I12, I13, I16 green; on the target: a file dropped on the PC reaches the inbox and `_ingested/`, and the dataless flag behavior is verified |
 | M3 | LLM client, schema, prompt, grounding, approvals gate, rule drafts, impact analysis, append + commit | injection corpus green; impact < 5 s / 10k; remote refusal |
 | M4 | Attention evaluation, `/since` + seen, `/anchor`, tunnel setup (App. H), `/api/summary`, web app manifest, eval tooling, QR-bill (optional), **model selection (§23.8)** | since/seen/anchor tests; eval reports for all candidates; model chosen and pinned |
-| M4b | **PC app** (`cmd/tidysafe-pc`, §20): supervisor with the embedded SSH client, local port and offline page, poller and balloons, tray, DPAPI, setup and uninstall, migration from the C59 scripts; `build.ps1` | PC app tests green in `check.ps1`; PC checklist §23.9 passed on the user's PC; the C59 scripts removed from the repo |
+| M4b | **PC app** (`cmd/tidysafe-pc`, §20): supervisor with the embedded SSH client, local port and offline page, poller and balloons, tray, DPAPI, setup and uninstall; `build.ps1` | PC app tests green in `check.ps1`; PC checklist §23.9 passed on the user's PC; the C59 scripts removed from the repo |
 | M5 | Hardening: pf, install checklist, go-live | §23.7 criteria met; `mode: live` |
 
 
