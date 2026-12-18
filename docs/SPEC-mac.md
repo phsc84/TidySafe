@@ -12,7 +12,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 |---|---|
 | `root` | Installs the binary, LaunchDaemon, pf anchor and sshd config |
 | `tidysafe` | Non-admin, shell `/usr/bin/false`, hidden. Runs the daemon. |
-| `tidysafe-tunnel` | Non-admin, shell `/usr/bin/false`, hidden, no home content except `.ssh/authorized_keys`. Used only for the SSH tunnel (§20). |
+| `tidysafe-tunnel` | Non-admin, shell `/sbin/nologin` (§20.2, C74), hidden, no home content except `.ssh/authorized_keys`. Used only for the SSH tunnel (§20). |
 | Admin user | Owns `/usr/local/etc/tidysafe`; uses the CLI; signed in to iCloud; runs the ingest LaunchAgent in its GUI session. UID in `control.allowed_uids`. |
 | Group `tidysafe` | `tidysafe` and the admin user (**not** `tidysafe-tunnel`) |
 
