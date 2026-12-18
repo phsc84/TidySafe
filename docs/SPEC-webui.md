@@ -136,6 +136,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 
 - **Styles:** `internal/ui/static/app.css` starts as a copy of DeskSafe's `web/css/app.css` (origin noted in its header): the RestoreSafe light palette and metrics as CSS custom properties, Segoe UI Variable text, Segoe Fluent Icons from the system (no web fonts), and `forced-colors: active` for high contrast. The page is rendered on the PC, so the Windows fonts are available although the server runs on the Mac. The token block is kept identical to DeskSafe's; TidySafe-specific rules are appended.
 - **Shell:** sidebar (160 px) with the product name, the nav items of §18.5 with glyphs, and at the foot the mode badge, the user and the version; the current page is marked with `aria-current="page"` and the accent bar. Above the content: breadcrumb (`TidySafe › <Page>`, or `Review › rv-000231` on detail pages), title and one-line description, as in DeskSafe.
+- **No translation offer:** the layout's `<html>` has `lang="en" translate="no"` and `<meta name="google" content="notranslate">`, as in DeskSafe, so Chrome and Edge on a non-English Windows do not offer to translate the UI (C75).
 - **Components:** cards, info lines, result lines, buttons (one primary per page) and tables reuse DeskSafe's classes and sizes.
 - **Keyboard:** `Alt+0` Since, `Alt+1` Dashboard, `Alt+2` Review, `Alt+3` History, `Alt+4` Rules, `Alt+5` Config, implemented with `accesskey` (works without JS in Chrome and Edge on Windows); `/` focuses the History filter (`app.js`). Visible focus everywhere.
 
