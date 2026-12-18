@@ -325,11 +325,15 @@ if [ -n "$PC_KEY" ]; then
   if ! dscl . -read "/Users/$TU" UniqueID >/dev/null 2>&1; then
     i=$TG; if dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$i"; then i=$(free_id); fi
     dscl . -create "/Users/$TU"
-    dscl . -create "/Users/$TU" UserShell /usr/bin/false; dscl . -create "/Users/$TU" RealName "TidySafe tunnel"
+    dscl . -create "/Users/$TU" RealName "TidySafe tunnel"
     dscl . -create "/Users/$TU" UniqueID "$i"; dscl . -create "/Users/$TU" PrimaryGroupID "$TG"
     dscl . -create "/Users/$TU" NFSHomeDirectory "$TH"; dscl . -create "/Users/$TU" Password '*'
     dscl . -create "/Users/$TU" IsHidden 1
   fi
+  # Not /usr/bin/false: pam_opendirectory refuses SSH for that shell (C74). Set on every run, which
+  # repairs older installs; the shell never runs (ForceCommand, command= in the key line).
+  dscl . -create "/Users/$TU" UserShell /sbin/nologin
+  [ "$(dscl . -read "/Users/$TU" UserShell | awk '{print $2}')" = /sbin/nologin ] || die "the shell of $TU could not be set to /sbin/nologin"
   # Remote Login for selected users only (INSTALL-MAC.md, A2): the tunnel user has to be one of them.
   if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then dseditgroup -o edit -a "$TU" -t user com.apple.access_ssh; fi
   dir "$TH" root:wheel 0755; dir "$TH/.ssh" root:wheel 0755 # the user itself can change nothing here
