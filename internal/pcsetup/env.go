@@ -40,8 +40,12 @@ type System interface {
 	ProtocolCommand() string
 	DeleteProtocol() error
 	Folders() (desktop, programs string, err error)
-	CreateShortcut(lnk, target, args, description string) error
-	TestBalloon() error
+	// CreateShortcut writes a shortcut; with toast it carries the app ID and the toast activator ID (§20.7.4).
+	CreateShortcut(lnk, target, args, description string, toast bool) error
+	// TestNotify shows the test notification as a toast, else as a balloon, and says how.
+	TestNotify() (how string, err error)
+	// ClearNotifications removes TidySafe's notifications from the notification center.
+	ClearNotifications() error
 	// Start starts the installed app with fixed arguments (§20.3 step 10).
 	Start(exe string, args ...string) error
 }

@@ -15,6 +15,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
 // --- Single instance (§20.4.1) ---
@@ -234,54 +236,170 @@ func KnownFolders() (Folders, error) {
 }
 
 var (
-	clsidShellLink  = windows.GUID{Data1: 0x00021401, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
-	iidIShellLinkW  = windows.GUID{Data1: 0x000214F9, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
-	iidIPersistFile = windows.GUID{Data1: 0x0000010B, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	clsidShellLink     = windows.GUID{Data1: 0x00021401, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	iidIShellLinkW     = windows.GUID{Data1: 0x000214F9, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	iidIPersistFile    = windows.GUID{Data1: 0x0000010B, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	iidIPropertyStore  = windows.GUID{Data1: 0x886D8EEB, Data2: 0x8CF2, Data3: 0x4446, Data4: [8]byte{0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99}}
+	fmtidAppUserModel  = windows.GUID{Data1: 0x9F4C2855, Data2: 0x9F79, Data3: 0x4B39, Data4: [8]byte{0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}
+	pkeyAppUserModelID = propertyKey{fmtidAppUserModel, 5}  // PKEY_AppUserModel_ID
+	pkeyToastActivator = propertyKey{fmtidAppUserModel, 26} // PKEY_AppUserModel_ToastActivatorCLSID
 )
 
-// CreateShortcut writes a .lnk to target with arguments, through IShellLinkW and IPersistFile.
-func CreateShortcut(lnk, target, args, description string) error {
+// propertyKey is PROPERTYKEY.
+type propertyKey struct {
+	FmtID windows.GUID
+	PID   uint32
+}
+
+// propVariant is PROPVARIANT (24 bytes on amd64) for VT_LPWSTR and VT_CLSID, whose value is a pointer.
+type propVariant struct {
+	VT  uint16
+	_   [3]uint16
+	Val unsafe.Pointer
+	_   uintptr
+}
+
+const (
+	vtEmpty  = 0
+	vtLPWSTR = 31
+	vtCLSID  = 72
+)
+
+// withCOM runs fn on a locked thread with COM initialized in the given apartment.
+func withCOM(coinit uint32, fn func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	const sFalse, rpcEChangedMode = windows.Errno(1), windows.Errno(0x80010106)
-	switch err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err {
+	switch err := windows.CoInitializeEx(0, coinit); err {
 	case nil, sFalse:
 		defer windows.CoUninitialize()
 	case rpcEChangedMode: // COM is already up on this thread in another mode; usable as it is
 	default:
 		return fmt.Errorf("COM: %w", err)
 	}
+	return fn()
+}
+
+// newShellLink creates a ShellLink object and its IPersistFile; release both with comCall(x, 2).
+func newShellLink() (link, pf unsafe.Pointer, err error) {
 	const clsctxInprocServer = 1
-	var link unsafe.Pointer
 	if hr := call(procCoCreateInstance, uintptr(unsafe.Pointer(&clsidShellLink)), 0, clsctxInprocServer,
 		uintptr(unsafe.Pointer(&iidIShellLinkW)), uintptr(unsafe.Pointer(&link))); hr != 0 || link == nil {
-		return fmt.Errorf("ShellLink: HRESULT %#x", hr)
+		return nil, nil, fmt.Errorf("ShellLink: HRESULT %#x", hr)
 	}
-	defer comCall(link, 2) // Release
-	// IShellLinkW: 7 SetDescription, 9 SetWorkingDirectory, 11 SetArguments, 17 SetIconLocation, 20 SetPath
-	for _, c := range []struct {
-		i int
-		s string
-	}{{20, target}, {11, args}, {7, description}, {9, filepath.Dir(target)}} {
-		if hr := comCall(link, c.i, uintptr(unsafe.Pointer(ptr(c.s)))); hr != 0 {
-			return fmt.Errorf("IShellLinkW method %d: HRESULT %#x", c.i, hr)
-		}
-	}
-	if hr := comCall(link, 17, uintptr(unsafe.Pointer(ptr(target))), 0); hr != 0 {
-		return fmt.Errorf("SetIconLocation: HRESULT %#x", hr)
-	}
-	var pf unsafe.Pointer
 	if hr := comCall(link, 0, uintptr(unsafe.Pointer(&iidIPersistFile)), uintptr(unsafe.Pointer(&pf))); hr != 0 || pf == nil {
-		return fmt.Errorf("IPersistFile: HRESULT %#x", hr)
+		comCall(link, 2)
+		return nil, nil, fmt.Errorf("IPersistFile: HRESULT %#x", hr)
 	}
-	defer comCall(pf, 2)
-	if err := os.MkdirAll(filepath.Dir(lnk), 0o755); err != nil {
+	return link, pf, nil
+}
+
+// CreateShortcut writes a .lnk to target with arguments, through IShellLinkW and IPersistFile.
+// With toast, it also carries the app ID and the toast activator ID that toasts need (§20.3
+// step 9, §20.7.4, C79), through the link's IPropertyStore.
+func CreateShortcut(lnk, target, args, description string, toast bool) error {
+	return withCOM(windows.COINIT_APARTMENTTHREADED, func() error {
+		link, pf, err := newShellLink()
+		if err != nil {
+			return err
+		}
+		defer comCall(link, 2) // Release
+		defer comCall(pf, 2)
+		// IShellLinkW: 7 SetDescription, 9 SetWorkingDirectory, 11 SetArguments, 17 SetIconLocation, 20 SetPath
+		for _, c := range []struct {
+			i int
+			s string
+		}{{20, target}, {11, args}, {7, description}, {9, filepath.Dir(target)}} {
+			if hr := comCall(link, c.i, uintptr(unsafe.Pointer(ptr(c.s)))); hr != 0 {
+				return fmt.Errorf("IShellLinkW method %d: HRESULT %#x", c.i, hr)
+			}
+		}
+		if hr := comCall(link, 17, uintptr(unsafe.Pointer(ptr(target))), 0); hr != 0 {
+			return fmt.Errorf("SetIconLocation: HRESULT %#x", hr)
+		}
+		if toast {
+			if err := setToastProperties(link); err != nil {
+				return err
+			}
+		}
+		if err := os.MkdirAll(filepath.Dir(lnk), 0o755); err != nil {
+			return err
+		}
+		if hr := comCall(pf, 6, uintptr(unsafe.Pointer(ptr(lnk))), 1); hr != 0 { // Save(path, TRUE)
+			return fmt.Errorf("saving %s: HRESULT %#x", lnk, hr)
+		}
+		return nil
+	})
+}
+
+// setToastProperties sets PKEY_AppUserModel_ID and PKEY_AppUserModel_ToastActivatorCLSID.
+func setToastProperties(link unsafe.Pointer) error {
+	clsid, err := windows.GUIDFromString(pcapp.ToastActivatorCLSID)
+	if err != nil {
 		return err
 	}
-	if hr := comCall(pf, 6, uintptr(unsafe.Pointer(ptr(lnk))), 1); hr != 0 { // Save(path, TRUE)
-		return fmt.Errorf("saving %s: HRESULT %#x", lnk, hr)
+	var ps unsafe.Pointer
+	if hr := comCall(link, 0, uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&ps))); hr != 0 || ps == nil {
+		return fmt.Errorf("IPropertyStore: HRESULT %#x", hr)
+	}
+	defer comCall(ps, 2)
+	id := ptr(pcapp.AppID)
+	// IPropertyStore: 5 GetValue, 6 SetValue, 7 Commit
+	for _, p := range []struct {
+		key *propertyKey
+		pv  propVariant
+	}{
+		{&pkeyAppUserModelID, propVariant{VT: vtLPWSTR, Val: unsafe.Pointer(id)}},
+		{&pkeyToastActivator, propVariant{VT: vtCLSID, Val: unsafe.Pointer(&clsid)}},
+	} {
+		if hr := comCall(ps, 6, uintptr(unsafe.Pointer(p.key)), uintptr(unsafe.Pointer(&p.pv))); hr != 0 {
+			return fmt.Errorf("IPropertyStore.SetValue %d: HRESULT %#x", p.key.PID, hr)
+		}
+	}
+	runtime.KeepAlive(id)
+	runtime.KeepAlive(&clsid)
+	if hr := comCall(ps, 7); hr != 0 {
+		return fmt.Errorf("IPropertyStore.Commit: HRESULT %#x", hr)
 	}
 	return nil
+}
+
+// ErrShortcutNotForToasts: the Start menu shortcut is missing or does not carry TidySafe's app
+// ID and toast activator ID, so Windows would accept a toast without showing it (§20.7.4).
+var ErrShortcutNotForToasts = errors.New("the Start menu shortcut is missing or has no TidySafe app ID (run setup)")
+
+// ShortcutToastIDs reads the app ID and the toast activator ID of a .lnk ("" and a zero GUID
+// when not set). The caller has COM initialized on a locked thread.
+func ShortcutToastIDs(lnk string) (appID string, clsid windows.GUID, err error) {
+	link, pf, err := newShellLink()
+	if err != nil {
+		return "", clsid, err
+	}
+	defer comCall(link, 2)
+	defer comCall(pf, 2)
+	const stgmRead = 0
+	if hr := comCall(pf, 5, uintptr(unsafe.Pointer(ptr(lnk))), stgmRead); hr != 0 { // Load
+		return "", clsid, fmt.Errorf("%w: %s: HRESULT %#x", ErrShortcutNotForToasts, lnk, hr)
+	}
+	var ps unsafe.Pointer
+	if hr := comCall(link, 0, uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&ps))); hr != 0 || ps == nil {
+		return "", clsid, fmt.Errorf("IPropertyStore: HRESULT %#x", hr)
+	}
+	defer comCall(ps, 2)
+	for _, key := range []*propertyKey{&pkeyAppUserModelID, &pkeyToastActivator} {
+		var pv propVariant
+		if hr := comCall(ps, 5, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(&pv))); hr != 0 {
+			return "", clsid, fmt.Errorf("IPropertyStore.GetValue %d: HRESULT %#x", key.PID, hr)
+		}
+		switch {
+		case pv.VT == vtLPWSTR && key == &pkeyAppUserModelID && pv.Val != nil:
+			appID = windows.UTF16PtrToString((*uint16)(pv.Val))
+		case pv.VT == vtCLSID && key == &pkeyToastActivator && pv.Val != nil:
+			clsid = *(*windows.GUID)(pv.Val)
+		}
+		call(procPropVariantClear, uintptr(unsafe.Pointer(&pv)))
+	}
+	return appID, clsid, nil
 }
 
 // --- Consoles (§20.4.1) ---

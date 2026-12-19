@@ -32,7 +32,11 @@ var IconNames = []string{"connecting", "connected", "attention", "critical", "of
 // Shell is the Windows layer the app drives (pcapp/win; a fake in tests).
 type Shell interface {
 	SetIcon(icon Icon, tooltip string)
-	// Balloon shows a notification; a click on it is *Open* (§20.7.4).
+	// Toast shows a notification as a Windows toast, tagged with its kind (§20.7.4, C79). It
+	// returns an error if the toast cannot be shown (then the app falls back to Balloon), and
+	// ErrNotificationsOff if the user or a policy turned TidySafe's notifications off.
+	Toast(kind Kind, title, text string) error
+	// Balloon shows a notification as a tray balloon, the fallback; a click on it is *Open*.
 	Balloon(title, text string)
 	// Alert shows a message box without blocking the caller.
 	Alert(text string)
@@ -49,7 +53,7 @@ const (
 )
 
 // App is the resident app: it keeps the inputs of the state machine and derives the tray state,
-// the balloons and the offline page from them. All fields after mu are guarded by it.
+// the notifications and the offline page from them. All fields after mu are guarded by it.
 type App struct {
 	Cfg     Config
 	Files   Files
@@ -68,34 +72,35 @@ type App struct {
 	// so the tray never ends on an older state. Taken before mu.
 	refreshMu sync.Mutex
 
-	mu             sync.Mutex
-	started        time.Time
-	up             bool
-	upSince        time.Time
-	downSince      time.Time
-	cause          error
-	portErr        error
-	daemonDown     bool
-	daemonSince    time.Time
-	failedPolls    int
-	tokenRejected  bool
-	anchorCritical bool
-	anchorChecked  bool // after the first connect of this run (§20.5)
-	api            *API
-	polled         bool // a poll succeeded since the last connect
-	lastPollAt     time.Time
-	pollPaused     time.Time
-	polling        bool
-	sum            *Summary
-	state          State
-	stateKnown     bool
-	pending        Counts
-	offlineShown   bool
-	daemonShown    bool
-	warnedCauses   map[string]bool
-	shownIcon      Icon
-	shownTip       string
-	shownOnce      bool
+	mu              sync.Mutex
+	started         time.Time
+	up              bool
+	upSince         time.Time
+	downSince       time.Time
+	cause           error
+	portErr         error
+	daemonDown      bool
+	daemonSince     time.Time
+	failedPolls     int
+	tokenRejected   bool
+	anchorCritical  bool
+	anchorChecked   bool // after the first connect of this run (§20.5)
+	api             *API
+	polled          bool // a poll succeeded since the last connect
+	lastPollAt      time.Time
+	pollPaused      time.Time
+	polling         bool
+	sum             *Summary
+	state           State
+	stateKnown      bool
+	pending         Counts
+	offlineShown    bool
+	daemonShown     bool
+	warnedCauses    map[string]bool
+	shownIcon       Icon
+	shownTip        string
+	shownOnce       bool
+	notifyOffLogged bool // ErrNotificationsOff was logged; reset by any other answer
 }
 
 // Init loads state.json and sets the start time; call it before Run.
@@ -124,7 +129,7 @@ func (a *App) OnUp(c Conn) {
 	a.mu.Unlock()
 	a.Log.Info("connected")
 	if restored {
-		a.balloon("TidySafe", "Connection restored")
+		a.notify(note{KindConnection, "TidySafe", "Connection restored"})
 	}
 	a.refresh()
 	go func() {
@@ -238,15 +243,15 @@ func (a *App) Poll(ctx context.Context) {
 
 	a.mu.Lock()
 	a.polling = false
-	var balloons [][2]string
+	var notes []note
 	switch {
 	case err == nil:
-		balloons = a.summaryLocked(s)
+		notes = a.summaryLocked(s)
 	case errors.Is(err, ErrTokenRejected):
 		a.tokenRejected = true
 		if !a.state.AuthWarned {
 			a.state.AuthWarned = true
-			balloons = append(balloons, [2]string{"TidySafe: notifications stopped", "The Mac rejected the API token. Run setup --new-token."})
+			notes = append(notes, note{KindError, "TidySafe: notifications stopped", "The Mac rejected the API token. Run setup --new-token."})
 			a.saveStateLocked()
 		}
 	case errors.Is(err, ErrRateLimited):
@@ -263,14 +268,14 @@ func (a *App) Poll(ctx context.Context) {
 	if err != nil {
 		a.Log.Warn("poll failed", "error", err.Error())
 	}
-	for _, b := range balloons {
-		a.balloon(b[0], b[1])
+	for _, n := range notes {
+		a.notify(n)
 	}
 	a.refresh()
 }
 
-// summaryLocked applies a successful poll and returns the balloons to show.
-func (a *App) summaryLocked(s Summary) [][2]string {
+// summaryLocked applies a successful poll and returns the notifications to show.
+func (a *App) summaryLocked(s Summary) []note {
 	now := a.Clock.Now()
 	a.sum, a.polled, a.failedPolls = &s, true, 0
 	a.daemonDown, a.daemonShown, a.tokenRejected = false, false, false
@@ -285,7 +290,7 @@ func (a *App) summaryLocked(s Summary) [][2]string {
 		a.saveStateLocked()
 		return nil
 	}
-	var out [][2]string
+	var out []note
 	a.state.LastSeq = s.Tail
 	if a.Cfg.ShowNotifications {
 		a.pending = a.pending.Add(s.Counts)
@@ -294,7 +299,7 @@ func (a *App) summaryLocked(s Summary) [][2]string {
 	}
 	if !a.pending.Zero() && now.Sub(a.state.LastSummaryBalloon) >= time.Duration(a.Cfg.NotifyMinIntervalSeconds)*time.Second {
 		t, b := SummaryText(a.pending, s.Mode == "dry_run")
-		out = append(out, [2]string{t, b})
+		out = append(out, note{KindSummary, t, b})
 		a.pending, a.state.LastSummaryBalloon = Counts{}, now
 	}
 	prev := map[string]bool{}
@@ -324,10 +329,10 @@ func (a *App) summaryLocked(s Summary) [][2]string {
 		}
 	}
 	if len(crit) > 0 {
-		out = append(out, [2]string{"TidySafe: needs you now", AttentionText(crit)})
+		out = append(out, note{KindAttention, "TidySafe: needs you now", AttentionText(crit)})
 	}
 	if len(warn) > 0 {
-		out = append(out, [2]string{"TidySafe: needs attention", AttentionText(warn)})
+		out = append(out, note{KindAttention, "TidySafe: needs attention", AttentionText(warn)})
 	}
 	a.state.Attention = kinds
 	a.saveStateLocked()
@@ -438,13 +443,39 @@ func (a *App) MacVersion() string {
 	return a.sum.Version
 }
 
-func (a *App) balloon(title, text string) {
+// note is one notification: its kind (the toast's tag), title and text.
+type note struct {
+	kind        Kind
+	title, text string
+}
+
+// notify shows a notification as a toast, else as a tray balloon (§20.7.4, C79). Each one is
+// logged with Windows' answer, because a dropped notification leaves no other trace (C78); the
+// balloon's answer is logged by the tray.
+func (a *App) notify(n note) {
 	a.mu.Lock()
 	on := a.Cfg.ShowNotifications
 	a.mu.Unlock()
-	a.Log.Info("balloon", "title", title, "shown", on)
-	if on {
-		a.Shell.Balloon(Truncate(title, 63), Truncate(text, 255))
+	if !on {
+		a.Log.Info("notification not shown (switched off)", "kind", string(n.kind), "title", n.title)
+		return
+	}
+	title, text := Truncate(n.title, 63), Truncate(n.text, 255)
+	err := a.Shell.Toast(n.kind, title, text)
+	a.mu.Lock()
+	logOff := errors.Is(err, ErrNotificationsOff) && !a.notifyOffLogged
+	a.notifyOffLogged = errors.Is(err, ErrNotificationsOff)
+	a.mu.Unlock()
+	switch {
+	case err == nil:
+		a.Log.Info("notification shown as toast", "kind", string(n.kind), "title", title)
+	case errors.Is(err, ErrNotificationsOff):
+		if logOff {
+			a.Log.Warn("notifications not shown: turned off for TidySafe in Windows (Settings > System > Notifications)")
+		}
+	default:
+		a.Log.Warn("toast not shown, balloon instead", "kind", string(n.kind), "title", title, "error", err.Error())
+		a.Shell.Balloon(title, text)
 	}
 }
 
@@ -555,31 +586,31 @@ func (a *App) OfflineInfo(daemonDown bool) OfflineInfo {
 	return info
 }
 
-// refresh pushes a changed state to the tray and shows the connection balloons of §20.4.4.
+// refresh pushes a changed state to the tray and shows the connection notifications of §20.4.4.
 func (a *App) refresh() {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
 	a.mu.Lock()
 	now := a.Clock.Now()
 	v := a.viewLocked(now)
-	var balloons [][2]string
+	var notes []note
 	after := time.Duration(a.Cfg.OfflineNotifyAfterSeconds) * time.Second
 	switch v.Icon {
 	case IconOffline:
 		if !a.offlineShown && now.Sub(a.downSince) >= after {
 			a.offlineShown = true
-			balloons = append(balloons, [2]string{"TidySafe: Mac not reachable", "Mac not reachable since " + v.Since.Local().Format("15:04") + "."})
+			notes = append(notes, note{KindConnection, "TidySafe: Mac not reachable", "Mac not reachable since " + v.Since.Local().Format("15:04") + "."})
 		}
 	case IconDaemonDown:
 		if !a.daemonShown && now.Sub(a.daemonSince) >= after {
 			a.daemonShown = true
-			balloons = append(balloons, [2]string{"TidySafe is not running on the Mac", "No answer since " + v.Since.Local().Format("15:04") + "."})
+			notes = append(notes, note{KindConnection, "TidySafe is not running on the Mac", "No answer since " + v.Since.Local().Format("15:04") + "."})
 		}
 	case IconError:
-		// Token rejected has its own balloon in Poll, once until a poll succeeds.
+		// Token rejected has its own notification in Poll, once until a poll succeeds.
 		if !a.warnedCauses[v.Cause] && !a.tokenRejected {
 			a.warnedCauses[v.Cause] = true
-			balloons = append(balloons, [2]string{"TidySafe: " + strings.ToLower(v.Name), v.Cause})
+			notes = append(notes, note{KindError, "TidySafe: " + strings.ToLower(v.Name), v.Cause})
 		}
 	}
 	changed := !a.shownOnce || v.Icon != a.shownIcon || v.Tooltip != a.shownTip
@@ -589,8 +620,8 @@ func (a *App) refresh() {
 		a.Log.Info("state", "state", v.Name, "cause", v.Cause)
 		a.Shell.SetIcon(v.Icon, v.Tooltip)
 	}
-	for _, b := range balloons {
-		a.balloon(b[0], b[1])
+	for _, n := range notes {
+		a.notify(n)
 	}
 }
 
