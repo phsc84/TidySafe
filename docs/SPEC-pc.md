@@ -225,7 +225,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 - **Summary balloon:** non-zero counts → "TidySafe: 3 filed · 1 to review", body with the split by rule, archive, model and user; in `dry_run` "3 would be filed · 1 would need you" and "Dry run: nothing was moved". At most one per `notify_min_interval_seconds` (default 600); counts accumulate until shown.
 - **Attention:** `critical` → when it appears and every 60 min while active; `warning` not active at the previous poll → once; `info` → none.
 - Connection balloons: §20.4.4. HTTP 401: one balloon, then *Error*. Other errors: `app.log`, and they feed *Daemon down*.
-- Balloons (`NIF_INFO`) carry counts and kinds only (title ≤ 63, text ≤ 255 characters), respect quiet hours (`NIIF_RESPECT_QUIET_TIME`) and appear in the Windows notification center under the app's name. A click is *Open*. *Show notifications* off: no balloons, states stay.
+- Balloons (`NIF_INFO`) carry counts and kinds only (title ≤ 63, text ≤ 255 characters), show the *Connected* icon at the large-icon size (`NIIF_USER | NIIF_LARGE_ICON` with an icon of `SM_CXICON`) and appear in the Windows notification center under the app's name. A click is *Open*. *Show notifications* off: no balloons, states stay. Windows drops a balloon without an error if the large icon is smaller than `SM_CXICON`, and also if `NIIF_USER` is combined with `NIIF_RESPECT_QUIET_TIME`; so that flag is not set. Do not disturb (focus assist) still holds balloons back, because Windows applies it to every notification (C76).
 - The poller never moves the seen cursor (§19); only *Open* sets its `last_seq` (§20.4.6).
 
 #### 20.7.5 Token
