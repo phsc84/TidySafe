@@ -17,6 +17,7 @@ import (
 
 // cmdDoctor runs the startup checks read-only and prints one line per check (§6.7). The checks
 // S6, S8 and S9 are about the daemon user, so run it as: sudo -u tidysafe tidysafe doctor.
+// Run as the admin user it skips S5–S10 and checks S15 (C88, C91).
 // Exit 0 when nothing fails (warnings and skips are fine), 1 otherwise.
 func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,12 +65,15 @@ const RulesFile = "rules.yaml"
 // ProbeDir is the S5 probe directory below archive_root (§6.2, App. J.1 step 3).
 const ProbeDir = ".tidysafe-probe"
 
+// daemonUserChecks need the daemon user's private state or are about that user (C91).
+var daemonUserChecks = map[string]bool{"S5": true, "S6": true, "S7": true, "S8": true, "S9": true, "S10": true}
+
 // RunChecks runs S2–S13 (S1 is loading the policy, done by the caller) in order.
 // The daemon refuses to start if any check with OnFail "refuse start" fails (§6.7).
 func RunChecks(env CheckEnv) []CheckResult {
 	p := env.Loaded.Policy
 	var out []CheckResult
-	add := func(id, title, onFail string, fn func() (string, error)) {
+	check := func(id, title, onFail string, fn func() (string, error)) {
 		r := CheckResult{ID: id, Title: title, OnFail: onFail, Status: CheckOK}
 		detail, err := fn()
 		switch {
@@ -87,6 +91,16 @@ func RunChecks(env CheckEnv) []CheckResult {
 	}
 	root := env.UID == 0
 	asDaemon := "run as the daemon user: sudo -u tidysafe tidysafe doctor"
+	// Doctor run by the admin user (C91): the state directory is private to the daemon user and
+	// S5–S10 are about that user, so they are not checked. The daemon itself never skips them.
+	admin := env.Doctor && slices.Contains(p.Control.AllowedUIDs, env.UID)
+	notAsAdmin := fmt.Sprintf("not checked as uid %d: run doctor as the daemon user", env.UID)
+	add := func(id, title, onFail string, fn func() (string, error)) {
+		if admin && daemonUserChecks[id] {
+			fn = func() (string, error) { return notAsAdmin, errSkip }
+		}
+		check(id, title, onFail, fn)
+	}
 
 	out = append(out, CheckResult{ID: "S1", Title: "policy loads strictly and validates", Status: CheckOK, OnFail: OnRefuse,
 		Detail: "policy_sha256 " + env.Loaded.SHA256[:12]})

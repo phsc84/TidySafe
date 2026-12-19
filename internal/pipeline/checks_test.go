@@ -24,6 +24,10 @@ func (e *env) checks(doctor bool) map[string]CheckResult {
 }
 
 func (e *env) checksFor(loaded *config.Loaded, doctor bool) map[string]CheckResult {
+	// The test policy lists the test's uid in allowed_uids (for the control socket); doctor would
+	// then take it for the admin user and skip S5–S10 (C91). Here it runs as the daemon user.
+	defer func(uids []int) { loaded.Policy.Control.AllowedUIDs = uids }(loaded.Policy.Control.AllowedUIDs)
+	loaded.Policy.Control.AllowedUIDs = []int{os.Getuid() + 1}
 	out := map[string]CheckResult{}
 	for _, r := range RunChecks(CheckEnv{PolicyPath: e.policy, Loaded: loaded, UID: os.Getuid(), Prober: e.prober, Doctor: doctor}) {
 		out[r.ID] = r
@@ -50,6 +54,41 @@ func TestChecksPassOnCompleteInstall(t *testing.T) {
 		}
 		if len(rs) != 13 {
 			t.Errorf("%d checks, want S1–S13", len(rs))
+		}
+	}
+}
+
+// TestChecksAsAdminUser: doctor run by a uid in control.allowed_uids skips the checks about the
+// daemon user instead of failing them; the daemon never skips them (C91).
+func TestChecksAsAdminUser(t *testing.T) {
+	e := newEnv(t)
+	loaded, err := config.Load(e.policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const admin = 501
+	loaded.Policy.Control.AllowedUIDs = []int{admin}
+	run := func(doctor bool) map[string]CheckResult {
+		out := map[string]CheckResult{}
+		for _, r := range RunChecks(CheckEnv{PolicyPath: e.policy, Loaded: loaded, UID: admin, Doctor: doctor}) {
+			out[r.ID] = r
+		}
+		return out
+	}
+	rs := run(true)
+	for _, id := range []string{"S5", "S6", "S7", "S8", "S9", "S10"} {
+		if r := rs[id]; r.Status != CheckSkip || r.Detail != "not checked as uid 501: run doctor as the daemon user" {
+			t.Errorf("doctor as admin: %s = %s %q, want skip", id, r.Status, r.Detail)
+		}
+	}
+	for _, id := range []string{"S1", "S2", "S3", "S4", "S12", "S13"} {
+		if rs[id].Status != CheckOK {
+			t.Errorf("doctor as admin: %s = %s %q, want ok", id, rs[id].Status, rs[id].Detail)
+		}
+	}
+	for id, r := range run(false) {
+		if r.Status == CheckSkip && r.Detail == "not checked as uid 501: run doctor as the daemon user" {
+			t.Errorf("daemon as a uid in allowed_uids skipped %s", id)
 		}
 	}
 }
