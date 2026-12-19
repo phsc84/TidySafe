@@ -39,7 +39,8 @@ func (f Files) Token() string   { return filepath.Join(f.Dir, "token.dpapi") }
 func (f Files) Anchors() string { return filepath.Join(f.Dir, "anchors.log") }
 func (f Files) Log() string     { return filepath.Join(f.Dir, "app.log") }
 
-// Profiles are the browser profiles of the app window (§20.7.1).
+// Profiles are the browser profiles of the app window (§20.7.1): Chrome, and the Edge profile an
+// earlier version may have left (C85); uninstall --remove-data removes both.
 func (f Files) Profiles() []string {
 	return []string{filepath.Join(f.Dir, "Chrome"), filepath.Join(f.Dir, "Edge")}
 }

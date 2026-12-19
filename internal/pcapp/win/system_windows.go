@@ -419,6 +419,12 @@ func NewConsole(title string) (*Console, error) {
 		return nil, fmt.Errorf("AllocConsole: %w", err)
 	}
 	call(procSetConsoleTitleW, uintptr(unsafe.Pointer(ptr(title))))
+	// The console takes the focus, so that an answer cannot go to the window that started setup
+	// (Explorer: Enter on the selected exe starts it again, §20.3, C82).
+	if h := call(procGetConsoleWindow); h != 0 {
+		call(procShowWindow, h, swShow)
+		call(procSetForegroundWindow, h)
+	}
 	return openConsole()
 }
 

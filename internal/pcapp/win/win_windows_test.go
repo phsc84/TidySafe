@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -219,5 +220,73 @@ func TestBuildToast(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// *Open* brings an open TidySafe window to the front and starts no browser; without one it starts
+// Chrome; windows of other programs and normal Chrome windows are ignored; without Chrome it
+// starts nothing (§20.4.6, §20.7.1, C86, C89).
+func TestLauncher(t *testing.T) {
+	const chrome = `C:\Program Files\Google\Chrome\Application\chrome.exe`
+	type run struct {
+		fronted windows.HWND
+		started []string
+	}
+	newLauncher := func(found string, ws []appWindow, r *run) launcher {
+		return launcher{
+			find:    func(exe string) string { return map[string]string{chromeExe: found}[exe] },
+			start:   func(p string, a []string) error { r.started = append([]string{p}, a...); return nil },
+			windows: func() []appWindow { return ws },
+			front:   func(h windows.HWND) { r.fronted = h },
+		}
+	}
+	others := []appWindow{
+		{hwnd: 1, title: "Inbox – TidySafe", exe: `C:\Windows\notepad.exe`, visible: true},                        // another program
+		{hwnd: 2, title: "Since – TidySafe – Google Chrome", exe: chrome, visible: true},                          // a normal Chrome window
+		{hwnd: 3, title: "Since – TidySafe", exe: chrome, visible: false},                                         // hidden
+		{hwnd: 4, title: "DeskSafe", exe: `C:\Program Files\Google\Chrome\Application\CHROME.EXE`, visible: true}, // another app window
+	}
+	var r run
+	if err := newLauncher(chrome, append(slices.Clone(others), appWindow{hwnd: 9, title: "Review – TidySafe", exe: chrome, visible: true}), &r).
+		open("http://127.0.0.1:8484/since", `C:\data`); err != nil || r.fronted != 9 || r.started != nil {
+		t.Errorf("window present: %v, fronted %v, started %v", err, r.fronted, r.started)
+	}
+	r = run{}
+	if err := newLauncher(chrome, others, &r).open("http://127.0.0.1:8484/since", `C:\data`); err != nil || r.fronted != 0 ||
+		len(r.started) == 0 || r.started[0] != chrome || r.started[1] != "--app=http://127.0.0.1:8484/since" || !slices.Contains(r.started, `--user-data-dir=C:\data\Chrome`) {
+		t.Errorf("no window: %v, fronted %v, started %v", err, r.fronted, r.started)
+	}
+	r = run{}
+	if err := newLauncher("", others, &r).open("http://127.0.0.1:8484/since", `C:\data`); !errors.Is(err, pcapp.ErrNoChrome) || r.started != nil {
+		t.Errorf("no Chrome: %v, started %v", err, r.started)
+	}
+}
+
+// The window list of this session can be read; the test's own console or desktop has windows.
+func TestTopWindows(t *testing.T) {
+	ws := topWindows()
+	if len(ws) == 0 {
+		t.Fatal("no top-level windows")
+	}
+	if len(topWindows()) == 0 {
+		t.Error("second enumeration empty")
+	}
+}
+
+// PortOwner names the program holding the port: here the test binary itself (C84).
+func TestPortOwner(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	self, _ := os.Executable()
+	if got := PortOwner(port); !strings.EqualFold(got, filepath.Base(self)) {
+		t.Errorf("PortOwner(%d) = %q, want %q", port, got, filepath.Base(self))
+	}
+	ln.Close()
+	if got := PortOwner(port); got != "" {
+		t.Errorf("closed port: %q", got)
 	}
 }

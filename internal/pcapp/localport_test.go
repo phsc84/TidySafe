@@ -3,6 +3,9 @@ package pcapp
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -85,12 +88,12 @@ func TestLocalPortBridgeAndOfflinePage(t *testing.T) {
 
 	// Down: GET gets the page with a refresh, the header and body of the request are not echoed.
 	code, body, h := request(t, addr, "GET", "")
-	if code != 503 || !strings.Contains(body, `http-equiv="refresh" content="5"`) || !strings.Contains(body, "connecting to the Mac") ||
+	if code != 503 || !strings.Contains(body, `http-equiv="refresh" content="5"`) || !strings.Contains(body, "<title>The Mac is not reachable – TidySafe</title>") || !strings.Contains(body, "<h1>The Mac is not reachable</h1>") ||
 		!strings.Contains(body, "Offline since 09:12") || strings.Contains(body, "c2VjcmV0") || strings.Contains(body, "/review/42") ||
 		!strings.Contains(body, "the Mac &lt;is&gt; not reachable") {
 		t.Errorf("offline GET: %d %q", code, body)
 	}
-	if h.Get("Content-Security-Policy") != "default-src 'none'" || h.Get("Cache-Control") != "no-store" || strings.Contains(body, "<script") || strings.Contains(body, "<style") {
+	if !strings.HasPrefix(h.Get("Content-Security-Policy"), "default-src 'none'; style-src 'sha256-") || h.Get("Cache-Control") != "no-store" || strings.Contains(body, "<script") || strings.Count(body, "<style>") != 1 {
 		t.Errorf("offline headers %v", h)
 	}
 	// A POST is "not sent" and never refreshes (§20.4.5).
@@ -186,5 +189,39 @@ func TestLocalPortLimit(t *testing.T) {
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return open == MaxBridged+3 })
 	for _, cc := range conns[MaxBridged:] {
 		cc.Close()
+	}
+}
+
+// The offline page has a title and heading per state, and its CSP allows exactly its one style
+// block by hash (§20.4.5, C83).
+func TestOfflinePageStates(t *testing.T) {
+	for _, c := range []struct {
+		info    OfflineInfo
+		heading string
+	}{
+		{OfflineInfo{State: "Connecting"}, "Connecting to the Mac…"},
+		{OfflineInfo{State: "Offline", Since: "09:12"}, "The Mac is not reachable"},
+		{OfflineInfo{State: "Daemon down"}, "TidySafe is not running on the Mac"},
+		{OfflineInfo{DaemonDown: true, State: "Connected"}, "TidySafe is not running on the Mac"},
+		{OfflineInfo{State: "Blocked", Cause: "the Mac's identity has changed"}, "Blocked: the Mac's identity has changed"},
+		{OfflineInfo{State: "Error", Cause: "key not authorized on the Mac: run setup"}, "TidySafe needs attention on this PC"},
+	} {
+		page := OfflinePage(c.info, false)
+		if !strings.Contains(page, "<title>"+html.EscapeString(c.heading)+" – TidySafe</title>") || !strings.Contains(page, "<h1>"+html.EscapeString(c.heading)+"</h1>") {
+			t.Errorf("%+v: heading %q missing:\n%s", c.info, c.heading, page)
+		}
+		if strings.Contains(page, "setup-ssh") {
+			t.Errorf("%+v names a development script", c.info)
+		}
+	}
+	page := OfflinePage(OfflineInfo{State: "Offline"}, false)
+	start, end := strings.Index(page, "<style>"), strings.Index(page, "</style>")
+	style := page[start+len("<style>") : end]
+	sum := sha256.Sum256([]byte(style))
+	if want := "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; offlineCSP != want {
+		t.Errorf("CSP %q, want %q", offlineCSP, want)
+	}
+	if strings.Contains(style, "url(") || strings.Contains(style, "@import") {
+		t.Error("the style block loads a resource")
 	}
 }

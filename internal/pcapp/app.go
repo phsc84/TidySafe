@@ -40,8 +40,11 @@ type Shell interface {
 	Balloon(title, text string)
 	// Alert shows a message box without blocking the caller.
 	Alert(text string)
-	// OpenWindow opens the app window (§20.7.1).
+	// OpenWindow brings an open TidySafe window to the front, else opens the app window in Chrome;
+	// ErrNoChrome without Chrome (§20.4.6, §20.7.1).
 	OpenWindow(url string) error
+	// PortOwner names the program that holds a local port, "" if Windows does not say (C84).
+	PortOwner(port int) string
 }
 
 // Timings of §20.4 and §20.7.4.
@@ -402,8 +405,27 @@ func (a *App) Open(ctx context.Context) {
 		a.Shell.Alert(a.DataErr.Error())
 		return
 	}
+	// Not while another program holds the UI port: the address would reach it, and it would see
+	// the TidySafe pages' cookies, which browsers do not keep apart by port (§20.4.6, C84).
+	a.mu.Lock()
+	portTaken := a.portErr != nil
+	a.mu.Unlock()
+	if portTaken {
+		owner := a.Shell.PortOwner(a.Cfg.UIPort)
+		if owner != "" {
+			owner = ": " + owner
+		}
+		msg := fmt.Sprintf("Port %d on this PC is used by another program%s. TidySafe cannot open its window until that program ends or ui_port is changed in config.json.", a.Cfg.UIPort, owner)
+		a.Log.Warn("window not opened: local port taken", "port", a.Cfg.UIPort, "owner", owner)
+		a.Shell.Alert(msg)
+		return
+	}
 	r := a.checkAnchor(ctx)
-	if err := a.Shell.OpenWindow(a.Cfg.UIURL() + "/since"); err != nil {
+	switch err := a.Shell.OpenWindow(a.Cfg.UIURL() + "/since"); {
+	case errors.Is(err, ErrNoChrome):
+		a.Log.Error("window not opened: Google Chrome not found")
+		a.Shell.Alert(NoChromeText)
+	case err != nil:
 		a.Log.Error("window not opened", "error", err.Error())
 		a.Shell.Alert("The browser could not be opened: " + err.Error())
 	}
@@ -449,6 +471,9 @@ func (a *App) MacVersion() string {
 	}
 	return a.sum.Version
 }
+
+// blockedText is the notification of *Blocked* (§20.4.3, C81): what happened and what to do.
+const blockedText = "The Mac's identity has changed. If the Mac was reinstalled or replaced, run setup. Otherwise do not connect: someone may be between this PC and the Mac."
 
 // note is one notification: its kind (the toast's tag), title and text.
 type note struct {
@@ -512,7 +537,7 @@ func (a *App) viewLocked(now time.Time) View {
 	case a.DataErr != nil:
 		v.Icon, v.Name, v.Cause = IconError, "Error", a.DataErr.Error()
 	case errors.Is(a.cause, ErrHostKey):
-		v.Icon, v.Name, v.Cause = IconError, "Blocked", "the Mac's host key differs: check it with scripts\\setup-ssh.ps1, then run setup"
+		v.Icon, v.Name, v.Cause = IconError, "Blocked", "the Mac's identity has changed: if it was reinstalled or replaced, run setup; else do not connect"
 	case errors.Is(a.cause, ErrAuth):
 		v.Icon, v.Name, v.Cause = IconError, "Error", "key not authorized on the Mac: run setup"
 	case a.tokenRejected:
@@ -617,7 +642,11 @@ func (a *App) refresh() {
 		// Token rejected has its own notification in Poll, once until a poll succeeds.
 		if !a.warnedCauses[v.Cause] && !a.tokenRejected {
 			a.warnedCauses[v.Cause] = true
-			notes = append(notes, note{KindError, "TidySafe: " + strings.ToLower(v.Name), v.Cause})
+			text := v.Cause
+			if errors.Is(a.cause, ErrHostKey) {
+				text = blockedText
+			}
+			notes = append(notes, note{KindError, "TidySafe: " + strings.ToLower(v.Name), text})
 		}
 	}
 	changed := !a.shownOnce || v.Icon != a.shownIcon || v.Tooltip != a.shownTip

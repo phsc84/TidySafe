@@ -29,6 +29,8 @@ type fakeShell struct {
 	fallback []string // notifications shown as balloons
 	alerts   []string
 	opened   []string
+	openErr  error  // OpenWindow's answer when set
+	owner    string // PortOwner's answer
 }
 
 func (f *fakeShell) SetIcon(i Icon, tip string) {
@@ -54,10 +56,14 @@ func (f *fakeShell) Balloon(title, text string) {
 func (f *fakeShell) Alert(text string) { f.mu.Lock(); f.alerts = append(f.alerts, text); f.mu.Unlock() }
 func (f *fakeShell) OpenWindow(url string) error {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.openErr != nil {
+		return f.openErr
+	}
 	f.opened = append(f.opened, url)
-	f.mu.Unlock()
 	return nil
 }
+func (f *fakeShell) PortOwner(int) string { f.mu.Lock(); defer f.mu.Unlock(); return f.owner }
 
 // take returns and clears the toasts shown so far.
 func (f *fakeShell) take() []string {
@@ -388,11 +394,12 @@ func TestAppBlockedAndPortTaken(t *testing.T) {
 	h := newHarness(t)
 	h.app.OnDown(ErrHostKey)
 	h.app.refresh()
-	if icon, tip := h.shell.state(); icon != IconError || !strings.Contains(tip, "blocked") || !strings.Contains(tip, "setup-ssh.ps1") {
+	if icon, tip := h.shell.state(); icon != IconError || !strings.Contains(tip, "blocked: the Mac's identity has changed") || strings.Contains(tip, "setup-ssh") || len([]rune(tip)) > 127 || strings.HasSuffix(tip, "…") {
 		t.Errorf("blocked %v %q", icon, tip)
 	}
-	if b := h.shell.take(); len(b) != 1 {
-		t.Errorf("one balloon per cause: %v", b)
+	// One notification in plain words, without development scripts (C81).
+	if b := h.shell.take(); len(b) != 1 || b[0] != "TidySafe: blocked | "+blockedText {
+		t.Errorf("one notification per cause: %v", b)
 	}
 	h2 := newHarness(t)
 	h2.up()
@@ -569,7 +576,7 @@ func TestAppDaemonDownPollsEvery15s(t *testing.T) {
 	}
 	n := polls()
 	h.clk.Advance(14 * time.Second)
-	tick(n) // not yet
+	tick(n)                                            // not yet
 	h.daemon.set(func(d *fakeDaemon) { d.status = 0 }) // the daemon is back
 	h.clk.Advance(time.Second)
 	tick(n + 1) // 15 s after the last poll
@@ -580,4 +587,35 @@ func TestAppDaemonDownPollsEvery15s(t *testing.T) {
 	n = polls()
 	h.clk.Advance(15 * time.Second)
 	tick(n) // back to poll_interval_seconds after a success
+}
+
+// *Open* while another program holds the UI port shows a message naming the port and starts no
+// browser (§20.4.6, C84); without Chrome it says so (C85).
+func TestAppOpenPortTakenAndNoChrome(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.app.OnListen(fmt.Errorf("listen tcp 127.0.0.1:8484: bind: address in use"))
+	h.shell.mu.Lock()
+	h.shell.owner = "other.exe"
+	h.shell.mu.Unlock()
+	h.app.Open(h.ctx)
+	h.shell.mu.Lock()
+	opened, alerts := slices.Clone(h.shell.opened), slices.Clone(h.shell.alerts)
+	h.shell.mu.Unlock()
+	if len(opened) != 0 || len(alerts) != 1 || !strings.Contains(alerts[0], "Port 8484 on this PC is used by another program: other.exe.") {
+		t.Errorf("port taken: opened %v, alerts %q", opened, alerts)
+	}
+
+	h2 := newHarness(t)
+	h2.up()
+	h2.shell.mu.Lock()
+	h2.shell.openErr = ErrNoChrome
+	h2.shell.mu.Unlock()
+	h2.app.Open(h2.ctx)
+	h2.shell.mu.Lock()
+	alerts = slices.Clone(h2.shell.alerts)
+	h2.shell.mu.Unlock()
+	if len(alerts) != 1 || alerts[0] != NoChromeText {
+		t.Errorf("no Chrome: %q", alerts)
+	}
 }

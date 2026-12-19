@@ -3,6 +3,8 @@ package pcapp
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
@@ -156,7 +158,7 @@ func ServeOffline(c net.Conn, info OfflineInfo) {
 	var b strings.Builder
 	b.WriteString("HTTP/1.1 503 Service Unavailable\r\n")
 	b.WriteString("Content-Type: text/html; charset=utf-8\r\n")
-	b.WriteString("Content-Security-Policy: default-src 'none'\r\n")
+	b.WriteString("Content-Security-Policy: " + offlineCSP + "\r\n")
 	b.WriteString("Cache-Control: no-store\r\n")
 	b.WriteString("X-Content-Type-Options: nosniff\r\n")
 	b.WriteString("Referrer-Policy: no-referrer\r\n")
@@ -168,39 +170,72 @@ func ServeOffline(c net.Conn, info OfflineInfo) {
 	io.WriteString(c, b.String())
 }
 
-// OfflinePage is the static page: the same for every path, no request data, no scripts, styles or
-// external resources. A GET page refreshes every 5 s so the open window recovers by itself; the
-// page for any other method says the request was not sent and never refreshes, so a review
-// decision is never resubmitted unseen (§20.4.5).
-func OfflinePage(info OfflineInfo, notSent bool) string {
-	heading := "TidySafe — connecting to the Mac…"
-	if info.DaemonDown {
-		heading = "TidySafe is not running on the Mac"
+// offlineStyle is the offline page's one style block, in the look of the web UI (§18.7: the same
+// color tokens, Segoe UI Variable, card and spacing). The CSP allows exactly this block by its
+// hash, so the page stays without any other style, script or resource (§20.4.5, C83).
+const offlineStyle = `:root{--text:#1B2026;--text-2:#5A6572;--surface:#FFFFFF;--surface-alt:#F0F2F5;--lines:#D8DCE2;--error:#B3261E;--error-back:#FBE6E4;--radius:8px;--font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 18px;font:13px/1.4 var(--font);color:var(--text);background:var(--surface-alt)}
+main{max-width:560px;margin:0 auto;padding:18px 20px;background:var(--surface);border:1px solid var(--lines);border-radius:var(--radius)}
+h1{font-size:20px;font-weight:600;margin:0 0 12px}
+p{margin:0 0 8px}
+.state{color:var(--text-2)}
+.warn{padding:8px 10px;border-radius:4px;color:var(--error);background:var(--error-back)}
+.hint{margin:12px 0 0;color:var(--text-2);font-size:12px}
+@media (forced-colors:active){main{border-color:CanvasText}.warn{forced-color-adjust:auto}}`
+
+// offlineCSP allows the style block by its hash and nothing else.
+var offlineCSP = func() string {
+	sum := sha256.Sum256([]byte(offlineStyle))
+	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}()
+
+// offlineText is the heading and what to do, per state (§20.4.5, C83).
+func offlineText(info OfflineInfo) (heading, todo string) {
+	switch {
+	case info.DaemonDown || info.State == "Daemon down":
+		return "TidySafe is not running on the Mac", "The Mac is reachable, but TidySafe there does not answer. It is restarted by itself; this window shows TidySafe again as soon as it answers."
+	case info.State == "Blocked":
+		return "Blocked: the Mac's identity has changed", "If the Mac was reinstalled or replaced, run setup (tidysafe-pc.exe setup): it shows the new fingerprint and asks. Otherwise do not connect: someone may be between this PC and the Mac."
+	case info.State == "Error":
+		return "TidySafe needs attention on this PC", "The tray icon's tooltip and app.log name the cause."
+	case info.State == "Offline":
+		return "The Mac is not reachable", "Check that the Mac is on and on the network. TidySafe keeps trying by itself."
 	}
+	return "Connecting to the Mac…", "TidySafe is connecting; this takes a few seconds."
+}
+
+// OfflinePage is the static page: the same for every path, no request data, no scripts and no
+// external resources; its title and heading follow the state. A GET page refreshes every 5 s so
+// the open window recovers by itself; the page for any other method says the request was not sent
+// and never refreshes, so a review decision is never resubmitted unseen (§20.4.5).
+func OfflinePage(info OfflineInfo, notSent bool) string {
+	heading, todo := offlineText(info)
+	esc := html.EscapeString
 	var b strings.Builder
-	b.WriteString("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">")
+	b.WriteString("<!DOCTYPE html>\n<html lang=\"en\" translate=\"no\"><head><meta charset=\"utf-8\"><meta name=\"google\" content=\"notranslate\">")
 	if !notSent {
 		b.WriteString(`<meta http-equiv="refresh" content="5">`)
 	}
-	b.WriteString("<title>TidySafe</title></head><body>\n")
+	b.WriteString("<title>" + esc(heading) + " – TidySafe</title>\n<style>" + offlineStyle + "</style></head>\n<body><main>\n")
+	b.WriteString("<h1>" + esc(heading) + "</h1>\n")
 	if notSent {
-		b.WriteString("<h1>Not sent</h1>\n<p>Not sent: the Mac was not reachable. Go back and send it again.</p>\n")
-	} else {
-		b.WriteString("<h1>" + html.EscapeString(heading) + "</h1>\n")
+		b.WriteString("<p class=\"warn\">Not sent: the Mac was not reachable. Go back and send it again.</p>\n")
 	}
 	state := info.State
 	if info.Since != "" {
 		state += " since " + info.Since
 	}
 	if state != "" {
-		b.WriteString("<p>State: " + html.EscapeString(state) + "</p>\n")
+		b.WriteString("<p class=\"state\">" + esc(state) + "</p>\n")
 	}
 	if info.Cause != "" {
-		b.WriteString("<p>Cause: " + html.EscapeString(info.Cause) + "</p>\n")
+		b.WriteString("<p>Cause: " + esc(info.Cause) + "</p>\n")
 	}
+	b.WriteString("<p>" + esc(todo) + "</p>\n")
 	if !notSent {
-		b.WriteString("<p>This page reloads by itself.</p>\n")
+		b.WriteString("<p class=\"hint\">This page reloads by itself.</p>\n")
 	}
-	b.WriteString("</body></html>\n")
+	b.WriteString("</main></body></html>\n")
 	return b.String()
 }
