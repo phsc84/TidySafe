@@ -19,7 +19,7 @@ v0.12 replaces the PowerShell scripts of the PC side (`tidysafe-start.ps1`, `tid
  │ anchor check ── GET /anchor ── direct-tcpip                                 │
  │ tray icon (state) + toasts                                                  │
  └─────────────────────────────────────────────────────────────────────────────┘
- Chrome/Edge app window, own profile ──► http://127.0.0.1:8484/since   (Basic auth; the browser may save the password)
+ Chrome app window, own profile ──► http://127.0.0.1:8484/since   (Basic auth; the browser may save the password)
 ```
 
 The SSH key authenticates the tunnel, the UI password authenticates the user in the UI, and the API token authenticates the poller. The tunnel is required for all three. The app never stores the UI password and never adds credentials to the browser's requests (§20.6).
@@ -33,7 +33,7 @@ The SSH key authenticates the tunnel, the UI password authenticates the user in 
 | Poller | `GET /api/summary`; notifications | §20.7.4 |
 | Anchor check | journal anchors | §20.5 |
 | Tray | icon per state, menu | §20.7.2 |
-| Window opener | Chrome / Edge / default browser, own profile | §20.7.1 |
+| Window opener | Chrome only, own profile; an open window is brought to the front | §20.7.1, §20.4.6 |
 | Setup | install, pairing, uninstall (same exe) | §20.3 |
 
 ### 20.2 Mac side
@@ -89,7 +89,7 @@ Only steps 2, 6 and 7 run external programs, and only the Windows OpenSSH client
 | `state.json` | same | poller state (App. I.2) |
 | `anchors.log` | same | journal anchors (§20.5); never deleted by the app |
 | `app.log` | same | log, 1 MiB × 2, no secrets, no document data |
-| `Chrome\`, `Edge\` | same | own browser profiles of the app window (§20.7.1) |
+| `Chrome\` | same | own browser profile of the app window (§20.7.1); `uninstall --remove-data` also removes an `Edge\` profile left by an earlier version |
 | Run entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\TidySafe` | `"<exe>" run --logon` |
 | Protocol `tidysafe:` | `HKCU\Software\Classes\tidysafe` | command `"<exe>" open`, **without `%1`**: whatever URL a web page or program passes, the only effect is *Open* (DeskSafe's launcher card) |
 | Shortcuts "TidySafe" | Desktop, Start menu | `"<exe>" open`; the Start menu one also carries the app ID `TidySafe.PC` and the toast activator ID that toasts need (§20.7.4) |
@@ -155,10 +155,10 @@ While the tunnel is down or the daemon does not accept the connection, the local
 Tray click, menu, shortcut, `open`, protocol, notification click:
 
 1. If the tunnel is up: anchor check (§20.5).
-2. Open `http://127.0.0.1:<ui port>/since` in the app window (§20.7.1). **Not while the app does not hold its local port** (*Local port taken*, §20.4.3): then the address would reach the other program, which would see the TidySafe pages' cookies (browsers do not keep cookies apart by port) or show its own page in the TidySafe window. Instead a message box: "Port <ui port> on this PC is used by another program<: name, if Windows reports the owning process>. TidySafe cannot open its window until that program ends or `ui_port` is changed (App. I.1)." (C84)
+2. **An open TidySafe window is brought to the front** (C89): a visible top-level window of a `chrome.exe` process whose title ends with "– TidySafe" (every UI page and the offline page are titled "<page> – TidySafe", §18.5, §20.4.5; normal Chrome windows end with "– Google Chrome"). It is restored if minimized and gets the focus; the page in it stays as it is. Only if there is none: open `http://127.0.0.1:<ui port>/since` in a new app window (§20.7.1). **Not while the app does not hold its local port** (*Local port taken*, §20.4.3): then the address would reach the other program, which would see the TidySafe pages' cookies (browsers do not keep cookies apart by port) or show its own page in the TidySafe window. Instead a message box: "Port <ui port> on this PC is used by another program<: name, if Windows reports the owning process>. TidySafe cannot open its window until that program ends or `ui_port` is changed (App. I.1)." (C84)
 3. If the anchor check succeeded: poller `last_seq` = tail (what the user is about to see is not announced again, §20.7.4).
 
-The app does not track the window: *Open* while a window is open opens another one (as before).
+The app keeps no handle of the window; it looks for it at each *Open*, so a window opened earlier, or by the previous run of the app, is found too. A second window can still be opened from inside Chrome; *Open* then brings one of them to the front.
 
 ### 20.5 External anchor
 
@@ -184,7 +184,7 @@ The app does not track the window: *Open* while a window is open opens another o
 
 #### 20.7.1 App window
 
-- Browser rule (D24): `chrome.exe`, else `msedge.exe` (each via its *App Paths* key, `HKLM` then `HKCU`), started with `--app=<url> --window-size=1000,720 --user-data-dir=%LOCALAPPDATA%\TidySafe\Chrome` (or `…\Edge`) `--no-first-run --no-default-browser-check`; else the default browser with the URL only. The own profile is required: without it a running browser takes the window over and ignores the size, and the user's extensions would see the TidySafe pages. Same rule as DeskSafe (its AR-2); the code is a copy of DeskSafe's `internal/launch` (§20.8) without the window place (DeskSafe AR-7, §18.7). The browser is started and reaped, never waited for: a running browser may take the window over and the started process exits at once. For TidySafe, Chrome is a prerequisite (§20.3, C85); the rule keeps Edge and the default browser so that it stays the same as DeskSafe's. If the window opens in Edge (Chrome was removed after setup), `app.log` warns once per run that Edge may sign in to the Microsoft account and sync the saved password. The lookup is replaceable in tests, so each branch (Chrome, Edge only, neither) has a test (§23.5, C86).
+- Browser rule (D24): **Chrome only** (`chrome.exe` via its *App Paths* key, `HKLM` then `HKCU`), started with `--app=<url> --window-size=1000,720 --user-data-dir=%LOCALAPPDATA%\TidySafe\Chrome --no-first-run --no-default-browser-check`. The own profile is required: without it a running browser takes the window over and ignores the size, and the user's extensions would see the TidySafe pages. The code is a copy of DeskSafe's `internal/launch` (§20.8) without the window place (DeskSafe AR-7, §18.7). Both tools use Chrome only (C85, DeskSafe AR-2): an Edge profile of its own signs in to the Windows Microsoft account by itself and syncs, which would copy the saved UI password to the cloud, and the default browser is often Edge with the user's own synced profile. **Without Chrome** (removed after setup): *Open* starts no browser; a message box says "TidySafe needs Google Chrome: install it from google.com/chrome", and `app.log` notes it. The browser is started and reaped, never waited for: a running browser may take the window over and the started process exits at once. The lookup is replaceable in tests, so both branches (Chrome found, Chrome missing) have a test (§23.5, C86).
 - The UI serves `/manifest.webmanifest`: `name` "TidySafe", `short_name` "TidySafe", `start_url` "/since", `display` "standalone", `scope` "/", icon `/static/icon.svg` (`sizes: "any"`, `purpose: "any"`), theme colors from the UI palette. Every page links it. Installing the page as an app is optional and not needed.
 - The app window is the place to check what happened: `/since` (default), Dashboard, History and the per-file timeline (§18.5).
 
@@ -242,7 +242,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 | Part | Both programs | DeskSafe | TidySafe |
 |---|---|---|---|
-| Browser app window | Chrome, else Edge (App Paths, `HKLM` then `HKCU`), else the default browser (`ShellExecuteW`); `--app=<url> --user-data-dir=<data>\Chrome` (or `\Edge`) `--no-first-run --no-default-browser-check`; 1000 × 720 | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
+| Browser app window | Chrome via App Paths (`HKLM` then `HKCU`); `--app=<url> --user-data-dir=<data>\Chrome --no-first-run --no-default-browser-check`; 1000 × 720; without Chrome a message (DeskSafe: at start, TidySafe: at setup and *Open*) | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
 | Address | `http://127.0.0.1:<port>`, never `localhost`; listener on `127.0.0.1` only | SEC-1 | D2, §20.4.3 |
 | Data folder | `%LOCALAPPDATA%\<Name>` (local, not roaming); JSON files written atomically (temp file in the same folder, then rename); the browser profiles beside them | AR-7, `settings.json` | App. I, `config.json`, `state.json` |
 | Process | GUI subsystem (`-H=windowsgui`), no console; start errors in a native message box | AR-6 | §20.4.1 |
@@ -261,6 +261,7 @@ Deliberately different (besides the UI differences of §18.7):
 | Lifecycle | ends with its window | resident in the tray from logon | it watches the Mac while no window is open |
 | Window place | remembered (AR-7) | always 1000 × 720 | the page comes from the Mac and cannot report its place to the app (§18.7) |
 | Settings file | an implausible value means the default; never stops the start | unknown keys or values out of range → *Error* naming the key (App. I.1) | `config.json` holds the pinned host key; a silent default could hide a mistake |
+| Open window | each start opens a window | *Open* brings an open TidySafe window to the front (§20.4.6) | one resident app opens it from many places: tray, shortcut, notifications (C89) |
 
 ---
 
@@ -313,7 +314,7 @@ Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `o
 
 ### I.5 Windows APIs (verify on Windows 11)
 
-DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM) and its `IPropertyStore` (`PKEY_AppUserModel_ID`, `PKEY_AppUserModel_ToastActivatorCLSID`, C79); WinRT through `combase.dll` (`RoInitialize`, `RoGetActivationFactory`, `RoActivateInstance`, `WindowsCreateString`/`WindowsDeleteString`) for `Windows.UI.Notifications.ToastNotificationManager` (`CreateToastNotifierWithId`, `History.Clear` on uninstall), `ToastNotification` (`Tag`, `Group`) and `Windows.Data.Xml.Dom.XmlDocument` (`LoadXml`), called through their vtables like the COM interfaces; `CreateMutexW`; `AttachConsole`/`AllocConsole`, `GetConsoleWindow`/`SetForegroundWindow` (setup's console takes the focus, C82); `GetExtendedTcpTable` (the program holding the UI port, C84); `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names. All through `golang.org/x/sys/windows`, no cgo.
+DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM) and its `IPropertyStore` (`PKEY_AppUserModel_ID`, `PKEY_AppUserModel_ToastActivatorCLSID`, C79); WinRT through `combase.dll` (`RoInitialize`, `RoGetActivationFactory`, `RoActivateInstance`, `WindowsCreateString`/`WindowsDeleteString`) for `Windows.UI.Notifications.ToastNotificationManager` (`CreateToastNotifierWithId`, `History.Clear` on uninstall), `ToastNotification` (`Tag`, `Group`) and `Windows.Data.Xml.Dom.XmlDocument` (`LoadXml`), called through their vtables like the COM interfaces; `CreateMutexW`; `AttachConsole`/`AllocConsole`, `GetConsoleWindow`/`SetForegroundWindow` (setup's console takes the focus, C82); `GetExtendedTcpTable` (the program holding the UI port, C84); `EnumWindows`, `GetWindowTextW`, `GetWindowThreadProcessId`, `QueryFullProcessImageNameW`, `IsIconic`/`ShowWindow(SW_RESTORE)`, `SetForegroundWindow` (*Open* finds and fronts the open window, C89); `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names. All through `golang.org/x/sys/windows`, no cgo.
 
 ### I.6 `%USERPROFILE%\.ssh\config` (repo: `deploy/pc/ssh_config.example`)
 
