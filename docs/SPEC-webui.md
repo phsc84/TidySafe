@@ -191,6 +191,7 @@ The Windows side of both programs (browser launcher, data folder, resources, bui
 | `archive_unavailable` | warning | volume missing/marker mismatch > `attention.archive_unavailable_after` | `/` |
 | `disk_low` | warning | free < `min_free_disk_mb` | `/` |
 | `llm_unavailable` | warning | LLM endpoint unhealthy > `attention.llm_unavailable_after` | `/` |
+| `egress_open` | warning | S16: the egress firewall does not drop the daemon's packets (pf off or anchor not loaded, e.g. after a macOS update; C93) | `/` |
 | `file_blocked` | warning | ≥ 1 file blocked (count) | `/history?event=action_result` |
 | `rules_repo_has_remote` | warning | detected at the last commit attempt | `/rules` |
 | `rules_commit_failed` | warning | last commit failed | `/rules` |

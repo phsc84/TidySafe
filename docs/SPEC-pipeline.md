@@ -149,7 +149,7 @@ Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the f
 - The result is sorted and unique.
 - If a candidate of a country with a fixed length (CH, LI, DE, AT) is longer than that length, because OCR or layout glued following characters to it, its prefix of exactly that length is also tried; mod-97 keeps false positives negligible (M1.3).
 
-### 9.6 QR-bill (M4, optional)
+### 9.6 QR-bill (not in v1, C95)
 
 - Decode the first and last page raster (an image source is used as is).
 - Accept a payload only if line 1 is `SPC` and the version is `02xx`. Parse per the Swiss Implementation Guidelines for the QR-bill (v2.x) into `QRBill{IBAN, CreditorName, Amount, Currency, Reference}`.

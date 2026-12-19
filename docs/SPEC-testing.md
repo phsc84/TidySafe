@@ -44,7 +44,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | I8 | missing/unknown mode → dry_run |
 | I9 | rate limit defers; N errors → halted; persists across restart |
 | I10 | kill switch blocks the next move |
-| I11 | `archtest` forbids `net/smtp` and foreign HTTP clients; non-loopback LLM endpoint and UI bind rejected; pf verified manually |
+| I11 | `archtest` forbids `net/smtp` and foreign HTTP clients; non-loopback LLM endpoint and UI bind rejected; S16 tested with a fake dialer (dropped, refused, other error); pf on the target in the go-live checks (§21.3) |
 | I12 | second process cannot lock; `run --once` with a daemon uses the socket |
 | I13 | socket rejects foreign UIDs; UI POST without auth/CSRF/Host/version → 401/403/421/409 |
 | I14 | privacy guard self-test with planted violations; rulesrepo refuses a remote |

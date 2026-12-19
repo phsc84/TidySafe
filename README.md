@@ -29,9 +29,9 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Ingest agent (`internal/ingest`): iCloud upload folder to inbox, reconciliation after a crash | done, tested on the Mac with a local folder; real iCloud in M2.11 |
 | **M2 filing, archive learning, review UI, ingest** | **done (2026-12-14)**, installed on the target in `dry_run` |
 | **M3 language model, rules from review** | **done (2026-12-14)** |
-| M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done except the optional QR-bill |
+| M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done; QR-bill dropped for v1 (C95) |
 | **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
-| M5 hardening and go-live | next: see `docs/IMPLEMENTATION-PLAN.md` |
+| M5 hardening and go-live | in progress: spec C93–C95; pf, egress check S16, certificate next |
 
 ## Getting started
 

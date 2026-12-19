@@ -149,7 +149,7 @@ PC scripts tested on Windows, `tidysafe eval`, optional QR-bill, **model selecti
 | 4.3 | ✅ PC: tunnel user by the Mac installer, `setup-pc.ps1`, app window, notifier | §20 | done (C59); scripts run on Windows 11 against a trial instance. The Mac side stays; the PC scripts are replaced in M4b (C62). The tunnel user works on the target since 4b.8 (C74) |
 | 4.4 | ✅ Tax year; tax folder of the user split into five categories | §7.5, §11 | done (C58): 43 of 47 tax documents right, the others 35 of 35 (counts only) |
 | 4.5 | ✅ `tidysafe eval`, model selection | §23.7, §23.8 | done (C60, C61): `gemma4:12b` without thinking |
-| 4.6 | QR-bill | §9.6 | optional; not started: the IBAN of a QR-bill is printed as text, too |
+| 4.6 | QR-bill | §9.6 | dropped for v1 (C95, the user 2026-12-19): the IBAN of a QR-bill is printed as text, too |
 | 4.7 | ✅ Doctor checks S14 (tunnel) and S15 (ingest): §25 question 3 decided as proposed, files only, no program run | §6.7, §25 | done (C71): `pipeline/doctoronly.go`; tested on the Mac with temp trees; S14 ok on the target in 4b.8 |
 
 ## M4b — PC app (`cmd/tidysafe-pc`, spec v0.12)
@@ -178,10 +178,19 @@ user's PC; the C59 PC scripts are gone from the repo.
 
 ## M5 — Hardening and go-live
 
-pf anchor (App. G) through the installer and the boot entry, install checklist (App. J.1), go-live
-criteria (§23.7, incl. §23.9), backups checked (§22.3: Time Machine not excluding anything and not on
-the archive disk; RestoreSafe job for the archive drive), `mode: supervised`, then `live`.
+Spec: C93–C95 (decided with the user 2026-12-19). The open questions of SPEC §25 were all decided
+before M5. The user stays in `dry_run` until the first stable release (5.6), then `supervised`.
+
+| # | Task | Spec | Status |
+|---|---|---|---|
+| 5.1 | pf: `deploy/pf/tidysafe.anchor` with the UI-port rule, written by the installer with the port of `ui.bind`; LaunchDaemon `local.tidysafe.pf` (`pfctl -E -a com.apple/tidysafe`); installer checks rules and `Status: Enabled`; uninstaller removes both | App. G, C93 | open |
+| 5.2 | S16 egress check: dial `127.0.0.1:1`, timeout = dropped, refused = open; at the start, in the health probe and in doctor (skipped as the admin user); attention `egress_open` with its dashboard text | §6.7, §19.3, C93 | open |
+| 5.3 | Certificate: the installer stops on more than one `TidySafe Local Signing`; the user creates it (A9, Screen), then B2 and B3 once; the next update confirms that Full Disk Access survives (open item of 2.11g) | INSTALL-MAC A9, C94 | open |
+| 5.4 | On the target: install checklist App. J.1 and the go-live checks of §23.7: crash, kill switch, halted, unmounted volume, pf (§21.3: `curl` as `tidysafe` fails, UI through the tunnel works), tunnel; `doctor` green as both users | App. J.1, §21.3, §23.7 | open |
+| 5.5 | Backups (§22.3): Time Machine to the NAS, everything included, last backup 2026-12-19 (checked by Claude); RestoreSafe backs up the archive drive (the user) | §22.3 | done (2026-12-19) |
+| 5.6 | Release 1.0; then `supervised` (INSTALL-MAC B5, write access of §22.5) for at least 2 weeks | §23.7 | open |
+| 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | §23.7 | open |
 
 ## Open inputs from the user
 
-- None for M4b. Open questions of SPEC §25 that are still open are decided before M5.
+- None. SPEC §25 has no open question (checked at the start of M5).
