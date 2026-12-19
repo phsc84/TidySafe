@@ -541,3 +541,43 @@ func TestAppToastKindsAndFallback(t *testing.T) {
 		t.Errorf("toasts again: %v", b)
 	}
 }
+
+// While *Daemon down* the poller asks every 15 s and returns to the interval after a success
+// (§20.4.3, C80).
+func TestAppDaemonDownPollsEvery15s(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.daemon.set(func(d *fakeDaemon) { d.status = 500 })
+	for range 3 {
+		h.clk.Advance(2 * time.Minute)
+		h.poll()
+	}
+	if icon, _ := h.shell.state(); icon != IconDaemonDown {
+		t.Fatalf("3 failed polls: %v", icon)
+	}
+	polls := func() int { h.daemon.mu.Lock(); defer h.daemon.mu.Unlock(); return len(h.daemon.afters) }
+	// tick runs Tick and waits for the poll it starts, if any (Tick polls on a goroutine).
+	tick := func(want int) {
+		t.Helper()
+		h.app.Tick(h.ctx)
+		time.Sleep(50 * time.Millisecond)
+		waitFor(t, func() bool {
+			h.app.mu.Lock()
+			defer h.app.mu.Unlock()
+			return polls() == want && !h.app.polling
+		})
+	}
+	n := polls()
+	h.clk.Advance(14 * time.Second)
+	tick(n) // not yet
+	h.daemon.set(func(d *fakeDaemon) { d.status = 0 }) // the daemon is back
+	h.clk.Advance(time.Second)
+	tick(n + 1) // 15 s after the last poll
+	h.app.refresh()
+	if icon, _ := h.shell.state(); icon != IconConnected {
+		t.Errorf("after the daemon is back: %v", icon)
+	}
+	n = polls()
+	h.clk.Advance(15 * time.Second)
+	tick(n) // back to poll_interval_seconds after a success
+}

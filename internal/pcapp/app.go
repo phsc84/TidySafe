@@ -50,6 +50,9 @@ const (
 	rateLimitPause   = 10 * time.Minute
 	criticalRepeat   = 60 * time.Minute
 	failedPollsLimit = 3
+	// daemonDownPoll is the poll interval while *Daemon down* (§20.4.3, C80): the state ends within
+	// 15 s after the daemon is back, not after poll_interval_seconds.
+	daemonDownPoll = 15 * time.Second
 )
 
 // App is the resident app: it keeps the inputs of the state machine and derives the tray state,
@@ -215,7 +218,11 @@ func (a *App) AddressChanged() {
 func (a *App) Tick(ctx context.Context) {
 	a.mu.Lock()
 	now := a.Clock.Now()
-	due := a.api != nil && !a.polling && now.Sub(a.lastPollAt) >= time.Duration(a.Cfg.PollIntervalSeconds)*time.Second
+	interval := time.Duration(a.Cfg.PollIntervalSeconds) * time.Second
+	if a.daemonDown && interval > daemonDownPoll {
+		interval = daemonDownPoll
+	}
+	due := a.api != nil && !a.polling && now.Sub(a.lastPollAt) >= interval
 	a.mu.Unlock()
 	if due {
 		go a.Poll(ctx)
