@@ -237,23 +237,24 @@ security find-identity -v -p codesigning
 must show one line with `"TidySafe Local Signing"`. If it shows `0 valid identities found`, repeat
 5 and 6.
 
-**Delete an old certificate** — when the check shows more than one line, when the installer says
-`more than one certificate "TidySafe Local Signing"`, or when you replace the certificate:
+**Several certificates with this name** (A9 done twice, or a new one made): the installer cleans up
+by itself (C94). It keeps the certificate that signed the installed program, because the disk
+permission (B3) belongs to that one; if none has signed it yet, the one that expires last. It shows
+the others and deletes them, with their keys, after you type `yes`.
+
+**Delete the certificate by hand** — only to remove TidySafe (Part E) or to replace the certificate:
 
 1. **Keychain Access**, on the left *login*, at the top **My Certificates**; in the search field: `TidySafe`.
-2. Each line *TidySafe Local Signing* is one certificate. To keep one, keep the one whose *Expires*
-   is the latest. Select each other one, right-click → **Delete "TidySafe Local Signing"** →
-   *Delete*, and enter the Mac password if asked.
-3. At the top **Keys**: if a key *TidySafe Local Signing* is left without its certificate, delete it
-   the same way. (One key per remaining certificate stays.)
+2. Select *TidySafe Local Signing*, right-click → **Delete "TidySafe Local Signing"** → *Delete*, and
+   enter the Mac password if asked.
+3. At the top **Keys**: if a key *TidySafe Local Signing* is left, delete it the same way.
 4. Check, which also lists certificates that are not trusted:
 
    **Mac**
    ```sh
    security find-identity -p codesigning
    ```
-   Under *Matching identities* exactly one line with `"TidySafe Local Signing"` (or none, if you
-   removed all of them).
+   No line with `"TidySafe Local Signing"` is left.
 
 A new certificate is a new signature for macOS: after replacing it, run B2, then B3 once more.
 
@@ -291,6 +292,7 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
 | Mac password (`Password:`) | always, for `sudo` |
 | `yes` | always, after showing what it will do |
 | Mac password for the keychain | with the certificate of A9; the first time twice |
+| `yes` to delete extra certificates | only if there are several named `TidySafe Local Signing` (A9) |
 | which settings or rules to use: Enter = the ones in force, `here` = the ones in `~/tidysafe-install` | only if they differ |
 | password for TidySafe's web page, twice | only the first time; at least 12 characters |
 | Enter after allowing the disk (B3) | the first time, and after updates without the certificate |
@@ -476,7 +478,6 @@ Unknown senders then come to *Review* without a proposal.
 | `the daemon is not reachable` | Is the user logged in at the Mac, and the disk connected? Then B2. |
 | `operation not permitted` in the installer | B3 |
 | `Signed: no` | A9, then B2. If the keychain has another password than your login: *Keychain Access → Settings → Reset* affects all saved passwords, so rather enter the keychain's own password. |
-| `more than one certificate "TidySafe Local Signing"` | A9, *Delete an old certificate*, then B2 |
 | *The firewall is not active* (S16) | B2 loads it again. If it comes back after each restart: `ssh -t tidysafe-admin "sudo launchctl print system/local.tidysafe.pf"` shows why. |
 | `ingest agent not running` | Log in at the Mac's screen. If it stays: B2. |
 | `cannot read the upload folder` | A7; and A2, *full disk access for remote users*, for the installation |
@@ -538,7 +539,7 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | journal, settings, own folder | `sudo rm -r /Users/tidysafe /usr/local/etc/tidysafe /usr/local/var/tidysafe` and TidySafe's own folder in Finder |
 | users and groups | `for n in tidysafe tidysafe-tunnel; do sudo dscl . -delete /Users/$n; sudo dscl . -delete /Groups/$n; done; sudo rm -r /Users/tidysafe-tunnel` |
 | permission | *Privacy & Security → Full Disk Access*: `tidysafe`, **−** |
-| certificate | A9, *Delete an old certificate* (all of them) |
+| certificate | A9, *Delete the certificate by hand* |
 | tools | `brew services stop ollama; brew uninstall ollama poppler tesseract tesseract-lang` |
 | settings with your IBANs | `rm -r ~/tidysafe-install` |
 
