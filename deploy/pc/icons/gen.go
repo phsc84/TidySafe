@@ -182,7 +182,8 @@ func writeICO(path string, ls []layer, sizes []int) error {
 func main() {
 	dir := filepath.Join("deploy", "pc", "icons")
 	for name, ls := range icons() {
-		sizes := []int{16, 20, 24, 32, 40, 48, 64}
+		// 96 and 128 for the balloon icon (C77), which Windows draws larger than SM_CXICON.
+		sizes := []int{16, 20, 24, 32, 40, 48, 64, 96, 128}
 		if name == "app" {
 			sizes = []int{16, 24, 32, 48, 64, 128, 256}
 		}

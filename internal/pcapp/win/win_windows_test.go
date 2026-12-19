@@ -4,6 +4,7 @@ package win
 
 import (
 	"bytes"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,11 +66,23 @@ func TestIcons(t *testing.T) {
 			call(procDestroyIcon, uintptr(h))
 		}
 	}
-	// The balloon icon is loaded at the large-icon size: with NIIF_LARGE_ICON and a small icon,
-	// Windows drops the balloon without an error (C76).
-	if size := systemSize(smCXIcon, 32); size < 32 {
+	// The balloon icon is at least the large-icon size: with NIIF_LARGE_ICON and a small icon,
+	// Windows drops the balloon without an error. Every state icon holds the balloonSize image,
+	// so the balloon stays sharp on high-resolution screens (C77).
+	if size := systemSize(smCXIcon, 32); size < 32 || size > balloonSize {
 		t.Errorf("large-icon size %d", size)
-	} else if h, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], size); err != nil {
+	}
+	for _, name := range pcapp.IconNames {
+		b, _ := icons.FS.ReadFile(name + ".ico")
+		img, err := pickICO(b, balloonSize)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c, err := png.DecodeConfig(bytes.NewReader(img)); err != nil || c.Width != balloonSize {
+			t.Errorf("%s: balloon image %d px (%v), want %d", name, c.Width, err, balloonSize)
+		}
+	}
+	if h, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], balloonSize); err != nil {
 		t.Errorf("balloon icon: %v", err)
 	} else {
 		call(procDestroyIcon, uintptr(h))
