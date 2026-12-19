@@ -144,8 +144,9 @@ func (t *Tray) Run(ready func()) error {
 		return err
 	}
 	t.icons = icons
-	// NIIF_LARGE_ICON needs an icon of SM_CXICON; with the small one Windows drops the balloon.
-	balloon, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], systemSize(smCXIcon, 32))
+	// NIIF_LARGE_ICON needs an icon of at least SM_CXICON; with the small one Windows drops the
+	// balloon. Windows draws it larger than SM_CXICON, so the 128 px image is used (C77).
+	balloon, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], max(balloonSize, systemSize(smCXIcon, 32)))
 	if err != nil {
 		return err
 	}
@@ -362,6 +363,9 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 	}
 	return call(procDefWindowProcW, uintptr(hwnd), uintptr(m), wparam, lparam)
 }
+
+// balloonSize is the size of the balloon icon: sharp on high-resolution screens (C77).
+const balloonSize = 128
 
 // systemSize returns a system metric (an icon size), or def if Windows reports none.
 func systemSize(metric, def int) int {
