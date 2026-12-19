@@ -78,7 +78,7 @@ The following are out of scope for v1:
 | D3 | Secrets use a file backend (`secrets.yaml`, 0600, owner `tidysafe`) and contain only bcrypt hashes (UI password, API token). | A headless LaunchDaemon has no unlocked login keychain |
 | D4 | The archive volume MUST be APFS, verified by a no-replace rename probe at startup. | `RENAME_EXCL`, case-insensitive collisions |
 | D5 | HEIC is supported. A copy is converted with `/usr/bin/sips` for OCR; the original is archived. | Phone uploads |
-| D6 | Swiss QR-bill decoding ships in M4, disabled by default. | Deterministic issuer and IBAN |
+| D6 | Swiss QR-bill decoding is **not in v1** (C95; was: ships in M4, disabled by default). The rule fields `qr_iban` and `qr_creditor` stay and never match while nothing decodes them (§7.2). | The IBAN of a QR-bill is printed as text too, so the gain is small |
 | D7 | The daemon's deployment and test target is macOS arm64 only. Its tests run on the Mac (or another Apple-silicon Mac), as test binaries built on the PC (D28). The PC app (D29) targets Windows 10 1809+/11 amd64; its tests run on the PC in `check.ps1`. | Single target machine for the daemon; the PC is the development machine anyway |
 | D8 | Minimal dependencies (§4.5). | Smaller supply-chain surface |
 | D9 | The LLM is the **best-suited open-weight model** for the hardware, served by any supported local model server (§10.2). It is selected at the end of M3/M4 using the procedure in §23.8; until then, any small instruct model serves for development. | Measured, not guessed; open source as required |
@@ -195,6 +195,7 @@ tidysafe/
 ├── configs/configs.go              # embeds both examples (tests run without the source tree, D28)
 ├── deploy/launchd/tidysafe.plist        # App. F
 ├── deploy/launchd/tidysafe-ingest.plist # App. F
+├── deploy/launchd/tidysafe-pf.plist     # App. G
 ├── deploy/pf/tidysafe.anchor            # App. G
 ├── deploy/ssh/tidysafe-sshd.conf        # App. H
 ├── deploy/pc/ssh_config.example    # App. I.6 (admin login only)
@@ -290,7 +291,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `go.yaml.in/yaml/v3` (or `gopkg.in/yaml.v3`) | strict YAML | MIT/Apache-2.0 |
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
-| `github.com/makiuchi-d/gozxing` | QR decode (M4) | Apache-2.0 |
+| `github.com/makiuchi-d/gozxing` | QR decode (after v1, C95; not in `go.mod`) | Apache-2.0 |
 
 Adding a module requires updating this table. `make check` runs `govulncheck`.
 
@@ -438,7 +439,7 @@ type MoveRequest struct {
 
 ### 21.3 Egress firewall
 
-The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback. Go-live verification:
+The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback and to answer the UI. It is loaded at boot as `com.apple/tidysafe`, without editing `/etc/pf.conf`, and S16 tells the daemon whether it is active (C93). Go-live verification:
 
 - `sudo -u tidysafe /usr/bin/curl -m 5 https://example.com` must fail;
 - the UI must still work through the tunnel.

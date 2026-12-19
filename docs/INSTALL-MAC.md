@@ -237,6 +237,27 @@ security find-identity -v -p codesigning
 must show one line with `"TidySafe Local Signing"`. If it shows `0 valid identities found`, repeat
 5 and 6.
 
+**Several certificates with this name** (A9 done twice, or a new one made): the installer cleans up
+by itself (C94). It keeps the certificate that signed the installed program, because the disk
+permission (B3) belongs to that one; if none has signed it yet, the one that expires last. It shows
+the others and deletes them, with their keys, after you type `yes`.
+
+**Delete the certificate by hand** — only to remove TidySafe (Part E) or to replace the certificate:
+
+1. **Keychain Access**, on the left *login*, at the top **My Certificates**; in the search field: `TidySafe`.
+2. Select *TidySafe Local Signing*, right-click → **Delete "TidySafe Local Signing"** → *Delete*, and
+   enter the Mac password if asked.
+3. At the top **Keys**: if a key *TidySafe Local Signing* is left, delete it the same way.
+4. Check, which also lists certificates that are not trusted:
+
+   **Mac**
+   ```sh
+   security find-identity -p codesigning
+   ```
+   No line with `"TidySafe Local Signing"` is left.
+
+A new certificate is a new signature for macOS: after replacing it, run B2, then B3 once more.
+
 The names of the menus can differ a little between versions of macOS.
 
 **This step can be done later.** Without the certificate, skip it and go on with part B: the installer
@@ -271,6 +292,7 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
 | Mac password (`Password:`) | always, for `sudo` |
 | `yes` | always, after showing what it will do |
 | Mac password for the keychain | with the certificate of A9; the first time twice |
+| `yes` to delete extra certificates | only if there are several named `TidySafe Local Signing` (A9) |
 | which settings or rules to use: Enter = the ones in force, `here` = the ones in `~/tidysafe-install` | only if they differ |
 | password for TidySafe's web page, twice | only the first time; at least 12 characters |
 | Enter after allowing the disk (B3) | the first time, and after updates without the certificate |
@@ -279,8 +301,9 @@ What it does, in this order: checks the settings, the disk and the folders; sign
 creates the hidden user and group `tidysafe`; stops a running version; installs program, settings,
 folders and rules; enters you as the owner of the files; gives TidySafe access to the archive
 folders, **read only** in the mode `dry_run`, with writing in the other modes (B5); checks as the
-user `tidysafe` that it has exactly this access and cannot open any other folder; runs the startup
-checks; starts TidySafe and the upload agent.
+user `tidysafe` that it has exactly this access and cannot open any other folder; loads the firewall
+rules (TidySafe may only talk to the language model and answer its web page, App. G of the spec);
+runs the startup checks; starts TidySafe and the upload agent.
 
 It must end with `Installed. TidySafe runs in …. Signed: yes.` If it ends with `STOPPED`, the
 reason stands above. No document was changed, and it can be run again.
@@ -455,6 +478,7 @@ Unknown senders then come to *Review* without a proposal.
 | `the daemon is not reachable` | Is the user logged in at the Mac, and the disk connected? Then B2. |
 | `operation not permitted` in the installer | B3 |
 | `Signed: no` | A9, then B2. If the keychain has another password than your login: *Keychain Access → Settings → Reset* affects all saved passwords, so rather enter the keychain's own password. |
+| *The firewall is not active* (S16) | B2 loads it again. If it comes back after each restart: `ssh -t tidysafe-admin "sudo launchctl print system/local.tidysafe.pf"` shows why. |
 | `ingest agent not running` | Log in at the Mac's screen. If it stays: B2. |
 | `cannot read the upload folder` | A7; and A2, *full disk access for remote users*, for the installation |
 | `… not downloaded` stays above 0 | *Keep Downloaded* (A7, 3); else turn *Optimize Mac Storage* off |
@@ -503,8 +527,9 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/uninstall.sh"
 ```
 On each PC first: `tidysafe-pc.exe uninstall --remove-data`.
 
-It stops TidySafe and removes the program, both start entries, its rights on the archive and its
-two hidden entries there. Documents stay where they are. **Look into TidySafe's own folder first:**
+It stops TidySafe and removes the program, its three start entries, its firewall rules, its rights on
+the archive and its two hidden entries there. pf itself stays on until the next restart, with
+Apple's rules only. Documents stay where they are. **Look into TidySafe's own folder first:**
 documents in `inbox` and `review` are not in the archive yet.
 
 What is left, and how to remove it by hand when nothing in it is needed any more:
@@ -514,7 +539,7 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | journal, settings, own folder | `sudo rm -r /Users/tidysafe /usr/local/etc/tidysafe /usr/local/var/tidysafe` and TidySafe's own folder in Finder |
 | users and groups | `for n in tidysafe tidysafe-tunnel; do sudo dscl . -delete /Users/$n; sudo dscl . -delete /Groups/$n; done; sudo rm -r /Users/tidysafe-tunnel` |
 | permission | *Privacy & Security → Full Disk Access*: `tidysafe`, **−** |
-| certificate | Keychain Access: *TidySafe Local Signing*, delete |
+| certificate | A9, *Delete the certificate by hand* |
 | tools | `brew services stop ollama; brew uninstall ollama poppler tesseract tesseract-lang` |
 | settings with your IBANs | `rm -r ~/tidysafe-install` |
 
