@@ -44,6 +44,7 @@ var (
 	procFreeConsole              = kernel32.NewProc("FreeConsole")
 	procSetConsoleTitleW         = kernel32.NewProc("SetConsoleTitleW")
 	procCoCreateInstance         = ole32.NewProc("CoCreateInstance")
+	procPropVariantClear         = ole32.NewProc("PropVariantClear")
 	procNotifyAddrChange         = iphlpapi.NewProc("NotifyAddrChange")
 )
 

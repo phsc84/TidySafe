@@ -32,15 +32,19 @@ func Uninstall(e *Env, removeData bool) error {
 		}
 	}
 	var errs []error
+	// Before the shortcuts go: the notification center finds TidySafe by its app ID (§20.7.4).
+	if err := e.Sys.ClearNotifications(); err != nil {
+		e.done("notifications not cleared: " + err.Error())
+	}
 	errs = append(errs, e.Sys.DeleteRunEntry(), e.Sys.DeleteProtocol())
 	if desktop, programs, err := e.Sys.Folders(); err == nil {
 		for _, d := range []string{desktop, programs} {
-			if err := os.Remove(filepath.Join(d, "TidySafe.lnk")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := os.Remove(filepath.Join(d, pcapp.ShortcutName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
 		}
 	}
-	e.done("Run entry, protocol and shortcuts removed")
+	e.done("notifications, Run entry, protocol and shortcuts removed")
 
 	exe := e.exe()
 	if samePath(e.Self, exe) {

@@ -34,7 +34,7 @@ const usage = `usage: tidysafe-pc [command]
   setup [--new-token] [--new-key] [--plan]
   run [--logon]          the resident app (Run entry)
   open | quit
-  status | diag | test-notify | version
+  status | diag | test-notify [--balloon] | version
   uninstall [--remove-data]`
 
 func run(args []string) int {
@@ -82,7 +82,20 @@ func run(args []string) int {
 			return nil
 		})
 	case "test-notify":
-		if err := testBalloon(); err != nil {
+		fs := flag.NewFlagSet("test-notify", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		balloon := fs.Bool("balloon", false, "")
+		if fs.Parse(args) != nil || fs.NArg() != 0 {
+			win.MessageBox(usage, true)
+			return 2
+		}
+		var err error
+		if *balloon {
+			err = testBalloon()
+		} else {
+			_, err = testNotify()
+		}
+		if err != nil {
 			win.MessageBox("TidySafe: "+err.Error(), true)
 			return 1
 		}
@@ -199,31 +212,52 @@ func waitEnter(con *win.Console) {
 // system is pcsetup.System on Windows.
 type system struct{}
 
-func (system) Elevated() bool                         { return win.Elevated() }
-func (system) Protector() pcapp.Protector             { return win.DPAPI{} }
-func (system) InstanceRunning() bool                  { return win.FindInstance() != 0 }
-func (system) AskQuit() bool                          { return win.PostCommand(win.CmdQuit) }
-func (system) WaitGone(d time.Duration) bool          { return win.WaitGone(d) }
-func (system) SetRunEntry(c string) error             { return win.SetRunEntry(c) }
-func (system) RunEntry() string                       { return win.RunEntry() }
-func (system) DeleteRunEntry() error                  { return win.DeleteRunEntry() }
-func (system) SetProtocol(c, icon string) error       { return win.SetProtocol(c, icon) }
-func (system) ProtocolCommand() string                { return win.ProtocolCommand() }
-func (system) DeleteProtocol() error                  { return win.DeleteProtocol() }
-func (system) CreateShortcut(l, t, a, d string) error { return win.CreateShortcut(l, t, a, d) }
-func (system) TestBalloon() error                     { return testBalloon() }
+func (system) Elevated() bool                   { return win.Elevated() }
+func (system) Protector() pcapp.Protector       { return win.DPAPI{} }
+func (system) InstanceRunning() bool            { return win.FindInstance() != 0 }
+func (system) AskQuit() bool                    { return win.PostCommand(win.CmdQuit) }
+func (system) WaitGone(d time.Duration) bool    { return win.WaitGone(d) }
+func (system) SetRunEntry(c string) error       { return win.SetRunEntry(c) }
+func (system) RunEntry() string                 { return win.RunEntry() }
+func (system) DeleteRunEntry() error            { return win.DeleteRunEntry() }
+func (system) SetProtocol(c, icon string) error { return win.SetProtocol(c, icon) }
+func (system) ProtocolCommand() string          { return win.ProtocolCommand() }
+func (system) DeleteProtocol() error            { return win.DeleteProtocol() }
+func (system) CreateShortcut(l, t, a, d string, toast bool) error {
+	return win.CreateShortcut(l, t, a, d, toast)
+}
+func (system) TestNotify() (string, error)            { return testNotify() }
+func (system) ClearNotifications() error              { return win.ClearToasts() }
 func (system) Start(exe string, args ...string) error { return win.StartProgram(exe, args...) }
 func (system) Folders() (string, string, error) {
 	f, err := win.KnownFolders()
 	return f.Desktop, f.Programs, err
 }
 
-// testBalloon shows one balloon from a short-lived icon (setup step 9, test-notify).
+const testTitle, testText = "TidySafe", "Notifications work. A click on a TidySafe notification opens the window."
+
+// testNotify shows the test notification as a toast, else as a balloon (setup step 9,
+// test-notify, §20.7.4); it says how it was shown.
+func testNotify() (string, error) {
+	err := win.ShowToast(pcapp.KindTest, testTitle, testText)
+	switch {
+	case err == nil:
+		return "toast", nil
+	case errors.Is(err, pcapp.ErrNotificationsOff):
+		return "", err
+	}
+	if berr := testBalloon(); berr != nil {
+		return "", fmt.Errorf("toast: %v; balloon: %w", err, berr)
+	}
+	return "balloon (toast: " + err.Error() + ")", nil
+}
+
+// testBalloon shows one balloon from a short-lived icon (the fallback, test-notify --balloon).
 func testBalloon() error {
 	t := win.NewTestTray()
 	return t.Run(func() {
 		t.SetIcon(pcapp.IconConnected, "TidySafe")
-		t.Balloon("TidySafe", "Notifications work. A click on a TidySafe notification opens the window.")
+		t.Balloon(testTitle, testText)
 		time.Sleep(8 * time.Second)
 		t.Close()
 	})
@@ -235,8 +269,9 @@ type shell struct {
 	dataDir string
 }
 
-func (s shell) Alert(text string)           { go win.MessageBox(text, false) }
-func (s shell) OpenWindow(url string) error { return win.OpenWindow(url, s.dataDir) }
+func (s shell) Alert(text string)                            { go win.MessageBox(text, false) }
+func (s shell) Toast(k pcapp.Kind, title, text string) error { return win.ShowToast(k, title, text) }
+func (s shell) OpenWindow(url string) error                  { return win.OpenWindow(url, s.dataDir) }
 
 // runApp is the resident app (§20.4.2).
 func runApp(files pcapp.Files, logon, openNow bool) int {

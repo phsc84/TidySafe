@@ -458,17 +458,21 @@ func (e *Env) integrate() error {
 		return err
 	}
 	for _, dir := range []string{desktop, programs} {
-		lnk := filepath.Join(dir, "TidySafe.lnk")
-		// Written each time, so a moved or changed shortcut is repaired.
-		if err := e.Sys.CreateShortcut(lnk, exe, "open", "TidySafe: documents filed on the Mac"); err != nil {
+		lnk := filepath.Join(dir, pcapp.ShortcutName)
+		// Written each time, so a moved or changed shortcut is repaired. The Start menu one carries
+		// the app ID and the toast activator ID that toasts need (§20.7.4, C79).
+		if err := e.Sys.CreateShortcut(lnk, exe, "open", "TidySafe: documents filed on the Mac", dir == programs); err != nil {
 			return fmt.Errorf("shortcut %s: %w", lnk, err)
 		}
 	}
 	e.done("shortcuts on the desktop and in the Start menu")
-	if err := e.Sys.TestBalloon(); err != nil {
-		e.done("test notification failed: " + err.Error())
-	} else {
-		e.done("a test notification should have appeared (else: Settings > System > Notifications)")
+	switch how, err := e.Sys.TestNotify(); {
+	case err != nil:
+		e.done("test notification failed: " + err.Error() + " (Settings > System > Notifications)")
+	case how == "toast":
+		e.done("a test notification should have appeared; it stays in the notification center (else: Settings > System > Notifications)")
+	default:
+		e.done("a test notification should have appeared as a " + how)
 	}
 	return nil
 }

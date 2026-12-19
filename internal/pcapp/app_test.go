@@ -3,12 +3,14 @@ package pcapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,7 +23,10 @@ type fakeShell struct {
 	mu       sync.Mutex
 	icon     Icon
 	tooltip  string
-	balloons []string
+	balloons []string // notifications shown as toasts, "title | text"
+	kinds    []Kind
+	toastErr error    // Toast's answer when set
+	fallback []string // notifications shown as balloons
 	alerts   []string
 	opened   []string
 }
@@ -31,9 +36,19 @@ func (f *fakeShell) SetIcon(i Icon, tip string) {
 	f.icon, f.tooltip = i, tip
 	f.mu.Unlock()
 }
+func (f *fakeShell) Toast(k Kind, title, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.toastErr != nil {
+		return f.toastErr
+	}
+	f.balloons = append(f.balloons, title+" | "+text)
+	f.kinds = append(f.kinds, k)
+	return nil
+}
 func (f *fakeShell) Balloon(title, text string) {
 	f.mu.Lock()
-	f.balloons = append(f.balloons, title+" | "+text)
+	f.fallback = append(f.fallback, title+" | "+text)
 	f.mu.Unlock()
 }
 func (f *fakeShell) Alert(text string) { f.mu.Lock(); f.alerts = append(f.alerts, text); f.mu.Unlock() }
@@ -44,7 +59,7 @@ func (f *fakeShell) OpenWindow(url string) error {
 	return nil
 }
 
-// take returns and clears the balloons shown so far.
+// take returns and clears the toasts shown so far.
 func (f *fakeShell) take() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -476,4 +491,53 @@ type testWriter struct{ t *testing.T }
 func (w testWriter) Write(p []byte) (int, error) {
 	w.t.Log(strings.TrimSpace(string(p)))
 	return len(p), nil
+}
+
+// Each notification carries its kind as the toast tag; a failed toast falls back to a balloon
+// and the next one tries a toast again; notifications turned off in Windows give neither (§20.7.4, C79).
+func TestAppToastKindsAndFallback(t *testing.T) {
+	h := newHarness(t)
+	h.app.OnDown(errLost)
+	h.clk.Advance(10*time.Minute + time.Second)
+	h.app.refresh()
+	h.up()
+	h.daemon.set(func(d *fakeDaemon) {
+		d.tail = 110
+		d.summary.Counts = Counts{FiledRule: 1}
+		d.summary.Attention = []Attention{{Kind: "halted", Severity: "critical"}}
+	})
+	h.clk.Advance(2 * time.Minute)
+	h.poll()
+	h.shell.mu.Lock()
+	kinds := slices.Clone(h.shell.kinds)
+	h.shell.mu.Unlock()
+	if want := []Kind{KindConnection, KindConnection, KindSummary, KindAttention}; !slices.Equal(kinds, want) {
+		t.Errorf("kinds %v, want %v", kinds, want)
+	}
+	h.shell.take()
+
+	h.shell.mu.Lock()
+	h.shell.toastErr = errors.New("Start menu shortcut missing")
+	h.shell.mu.Unlock()
+	h.app.notify(note{KindSummary, "TidySafe: 1 filed", "1 by rule"})
+	h.shell.mu.Lock()
+	fb := slices.Clone(h.shell.fallback)
+	h.shell.toastErr = ErrNotificationsOff
+	h.shell.mu.Unlock()
+	if len(fb) != 1 || fb[0] != "TidySafe: 1 filed | 1 by rule" {
+		t.Errorf("fallback balloons %v", fb)
+	}
+	h.app.notify(note{KindSummary, "TidySafe: 2 filed", ""})
+	h.app.notify(note{KindSummary, "TidySafe: 3 filed", ""})
+	h.shell.mu.Lock()
+	fb = slices.Clone(h.shell.fallback)
+	h.shell.toastErr = nil
+	h.shell.mu.Unlock()
+	if len(fb) != 1 {
+		t.Errorf("turned off in Windows: no balloon either, got %v", fb)
+	}
+	h.app.notify(note{KindSummary, "TidySafe: 4 filed", ""})
+	if b := h.shell.take(); len(b) != 1 || b[0] != "TidySafe: 4 filed | " {
+		t.Errorf("toasts again: %v", b)
+	}
 }

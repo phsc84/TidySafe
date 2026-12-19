@@ -4,12 +4,17 @@ package win
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/phsc84/tidysafe/deploy/pc/icons"
 	"github.com/phsc84/tidysafe/internal/pcapp"
@@ -111,7 +116,7 @@ func TestAppArgs(t *testing.T) {
 func TestCreateShortcut(t *testing.T) {
 	lnk := filepath.Join(t.TempDir(), "TidySafe.lnk")
 	target := filepath.Join(os.Getenv("WINDIR"), "System32", "notepad.exe")
-	if err := CreateShortcut(lnk, target, "open", "TidySafe test"); err != nil {
+	if err := CreateShortcut(lnk, target, "open", "TidySafe test", false); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(lnk)
@@ -143,5 +148,76 @@ func TestInstanceMutex(t *testing.T) {
 	second, err := AcquireInstance()
 	if err != nil || !second {
 		t.Errorf("second acquire: running %v, %v (first %v)", second, err, first)
+	}
+}
+
+// The Start menu shortcut carries the app ID and the toast activator ID, read back through
+// IPropertyStore; the desktop one carries neither (§20.3 step 9, C79).
+func TestShortcutToastIDs(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(os.Getenv("WINDIR"), "System32", "notepad.exe")
+	want, _ := windows.GUIDFromString(pcapp.ToastActivatorCLSID)
+	for _, c := range []struct {
+		toast bool
+		id    string
+		clsid windows.GUID
+	}{{true, pcapp.AppID, want}, {false, "", windows.GUID{}}} {
+		lnk := filepath.Join(dir, fmt.Sprintf("toast-%v.lnk", c.toast))
+		if err := CreateShortcut(lnk, target, "open", "TidySafe test", c.toast); err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		var clsid windows.GUID
+		err := withCOM(windows.COINIT_MULTITHREADED, func() (err error) {
+			id, clsid, err = ShortcutToastIDs(lnk)
+			return err
+		})
+		if err != nil || id != c.id || clsid != c.clsid {
+			t.Errorf("toast %v: app ID %q, CLSID %v, %v", c.toast, id, clsid, err)
+		}
+	}
+	err := withCOM(windows.COINIT_MULTITHREADED, func() error {
+		_, _, err := ShortcutToastIDs(filepath.Join(dir, "missing.lnk"))
+		return err
+	})
+	if !errors.Is(err, ErrShortcutNotForToasts) {
+		t.Errorf("missing shortcut: %v", err)
+	}
+}
+
+// The toast is built through WinRT from the fixed template, with tag and group, without showing
+// it: this checks the classes, interface IDs and vtable slots on this Windows (C79).
+func TestBuildToast(t *testing.T) {
+	err := withCOM(windows.COINIT_MULTITHREADED, func() error {
+		var w winrt
+		defer w.release()
+		toast, err := w.buildToast(pcapp.KindSummary, `TidySafe: 3 filed <&>`, "1 by rule")
+		if err != nil {
+			return err
+		}
+		t2, err := w.query(toast, &iidToastNotification2, "IToastNotification2")
+		if err != nil {
+			return err
+		}
+		for _, c := range []struct {
+			slot int
+			want string
+		}{{7, "summary"}, {9, pcapp.ToastGroup}} { // get_Tag, get_Group
+			var h hstring
+			if hr := comCall(t2, c.slot, uintptr(unsafe.Pointer(&h))); hr != 0 {
+				return fmt.Errorf("slot %d: HRESULT %#x", c.slot, hr)
+			}
+			var n uint32
+			p := call(procWindowsGetStringRawBuffer, uintptr(h), uintptr(unsafe.Pointer(&n)))
+			got := windows.UTF16PtrToString(*(**uint16)(unsafe.Pointer(&p))) // PCWSTR return value
+			h.free()
+			if got != c.want {
+				return fmt.Errorf("slot %d: %q, want %q", c.slot, got, c.want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

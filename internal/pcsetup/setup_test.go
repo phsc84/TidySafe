@@ -46,7 +46,9 @@ type fakeSys struct {
 	run       string
 	protocol  string
 	shortcuts []string
+	toastLnk  []string // shortcuts written with the app ID
 	balloons  int
+	cleared   int
 	started   []string
 	desktop   string
 	programs  string
@@ -63,7 +65,8 @@ func (s *fakeSys) DeleteRunEntry() error         { s.run = ""; return nil }
 func (s *fakeSys) SetProtocol(c, _ string) error { s.protocol = c; return nil }
 func (s *fakeSys) ProtocolCommand() string       { return s.protocol }
 func (s *fakeSys) DeleteProtocol() error         { s.protocol = ""; return nil }
-func (s *fakeSys) TestBalloon() error            { s.balloons++; return nil }
+func (s *fakeSys) TestNotify() (string, error)   { s.balloons++; return "toast", nil }
+func (s *fakeSys) ClearNotifications() error     { s.cleared++; return nil }
 func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))
 	return nil
@@ -71,8 +74,11 @@ func (s *fakeSys) Start(exe string, a ...string) error {
 func (s *fakeSys) Folders() (string, string, error) {
 	return s.desktop, s.programs, nil
 }
-func (s *fakeSys) CreateShortcut(lnk, target, args, _ string) error {
+func (s *fakeSys) CreateShortcut(lnk, target, args, _ string, toast bool) error {
 	s.shortcuts = append(s.shortcuts, lnk)
+	if toast {
+		s.toastLnk = append(s.toastLnk, lnk)
+	}
 	return os.WriteFile(lnk, []byte(target+" "+args), 0o644)
 }
 
@@ -305,6 +311,10 @@ func TestSetupFreshPC(t *testing.T) {
 	if p.sys.run != `"`+exe+`" run --logon` || p.sys.protocol != `"`+exe+`" open` || len(p.sys.shortcuts) != 2 || p.sys.balloons != 1 {
 		t.Errorf("integration: run %q protocol %q shortcuts %v balloons %d", p.sys.run, p.sys.protocol, p.sys.shortcuts, p.sys.balloons)
 	}
+	// Only the Start menu shortcut carries the app ID and the toast activator ID (C79).
+	if want := []string{filepath.Join(p.sys.programs, pcapp.ShortcutName)}; !slices.Equal(p.sys.toastLnk, want) {
+		t.Errorf("toast shortcuts %v, want %v", p.sys.toastLnk, want)
+	}
 	if !slices.Equal(p.sys.started, []string{exe + " open"}) {
 		t.Errorf("started %v", p.sys.started)
 	}
@@ -412,6 +422,9 @@ func TestUninstall(t *testing.T) {
 	}
 	if exists(p.env.exe()) || exists(p.env.ProgramDir) || p.sys.run != "" || p.sys.protocol != "" || exists(filepath.Join(p.sys.desktop, "TidySafe.lnk")) {
 		t.Error("uninstall left program, folder, Run entry, protocol or shortcut")
+	}
+	if p.sys.cleared != 1 {
+		t.Errorf("notifications cleared %d times", p.sys.cleared)
 	}
 	if !exists(p.env.Files.Key()) {
 		t.Error("data removed without --remove-data")
