@@ -80,11 +80,11 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 **PC app tests** (M4b, §20; implemented in `internal/pcapp`, `pcapp/win`, `pcsetup` and `archtest`; run on the PC in `check.ps1`, where `pcapp/win` uses the real Windows APIs (DPAPI, icons, shortcut, mutex). `pcapp` and `pcsetup` are platform-neutral, so their tests run on the Mac too; `pcsetup` runs against a fake Windows layer, fake OpenSSH tools and a fake Mac. The tunnel tests use an in-process SSH server that records every channel and request):
 
 - **I17:** `archtest` import limits of §5.1 for `pcapp`, `pcsetup`, `cmd/tidysafe-pc`, and that no daemon package imports them or `x/crypto/ssh`; `go list -deps ./cmd/tidysafe-pc` has no SQLite; fake dialer: only the pinned host key is accepted, a mismatch is not retried; the listener binds `127.0.0.1` only; no code path reads or forwards the UI password; files are written only below the data folder.
-- **Supervisor:** three missed keepalives → down; backoff 1 … 60 s with jitter bounds, reset after ≥ 30 s up; resume resets and starts the grace period; authentication failure → retry every 5 min; a refused forward → *Daemon down* at once, other poll failures after three in a row (§20.4.3).
-- **Local port:** bridges both ways while up (limit 32); offline page while down (`GET` with refresh, other methods "not sent" without refresh, `default-src 'none'`, `no-store`, nothing logged); a taken port → *Error* while tunnel and poller keep working.
-- **States and balloons** (table-driven, §20.4.4, §20.7.4): priority; first run silent; one summary balloon per interval with accumulated counts; critical once and every 60 min; warning once; offline after 10 min and "restored" only after it; 401 once; 429 pauses; notifications off keeps states; *Open* sets `last_seq`.
+- **Supervisor:** three missed keepalives → down; backoff 1 … 60 s with jitter bounds, reset after ≥ 30 s up; resume resets and starts the grace period; authentication failure → retry every 5 min; a refused forward → *Daemon down* at once, other poll failures after three in a row; while *Daemon down* the poller asks every 15 s and returns to the interval after a success (§20.4.3, C80).
+- **Local port:** bridges both ways while up (limit 32); offline page while down (`GET` with refresh, other methods "not sent" without refresh, title and heading per state, CSP `default-src 'none'` plus the hash of its one style block and nothing else, `no-store`, nothing logged, C83); a taken port → *Error* while tunnel and poller keep working, and *Open* shows the port message instead of starting the browser (C84).
+- **States and notifications** (table-driven, §20.4.4, §20.7.4): priority; first run silent; one summary notification per interval with accumulated counts; critical once and every 60 min; warning once; offline after 10 min and "restored" only after it; 401 once; 429 pauses; notifications off keeps states; *Open* sets `last_seq`; each notification has its tag; a missing or changed Start menu shortcut or a failed toast falls back to a balloon and the next one tries a toast again; notifications turned off for TidySafe in Windows give neither toast nor balloon; the toast XML is a fixed template with escaped text (golden test, C79).
 - **Anchor check:** match, rewritten record, regression, first run, file format.
-- **Setup:** golden `--plan` for a fresh PC, a second run with no changes (hand edits in `config.json` kept), an update from a newer `dist` copy, `--new-token` (creates `pc-wants-token`), `--new-key`, a changed host key in `known_hosts`, the hand-over skipped when probe and token are fine, refusal when elevated, uninstall with and without `--remove-data`, also from the install folder; hand-over steps against a fake runner; DPAPI round trip; Run entry, protocol and shortcuts created and removed.
+- **Setup:** golden `--plan` for a fresh PC, a second run with no changes (hand edits in `config.json` kept), an update from a newer `dist` copy, `--new-token` (creates `pc-wants-token`), `--new-key`, a changed host key in `known_hosts`, the hand-over skipped when probe and token are fine, refusal when elevated, uninstall with and without `--remove-data`, also from the install folder; hand-over steps against a fake runner; DPAPI round trip; Run entry, protocol and shortcuts created and removed, the Start menu shortcut with app ID and toast activator ID (read back through `IPropertyStore`, C79). Added with 4b.9: without Chrome setup stops before step 1 (C85); a question accepts only `yes`, any other answer stops (C82); a host key presented by the Mac that differs from the pinned one is shown with both fingerprints and replaced in `config.json` and `known_hosts` only after `yes` (C81); the browser lookup with Chrome found and Chrome missing (no browser started, the message shown), through a replaceable lookup (C86); *Open* with a TidySafe window present brings it to the front and starts no browser, without one starts Chrome, and ignores windows of other programs and normal Chrome windows (window list and focus behind an interface, C89); the installer replaces a key line with the same comment (`tidysafe-pc@<name>`) and keeps the lines of other PCs (shell test of the key-line function on the Mac, C87).
 
 **Write access by mode** (C51; `archivefolders_test.go`, implemented): without write access to one archive folder, a reload to `supervised` is rejected and the old mode stays; with it, the mode changes. The installer's ACL change was tried on the target Mac in every order on a throwaway folder: exactly one entry is left, and files and folders created later inherit it.
 
@@ -237,20 +237,21 @@ Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters on
 
 ### 23.9 PC checklist (M4b, and again before go-live)
 
-On the user's PC, with the Mac running:
+On the user's PC, with the Mac running. Notifications are checked where they appear: on screen and afterwards in the notification center (C79). A shortened `offline_notify_after_seconds` (minimum 60) is allowed for items 4 and 9; reset it afterwards. The app is restarted by the user (tray *Quit*, then the Start menu), not from a developer's shell.
 
-1. Double-click `dist\tidysafe-pc.exe`. Setup ends without an administrator prompt; the connection test says OK, the window opens.
+1. Double-click `dist\tidysafe-pc.exe`. Setup's console has the focus; it ends without an administrator prompt; the connection test says OK, the test notification appears and stays in the notification center, the window opens. Without Chrome, setup stops with the message of §20.3 (C85).
 2. Build a new version and double-click `dist\tidysafe-pc.exe` again: the running app quits, is replaced and starts again; nothing else changes.
 3. Log off and on: tray icon, window opens without any prompt (G6).
-4. Network off: *Offline* within 2 minutes; the open window shows the offline page and recovers by itself; a review form sent while offline says "not sent"; one balloon after 10 minutes, "Connection restored" afterwards.
-5. Sleep and resume the PC: connected again within seconds, no balloon.
-6. Restart the Mac: reconnects by itself; no balloon if back within 10 minutes.
-7. Remove the PC's line from `authorized_keys`: *Error* and one balloon; `tidysafe-pc.exe setup` repairs it after the installer ran.
-8. Change `host_key` in `config.json`: *Blocked*, no retry.
-9. Stop the daemon: *Daemon down*, one balloon after 10 minutes.
-10. `tidysafe stop` (kill switch): red icon and a balloon within one poll, repeated after 60 minutes.
-11. Another program on port 8484 before the app: *Error* names the port; notifications still work.
+4. Network off: *Offline* within 2 minutes; the open window shows the offline page in the TidySafe look with the state as its title and recovers by itself; a review form sent while offline says "not sent"; one notification after 10 minutes, "Connection restored" afterwards, which replaces it in the notification center.
+5. Sleep and resume the PC: connected again within seconds, no notification.
+6. Restart the Mac: reconnects by itself, *Daemon down* ends within 15 s after the daemon is back; no notification if back within 10 minutes.
+7. Remove the PC's line from `authorized_keys`: *Error* and one notification; `tidysafe-pc.exe setup` repairs it after the installer ran. After `setup --new-key`, `authorized_keys` holds one line for this PC (C87).
+8. Change `host_key` in `config.json`: *Blocked*, no retry, a message without scripts; setup shows both fingerprints and replaces the key only after `yes` (C81).
+9. Stop the daemon: *Daemon down*, one notification after 10 minutes.
+10. `tidysafe stop` (kill switch): red icon and a notification within one poll, repeated after 60 minutes.
+11. Another program on port 8484 before the app: *Error* names the port; notifications still work; *Open* shows the port message and starts no browser (C84).
 12. `key.dpapi` copied to another Windows account: unreadable, *Error: run setup again*.
-13. Focus assist on: no balloons, states still change.
-14. Chrome only, Edge only, neither: window as in §20.7.1, with its own profile.
-15. `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`.
+13. Do not disturb on: no notification on screen, states still change.
+14. Chrome: window as in §20.7.1, with its own profile. A second *Open* (tray click, shortcut, notification) brings that window to the front, also when it was minimized, and opens no second one (C89). Without Chrome: covered by tests (C86).
+15. `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
+

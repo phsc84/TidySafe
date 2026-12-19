@@ -96,7 +96,7 @@ The following are out of scope for v1:
 | D21 | Advanced Data Protection is **enabled** for the Apple account (before go-live). | Confirmed by the user; end-to-end encryption of uploaded documents in iCloud |
 | D22 | The system is **LLM-agnostic**: model and model server are policy settings behind a provider interface. Default server: Ollama. | Confirmed by the user; allows switching models and servers without code changes |
 | D23 | The product name is **TidySafe** (`tidysafe`). | Confirmed by the user |
-| D24 | On the PC, the UI opens in an app window of **Chrome if installed, else Edge, else the default browser** (1000 × 720), the same rule as DeskSafe. Chrome and Edge run the window with **their own profile** in `%LOCALAPPDATA%\TidySafe\` (§20.7.1). No browser setting. | Confirmed by the user; one rule for both tools. The own profile is required: a running browser takes an `--app` window over and ignores its size (tested with Chrome and Edge 158, 2026-12-07) |
+| D24 | On the PC, the UI opens in an app window of **Chrome only** (1000 × 720), with **its own profile** in `%LOCALAPPDATA%\TidySafe\Chrome` (§20.7.1); one window at a time, brought to the front by *Open* (§20.4.6). No browser setting. Without Chrome, setup stops and *Open* says so (C85). The same rule as DeskSafe (its AR-2). | Confirmed by the user; changed by the user in 4b.9 (C85), for both tools: one browser means no fallbacks, less testing and no compatibility issues; a new Edge profile signs in to the Windows Microsoft account by itself and syncs, which would copy the saved UI password to the cloud, and the default browser is often Edge with the user's own synced profile. The own profile is required: a running browser takes an `--app` window over and ignores its size (tested with Chrome and Edge 158, 2026-12-07) |
 | D25 | TidySafe is **aligned with DeskSafe**: same look and shell, request guard and headers, browser rule with own profile, `127.0.0.1`, license (GPL-3.0), Go version and repo conventions. On the PC, `tidysafe-pc` shares DeskSafe's browser launcher, data folder conventions, Windows resources and build (§20.8). Lifecycle, authentication and the no-JS requirement stay different (§18.7, §20.8). Code is copied with an origin note, not shared as a module; a change to one copy is made to the other. | Confirmed by the user |
 | D26 | **Classification order:** explicit rules, then the archive match (latest confirmed document of the same sender), then the LLM. The system learns from approvals and corrections; rules are only needed where one sender sends several kinds of documents. | Confirmed by the user |
 | D27 | The user organizes the archive **from the PC via SMB**. TidySafe reconciles the archive with its index and treats moves and renames as corrections it learns from. | Confirmed by the user |
@@ -149,8 +149,8 @@ Each invariant MUST be covered by automated tests (§23.4).
  │  ├ embedded SSH, key in DPAPI │  SSH   │      → decide → executor (only mover)                   │
  │  ├ 127.0.0.1:8484 ────────────┼───────►│ sshd (tidysafe-tunnel) → 127.0.0.1:8484                 │
  │  ├ anchor check, poller       │        │   ui: /since, /review, /history, …   api: /api/summary  │
- │  ├ tray icon + balloons       │        │ journal (JSONL, hash chain) → index (SQLite)            │
- │  └ Chrome/Edge app window     │        │ control socket ◄── tidysafe CLI (admin user)            │
+ │  ├ tray icon + toasts         │        │ journal (JSONL, hash chain) → index (SQLite)            │
+ │  └ Chrome app window          │        │ control socket ◄── tidysafe CLI (admin user)            │
  │    (own profile)              │        └─────────────────────────────────────────────────────────┘
  └───────────────────────────────┘         /usr/local/etc/tidysafe/policy.yaml   /Users/tidysafe/rules (local git)
 ```

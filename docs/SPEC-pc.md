@@ -17,9 +17,9 @@ v0.12 replaces the PowerShell scripts of the PC side (`tidysafe-start.ps1`, `tid
  │ local port 127.0.0.1:8484 ── each connection → direct-tcpip, or offline page│          (forward only, I15)
  │ poller ── GET /api/summary (token: DPAPI) ── direct-tcpip ──────────────────┼────────► 127.0.0.1:8484 (UI)
  │ anchor check ── GET /anchor ── direct-tcpip                                 │
- │ tray icon (state) + balloons                                                │
+ │ tray icon (state) + toasts                                                  │
  └─────────────────────────────────────────────────────────────────────────────┘
- Chrome/Edge app window, own profile ──► http://127.0.0.1:8484/since   (Basic auth; the browser may save the password)
+ Chrome app window, own profile ──► http://127.0.0.1:8484/since   (Basic auth; the browser may save the password)
 ```
 
 The SSH key authenticates the tunnel, the UI password authenticates the user in the UI, and the API token authenticates the poller. The tunnel is required for all three. The app never stores the UI password and never adds credentials to the browser's requests (§20.6).
@@ -30,10 +30,10 @@ The SSH key authenticates the tunnel, the UI password authenticates the user in 
 |---|---|---|
 | Supervisor | opens and keeps the SSH connection, classifies failures, drives the state | §20.4.3, §20.4.4 |
 | Local port | bridges each browser connection into the tunnel, or serves the offline page | §20.4.5 |
-| Poller | `GET /api/summary`; balloons | §20.7.4 |
+| Poller | `GET /api/summary`; notifications | §20.7.4 |
 | Anchor check | journal anchors | §20.5 |
 | Tray | icon per state, menu | §20.7.2 |
-| Window opener | Chrome / Edge / default browser, own profile | §20.7.1 |
+| Window opener | Chrome only, own profile; an open window is brought to the front | §20.7.1, §20.4.6 |
 | Setup | install, pairing, uninstall (same exe) | §20.3 |
 
 ### 20.2 Mac side
@@ -43,37 +43,37 @@ Unchanged (C59). The installer does all of this if the PC's key is there (`pc-tu
 1. Create `tidysafe-tunnel` (non-admin, shell `/sbin/nologin`, hidden; not in group `tidysafe`). Not `/usr/bin/false`: the PAM account check of macOS (`pam_opendirectory`) refuses every SSH login of a user with that shell, key-only port forwarding included (C74). The shell never runs: the PC opens no session, and `ForceCommand` and the key's `command=` stay `/usr/bin/false` (App. H). The installer sets the shell on every run, so an older install is repaired, and checks it.
 2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` and the admin user. The admin login is used to install and update TidySafe from the PC (`INSTALL-MAC.md` B1, B2), during development to run test binaries (D28, §23.6), and once per PC for the pairing (§20.3).
 3. Install `/etc/ssh/sshd_config.d/tidysafe.conf` (App. H) and run `sudo sshd -t` to validate it. macOS includes `sshd_config.d/*` by default; verify that `/etc/ssh/sshd_config` contains the `Include` line.
-4. Install `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644) with exactly one line per PC key, each starting with the restriction prefix from App. H. The installer adds the key from `~/tidysafe-install/pc-tunnel.pub`; a key already in the file is not added twice.
+4. Install `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644) with exactly one line per PC key, each starting with the restriction prefix from App. H. The installer adds the key from `~/tidysafe-install/pc-tunnel.pub`; a key already in the file is not added twice. A line whose comment names the same PC (`tidysafe-pc@<COMPUTERNAME>`, §20.3 step 4) is replaced, not kept beside the new one: a new key (`--new-key`, or setup after `uninstall --remove-data`) leaves exactly one line per PC (C87).
 5. Create the API token if `ui.api` is not yet set up, or a new one if the PC asks for it (`~/tidysafe-install/pc-wants-token`, which the installer then deletes), and leave it in `~/tidysafe-install/api-token` (0600, admin) for the PC to fetch (§20.3 step 7). A new token replaces the old one (one token, §20.3 *Several PCs*).
 
-The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC by `scripts\setup-ssh.ps1` (fingerprint confirmed by the user); the app takes it from there (§20.3 step 3), so it is compared once per PC, not again.
+The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC by `scripts\setup-ssh.ps1` (fingerprint confirmed by the user); the app takes it from there (§20.3 step 3), so it is compared once per PC. A later change (the Mac reinstalled or replaced) is confirmed in setup, which shows the new fingerprint (§20.3 step 3, C81).
 
 ### 20.3 PC side: setup and what it leaves
 
-**Prerequisite:** the admin login `tidysafe-admin` of `scripts\setup-ssh.ps1` works (it exists anyway, because TidySafe is installed and updated from the PC, `INSTALL-MAC.md` A2, B1, B2). Nothing else: no extra Windows feature, module or service. The Windows OpenSSH client used by setup ships with Windows 10 1809+/11 and is needed by `setup-ssh.ps1` anyway.
+**Prerequisites:** the admin login `tidysafe-admin` of `scripts\setup-ssh.ps1` works (it exists anyway, because TidySafe is installed and updated from the PC, `INSTALL-MAC.md` A2, B1, B2), and **Google Chrome** is installed (C85). Without Chrome (no *App Paths* key for `chrome.exe`, §20.7.1) setup stops before step 1: "TidySafe needs Google Chrome: install it from google.com/chrome, then run setup again". Edge is not enough: a new Edge profile signs in to the Windows Microsoft account by itself and turns on sync, which would copy the saved UI password to the cloud, and Edge has no documented start option against it. Nothing else: no extra Windows feature, module or service. The Windows OpenSSH client used by setup ships with Windows 10 1809+/11 and is needed by `setup-ssh.ps1` anyway.
 
-**Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup always opens its own console window (never the caller's, §20.4.1), asks only what it cannot decide itself (at most: a changed Mac host key and whether to run the Mac installer) and is idempotent: a second run on a working PC changes nothing and keeps hand edits in `config.json`. `--plan` prints the steps it would take, without doing them. It refuses to run elevated, because DPAPI and the per-user settings belong to the normal user.
+**Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup always opens its own console window (never the caller's, §20.4.1) and brings it to the front with the keyboard focus, so that an answer cannot go to the window that started it (in Explorer, Enter on the selected `tidysafe-pc.exe` would start setup again, C82). It asks only what it cannot decide itself (at most: a changed Mac host key and whether to run the Mac installer), and each question is answered by typing `yes`, as in the Mac installer; anything else is no (C82). It is idempotent: a second run on a working PC changes nothing and keeps hand edits in `config.json`. `--plan` prints the steps it would take, without doing them. It refuses to run elevated, because DPAPI and the per-user settings belong to the normal user.
 
 Steps, each skipped when already done:
 
 1. **Install or update the program:** a running instance is asked to quit (§20.4.1; after 10 s setup gives up with "close TidySafe in the tray and run setup again"), then setup copies itself to `%LOCALAPPDATA%\Programs\TidySafe\tidysafe-pc.exe`, replacing an older or newer copy.
 2. **Configuration:** on the first run, `host` and `ssh_port` from `ssh.exe -G tidysafe-admin`, and `ui_port` 8484 (App. I.1).
-3. **Mac host key:** the `ssh-ed25519` entry for `host` (`[host]:port` if the port is not 22) in `%USERPROFILE%\.ssh\known_hosts`, parsed with `ssh.ParseKnownHosts`; hashed names (`|1|salt|hash`, as `knownhosts.HashHostname` writes them) are matched with each line's salt (HMAC-SHA1); a `@revoked` line for the host stops setup. It is stored in `config.json` in `authorized_keys` format. No such entry → stop: "run `scripts\setup-ssh.ps1` first". The tunnel never trusts an unknown key. An existing `host_key` that differs from `known_hosts` is replaced only after the user confirms (the user re-checked it with `setup-ssh.ps1`, §20.4.3 *Blocked*).
+3. **Mac host key:** the `ssh-ed25519` entry for `host` (`[host]:port` if the port is not 22) in `%USERPROFILE%\.ssh\known_hosts`, parsed with `ssh.ParseKnownHosts`; hashed names (`|1|salt|hash`, as `knownhosts.HashHostname` writes them) are matched with each line's salt (HMAC-SHA1); a `@revoked` line for the host stops setup. It is stored in `config.json` in `authorized_keys` format. No such entry → stop: "run `scripts\setup-ssh.ps1` first". The tunnel never trusts an unknown key. **Changed key** (C81): if the Mac presents a key other than the pinned `host_key` (setup reads it from the SSH handshake, without logging in), setup explains that the Mac's identity has changed, which is expected after the Mac was reinstalled or replaced and otherwise a warning sign, and shows both SHA-256 fingerprints and the command that shows the fingerprint on the Mac (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, run at the Mac itself). Only after the user types `yes` does setup store the new key in `config.json` and replace the host's line in `known_hosts`; otherwise it stops and the app stays *Blocked*. `setup-ssh.ps1` is needed only for the first setup of a PC.
 4. **Key:** if `key.dpapi` is missing, generate a new ed25519 key pair. The private key is stored with DPAPI (§20.6), the public key in `pc-tunnel.pub` (comment `tidysafe-pc@<COMPUTERNAME>`).
 5. **Probe:** tunnel login through the embedded client. Then the hand-over (step 6) runs only if the key is not accepted or no token is stored; otherwise setup goes on with step 8.
 6. **Hand-over to the Mac** (admin login, `scp.exe`/`ssh.exe`):
    - copy `pc-tunnel.pub` to `~/tidysafe-install/pc-tunnel.pub` (if the key was not accepted) and create `~/tidysafe-install/pc-wants-token` (if no token is stored);
-   - ask "Run the installer on the Mac now? It asks for the Mac password. [Y/n]" and, on yes, run `ssh.exe -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"` in the console (`INSTALL-MAC.md` B2). The installer adds the key and creates a token because of `pc-wants-token` (§20.2). On no, print that command and stop; the next run continues here.
+   - ask "Run the installer on the Mac now? It asks for the Mac password. Type yes:" and, on `yes`, run `ssh.exe -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"` in the console (`INSTALL-MAC.md` B2). The installer adds the key and creates a token because of `pc-wants-token` (§20.2). On any other answer, print that command and stop; the next run continues here.
 7. **Token:** if `~/tidysafe-install/api-token` exists on the Mac, read it, check its form (`ts_` and at least 20 characters of `[A-Za-z0-9_-]`), store it with DPAPI in `token.dpapi` and delete it on the Mac.
 8. **Connection test** through the embedded client: tunnel, `GET /anchor`, `GET /api/summary` with the token. "Connection OK (seq N)" or the exact cause and its fix: Mac not reachable; host key differs; key not authorized (installer not run yet); token rejected (`--new-token`); UI port refused (daemon not running, or `ui_port` ≠ `ui.bind`). Setup stops on a failure; nothing after this step runs.
-9. **Integration** (`HKCU` only): Run entry, protocol `tidysafe:`, shortcuts, a test balloon.
+9. **Integration** (`HKCU` only): Run entry, protocol `tidysafe:`, shortcuts (the Start menu one with the app ID and the toast activator ID, §20.7.4), a test notification.
 10. **Start** the installed app (`open`); it opens the window, where the user logs in once and lets the browser save the password in the window's own profile (§20.7.1).
 
 Only steps 2, 6 and 7 run external programs, and only the Windows OpenSSH client (`%WINDIR%\System32\OpenSSH\ssh.exe`, `scp.exe`) with a fixed argv, `-o BatchMode=yes` except the installer run. The running app uses neither OpenSSH nor the ssh-agent (D30).
 
 **Options:**
 - `--new-token`: delete `token.dpapi`, then steps 5–8; the installer creates a new token, which replaces the old one on the Mac.
-- `--new-key`: generate a new key, then steps 5–8. The old line stays in `authorized_keys` until it is removed on the Mac (`INSTALL-MAC.md` Part E).
+- `--new-key`: generate a new key, then steps 5–8. The installer replaces the PC's old line in `authorized_keys` (same comment, §20.2 step 4).
 - `--plan`: see above.
 
 **Several PCs:** each PC has its own key (one line each in `authorized_keys`). The Mac keeps **one** API token: setting up notifications on a second PC replaces it, and the first PC then shows *Error: token rejected*. Notifications are therefore for one PC; the window works on every paired PC.
@@ -89,14 +89,14 @@ Only steps 2, 6 and 7 run external programs, and only the Windows OpenSSH client
 | `state.json` | same | poller state (App. I.2) |
 | `anchors.log` | same | journal anchors (§20.5); never deleted by the app |
 | `app.log` | same | log, 1 MiB × 2, no secrets, no document data |
-| `Chrome\`, `Edge\` | same | own browser profiles of the app window (§20.7.1) |
+| `Chrome\` | same | own browser profile of the app window (§20.7.1); `uninstall --remove-data` also removes an `Edge\` profile left by an earlier version |
 | Run entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\TidySafe` | `"<exe>" run --logon` |
 | Protocol `tidysafe:` | `HKCU\Software\Classes\tidysafe` | command `"<exe>" open`, **without `%1`**: whatever URL a web page or program passes, the only effect is *Open* (DeskSafe's launcher card) |
-| Shortcuts "TidySafe" | Desktop, Start menu | `"<exe>" open` |
+| Shortcuts "TidySafe" | Desktop, Start menu | `"<exe>" open`; the Start menu one also carries the app ID `TidySafe.PC` and the toast activator ID that toasts need (§20.7.4) |
 
 No service, no scheduled task, no script, no entry in *Settings → Apps*.
 
-**Uninstall:** `tidysafe-pc.exe uninstall` stops the app and removes the Run entry, the protocol, the shortcuts and the program. A running program cannot delete its own file, so when started from the install folder it moves its file to `%TEMP%` and removes the folder. `--remove-data` also deletes key, token, configuration, state, `app.log` and the browser profiles (they hold the saved UI password; a profile in use → "close the TidySafe window"); `anchors.log` and the data folder holding it are always kept. On the Mac, remove the PC's line from `authorized_keys` (`INSTALL-MAC.md` Part E).
+**Uninstall:** `tidysafe-pc.exe uninstall` stops the app, clears TidySafe's notifications from the notification center and removes the Run entry, the protocol, the shortcuts and the program. A running program cannot delete its own file, so when started from the install folder it moves its file to `%TEMP%` and removes the folder. `--remove-data` also deletes key, token, configuration, state, `app.log` and the browser profiles (they hold the saved UI password; a profile in use → "close the TidySafe window"); `anchors.log` and the data folder holding it are always kept. On the Mac, remove the PC's line from `authorized_keys` (`INSTALL-MAC.md` Part E).
 
 ### 20.4 Lifecycle and tunnel
 
@@ -126,39 +126,39 @@ No service, no scheduled task, no script, no entry in *Settings → Apps*.
 | Cause | Detected by | Behavior |
 |---|---|---|
 | Mac off, asleep, unreachable | dial timeout, refused, no route | *Offline*; backoff |
-| Host key differs | host key callback | *Blocked*, **no retry**; one balloon; only `setup` clears it after the key was checked with `setup-ssh.ps1` |
-| Key not authorized | authentication failure | *Error*; retry every 5 min; one balloon |
-| Daemon down | `direct-tcpip` refused, or 3 failed polls in a row | tunnel stays up; *Daemon down* |
-| Token rejected | HTTP 401 | *Error*; one balloon until a poll succeeds |
+| Host key differs | host key callback | *Blocked*, **no retry**; one notification: "The Mac's identity has changed. If the Mac was reinstalled or replaced, run setup. Otherwise do not connect: someone may be between this PC and the Mac." Only `setup` clears it, after the user confirmed the new key (§20.3 step 3, C81) |
+| Key not authorized | authentication failure | *Error*; retry every 5 min; one notification |
+| Daemon down | `direct-tcpip` refused, or 3 failed polls in a row | tunnel stays up; *Daemon down*; while it lasts, the poller asks every 15 s instead of every `poll_interval_seconds`, so the state ends within 15 s after the daemon is back (after a Mac restart it took up to 2 minutes, C80) |
+| Token rejected | HTTP 401 | *Error*; one notification until a poll succeeds |
 | Local port taken | `listen` fails (another program, or the app in another Windows session) | *Error* names the port; tunnel and poller keep working; retry every 30 s |
 
 #### 20.4.4 States
 
-| State | Icon | Meaning | Balloon |
+| State | Icon | Meaning | Notification (tag, §20.7.4) |
 |---|---|---|---|
 | Connected | normal | tunnel up, last poll ok, no warning or critical item | – |
-| Attention | amber dot | ≥ 1 `warning` item (§19.3) | once when an item appears |
-| Critical | red dot | ≥ 1 `critical` item, or an anchor mismatch | when it appears, then every 60 min while active |
+| Attention | amber dot | ≥ 1 `warning` item (§19.3) | once when an item appears (`attention`) |
+| Critical | red dot | ≥ 1 `critical` item, or an anchor mismatch | when it appears, then every 60 min while active (`attention`) |
 | Connecting | grey | starting, or reconnecting within 2 min | – |
-| Offline | grey, cross | no tunnel for > 2 min | once after 10 min ("Mac not reachable since HH:MM"); "Connection restored" afterwards, only if the first was shown |
-| Daemon down | red, cross | tunnel up, daemon does not answer | once after 10 min |
-| Blocked / Error | red, ! | host key, key, token, unreadable data, port taken | once per cause; tooltip names the fix |
+| Offline | grey, cross | no tunnel for > 2 min | once after 10 min ("Mac not reachable since HH:MM"); "Connection restored" afterwards, only if the first was shown; both `connection` |
+| Daemon down | red, cross | tunnel up, daemon does not answer | once after 10 min (`connection`) |
+| Blocked / Error | red, ! | host key, key, token, unreadable data, port taken | once per cause (`error`); tooltip names the fix |
 
-Priority: Blocked/Error, Offline/Daemon down, Critical, Attention, Connected. **A dead tunnel is always visible**: the icon changes within about 2 minutes and a balloon follows after 10 (this was silent with the C59 notifier).
+Priority: Blocked/Error, Offline/Daemon down, Critical, Attention, Connected. **A dead tunnel is always visible**: the icon changes within about 2 minutes and a notification follows after 10 (this was silent with the C59 notifier).
 
 #### 20.4.5 Offline page
 
-While the tunnel is down or the daemon does not accept the connection, the local port answers every request with `503` and a static page: "TidySafe — connecting to the Mac…" (or "TidySafe is not running on the Mac"), the state, since when and the cause. The page is the same for every path and contains no request data. `GET`: with `<meta http-equiv="refresh" content="5">`, so the open window recovers by itself. Other methods: the page says "Not sent: the Mac was not reachable. Go back and send it again" and has no refresh, so a review decision is never resubmitted unseen (the form's `version` and CSRF token stay valid, §18.3). No scripts, styles or external resources (`Content-Security-Policy: default-src 'none'`), `Cache-Control: no-store`. Request headers and bodies are discarded, never logged.
+While the tunnel is down or the daemon does not accept the connection, the local port answers every request with `503` and a static page. Its title and heading follow the state (C83): "Connecting to the Mac…" (*Connecting*), "The Mac is not reachable" (*Offline*), "TidySafe is not running on the Mac" (*Daemon down*), "Blocked: the Mac's identity has changed" (*Blocked*) or "TidySafe needs attention on this PC" (*Error*); the browser title is "<heading> – TidySafe". Below: since when, the cause and what to do, in plain words (the tooltip's fix). It has the look of the web UI (§18.7: the same color tokens, Segoe UI Variable, card and spacing) through one embedded style block, allowed by its hash (`style-src 'sha256-…'`), so it stays without any other style, script or resource. The page is the same for every path and contains no request data. `GET`: with `<meta http-equiv="refresh" content="5">`, so the open window recovers by itself. Other methods: the page says "Not sent: the Mac was not reachable. Go back and send it again" and has no refresh, so a review decision is never resubmitted unseen (the form's `version` and CSRF token stay valid, §18.3). No scripts or external resources (`Content-Security-Policy: default-src 'none'; style-src 'sha256-…'`), `Cache-Control: no-store`. Request headers and bodies are discarded, never logged.
 
 #### 20.4.6 *Open*
 
-Tray click, menu, shortcut, `open`, protocol, balloon click:
+Tray click, menu, shortcut, `open`, protocol, notification click:
 
 1. If the tunnel is up: anchor check (§20.5).
-2. Open `http://127.0.0.1:<ui port>/since` in the app window (§20.7.1).
+2. **An open TidySafe window is brought to the front** (C89): a visible top-level window of a `chrome.exe` process whose title ends with "– TidySafe" (every UI page and the offline page are titled "<page> – TidySafe", §18.5, §20.4.5; normal Chrome windows end with "– Google Chrome"). It is restored if minimized and gets the focus; the page in it stays as it is. Only if there is none: open `http://127.0.0.1:<ui port>/since` in a new app window (§20.7.1). **Not while the app does not hold its local port** (*Local port taken*, §20.4.3): then the address would reach the other program, which would see the TidySafe pages' cookies (browsers do not keep cookies apart by port) or show its own page in the TidySafe window. Instead a message box: "Port <ui port> on this PC is used by another program<: name, if Windows reports the owning process>. TidySafe cannot open its window until that program ends or `ui_port` is changed (App. I.1)." (C84)
 3. If the anchor check succeeded: poller `last_seq` = tail (what the user is about to see is not announced again, §20.7.4).
 
-The app does not track the window: *Open* while a window is open opens another one (as before).
+The app keeps no handle of the window; it looks for it at each *Open*, so a window opened earlier, or by the previous run of the app, is found too. A second window can still be opened from inside Chrome; *Open* then brings one of them to the front.
 
 ### 20.5 External anchor
 
@@ -184,7 +184,7 @@ The app does not track the window: *Open* while a window is open opens another o
 
 #### 20.7.1 App window
 
-- Browser rule (D24): `chrome.exe`, else `msedge.exe` (each via its *App Paths* key, `HKLM` then `HKCU`), started with `--app=<url> --window-size=1000,720 --user-data-dir=%LOCALAPPDATA%\TidySafe\Chrome` (or `…\Edge`) `--no-first-run --no-default-browser-check`; else the default browser with the URL only. The own profile is required: without it a running browser takes the window over and ignores the size, and the user's extensions would see the TidySafe pages. Same rule as DeskSafe (its AR-2); the code is a copy of DeskSafe's `internal/launch` (§20.8) without the window place (DeskSafe AR-7, §18.7). The browser is started and reaped, never waited for: a running browser may take the window over and the started process exits at once.
+- Browser rule (D24): **Chrome only** (`chrome.exe` via its *App Paths* key, `HKLM` then `HKCU`), started with `--app=<url> --window-size=1000,720 --user-data-dir=%LOCALAPPDATA%\TidySafe\Chrome --no-first-run --no-default-browser-check`. The own profile is required: without it a running browser takes the window over and ignores the size, and the user's extensions would see the TidySafe pages. The code is a copy of DeskSafe's `internal/launch` (§20.8) without the window place (DeskSafe AR-7, §18.7). Both tools use Chrome only (C85, DeskSafe AR-2): an Edge profile of its own signs in to the Windows Microsoft account by itself and syncs, which would copy the saved UI password to the cloud, and the default browser is often Edge with the user's own synced profile. **Without Chrome** (removed after setup): *Open* starts no browser; a message box says "TidySafe needs Google Chrome: install it from google.com/chrome", and `app.log` notes it. The browser is started and reaped, never waited for: a running browser may take the window over and the started process exits at once. The lookup is replaceable in tests, so both branches (Chrome found, Chrome missing) have a test (§23.5, C86).
 - The UI serves `/manifest.webmanifest`: `name` "TidySafe", `short_name` "TidySafe", `start_url` "/since", `display` "standalone", `scope` "/", icon `/static/icon.svg` (`sizes: "any"`, `purpose: "any"`), theme colors from the UI palette. Every page links it. Installing the page as an app is optional and not needed.
 - The app window is the place to check what happened: `/since` (default), Dashboard, History and the per-file timeline (§18.5).
 
@@ -218,14 +218,16 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 - `after > tail_seq` → 400. Ranges longer than 100,000 events are capped (`"capped": true`).
 - The response contains **no** file names, issuers, categories, paths, amounts or IBANs. It is safe to show on a lock screen.
 
-#### 20.7.4 Poller and balloons
+#### 20.7.4 Poller and notifications
 
 - `GET /api/summary?after=<last_seq>` every `poll_interval_seconds` (default 120, minimum 90, so that the extra polls after reconnects and *Open* stay below the default rate limit), and at once after each (re)connect and each *Open*. 30 requests per hour stay below `ui.api.rate_limit_per_hour` (default 60); HTTP 429 → pause 10 min, state unchanged.
 - **First run** (no `state.json`): one call without `after`; store `last_seq = tail_seq` and the active kinds; show nothing.
-- **Summary balloon:** non-zero counts → "TidySafe: 3 filed · 1 to review", body with the split by rule, archive, model and user; in `dry_run` "3 would be filed · 1 would need you" and "Dry run: nothing was moved". At most one per `notify_min_interval_seconds` (default 600); counts accumulate until shown.
-- **Attention:** `critical` → when it appears and every 60 min while active; `warning` not active at the previous poll → once; `info` → none.
-- Connection balloons: §20.4.4. HTTP 401: one balloon, then *Error*. Other errors: `app.log`, and they feed *Daemon down*.
-- Balloons (`NIF_INFO`) carry counts and kinds only (title ≤ 63, text ≤ 255 characters), show the *Connected* icon at the large-icon size (`NIIF_USER | NIIF_LARGE_ICON` with the 128 px image, at least `SM_CXICON`: Windows draws it larger than that, and a 48 px icon looked soft at 150 % scaling) and appear in the Windows notification center under the app's name. A click is *Open*. *Show notifications* off: no balloons, states stay. Windows drops a balloon without an error if the large icon is smaller than `SM_CXICON`, and also if `NIIF_USER` is combined with `NIIF_RESPECT_QUIET_TIME`; so that flag is not set. Do not disturb (focus assist) still holds balloons back, because Windows applies it to every notification (C76). Windows' answer to each balloon is logged in `app.log` (*accepted*, or a warning with the error), because a dropped balloon leaves no other trace (C78).
+- **Summary notification** (tag `summary`): non-zero counts → "TidySafe: 3 filed · 1 to review", body with the split by rule, archive, model and user; in `dry_run` "3 would be filed · 1 would need you" and "Dry run: nothing was moved". At most one per `notify_min_interval_seconds` (default 600); counts accumulate until shown.
+- **Attention** (tag `attention`): `critical` → when it appears and every 60 min while active; `warning` not active at the previous poll → once; `info` → none.
+- Connection notifications: §20.4.4 (tags `connection` and `error`). HTTP 401: one notification, then *Error*. Other errors: `app.log`, and they feed *Daemon down*.
+- Notifications carry counts and kinds only (title ≤ 63, text ≤ 255 characters). *Show notifications* off: none, states stay. Do not disturb (focus assist) holds them back, because Windows applies it to every notification. Each one is logged in `app.log` with Windows' answer (*shown as toast*, *shown as balloon*, or a warning with the error), because a dropped notification leaves no other trace (C78).
+- **Toasts** (C79), so that notifications stay in the Windows notification center until the user clears them; tray balloons only show briefly. Requirements for an app without an installer package (App. I.5): the Start menu shortcut carries the app ID (`System.AppUserModel.ID` = `TidySafe.PC`) and the toast activator ID (`System.AppUserModel.ToastActivatorCLSID` = `{45CBEFBA-EA7D-4198-983E-F7B0D0399D42}`, fixed; Windows needs it to keep the toast in the notification center, and no COM activator is registered for it), both written by setup (§20.3 step 9). The app sends each notification through `ToastNotificationManager.CreateToastNotifier("TidySafe.PC")`, built from a fixed `ToastGeneric` template: title and text (XML-escaped), `launch="tidysafe:open"` with `activationType="protocol"`, so that a click, also hours later from the notification center, is *Open* through the registered protocol (§20.3) and needs no running app; `tag` = the kind and `group` = `TidySafe`, so that a newer notification of the same kind replaces the older one (for example "Connection restored" replaces "Mac not reachable"). The notification center shows the shortcut's icon (`app.ico`, up to 256 px) and its name "TidySafe". No image file, no sound setting, no buttons.
+- **Fallback:** Windows accepts a toast without an error also when it will not show it (no Start menu shortcut with the app ID), so the app does not wait for an error: before each notification it checks that the Start menu shortcut exists and carries the app ID and the toast activator ID (read through `IPropertyStore`). If not, or if a WinRT call fails, the app shows the same notification as a tray balloon and logs why; it tries toasts again for the next notification. If the notifier reports that the user or a policy turned TidySafe's notifications off (`ToastNotifier.Setting` other than `Enabled`), the app sends no balloon either and logs it once: that is the user's choice, like *Show notifications* off. The balloon (`NIF_INFO`) shows the *Connected* icon at the large-icon size (`NIIF_USER | NIIF_LARGE_ICON` with the 128 px image, at least `SM_CXICON`, C76, C77); a click is *Open*. Windows drops a balloon without an error if the large icon is smaller than `SM_CXICON`, and also if `NIIF_USER` is combined with `NIIF_RESPECT_QUIET_TIME`, so that flag is not set (C76).
 - The poller never moves the seen cursor (§19); only *Open* sets its `last_seq` (§20.4.6).
 
 #### 20.7.5 Token
@@ -240,7 +242,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 | Part | Both programs | DeskSafe | TidySafe |
 |---|---|---|---|
-| Browser app window | Chrome, else Edge (App Paths, `HKLM` then `HKCU`), else the default browser (`ShellExecuteW`); `--app=<url> --user-data-dir=<data>\Chrome` (or `\Edge`) `--no-first-run --no-default-browser-check`; 1000 × 720 | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
+| Browser app window | Chrome via App Paths (`HKLM` then `HKCU`); `--app=<url> --user-data-dir=<data>\Chrome --no-first-run --no-default-browser-check`; 1000 × 720; without Chrome a message (DeskSafe: at start, TidySafe: at setup and *Open*) | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
 | Address | `http://127.0.0.1:<port>`, never `localhost`; listener on `127.0.0.1` only | SEC-1 | D2, §20.4.3 |
 | Data folder | `%LOCALAPPDATA%\<Name>` (local, not roaming); JSON files written atomically (temp file in the same folder, then rename); the browser profiles beside them | AR-7, `settings.json` | App. I, `config.json`, `state.json` |
 | Process | GUI subsystem (`-H=windowsgui`), no console; start errors in a native message box | AR-6 | §20.4.1 |
@@ -259,6 +261,7 @@ Deliberately different (besides the UI differences of §18.7):
 | Lifecycle | ends with its window | resident in the tray from logon | it watches the Mac while no window is open |
 | Window place | remembered (AR-7) | always 1000 × 720 | the page comes from the Mac and cannot report its place to the app (§18.7) |
 | Settings file | an implausible value means the default; never stops the start | unknown keys or values out of range → *Error* naming the key (App. I.1) | `config.json` holds the pinned host key; a silent default could hide a mistake |
+| Open window | each start opens a window | *Open* brings an open TidySafe window to the front (§20.4.6) | one resident app opens it from many places: tray, shortcut, notifications (C89) |
 
 ---
 
@@ -280,7 +283,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `host_key` | from `known_hosts` | pinned Mac host key |
 | `admin_host` | `tidysafe-admin` | SSH host used by `setup` |
 | `poll_interval_seconds` | `120` | 90–3600 |
-| `notify_min_interval_seconds` | `600` | summary balloons |
+| `notify_min_interval_seconds` | `600` | summary notifications |
 | `offline_notify_after_seconds` | `600` | §20.4.4 |
 | `show_notifications` | `true` | |
 | `open_at_logon` | `true` | G6 |
@@ -301,17 +304,17 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `open`, `quit` | §20.4.1 |
 | `status` | what is installed and whether it runs, the configuration with the host key's fingerprint, whether key and token can be read, the poller's `last_seq` and active kinds, and the last lines of `app.log` (the running app's states); no secrets |
 | `diag` | the checks of the connection test (§20.3 step 8) with the exact cause, over its own SSH connection; works while the app runs |
-| `test-notify` | one balloon |
+| `test-notify` | one test notification as a toast; `test-notify --balloon` as a tray balloon (the fallback, §20.7.4) |
 | `uninstall [--remove-data]` | §20.3 |
 | `version` | version, commit, Go version |
 
 ### I.4 Resources
 
-Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `daemondown`, `error`) and the application icon `app.ico`, as `.ico` files with PNG images in `deploy/pc/icons/` (package `icons`, `go:embed`): the state icons at 16 to 128 px (96 and 128 for the balloon icon, §20.7.4), `app.ico` at 16 to 256 px. They are drawn by `go run deploy/pc/icons/gen.go` from the shapes of the UI icon (§20.7.1) with a state mark, so the repository holds no PNG file (§4.3); the generator runs by hand when the design changes. Application icon (`../icons/app.ico`), manifest and version information come from `deploy/pc/winres/winres.json`, in the same form as DeskSafe's `winres/winres.json` (§20.8): manifest `asInvoker`, `minimum-os` `win10`, `dpi-awareness` `per monitor v2`, `use-common-controls-v6`, `long-path-aware`; version information with `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of balloons in the notification center). The resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` is generated with the same command as in DeskSafe, `go run github.com/tc-hib/go-winres@latest make --in deploy/pc/winres/winres.json --out cmd/tidysafe-pc/rsrc --arch amd64`, only when `winres.json` or the icon changes (and its version at each release), and committed. `go-winres` is a build tool run by hand: it is not in `go.mod`, not in the binary and not a module of §4.5, and `scripts\build.ps1` does not need it.
+Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `daemondown`, `error`) and the application icon `app.ico`, as `.ico` files with PNG images in `deploy/pc/icons/` (package `icons`, `go:embed`): the state icons at 16 to 128 px (96 and 128 for the balloon icon, §20.7.4), `app.ico` at 16 to 256 px. They are drawn by `go run deploy/pc/icons/gen.go` from the shapes of the UI icon (§20.7.1) with a state mark, so the repository holds no PNG file (§4.3); the generator runs by hand when the design changes. Application icon (`../icons/app.ico`), manifest and version information come from `deploy/pc/winres/winres.json`, in the same form as DeskSafe's `winres/winres.json` (§20.8): manifest `asInvoker`, `minimum-os` `win10`, `dpi-awareness` `per monitor v2`, `use-common-controls-v6`, `long-path-aware`; version information with `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of fallback balloons; toasts show the Start menu shortcut's name and icon, §20.7.4). The resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` is generated with the same command as in DeskSafe, `go run github.com/tc-hib/go-winres@latest make --in deploy/pc/winres/winres.json --out cmd/tidysafe-pc/rsrc --arch amd64`, only when `winres.json` or the icon changes (and its version at each release), and committed. `go-winres` is a build tool run by hand: it is not in `go.mod`, not in the binary and not a module of §4.5, and `scripts\build.ps1` does not need it.
 
 ### I.5 Windows APIs (verify on Windows 11)
 
-DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM); `CreateMutexW`; `AttachConsole`/`AllocConsole`; `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names. All through `golang.org/x/sys/windows`, no cgo.
+DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identified by window handle and `uID`, **not** by `NIF_GUID`, which binds the icon to the program path), `CreateWindowExW`, `TrackPopupMenu`, `RegisterWindowMessageW("TaskbarCreated")`; `WM_POWERBROADCAST`; `NotifyAddrChange`; `ShellExecuteW`; `IShellLinkW` (shortcuts, COM) and its `IPropertyStore` (`PKEY_AppUserModel_ID`, `PKEY_AppUserModel_ToastActivatorCLSID`, C79); WinRT through `combase.dll` (`RoInitialize`, `RoGetActivationFactory`, `RoActivateInstance`, `WindowsCreateString`/`WindowsDeleteString`) for `Windows.UI.Notifications.ToastNotificationManager` (`CreateToastNotifierWithId`, `History.Clear` on uninstall), `ToastNotification` (`Tag`, `Group`) and `Windows.Data.Xml.Dom.XmlDocument` (`LoadXml`), called through their vtables like the COM interfaces; `CreateMutexW`; `AttachConsole`/`AllocConsole`, `GetConsoleWindow`/`SetForegroundWindow` (setup's console takes the focus, C82); `GetExtendedTcpTable` (the program holding the UI port, C84); `EnumWindows`, `GetWindowTextW`, `GetWindowThreadProcessId`, `QueryFullProcessImageNameW`, `IsIconic`/`ShowWindow(SW_RESTORE)`, `SetForegroundWindow` (*Open* finds and fronts the open window, C89); `GetTokenInformation(TokenElevation)` (refuse elevated setup); registry `HKCU` only. Not through Windows: the host key comes from `known_hosts` with `ssh.ParseKnownHosts`, `knownhosts.Normalize` and an HMAC-SHA1 check of hashed names. All through `golang.org/x/sys/windows`, no cgo.
 
 ### I.6 `%USERPROFILE%\.ssh\config` (repo: `deploy/pc/ssh_config.example`)
 
