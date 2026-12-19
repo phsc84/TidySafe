@@ -310,6 +310,13 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 			}
 			win.MessageBox(fmt.Sprintf("TidySafe PC app %s\nMac: TidySafe %s\n\n%s", version, mac, files.Dir), false)
 		},
+		BalloonResult: func(title string, err error) {
+			if err != nil {
+				log.Warn("balloon not accepted by Windows", "title", title, "error", err.Error())
+				return
+			}
+			log.Info("balloon accepted by Windows", "title", title)
+		},
 	})
 	app.Shell = shell{Tray: tray, dataDir: files.Dir}
 	app.Init()
