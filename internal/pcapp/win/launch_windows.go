@@ -10,10 +10,13 @@ package win
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -52,9 +55,15 @@ type launcher struct {
 	start   func(path string, args []string) error
 	windows func() []appWindow
 	front   func(hwnd windows.HWND)
+	// brand gives the window TidySafe's app ID and relaunch properties, so the taskbar shows
+	// the sharp app icon instead of Chrome's enlarged favicon (§20.7.1, C90).
+	brand func(hwnd windows.HWND)
+	// wait and every bound the search for a window Chrome is still opening.
+	wait, every time.Duration
 }
 
-var system = launcher{find: appPath, start: startReaped, windows: topWindows, front: frontWindow}
+var system = launcher{find: appPath, start: startReaped, windows: topWindows, front: frontWindow, brand: brandWindow,
+	wait: 2 * time.Minute, every: 250 * time.Millisecond} // the title comes after the first login
 
 // ChromeInstalled reports whether Chrome is found through App Paths (setup, §20.3, C85).
 func ChromeInstalled() bool { return system.find(chromeExe) != "" }
@@ -69,6 +78,7 @@ func OpenWindow(url, dataDir string) error { return system.open(url, dataDir) }
 
 func (l launcher) open(url, dataDir string) error {
 	if w, ok := pickWindow(l.windows()); ok {
+		l.brand(w) // also a window opened by an earlier run of the app
 		l.front(w)
 		return nil
 	}
@@ -76,7 +86,23 @@ func (l launcher) open(url, dataDir string) error {
 	if p == "" {
 		return pcapp.ErrNoChrome
 	}
-	return l.start(p, appArgs(url, dataDir, chromeProfile))
+	if err := l.start(p, appArgs(url, dataDir, chromeProfile)); err != nil {
+		return err
+	}
+	go l.brandWhenShown()
+	return nil
+}
+
+// brandWhenShown waits for the window Chrome is opening and brands it; the window gets its
+// title "… – TidySafe" when the page has loaded.
+func (l launcher) brandWhenShown() {
+	for waited := time.Duration(0); waited < l.wait; waited += l.every {
+		if w, ok := pickWindow(l.windows()); ok {
+			l.brand(w)
+			return
+		}
+		time.Sleep(l.every)
+	}
 }
 
 // pickWindow finds the TidySafe window: visible, of chrome.exe, titled "… – TidySafe".
@@ -217,4 +243,65 @@ func listenerPID(table []byte, port int) (uint32, bool) {
 		}
 	}
 	return 0, false
+}
+
+var (
+	procSHGetPropertyStoreForWindow = shell32.NewProc("SHGetPropertyStoreForWindow")
+	pkeyRelaunchCommand             = propertyKey{fmtidAppUserModel, 2} // PKEY_AppUserModel_RelaunchCommand
+	pkeyRelaunchIcon                = propertyKey{fmtidAppUserModel, 3} // PKEY_AppUserModel_RelaunchIconResource
+	pkeyRelaunchName                = propertyKey{fmtidAppUserModel, 4} // PKEY_AppUserModel_RelaunchDisplayNameResource
+)
+
+// brandWindow sets the window's app ID to TidySafe's (the Start menu shortcut's, §20.3 step 9)
+// with the relaunch command, name and icon, through the window's property store (C90). Chrome
+// builds an app window's icon from a small favicon and enlarges it (blurry at 150 %); with these
+// properties the taskbar shows TidySafe's own icon (app.ico, up to 256 px) and groups the window
+// as TidySafe. The relaunch properties are set before the app ID, as Windows requires.
+func brandWindow(hwnd windows.HWND) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	withCOM(windows.COINIT_APARTMENTTHREADED, func() error { //nolint:errcheck // cosmetic; the window works without it
+		var ps unsafe.Pointer
+		if hr := call(procSHGetPropertyStoreForWindow, uintptr(hwnd), uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&ps))); hr != 0 || ps == nil {
+			return fmt.Errorf("SHGetPropertyStoreForWindow: HRESULT %#x", hr)
+		}
+		defer comCall(ps, 2)
+		for _, p := range []struct {
+			key *propertyKey
+			val string
+		}{
+			{&pkeyRelaunchCommand, `"` + exe + `" open`},
+			{&pkeyRelaunchName, "TidySafe"},
+			{&pkeyRelaunchIcon, exe + ",0"},
+			{&pkeyAppUserModelID, pcapp.AppID},
+		} {
+			s := ptr(p.val)
+			pv := propVariant{VT: vtLPWSTR, Val: unsafe.Pointer(s)}
+			comCall(ps, 6, uintptr(unsafe.Pointer(p.key)), uintptr(unsafe.Pointer(&pv))) // SetValue
+			runtime.KeepAlive(s)
+		}
+		comCall(ps, 7) // Commit
+		return nil
+	})
+}
+
+// windowAppID reads a window's app ID ("" if none); tests use it.
+func windowAppID(hwnd windows.HWND) string {
+	var id string
+	withCOM(windows.COINIT_APARTMENTTHREADED, func() error { //nolint:errcheck // test helper
+		var ps unsafe.Pointer
+		if hr := call(procSHGetPropertyStoreForWindow, uintptr(hwnd), uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&ps))); hr != 0 || ps == nil {
+			return nil
+		}
+		defer comCall(ps, 2)
+		var pv propVariant
+		if comCall(ps, 5, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&pv))) == 0 && pv.VT == vtLPWSTR && pv.Val != nil {
+			id = windows.UTF16PtrToString((*uint16)(pv.Val))
+		}
+		call(procPropVariantClear, uintptr(unsafe.Pointer(&pv)))
+		return nil
+	})
+	return id
 }
