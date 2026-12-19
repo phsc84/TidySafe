@@ -291,11 +291,13 @@ Only for an archive on an external disk, and only when the installer waits with 
 start yet … operation not permitted`:
 
 1. **System Settings → Privacy & Security → Full Disk Access.**
-2. If `tidysafe` is in the list: select it and remove it with **−**. (An entry from another
-   signature looks right and does nothing.)
-3. **+**, confirm with the password or Touch ID, press **Cmd+Shift+G**, enter
-   `/usr/local/bin/tidysafe`, Enter, **Open**. The switch must be on.
+2. If `tidysafe` is in the list: switch it on; if it is on already, off and on again. Then go
+   on with step 4.
+3. If it is not in the list: **+**, confirm with the password or Touch ID, press **Cmd+Shift+G**,
+   enter `/usr/local/bin/tidysafe`, Enter, **Open**. The switch must be on.
 4. Back in the window of the installer: **Enter**.
+5. If the installer shows the text again after step 2: select `tidysafe`, remove it with **−** (an
+   entry from an older signature can look right and do nothing), then steps 3 and 4.
 
 TidySafe still runs as its own user: file rights apply in spite of the name of this permission.
 

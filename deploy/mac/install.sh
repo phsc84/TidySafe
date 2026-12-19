@@ -317,8 +317,9 @@ until answers; do
 
 If this says 'operation not permitted', macOS has to allow TidySafe to use the external disk.
 On the Mac: System Settings > Privacy & Security > Full Disk Access
-  1. if tidysafe is in the list: select it and remove it with the minus button
-  2. plus button > Cmd+Shift+G > $BIN > Open, switch on
+  1. if tidysafe is in the list: switch it on (if it is on already: off and on again)
+  2. if it is not in the list: plus button > Cmd+Shift+G > $BIN > Open, switch on
+  3. if this text comes again after step 1: remove tidysafe with the minus button, then step 2
 T
   [ $SIGNED = no ] || echo "The program is signed now, so this should be the last time."
   read -r -p 'Press Enter when done (or type stop): ' a; [ "$a" != stop ] || die "TidySafe is installed but not running"
