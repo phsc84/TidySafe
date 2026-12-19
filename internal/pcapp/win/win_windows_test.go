@@ -65,6 +65,22 @@ func TestIcons(t *testing.T) {
 			call(procDestroyIcon, uintptr(h))
 		}
 	}
+	// The balloon icon is loaded at the large-icon size: with NIIF_LARGE_ICON and a small icon,
+	// Windows drops the balloon without an error (C76).
+	if size := systemSize(smCXIcon, 32); size < 32 {
+		t.Errorf("large-icon size %d", size)
+	} else if h, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], size); err != nil {
+		t.Errorf("balloon icon: %v", err)
+	} else {
+		call(procDestroyIcon, uintptr(h))
+	}
+	hs, err := loadIcons(systemSize(smCXSmIcon, 16))
+	if err != nil || len(hs) != len(pcapp.IconNames) {
+		t.Errorf("state icons: %d, %v", len(hs), err)
+	}
+	for _, h := range hs {
+		call(procDestroyIcon, uintptr(h))
+	}
 	if _, err := pickICO([]byte("not an icon"), 16); err == nil {
 		t.Error("garbage accepted")
 	}

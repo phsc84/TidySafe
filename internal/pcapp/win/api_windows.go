@@ -74,10 +74,9 @@ const (
 	nifInfo    = 0x10
 	nifShowTip = 0x80
 
-	niifUser             = 0x04
-	niifNoSound          = 0x10
-	niifLargeIcon        = 0x20
-	niifRespectQuietTime = 0x80
+	niifUser      = 0x04
+	niifNoSound   = 0x10
+	niifLargeIcon = 0x20
 
 	notifyIconVersion4 = 4
 

@@ -69,7 +69,8 @@ type Tray struct {
 	class   string
 	hwnd    windows.HWND
 	icons   []windows.Handle
-	taskbar uint32 // "TaskbarCreated": Explorer restarted, add the icon again
+	balloon windows.Handle // the balloon icon at the large-icon size (NIIF_LARGE_ICON)
+	taskbar uint32         // "TaskbarCreated": Explorer restarted, add the icon again
 	command uint32
 
 	mu       sync.Mutex
@@ -138,11 +139,17 @@ func (t *Tray) Run(ready func()) error {
 	}
 	t.taskbar = uint32(call(procRegisterWindowMessageW, uintptr(unsafe.Pointer(ptr("TaskbarCreated")))))
 	t.command = uint32(call(procRegisterWindowMessageW, uintptr(unsafe.Pointer(ptr(commandMessageName)))))
-	icons, err := loadIcons()
+	icons, err := loadIcons(systemSize(smCXSmIcon, 16))
 	if err != nil {
 		return err
 	}
 	t.icons = icons
+	// NIIF_LARGE_ICON needs an icon of SM_CXICON; with the small one Windows drops the balloon.
+	balloon, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], systemSize(smCXIcon, 32))
+	if err != nil {
+		return err
+	}
+	t.balloon = balloon
 	wc := wndClassEx{Size: uint32(unsafe.Sizeof(wndClassEx{})), WndProc: windows.NewCallback(wndProc),
 		Instance: inst, ClassName: ptr(t.class)}
 	if call(procRegisterClassExW, uintptr(unsafe.Pointer(&wc))) == 0 {
@@ -174,7 +181,7 @@ func (t *Tray) Run(ready func()) error {
 		call(procTranslateMessage, uintptr(unsafe.Pointer(&m)))
 		call(procDispatchMessageW, uintptr(unsafe.Pointer(&m)))
 	}
-	for _, h := range t.icons {
+	for _, h := range append(t.icons, t.balloon) {
 		call(procDestroyIcon, uintptr(h))
 	}
 	trayMu.Lock()
@@ -225,8 +232,8 @@ func (t *Tray) apply() {
 		d.Flags = nifInfo
 		copyUTF16(d.InfoTitle[:], b[0])
 		copyUTF16(d.Info[:], b[1])
-		d.InfoFlags = niifUser | niifLargeIcon | niifRespectQuietTime
-		d.BalloonIcon = t.icons[pcapp.IconConnected]
+		d.InfoFlags = niifUser | niifLargeIcon // not NIIF_RESPECT_QUIET_TIME: with NIIF_USER, Windows drops the balloon (C76)
+		d.BalloonIcon = t.balloon
 		call(procShellNotifyIconW, nimModify, uintptr(unsafe.Pointer(&d)))
 	}
 }
@@ -356,25 +363,41 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 	return call(procDefWindowProcW, uintptr(hwnd), uintptr(m), wparam, lparam)
 }
 
-// loadIcons loads the state icons in pcapp.Icon order at the small-icon size.
-func loadIcons() ([]windows.Handle, error) {
-	size := int(call(procGetSystemMetrics, smCXSmIcon))
-	if size <= 0 {
-		size = 16
+// systemSize returns a system metric (an icon size), or def if Windows reports none.
+func systemSize(metric, def int) int {
+	if size := int(call(procGetSystemMetrics, uintptr(metric))); size > 0 {
+		return size
 	}
+	return def
+}
+
+// loadIcons loads the state icons in pcapp.Icon order at the given size.
+func loadIcons(size int) ([]windows.Handle, error) {
 	var out []windows.Handle
 	for _, name := range pcapp.IconNames {
-		b, err := icons.FS.ReadFile(name + ".ico")
+		h, err := iconFromICOFile(name, size)
 		if err != nil {
+			for _, o := range out {
+				call(procDestroyIcon, uintptr(o))
+			}
 			return nil, err
-		}
-		h, err := iconFromICO(b, size)
-		if err != nil {
-			return nil, fmt.Errorf("icon %s: %w", name, err)
 		}
 		out = append(out, h)
 	}
 	return out, nil
+}
+
+// iconFromICOFile loads the embedded icon name at the given size.
+func iconFromICOFile(name string, size int) (windows.Handle, error) {
+	b, err := icons.FS.ReadFile(name + ".ico")
+	if err != nil {
+		return 0, err
+	}
+	h, err := iconFromICO(b, size)
+	if err != nil {
+		return 0, fmt.Errorf("icon %s: %w", name, err)
+	}
+	return h, nil
 }
 
 // pickICO returns the image of an .ico file that fits size best: the smallest one at least as
