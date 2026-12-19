@@ -1,6 +1,7 @@
 package pcsetup
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
@@ -40,13 +43,17 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 	if e.Sys.Elevated() {
 		return errors.New("setup must run as your normal Windows user, not as administrator: DPAPI and the settings belong to that user")
 	}
+	// The window opens in Chrome only (D24, C85): without it setup stops before it changes anything.
+	if !e.Sys.ChromeInstalled() {
+		return errors.New("TidySafe needs Google Chrome: install it from google.com/chrome, then run setup again")
+	}
 	if o.Plan {
 		e.printf("Plan only: nothing is changed.\n")
 	}
 	if err := e.install(o); err != nil {
 		return err
 	}
-	cfg, err := e.configure(o)
+	cfg, err := e.configure(ctx, o)
 	if err != nil {
 		return err
 	}
@@ -179,14 +186,14 @@ func copyFile(src, dst string) error {
 
 // --- Steps 2 and 3: configuration and the Mac's host key ---
 
-func (e *Env) configure(o Options) (pcapp.Config, error) {
+func (e *Env) configure(ctx context.Context, o Options) (pcapp.Config, error) {
 	e.step("configuration " + e.Files.Config())
 	b, err := os.ReadFile(e.Files.Config())
 	var cfg pcapp.Config
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		cfg = pcapp.DefaultConfig()
-		if cfg.Host, cfg.SSHPort, err = e.adminAddress(context.Background(), cfg.AdminHost); err != nil {
+		if cfg.Host, cfg.SSHPort, err = e.adminAddress(ctx, cfg.AdminHost); err != nil {
 			return cfg, err
 		}
 		e.done(fmt.Sprintf("new: Mac %s, SSH port %d, UI port %d", cfg.Host, cfg.SSHPort, cfg.UIPort))
@@ -202,7 +209,8 @@ func (e *Env) configure(o Options) (pcapp.Config, error) {
 	}
 
 	e.step("the Mac's host key")
-	kh, err := os.ReadFile(filepath.Join(e.Home, ".ssh", "known_hosts"))
+	khPath := filepath.Join(e.Home, ".ssh", "known_hosts")
+	kh, err := os.ReadFile(khPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return cfg, err
 	}
@@ -210,24 +218,14 @@ func (e *Env) configure(o Options) (pcapp.Config, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("%w: run scripts\\setup-ssh.ps1 first", err)
 	}
-	switch {
-	case cfg.HostKey == line:
-		e.done("pinned, unchanged")
-	case cfg.HostKey == "":
-		cfg.HostKey = line
+	if _, _, _, _, perr := ssh.ParseAuthorizedKey([]byte(cfg.HostKey)); cfg.HostKey == "" || perr != nil {
+		cfg.HostKey = line // new, or unreadable in config.json
 		e.done("pinned from known_hosts")
-	case sameKey(cfg.HostKey, line):
-		e.done("pinned, unchanged")
-	default:
-		e.done("known_hosts has another key for " + cfg.Host + " than TidySafe pinned.")
-		if o.Plan {
-			e.done("would ask whether to replace it")
-		} else if !e.ask("   Replace it? Only if you checked the new key with scripts\\setup-ssh.ps1.", false) {
-			return cfg, errors.New("the host key was not replaced; the tunnel stays blocked")
-		} else {
-			cfg.HostKey = line
-			e.done("replaced")
-		}
+	}
+	if o.Plan {
+		e.done("would compare the pinned key with the one the Mac presents")
+	} else if err := e.checkHostKey(ctx, &cfg, kh, khPath); err != nil {
+		return cfg, err
 	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
@@ -238,6 +236,45 @@ func (e *Env) configure(o Options) (pcapp.Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// checkHostKey compares the pinned host key with the one the Mac presents in the SSH handshake
+// (§20.3 step 3, C81). A changed key is shown with both fingerprints and the command that shows
+// the fingerprint at the Mac; only after "yes" is it stored in config.json and known_hosts.
+func (e *Env) checkHostKey(ctx context.Context, cfg *pcapp.Config, kh []byte, khPath string) error {
+	scan := e.Scan
+	if scan == nil {
+		scan = ScanHostKey
+	}
+	presented, err := scan(ctx, cfg.SSHAddr())
+	if err != nil {
+		e.done("pinned; the Mac did not answer (" + err.Error() + "), so it is compared at the connection")
+		return nil
+	}
+	pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(cfg.HostKey))
+	if err != nil {
+		return fmt.Errorf("host_key in config.json: %w", err)
+	}
+	if bytes.Equal(pinned.Marshal(), presented.Marshal()) {
+		e.done("pinned, the Mac presents it")
+		return nil
+	}
+	e.printf("\n   The Mac's identity has changed: it presents another host key than the one TidySafe\n")
+	e.printf("   trusts. That is expected after the Mac was reinstalled or replaced. Otherwise it is a\n")
+	e.printf("   warning sign: someone may be between this PC and the Mac.\n\n")
+	e.printf("     trusted until now: %s\n", ssh.FingerprintSHA256(pinned))
+	e.printf("     the Mac presents:  %s\n\n", ssh.FingerprintSHA256(presented))
+	e.printf("   At the Mac itself (not over SSH), this command shows its fingerprint:\n")
+	e.printf("     ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\n")
+	if !e.ask("   Does the Mac show the new fingerprint, and should TidySafe trust it?") {
+		return errors.New("the new host key was not accepted; the connection stays blocked")
+	}
+	cfg.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(presented)))
+	if err := pcapp.WriteFileAtomic(khPath, ReplaceKnownHost(kh, cfg.Host, cfg.SSHPort, presented)); err != nil {
+		return fmt.Errorf("known_hosts: %w", err)
+	}
+	e.done("the new key is trusted (config.json and known_hosts)")
+	return nil
 }
 
 // adminAddress asks ssh.exe -G for the admin host's address and port (§20.3 step 2).
@@ -312,7 +349,7 @@ func (e *Env) probe(ctx context.Context, cfg pcapp.Config, key ed25519.PrivateKe
 	case errors.Is(err, pcapp.ErrAuth):
 		return false, nil
 	case errors.Is(err, pcapp.ErrHostKey):
-		return false, errors.New("the Mac's host key differs from the pinned one: check it with scripts\\setup-ssh.ps1, then run setup again")
+		return false, errors.New("the Mac's identity has changed since the host key was checked: run setup again")
 	}
 	return false, fmt.Errorf("the Mac is not reachable (%v); is it on and on the network?", err)
 }
@@ -371,7 +408,7 @@ func (e *Env) handOver(ctx context.Context, accepted, haveToken bool) error {
 		e.done("asked the Mac for an API token")
 	}
 	installer := "sudo bash ~/" + kitInstaller
-	if !e.ask("Run the installer on the Mac now? It asks for the Mac password.", true) {
+	if !e.ask("Run the installer on the Mac now? It asks for the Mac password.") {
 		e.printf("\nRun it yourself, then this setup again:\n  ssh -t %s \"%s\"\n", e.adminHost(), installer)
 		return ErrStopped
 	}
@@ -409,7 +446,7 @@ func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token
 	c, err := d.Dial(ctx)
 	switch {
 	case errors.Is(err, pcapp.ErrHostKey):
-		return 0, errors.New("host key differs: check it with scripts\\setup-ssh.ps1, then run setup")
+		return 0, errors.New("the Mac's identity has changed: run setup, which shows the new fingerprint")
 	case errors.Is(err, pcapp.ErrAuth):
 		return 0, errors.New("key not authorized: the installer on the Mac has not run yet; run setup again")
 	case err != nil:

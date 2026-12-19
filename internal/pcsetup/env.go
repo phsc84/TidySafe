@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
@@ -43,6 +45,8 @@ type System interface {
 	// CreateShortcut writes a shortcut; with toast it carries the app ID and the toast activator ID (§20.7.4).
 	CreateShortcut(lnk, target, args, description string, toast bool) error
 	// TestNotify shows the test notification as a toast, else as a balloon, and says how.
+	// ChromeInstalled: Google Chrome is found through App Paths (§20.7.1, C85).
+	ChromeInstalled() bool
 	TestNotify() (how string, err error)
 	// ClearNotifications removes TidySafe's notifications from the notification center.
 	ClearNotifications() error
@@ -69,6 +73,8 @@ type Env struct {
 	Con        Console
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
+	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.
+	Scan func(ctx context.Context, addr string) (ssh.PublicKey, error)
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration
 }
@@ -89,22 +95,10 @@ func (e *Env) step(s string) { e.printf("== %s\n", s) }
 
 func (e *Env) done(s string) { e.printf("   %s\n", s) }
 
-// ask asks a yes/no question; def is the answer for an empty line.
-func (e *Env) ask(q string, def bool) bool {
-	hint := "[y/N]"
-	if def {
-		hint = "[Y/n]"
-	}
-	e.printf("%s %s ", q, hint)
+// ask asks a question that is answered by typing yes, as in the Mac installer; anything else,
+// an empty line too, is no (§20.3, C82). A stray Enter can never say yes.
+func (e *Env) ask(q string) bool {
+	e.printf("%s Type yes: ", q)
 	l, err := e.Con.ReadLine()
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(l)) {
-	case "":
-		return def
-	case "y", "yes", "j", "ja":
-		return true
-	}
-	return false
+	return err == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
 }

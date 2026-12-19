@@ -301,3 +301,14 @@ func TestIngestCommand(t *testing.T) {
 		t.Fatal("the agent does not stop")
 	}
 }
+
+// Doctor's last line: a refused status is no error for the daemon user (C88).
+func TestDoctorDaemonLine(t *testing.T) {
+	forbidden := fmt.Errorf("call: %w", control.Errorf(control.CodeForbidden, "uid 450 is not in control.allowed_uids"))
+	if got := daemonLine(forbidden, 450); got != "daemon: status only for the admin user (uid 450 may not ask)" {
+		t.Errorf("forbidden: %q", got)
+	}
+	if got := daemonLine(control.ErrUnreachable, 501); !strings.HasPrefix(got, "daemon: not running") {
+		t.Errorf("unreachable: %q", got)
+	}
+}

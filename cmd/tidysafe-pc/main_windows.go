@@ -228,6 +228,7 @@ func (system) CreateShortcut(l, t, a, d string, toast bool) error {
 }
 func (system) TestNotify() (string, error)            { return testNotify() }
 func (system) ClearNotifications() error              { return win.ClearToasts() }
+func (system) ChromeInstalled() bool                  { return win.ChromeInstalled() }
 func (system) Start(exe string, args ...string) error { return win.StartProgram(exe, args...) }
 func (system) Folders() (string, string, error) {
 	f, err := win.KnownFolders()
@@ -272,6 +273,7 @@ type shell struct {
 func (s shell) Alert(text string)                            { go win.MessageBox(text, false) }
 func (s shell) Toast(k pcapp.Kind, title, text string) error { return win.ShowToast(k, title, text) }
 func (s shell) OpenWindow(url string) error                  { return win.OpenWindow(url, s.dataDir) }
+func (s shell) PortOwner(port int) string                    { return win.PortOwner(port) }
 
 // runApp is the resident app (§20.4.2).
 func runApp(files pcapp.Files, logon, openNow bool) int {

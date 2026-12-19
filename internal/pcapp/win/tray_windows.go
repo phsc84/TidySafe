@@ -468,6 +468,12 @@ func PostCommand(cmd int) bool {
 		return false
 	}
 	m := call(procRegisterWindowMessageW, uintptr(unsafe.Pointer(ptr(commandMessageName))))
+	// This process was started by the user (tray, shortcut, notification): it may hand the
+	// foreground on, so that the running app can bring the TidySafe window to the front (C89).
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err == nil && pid != 0 {
+		call(procAllowSetForegroundWindow, uintptr(pid))
+	}
 	return m != 0 && call(procPostMessageW, uintptr(hwnd), m, uintptr(cmd), 0) != 0
 }
 

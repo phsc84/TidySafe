@@ -49,6 +49,7 @@ type fakeSys struct {
 	toastLnk  []string // shortcuts written with the app ID
 	balloons  int
 	cleared   int
+	noChrome  bool
 	started   []string
 	desktop   string
 	programs  string
@@ -67,6 +68,7 @@ func (s *fakeSys) ProtocolCommand() string       { return s.protocol }
 func (s *fakeSys) DeleteProtocol() error         { s.protocol = ""; return nil }
 func (s *fakeSys) TestNotify() (string, error)   { s.balloons++; return "toast", nil }
 func (s *fakeSys) ClearNotifications() error     { s.cleared++; return nil }
+func (s *fakeSys) ChromeInstalled() bool         { return !s.noChrome }
 func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))
 	return nil
@@ -161,6 +163,7 @@ type fakeTunnel struct {
 	authorized map[string]bool
 	hostKey    string
 	ui         string
+	scanErr    error
 }
 
 type tunnelConn struct{ ui string }
@@ -188,6 +191,17 @@ func (t *fakeTunnel) dial(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer {
 		}
 		return tunnelConn{ui: t.ui}, nil
 	})
+}
+
+// scan is the handshake: the Mac presents its current host key.
+func (t *fakeTunnel) scan(context.Context, string) (ssh.PublicKey, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.scanErr != nil {
+		return nil, t.scanErr
+	}
+	k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.hostKey))
+	return k, err
 }
 
 func (t *fakeTunnel) authorize(pubLine string) {
@@ -263,7 +277,7 @@ func newPC(t *testing.T) *pc {
 		p.tunnel.authorize(strings.TrimSpace(string(b)))
 	}
 	p.env = &Env{Files: files, ProgramDir: filepath.Join(local, "Programs", "TidySafe"), Self: self, Home: home,
-		Computer: "PC1", Version: "v-test", Sys: p.sys, Run: p.mac, Con: p.con, Dial: p.tunnel.dial, QuitTimeout: time.Millisecond}
+		Computer: "PC1", Version: "v-test", Sys: p.sys, Run: p.mac, Con: p.con, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond}
 	return p
 }
 
@@ -275,7 +289,7 @@ func (p *pc) setup(o Options, answers ...string) error {
 func TestSetupFreshPC(t *testing.T) {
 	p := newPC(t)
 	p.sys.running = true // an older version runs and is asked to quit
-	if err := p.setup(Options{}, "y"); err != nil {
+	if err := p.setup(Options{}, "yes"); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
 	}
 	if !p.sys.quitAsked {
@@ -337,7 +351,7 @@ func TestSetupFreshPC(t *testing.T) {
 	// --new-token asks the Mac for a new one.
 	p.mac.calls = nil
 	p.token = "ts_" + strings.Repeat("Q", 30)
-	if err := p.setup(Options{NewToken: true}, "y"); err != nil {
+	if err := p.setup(Options{NewToken: true}, "yes"); err != nil {
 		t.Fatalf("--new-token: %v\n%s", err, p.con.String())
 	}
 	if got := strings.Join(p.mac.log(), "\n"); strings.Contains(got, "scp") || !strings.Contains(got, "touch tidysafe-install/pc-wants-token") {
@@ -359,14 +373,14 @@ func TestSetupRefusalsAndStops(t *testing.T) {
 	}
 
 	p = newPC(t)
-	if err := p.setup(Options{}, "n"); !errors.Is(err, ErrStopped) || !strings.Contains(p.con.String(), `ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"`) {
+	if err := p.setup(Options{}, "no"); !errors.Is(err, ErrStopped) || !strings.Contains(p.con.String(), `ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"`) {
 		t.Errorf("installer declined: %v\n%s", err, p.con.String())
 	}
 	if len(p.sys.started) != 0 || p.sys.run != "" {
 		t.Error("steps after the hand-over ran")
 	}
 	// The next run continues: the key is accepted after the installer ran.
-	if err := p.setup(Options{}, "y"); err != nil {
+	if err := p.setup(Options{}, "yes"); err != nil {
 		t.Fatalf("continue: %v\n%s", err, p.con.String())
 	}
 
@@ -374,17 +388,17 @@ func TestSetupRefusalsAndStops(t *testing.T) {
 	cfg, _ := pcapp.LoadConfig(p.env.Files.Config())
 	cfg.HostKey = hostKeyLine(t)
 	pcapp.SaveConfig(p.env.Files.Config(), cfg)
-	if err := p.setup(Options{}, "n"); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if err := p.setup(Options{}, "no"); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Errorf("host key not confirmed: %v", err)
 	}
-	if err := p.setup(Options{}, "y"); err != nil {
+	if err := p.setup(Options{}, "yes"); err != nil {
 		t.Errorf("host key confirmed: %v\n%s", err, p.con.String())
 	}
 
 	// The daemon does not run: the connection test names the cause and nothing after it runs.
 	p = newPC(t)
 	p.tunnel.ui = "127.0.0.1:1"
-	if err := p.setup(Options{}, "y"); err == nil || !strings.Contains(p.con.String(), "not reachable") && !strings.Contains(p.con.String(), "UI port") {
+	if err := p.setup(Options{}, "yes"); err == nil || !strings.Contains(p.con.String(), "not reachable") && !strings.Contains(p.con.String(), "UI port") {
 		t.Errorf("connection test: %v\n%s", err, p.con.String())
 	}
 	if p.sys.run != "" {
@@ -412,7 +426,7 @@ func TestSetupPlanChangesNothing(t *testing.T) {
 
 func TestUninstall(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "y"); err != nil {
+	if err := p.setup(Options{}, "yes"); err != nil {
 		t.Fatal(err)
 	}
 	pcapp.AppendAnchor(p.env.Files.Anchors(), time.Now(), pcapp.Anchor{Seq: 9, Hash: strings.Repeat("c", 64)})
@@ -475,13 +489,13 @@ func TestToolRunnerAllowsOnlyTheTools(t *testing.T) {
 
 func TestSetupNewKey(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "y"); err != nil {
+	if err := p.setup(Options{}, "yes"); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
 	}
 	// --new-key: a new key, handed over again; the token stays.
 	first, _ := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key())
 	p.mac.calls = nil
-	if err := p.setup(Options{NewKey: true}, "y"); err != nil {
+	if err := p.setup(Options{NewKey: true}, "yes"); err != nil {
 		t.Fatalf("--new-key: %v\n%s", err, p.con.String())
 	}
 	second, _ := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key())
@@ -493,7 +507,7 @@ func TestSetupNewKey(t *testing.T) {
 
 func TestUninstallFromInstallFolder(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "y"); err != nil {
+	if err := p.setup(Options{}, "yes"); err != nil {
 		t.Fatal(err)
 	}
 	p.env.Self = p.env.exe()
@@ -502,5 +516,104 @@ func TestUninstallFromInstallFolder(t *testing.T) {
 	}
 	if exists(p.env.exe()) || exists(p.env.ProgramDir) {
 		t.Error("the running program was not moved out of the install folder")
+	}
+}
+
+// The Mac was reinstalled: it presents a new host key. Setup shows both fingerprints and the
+// command for the Mac, and trusts the new key in config.json and known_hosts only after "yes"
+// (§20.3 step 3, C81).
+func TestSetupChangedHostKey(t *testing.T) {
+	p := newPC(t)
+	if err := p.setup(Options{}, "yes"); err != nil {
+		t.Fatalf("first setup: %v\n%s", err, p.con.String())
+	}
+	old := p.tunnel.hostKey
+	p.tunnel.mu.Lock()
+	p.tunnel.hostKey = hostKeyLine(t) // the reinstalled Mac
+	p.tunnel.mu.Unlock()
+	oldKey, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(old))
+	newKey, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(p.tunnel.hostKey))
+	khPath := filepath.Join(p.home, ".ssh", "known_hosts")
+	before, _ := os.ReadFile(khPath)
+
+	for _, answer := range []string{"no", "y", ""} {
+		p.con.Reset()
+		err := p.setup(Options{}, answer)
+		if err == nil || !strings.Contains(err.Error(), "stays blocked") {
+			t.Errorf("answer %q: %v", answer, err)
+		}
+		out := p.con.String()
+		for _, want := range []string{"identity has changed", ssh.FingerprintSHA256(oldKey), ssh.FingerprintSHA256(newKey),
+			"ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub", "Type yes:"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("answer %q: output lacks %q:\n%s", answer, want, out)
+			}
+		}
+		if strings.Contains(out, "setup-ssh.ps1") {
+			t.Errorf("answer %q: names the development script:\n%s", answer, out)
+		}
+		if cfg, _ := pcapp.LoadConfig(p.env.Files.Config()); !sameKey(cfg.HostKey, old) {
+			t.Errorf("answer %q: config.json changed", answer)
+		}
+		if b, _ := os.ReadFile(khPath); string(b) != string(before) {
+			t.Errorf("answer %q: known_hosts changed", answer)
+		}
+	}
+
+	p.con.Reset()
+	if err := p.setup(Options{}, "yes"); err != nil {
+		t.Fatalf("yes: %v\n%s", err, p.con.String())
+	}
+	if cfg, _ := pcapp.LoadConfig(p.env.Files.Config()); !sameKey(cfg.HostKey, p.tunnel.hostKey) {
+		t.Error("config.json does not hold the new key")
+	}
+	b, _ := os.ReadFile(khPath)
+	if got, err := FindHostKey(b, "10.10.10.10", 22); err != nil || !sameKey(got, p.tunnel.hostKey) {
+		t.Errorf("known_hosts: %v", err)
+	}
+	if !strings.Contains(string(b), "other.example.org ") || strings.Count(string(b), "\n") != 2 {
+		t.Errorf("known_hosts must keep the other host and hold one line for the Mac:\n%s", b)
+	}
+	// The next run asks nothing.
+	p.con.Reset()
+	if err := p.setup(Options{}); err != nil || strings.Contains(p.con.String(), "Type yes") {
+		t.Errorf("second run: %v\n%s", err, p.con.String())
+	}
+
+	// The Mac does not answer the handshake: the pinned key stays, nothing is asked.
+	p.tunnel.mu.Lock()
+	p.tunnel.scanErr = errors.New("i/o timeout")
+	p.tunnel.mu.Unlock()
+	p.con.Reset()
+	p.setup(Options{})
+	if !strings.Contains(p.con.String(), "the Mac did not answer") || strings.Contains(p.con.String(), "Type yes") {
+		t.Errorf("no handshake:\n%s", p.con.String())
+	}
+}
+
+// Without Chrome setup stops before it changes anything (§20.3, C85).
+func TestSetupNeedsChrome(t *testing.T) {
+	p := newPC(t)
+	p.sys.noChrome = true
+	err := p.setup(Options{})
+	if err == nil || !strings.Contains(err.Error(), "needs Google Chrome") {
+		t.Fatalf("got %v", err)
+	}
+	if exists(p.env.exe()) || exists(p.env.Files.Config()) {
+		t.Error("setup changed something without Chrome")
+	}
+}
+
+// The installer question accepts only "yes" (C82).
+func TestSetupAsksForYes(t *testing.T) {
+	for _, answer := range []string{"", "y", "Y", "ja", "yes please"} {
+		p := newPC(t)
+		if err := p.setup(Options{}, answer); !errors.Is(err, ErrStopped) {
+			t.Errorf("answer %q: %v", answer, err)
+		}
+	}
+	p := newPC(t)
+	if err := p.setup(Options{}, " YES "); err != nil {
+		t.Errorf("YES: %v\n%s", err, p.con.String())
 	}
 }
