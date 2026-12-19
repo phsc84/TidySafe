@@ -376,19 +376,22 @@ corrections, and after A7, 4.
 ### B6 The PC: the TidySafe app
 
 After this, the tray icon keeps the connection to the Mac, shows its state and notifies you; the
-window opens with one click. It works in every mode. For each PC:
+window opens with one click. It works in every mode. It needs **Google Chrome** on the PC (setup
+stops without it). For each PC:
 
 1. **PC:** build it (or take it from a release):
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\build.ps1
    ```
 2. **PC:** double-click `dist\tidysafe-pc.exe`. It installs itself for your Windows user, creates its
-   key, hands it to the Mac and asks *Run the installer on the Mac now?* Answer **Enter** and type the
-   Mac password. The installer creates the hidden user `tidysafe-tunnel` (it can open the web page
-   through SSH and nothing else; the installer checks that) and a token for notifications, which the
-   app fetches. No passphrase: the key is protected by your Windows login.
-3. The app tests the connection, shows a test notification and opens the window. Log in once (user
-   `admin`, the password of B2) and let the browser save the password. It is saved for this window only.
+   key, hands it to the Mac and asks *Run the installer on the Mac now?* Type **yes**, then the Mac
+   password, and **yes** again when the installer asks. The installer creates the hidden user
+   `tidysafe-tunnel` (it can open the web page through SSH and nothing else; the installer checks
+   that) and a token for notifications, which the app fetches. No passphrase: the key is protected by
+   your Windows login.
+3. The app tests the connection, shows a test notification (it stays in the notification center)
+   and opens the window. Log in once (user `admin`, the password of B2) and let the browser save the
+   password. It is saved for this window only.
 
 **Update:** build again and double-click `dist\tidysafe-pc.exe`. It replaces the installed app and
 restarts it; everything else stays.
@@ -402,7 +405,7 @@ be reached, amber when something needs you, red when TidySafe stopped itself.
 | no test notification | Windows *Settings → System → Notifications*: on, also for *TidySafe* |
 | grey icon (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `%LOCALAPPDATA%\Programs\TidySafe`) names the cause |
 | *the key is not accepted* | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list; then run `tidysafe-pc.exe` again |
-| *the Mac's host key differs* | the app stops on purpose. Check the Mac with `scripts\setup-ssh.ps1` (it shows the fingerprint), then `tidysafe-pc.exe setup` |
+| *the Mac's identity has changed* | the app stops on purpose. If the Mac was reinstalled or replaced, run `tidysafe-pc.exe setup`: it shows the old and the new fingerprint and the command that shows the fingerprint at the Mac; type **yes** only if they match. Otherwise do not connect |
 | *journal anchor mismatch* | the history on the Mac was changed or replaced, e.g. by restoring a backup. Check: part C, *Check the journal* |
 | *token rejected* | `tidysafe-pc.exe setup --new-token` (only one PC gets notifications: setting up another PC replaces the token) |
 | remove it from this PC | `tidysafe-pc.exe uninstall` (`--remove-data` also removes key, token and the saved password) |
