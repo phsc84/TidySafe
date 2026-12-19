@@ -1,18 +1,6 @@
-Host tidysafe
-    HostName 10.10.10.10
-    User tidysafe-tunnel
-    IdentityFile ~/.ssh/tidysafe_tunnel
-    IdentitiesOnly yes
-    LocalForward 127.0.0.1:8484 127.0.0.1:8484
-    ExitOnForwardFailure yes
-    ServerAliveInterval 30
-    ServerAliveCountMax 3
-    StrictHostKeyChecking yes
-    RequestTTY no
-
-# Development only (SPEC D28): admin login used by scripts\mac-test.ps1 to copy and run test
-# binaries. Replace ADMIN with the Mac admin user's short name. Separate key, with a passphrase,
-# held by the Windows ssh-agent like the tunnel key.
+# Admin login (App. I.6): used to install and update TidySafe on the Mac, for the PC app's
+# pairing (setup) and, in development, by scripts\mac-test.ps1 (D28). Replace ADMIN with the Mac
+# admin user's short name. Own key, with a passphrase, held by the Windows ssh-agent.
 Host tidysafe-admin
     HostName 10.10.10.10
     User ADMIN
