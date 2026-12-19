@@ -787,7 +787,7 @@ Append(ev):
 | `archive_added` | daemon | `to` (Loc), `ino`, `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for, `archive_sync` for a file found by reconciliation) |
 | `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable; only after a pass that recorded something) |
 | `retry` | user | — |
-| `health` | daemon | `component` (`llm`/`archive`/`disk`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `marker_mismatch`, `volume_mismatch`, `low`, `error`) |
+| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `marker_mismatch`, `volume_mismatch`, `low`, `open`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
 | `seen` | user | `from_seq`, `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |

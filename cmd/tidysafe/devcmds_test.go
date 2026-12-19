@@ -52,7 +52,7 @@ func TestLLMCheckCategoriesFromPolicy(t *testing.T) {
 
 	// With --policy: categories and model from the policy; precedence changed there.
 	src := strings.Replace(string(configs.PolicyExample), "    precedence: 90", "    precedence: 5", 1)
-	src = strings.Replace(src, `    model: "choose-after-tidysafe-eval"`, `    model: "m:1b"`, 1)
+	src = strings.Replace(src, `    model: "gemma4:12b"`, `    model: "m:1b"`, 1)
 	src = strings.Replace(src, "    endpoint: http://127.0.0.1:11434", "    endpoint: "+url, 1)
 	policy := filepath.Join(t.TempDir(), "policy.yaml")
 	os.WriteFile(policy, []byte(src), 0o640)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Install as /Library/LaunchDaemons/local.tidysafe.pf.plist (root:wheel 0644). SPEC App. G (C93, C96):
+     loads TidySafe's pf anchor as com.apple/tidysafe and enables pf, at boot and every 5 minutes,
+     because macOS loads /etc/pf.conf by itself at boot, maybe after this entry. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>                <string>local.tidysafe.pf</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>/sbin/pfctl -q -a com.apple/tidysafe -f /etc/pf.anchors/tidysafe &amp;&amp; { /sbin/pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || /sbin/pfctl -q -E; }</string>
+  </array>
+  <key>RunAtLoad</key>            <true/>
+  <key>StartInterval</key>        <integer>300</integer>
+  <key>StandardOutPath</key>      <string>/dev/null</string>
+  <key>StandardErrorPath</key>    <string>/dev/null</string>
+</dict>
+</plist>

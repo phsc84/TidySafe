@@ -1,5 +1,6 @@
 #!/bin/bash
-# Stops TidySafe and removes the program, its access rights and its hidden entries in the archive:
+# Stops TidySafe and removes the program, its firewall rules, its certificate, its access rights and
+# its hidden entries in the archive:
 #   sudo bash uninstall.sh     (from the folder with policy.yaml; guide: docs/INSTALL-MAC.md)
 # Kept, because they may hold documents or the journal: the folder with inbox, review and
 # duplicates, /Users/tidysafe, /usr/local/etc/tidysafe, and the user and group tidysafe.
@@ -17,6 +18,11 @@ AHOME=$(dscl . -read "/Users/$SUDO_USER" NFSHomeDirectory | awk '{print $2}')
 launchctl bootout "gui/$(id -u "$SUDO_USER")/local.tidysafe.ingest" 2>/dev/null; launchctl bootout system/local.tidysafe.daemon 2>/dev/null
 for _ in $(seq 1 60); do launchctl print system/local.tidysafe.daemon >/dev/null 2>&1 || break; sleep 1; done
 rm -f "$AHOME/Library/LaunchAgents/local.tidysafe.ingest.plist" /Library/LaunchDaemons/local.tidysafe.daemon.plist /usr/local/bin/tidysafe
+# The firewall rules (SPEC App. G): pf itself stays on until the next restart, with Apple's rules only.
+launchctl bootout system/local.tidysafe.pf 2>/dev/null; pfctl -q -a com.apple/tidysafe -F all 2>/dev/null
+rm -f /Library/LaunchDaemons/local.tidysafe.pf.plist /etc/pf.anchors/tidysafe
+# The signing certificate of this Mac (C96)
+security delete-keychain /usr/local/var/tidysafe-signing/signing.keychain-db 2>/dev/null; rm -rf /usr/local/var/tidysafe-signing
 awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' policy.yaml |
   while IFS= read -r d; do for a in "$READ_ACL" "$WRITE_ACL"; do chmod -R -a "$a,file_inherit,directory_inherit" "$ARCHIVE/$d" 2>/dev/null; done; done
 chmod -a "$READ_ACL" "$ARCHIVE" 2>/dev/null

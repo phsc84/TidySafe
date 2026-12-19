@@ -31,7 +31,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | **M3 language model, rules from review** | **done (2026-12-14)** |
 | M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done; QR-bill dropped for v1 (C95) |
 | **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
-| M5 hardening and go-live | in progress: spec C93–C95; pf, egress check S16, certificate next |
+| M5 hardening and go-live | in progress: pf, egress check S16, own certificate and shorter "once per Mac" coded (C93–C96); test on the target next |
 
 ## Getting started
 

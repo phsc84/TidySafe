@@ -36,6 +36,7 @@ type fakeProber struct {
 	llmErr     error
 	archiveErr error
 	freeMB     uint64
+	egressErr  error
 }
 
 func (f *fakeProber) LLM(context.Context) (llm.ModelInfo, error) {
@@ -52,6 +53,11 @@ func (f *fakeProber) DiskFreeMB() (uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.freeMB, nil
+}
+func (f *fakeProber) Egress(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.egressErr
 }
 func (f *fakeProber) set(fn func(*fakeProber)) { f.mu.Lock(); fn(f); f.mu.Unlock() }
 
@@ -293,7 +299,7 @@ func TestStartStatusStop(t *testing.T) {
 	}
 	d.stop()
 	if e.count("daemon_started", nil) != 1 || e.count("config_loaded", dataIs("trigger", "start")) != 1 ||
-		e.count("daemon_stopped", dataIs("signal", "SIGTERM")) != 1 || e.count("health", dataIs("ok", true)) != 3 {
+		e.count("daemon_stopped", dataIs("signal", "SIGTERM")) != 1 || e.count("health", dataIs("ok", true)) != 4 { // llm, archive, disk, egress
 		t.Errorf("events: %v", eventNames(e.events()))
 	}
 	// The digest learned at start is part of the fingerprint (§8.5).

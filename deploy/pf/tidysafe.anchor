@@ -1,9 +1,9 @@
-# pf anchor for tidysafe. Install as /etc/pf.anchors/tidysafe and add to /etc/pf.conf:
-#   anchor "tidysafe"
-#   load anchor "tidysafe" from "/etc/pf.anchors/tidysafe"
-# then: sudo pfctl -f /etc/pf.conf && sudo pfctl -E
-# The daemon (user tidysafe) may only talk to Ollama on loopback. Replies to inbound
-# connections (UI via the SSH tunnel) are covered by pf state and are not affected.
+# pf anchor for tidysafe (SPEC App. G). Loaded as com.apple/tidysafe by the LaunchDaemon
+# local.tidysafe.pf; /etc/pf.conf stays as Apple ships it.
+# The daemon (user tidysafe) may only talk to Ollama on loopback and answer the UI.
+# pf matches a connection to a listening port against the user who listens, so the daemon's
+# replies to the UI (from the SSH tunnel) are packets of tidysafe too: the second rule lets them out.
 
 pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
+pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe
 block drop out quick proto { tcp udp } from any to any user tidysafe

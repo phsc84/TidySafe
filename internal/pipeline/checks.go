@@ -66,9 +66,9 @@ const RulesFile = "rules.yaml"
 const ProbeDir = ".tidysafe-probe"
 
 // daemonUserChecks need the daemon user's private state or are about that user (C91).
-var daemonUserChecks = map[string]bool{"S5": true, "S6": true, "S7": true, "S8": true, "S9": true, "S10": true}
+var daemonUserChecks = map[string]bool{"S5": true, "S6": true, "S7": true, "S8": true, "S9": true, "S10": true, "S16": true}
 
-// RunChecks runs S2–S13 (S1 is loading the policy, done by the caller) in order.
+// RunChecks runs S2–S13 and S16 (S1 is loading the policy, done by the caller) in order.
 // The daemon refuses to start if any check with OnFail "refuse start" fails (§6.7).
 func RunChecks(env CheckEnv) []CheckResult {
 	p := env.Loaded.Policy
@@ -230,6 +230,17 @@ func RunChecks(env CheckEnv) []CheckResult {
 			return "", fmt.Errorf("ui.bind %q", p.UI.Bind)
 		}
 		return "", nil
+	})
+	add("S16", "egress firewall drops the daemon user's packets (pf)", OnAttention, func() (string, error) {
+		if env.Prober == nil {
+			return "checked by the health probe", nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := env.Prober.Egress(ctx); err != nil {
+			return "", fmt.Errorf("%w (fix: run the installer, INSTALL-MAC B2)", err)
+		}
+		return "a connection to " + egressProbeAddr + " was dropped", nil
 	})
 	return out
 }
