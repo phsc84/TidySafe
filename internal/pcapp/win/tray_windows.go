@@ -60,6 +60,8 @@ type Handlers struct {
 	Status               func() string
 	OpenLog              func()
 	About                func()
+	// BalloonResult gets Windows' answer to each balloon (nil: accepted), on the tray's thread.
+	BalloonResult func(title string, err error)
 }
 
 // Tray is the notification-area icon with its menu and balloons (§20.7.2). It implements the
@@ -235,7 +237,15 @@ func (t *Tray) apply() {
 		copyUTF16(d.Info[:], b[1])
 		d.InfoFlags = niifUser | niifLargeIcon // not NIIF_RESPECT_QUIET_TIME: with NIIF_USER, Windows drops the balloon (C76)
 		d.BalloonIcon = t.balloon
-		call(procShellNotifyIconW, nimModify, uintptr(unsafe.Pointer(&d)))
+		// Windows may also drop an accepted balloon without telling; the result is logged either way.
+		r, _, e := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&d)))
+		if t.h.BalloonResult != nil {
+			var err error
+			if r == 0 {
+				err = fmt.Errorf("Shell_NotifyIconW refused it: %w", e)
+			}
+			t.h.BalloonResult(b[0], err)
+		}
 	}
 }
 
