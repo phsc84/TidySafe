@@ -165,6 +165,17 @@ func TestS15Ingest(t *testing.T) {
 	check("agent silent", s15(DoctorEnv{Home: home, DaemonUp: true, Ingest: &IngestStatus{SourceOK: true}}), CheckWarn, "launchctl print")
 	check("source unreadable by agent", s15(DoctorEnv{Home: home, DaemonUp: true, Ingest: &IngestStatus{Running: true}}), CheckWarn, "cannot read")
 	check("daemon has ingest off", s15(DoctorEnv{Home: home, DaemonUp: true}), CheckWarn, "reports ingest as off")
+	// The admin user's ~/Library is private: as the daemon user the plist cannot be seen (C88).
+	if os.Getuid() != 0 {
+		la := filepath.Dir(plist)
+		if err := os.Chmod(la, 0); err != nil {
+			t.Fatal(err)
+		}
+		check("plist not visible", s15(DoctorEnv{Home: home, DaemonUp: true, Ingest: running, UID: 450}), CheckSkip, "not checked as uid 450: run doctor as the admin user")
+		if err := os.Chmod(la, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if err := os.Mkdir(filepath.Join(source, "_ingested"), 0o555); err != nil {
 		t.Fatal(err)

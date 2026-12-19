@@ -29,6 +29,22 @@ for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plis
 as_admin() { sudo -u "$ADMIN" -H "$@"; }
 as_ts()    { (cd / && sudo -u tidysafe -H "$@"); }
 
+# --- key-line begin (tested by deploy/mac/install_test.go) ---
+# put_key_line FILE OPTIONS KEY: one line per PC in the tunnel user's authorized_keys (SPEC 20.2
+# step 4, C87). A line with the same key, or with the same comment (tidysafe-pc@<COMPUTERNAME>:
+# the same PC with a new key), is replaced; the lines of other PCs are kept. The file keeps its
+# owner and mode, because it is rewritten in place.
+put_key_line() {
+  pkl_body=$(printf '%s\n' "$3" | awk '{print $2}')
+  pkl_comment=$(printf '%s\n' "$3" | awk '{print $3}')
+  pkl_tmp=$(mktemp)
+  awk -v b="$pkl_body" -v c="$pkl_comment" '!($3 == b || (c != "" && $4 == c))' "$1" >"$pkl_tmp"
+  printf '%s %s\n' "$2" "$3" >>"$pkl_tmp"
+  cat "$pkl_tmp" >"$1"
+  rm -f "$pkl_tmp"
+}
+# --- key-line end ---
+
 # --- settings ---
 # The installed files are the ones in force and may have been edited. If the ones here differ, the
 # user decides; the one not used is kept as *.other.
@@ -339,8 +355,8 @@ if [ -n "$PC_KEY" ]; then
   dir "$TH" root:wheel 0755; dir "$TH/.ssh" root:wheel 0755 # the user itself can change nothing here
   K="$TH/.ssh/authorized_keys"; [ ! -L "$K" ] || die "$K is a symlink"
   touch "$K"; chown root:wheel "$K"; chmod 0644 "$K"
-  PORT=$(val bind); PORT=${PORT##*:}; BODY=$(printf '%s\n' "$PC_KEY" | awk '{print $2}')
-  grep -qF "$BODY" "$K" || printf 'restrict,port-forwarding,permitopen="127.0.0.1:%s",command="/usr/bin/false" %s\n' "$PORT" "$PC_KEY" >>"$K"
+  PORT=$(val bind); PORT=${PORT##*:}
+  put_key_line "$K" "restrict,port-forwarding,permitopen=\"127.0.0.1:$PORT\",command=\"/usr/bin/false\"" "$PC_KEY"
   C=/etc/ssh/sshd_config.d/tidysafe.conf
   sed "s/127\.0\.0\.1:8484/127.0.0.1:$PORT/" tidysafe-sshd.conf >"$C.new"; chown root:wheel "$C.new"; chmod 0644 "$C.new"; mv "$C.new" "$C"
   if ! /usr/sbin/sshd -t; then rm -f "$C"; die "the SSH settings for the tunnel are not valid; they were removed again"; fi

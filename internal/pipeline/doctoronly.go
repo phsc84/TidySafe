@@ -44,6 +44,8 @@ type DoctorEnv struct {
 	Ingest *IngestStatus
 	// DaemonUp: the daemon answered status.
 	DaemonUp bool
+	// UID is the user running doctor, named when a file cannot be read for lack of permission (C88).
+	UID int
 }
 
 // DoctorOnlyChecks runs S14 and S15. Both are warnings: they never stop the daemon (§6.7).
@@ -250,7 +252,13 @@ func checkIngest(env DoctorEnv) (string, error) {
 		return "run as the admin user, whose home holds ingest.source: tidysafe doctor", errSkip
 	}
 	plist := filepath.Join(home, "Library", "LaunchAgents", IngestAgentLabel+".plist")
-	if fi, err := os.Lstat(plist); err != nil || !fi.Mode().IsRegular() {
+	fi, err := os.Lstat(plist)
+	if errors.Is(err, fs.ErrPermission) {
+		// The admin user's ~/Library is private: run as the daemon user, the file cannot be seen,
+		// which is not the same as missing (C88).
+		return fmt.Sprintf("not checked as uid %d: run doctor as the admin user", env.UID), errSkip
+	}
+	if err != nil || !fi.Mode().IsRegular() {
 		return "", fmt.Errorf("%s is missing; run the installer (docs/INSTALL-MAC.md, B2)", plist)
 	}
 	if err := readableDir(in.Source); err != nil {

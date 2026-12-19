@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -39,7 +40,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 		Prober: pipeline.NewProber(loaded.Policy), Doctor: true})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	denv := pipeline.DoctorEnv{Policy: loaded.Policy}
+	denv := pipeline.DoctorEnv{Policy: loaded.Policy, UID: uid}
 	denv.Home, _ = os.UserHomeDir()
 	raw, statusErr := control.Call(ctx, loaded.Policy.Control.Socket, "status", nil)
 	if statusErr == nil {
@@ -59,7 +60,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	if statusErr == nil {
 		fmt.Fprintln(stdout, "daemon: running")
 	} else {
-		fmt.Fprintf(stdout, "daemon: not reachable (%v)\n", statusErr)
+		fmt.Fprintln(stdout, daemonLine(statusErr, uid))
 	}
 	if fails > 0 {
 		fmt.Fprintf(stdout, "%d check(s) failed\n", fails)
@@ -78,4 +79,14 @@ func printCheck(w io.Writer, r pipeline.CheckResult) {
 		line += " [" + r.OnFail + "]"
 	}
 	fmt.Fprintln(w, line)
+}
+
+// daemonLine is doctor's last line when status failed (§6.7, C88): a user the daemon may not
+// answer (control.allowed_uids holds the admin user, not the daemon user) is no error.
+func daemonLine(err error, uid int) string {
+	var ce *control.Error
+	if errors.As(err, &ce) && ce.Code == control.CodeForbidden {
+		return fmt.Sprintf("daemon: status only for the admin user (uid %d may not ask)", uid)
+	}
+	return fmt.Sprintf("daemon: not running (%v)", err)
 }
