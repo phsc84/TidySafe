@@ -217,11 +217,12 @@ func ShowToast(kind pcapp.Kind, title, text string) error {
 		if err != nil {
 			return err
 		}
-		var setting int32 // NotificationSetting: 0 Enabled, else turned off by the user, a policy or the manifest
-		if hr := comCall(notifier, 8, uintptr(unsafe.Pointer(&setting))); hr != 0 {
-			return fmt.Errorf("IToastNotifier.get_Setting: HRESULT %#x", hr)
-		}
-		if setting != 0 {
+		// NotificationSetting: 0 Enabled, else turned off by the user, a policy or the manifest.
+		// Until the app ID's first toast Windows has no settings entry for it and get_Setting
+		// fails (0x80070490, element not found; measured on Windows 11), so only a value other
+		// than Enabled stops the toast; a failure here is no reason for the balloon.
+		var setting int32
+		if hr := comCall(notifier, 8, uintptr(unsafe.Pointer(&setting))); hr == 0 && setting != 0 {
 			return fmt.Errorf("%w (setting %d)", pcapp.ErrNotificationsOff, setting)
 		}
 		toast, err := w.buildToast(kind, title, text)
