@@ -434,7 +434,7 @@ func TestAppAnchorsAndOpen(t *testing.T) {
 	if v := h.app.View(); v.Icon != IconCritical {
 		t.Errorf("mismatch icon %v", v.Icon)
 	}
-	if h.shell.opened[0] != "http://127.0.0.1:8484/since" {
+	if h.shell.opened[0] != "http://127.0.0.1:8484/" {
 		t.Errorf("opened %v", h.shell.opened)
 	}
 	// Next check without a mismatch ends Critical; Open moves the poller's last_seq to the tail.

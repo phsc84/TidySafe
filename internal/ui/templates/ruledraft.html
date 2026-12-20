@@ -3,7 +3,7 @@
   <section class="card panel" aria-labelledby="h-draft">
     <h2 id="h-draft">What the rule says</h2>
     <p class="note">{{if .Suggested}}This sender sends documents of several kinds. A rule can tell them apart: name a word that only this kind of document has.{{else}}Usually you need no rule: TidySafe files the next documents of a sender like the last one. A rule helps if a sender sends different kinds of documents, or to teach TidySafe a sender during the dry run.{{end}}</p>
-    <form class="fields" method="get" action="/review/{{.ID}}/rule">
+    <form class="fields" method="get" action="/waiting/{{.ID}}/rule">
       <div class="wide"><strong>If all of this applies:</strong>{{template "field-error" index .Errors "conditions"}}</div>
       {{range .Conditions}}<label class="wide"><input type="checkbox" name="use" value="{{.Key}}"{{if .Used}} checked{{end}}> {{.Text}}</label>
       {{end}}
@@ -23,7 +23,7 @@
       </details>
       <div class="wide"><button class="primary">Check</button></div>
     </form>
-    {{if .Masked}}<p><a href="/review/{{.ID}}/rule?reveal=1">Show full IBANs</a></p>{{end}}
+    {{if .Masked}}<p><a href="/waiting/{{.ID}}/rule?reveal=1">Show full IBANs</a></p>{{end}}
   </section>
   <section class="card panel" aria-labelledby="h-check">
     <h2 id="h-check">What it would do</h2>
@@ -35,10 +35,10 @@
     </ul>
     {{if .Changes}}<div class="table-host auto"><table class="list narrow">
       <thead><tr><th>Document</th><th class="w-event">Filed as</th><th class="w-event">Sender</th></tr></thead>
-      <tbody>{{range .Changes}}<tr><td title="{{.Name}}"><a href="/files/{{.ID}}">{{.Name}}</a></td><td title="{{.Category}}">{{.Category}}</td><td title="{{.Issuer}}">{{.Issuer}}</td></tr>
+      <tbody>{{range .Changes}}<tr><td title="{{.Name}}"><a href="/documents/{{.ID}}">{{.Name}}</a></td><td title="{{.Category}}">{{.Category}}</td><td title="{{.Issuer}}">{{.Issuer}}</td></tr>
       {{end}}</tbody>
     </table></div>{{end}}
-    {{if .OK}}<form class="fields create" method="post" action="/review/{{.ID}}/rule">
+    {{if .OK}}<form class="fields create" method="post" action="/waiting/{{.ID}}/rule">
       <input type="hidden" name="csrf" value="{{.CSRF}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Text}}">{{end}}
       {{if .Changed}}<label class="wide"><input type="checkbox" name="accept" value="1" required> I have looked at them, the rule is right</label>{{end}}
       <div class="wide actions"><button class="primary"{{if .Disabled}} disabled{{end}}>Create rule {{.RuleID}}</button></div>

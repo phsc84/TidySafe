@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -23,7 +22,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
-// Review items, the queue and the actions (§18.2, §18.5, Appendix J.2). The item page is in item.go.
+// Review items (Waiting for you, C103) and their actions (§18.2, §18.5, Appendix J.2). The item page is in item.go.
 
 const (
 	queuePageSize  = 50
@@ -127,174 +126,13 @@ func (it reviewItem) computed(p *config.Policy, v pipeline.ResolveValues, text s
 	return dir, name, err == nil
 }
 
-// --- queue ---
-
-type chip struct {
-	Name    string
-	Count   int
-	URL     string
-	Current bool
-}
-
-type queueRow struct {
-	ID, Name, Reason, Why, Dir, File, Open, Age string
-	Version                                     int64
-	Selectable                                  bool
-}
-
-type queueBody struct {
-	Statuses, Reasons []chip
-	Rows              []queueRow
-	Bulk              bool // supervised, open items
-	Approvable        bool // at least one of them is complete
-	Disabled          bool
-	CSRF              string
-	Empty             string
-	Page, Pages       int
-	Prev, Next        string
-}
-
-var queueStatuses = []struct{ status, name, empty string }{
-	{"open", "Open", "No open review items. Everything is filed."},
-	{"unfiled", "Left unfiled", "Nothing was left unfiled."},
-	{"resolved", "Filed", "Nothing was filed from review yet."},
-	{"vanished", "Vanished", "No file disappeared from review."},
-}
-
-// queueURL is the address of a queue page.
-func queueURL(status, reason string, page int) string {
-	u := url.Values{}
-	if status != "open" {
-		u.Set("status", status)
-	}
-	if reason != "" {
-		u.Set("reason", reason)
-	}
-	if page > 1 {
-		u.Set("page", strconv.Itoa(page))
-	}
-	if len(u) == 0 {
-		return "/review"
-	}
-	return "/review?" + u.Encode()
-}
-
-func (s *Server) reviewQueue(w http.ResponseWriter, r *http.Request, user string) {
-	s.renderQueue(w, r, user, http.StatusOK, nil)
-}
-
-func (s *Server) renderQueue(w http.ResponseWriter, r *http.Request, user string, code int, fl *flash) {
-	v := s.b.View()
-	show := masker(v.Policy, r)
-	q := r.URL.Query()
-	status, reason := "open", q.Get("reason")
-	b := queueBody{Page: 1, Disabled: locked(v), CSRF: s.csrfToken(user, "/review/bulk-approve", s.clk.Now())}
-	for _, st := range queueStatuses {
-		if q.Get("status") == st.status {
-			status = st.status
-		}
-		if st.status == status {
-			b.Empty = st.empty
-		}
-	}
-	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 1 {
-		b.Page = n
-	}
-	dry := v.Policy.Runtime.Mode == config.ModeDryRun
-	b.Bulk = v.Policy.Runtime.Mode == config.ModeSupervised && status == "open"
-	var items []reviewItem
-	desc := "Documents that need a decision from you."
-	if dry {
-		desc += " Dry run: " + modeBadges[config.ModeDryRun][2]
-	}
-	err := s.b.Read(func(db *sql.DB) error {
-		counts := map[string]int{}
-		if err := each(db, `SELECT r.status, COUNT(*) FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE `+listedItem+` GROUP BY r.status`,
-			func(rows *sql.Rows) error {
-				var st string
-				var n int
-				err := rows.Scan(&st, &n)
-				counts[st] = n
-				return err
-			}, dry); err != nil {
-			return err
-		}
-		for _, st := range queueStatuses {
-			if counts[st.status] > 0 || st.status == "open" || st.status == status {
-				b.Statuses = append(b.Statuses, chip{Name: st.name, Count: counts[st.status], URL: queueURL(st.status, "", 1), Current: st.status == status})
-			}
-		}
-		matching := 0
-		b.Reasons = []chip{{Name: "All", Count: counts[status], URL: queueURL(status, "", 1), Current: reason == ""}}
-		if err := each(db, `SELECT r.reason, COUNT(*) FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.status = ? AND `+listedItem+`
-			GROUP BY r.reason ORDER BY r.reason`, func(rows *sql.Rows) error {
-			var c chip
-			err := rows.Scan(&c.Name, &c.Count)
-			c.URL, c.Current = queueURL(status, c.Name, 1), c.Name == reason
-			c.Name = shortReason(c.Name)
-			if c.Current || reason == "" {
-				matching += c.Count
-			}
-			b.Reasons = append(b.Reasons, c)
-			return err
-		}, status, dry); err != nil {
-			return err
-		}
-		b.Pages = max((matching+queuePageSize-1)/queuePageSize, 1)
-		b.Page = min(b.Page, b.Pages)
-		if err := each(db, itemColumns+`WHERE r.status = ? AND `+listedItem+` AND (? = '' OR r.reason = ?)
-			ORDER BY r.created_seq DESC LIMIT ? OFFSET ?`, func(rows *sql.Rows) error {
-			it, err := scanItem(rows.Scan)
-			items = append(items, it)
-			return err
-		}, status, dry, reason, reason, queuePageSize, (b.Page-1)*queuePageSize); err != nil {
-			return err
-		}
-		for i := range items {
-			var err error
-			if items[i].Own, err = pipeline.OwnSchemes(db, v.Policy, items[i].FileID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		s.unavailable(w, r, user, "Review", err)
-		return
-	}
-	for _, it := range items {
-		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, s.clk.Now()), Version: it.Version,
-			Open: "—", Selectable: b.Bulk && !it.Virtual && it.complete()}
-		if it.Status == "resolved" && it.Root == "archive_root" {
-			row.Dir, row.File = show(path.Dir(it.Rel)), show(path.Base(it.Rel))
-		} else {
-			res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
-			row.Dir, row.File = show(res.Dir), show(res.File)
-			if !res.complete() {
-				row.Open = strings.Join(res.Open, ", ")
-				row.Selectable = false // nothing to approve without a target
-			}
-		}
-		b.Approvable = b.Approvable || row.Selectable
-		b.Rows = append(b.Rows, row)
-	}
-	if b.Page > 1 {
-		b.Prev = queueURL(status, reason, b.Page-1)
-	}
-	if b.Page < b.Pages {
-		b.Next = queueURL(status, reason, b.Page+1)
-	}
-	s.render(w, r, code, "review", "/review", user, page{Title: "Review", Crumb: "Review", Desc: desc,
-		Script: true, Flash: fl, Body: b})
-}
-
-// neighbors finds the items before and after an open item in the order of the queue, its
+// neighbors finds the items before and after an open item in the order of Waiting for you, its
 // position and their number; 0 if the item is not open.
 func (s *Server) neighbors(id string) (prev, next string, pos, total int, err error) {
 	dry := s.b.View().Policy.Runtime.Mode == config.ModeDryRun
 	err = s.b.Read(func(db *sql.DB) error {
 		return each(db, `SELECT r.id FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.status = 'open' AND `+listedItem+`
-			ORDER BY r.created_seq DESC`, func(rows *sql.Rows) error {
+			ORDER BY r.created_seq`, func(rows *sql.Rows) error {
 			var other string
 			err := rows.Scan(&other)
 			total++
@@ -326,7 +164,7 @@ func orDash(s string) string {
 
 // bulkApprove files the selected documents as proposed (§14.1), in supervised mode (§18.4).
 func (s *Server) bulkApprove(w http.ResponseWriter, r *http.Request, user string) {
-	refuse := func(code int, text string) { s.renderQueue(w, r, user, code, &flash{Error: true, Text: text}) }
+	refuse := func(code int, text string) { s.renderDashboard(w, r, user, code, &flash{Error: true, Text: text}) }
 	if s.b.View().Policy.Runtime.Mode != config.ModeSupervised {
 		refuse(http.StatusConflict, "Several documents can be approved at once in supervised mode only. Nothing was moved.")
 		return
@@ -363,10 +201,10 @@ func (s *Server) bulkApprove(w http.ResponseWriter, r *http.Request, user string
 	}
 	if res.Failed != "" {
 		_, why, _ := s.explain(res.Err)
-		s.redirectWith(w, r, "/review", flash{Error: true, Text: text + " Stopped at " + res.Failed + ": " + why})
+		s.redirectWith(w, r, "/", flash{Error: true, Text: text + " Stopped at " + res.Failed + ": " + why})
 		return
 	}
-	s.redirect(w, r, "/review", text)
+	s.redirect(w, r, "/", text)
 }
 
 // resolve handles the four actions of an item (§14.1).
@@ -393,9 +231,9 @@ func (s *Server) resolve(action string) userHandler {
 				act = pipeline.ActionApprove // the proposal as it is: an approval, nothing was entered
 			}
 		}
-		after := "/review" // the next open document, so that the queue can be worked through
+		after := "/" // the next document waiting for the user, after the last one the Dashboard (C103)
 		if _, next, _, _, err := s.neighbors(it.ID); err == nil && next != "" {
-			after += "/" + next
+			after = "/waiting/" + next
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 		defer cancel()
@@ -410,7 +248,7 @@ func (s *Server) resolve(action string) userHandler {
 		case pipeline.ActionUnfile:
 			s.redirect(w, r, after, show(it.Name)+" was left unfiled.")
 		case pipeline.ActionReopen:
-			s.redirect(w, r, "/review/"+it.ID, "The item is open again.")
+			s.redirect(w, r, "/waiting/"+it.ID, "The item is open again.")
 		default:
 			text := show(it.Name + " was filed as " + res.Target + ".")
 			if v != nil && v.LearnScheme && v.Name != "" && !strings.Contains(v.Name, v.Date) { // §11.1

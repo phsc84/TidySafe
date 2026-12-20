@@ -3,27 +3,28 @@
   <section class="card panel" aria-labelledby="h-preview">
     <h2 id="h-preview">Preview</h2>
     {{template "preview" .Preview}}
-    {{if .Available}}<p><a href="/files/{{.ID}}/download">Download original</a></p>{{end}}
+    {{if .Available}}<p><a href="/documents/{{.ID}}/download">Download original</a></p>{{end}}
   </section>
   <div class="stack">
     <section class="card panel" aria-labelledby="h-facts">
       <h2 id="h-facts">Document</h2>
       {{with .Outcome}}<dl class="result">
         <dt>{{.Label}}</dt><dd class="path">{{template "marked" .Path}}</dd>
+        {{with .Folder}}<dt>Folder</dt><dd>{{template "copy" .}}</dd>{{end}}
         {{if .Open}}<dt>Please add</dt><dd>{{.Open}}</dd>{{end}}
-        {{if .ReviewID}}<dt></dt><dd><a href="/review/{{.ReviewID}}">Open in Review</a></dd>{{end}}
+        {{if .ReviewID}}<dt></dt><dd><a href="/waiting/{{.ReviewID}}">Open it to decide</a></dd>{{end}}
       </dl>{{end}}
-      <p><span class="reason neutral">{{.Status}}</span>{{if and .ReviewID (not .Outcome)}} <a href="/review/{{.ReviewID}}">Open in Review</a>{{end}}</p>
+      <p><span class="reason neutral">{{.Status}}</span>{{if and .ReviewID (not .Outcome)}} <a href="/waiting/{{.ReviewID}}">Open it to decide</a>{{end}}</p>
       <dl class="health">
         {{range .Facts}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
-        {{end}}<dt>Recognized</dt><dd>{{.How}}{{if .RuleID}}: <a href="/rules/{{.RuleID}}">{{.RuleID}}</a>{{end}}{{if .RefID}}: <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</dd>
+        {{end}}<dt>Recognized</dt><dd>{{.How}}{{if .RuleID}}: <a href="/rules/{{.RuleID}}">{{.RuleID}}</a>{{end}}{{if .RefID}}: <a href="/documents/{{.RefID}}">{{.Ref}}</a>{{end}}</dd>
       </dl>
-      {{if .Masked}}<p><a href="/files/{{.ID}}?reveal=1">Show full IBANs</a></p>{{end}}
+      {{if .Masked}}<p><a href="/documents/{{.ID}}?reveal=1">Show full IBANs</a></p>{{end}}
     </section>
     {{with .Confirm}}<section class="card panel" aria-labelledby="h-confirm">
       <h2 id="h-confirm">Confirm this document</h2>
       <p class="note">You put this file into the archive yourself. Say what it is, and TidySafe files the next documents of this sender like it. The file stays where it is.</p>
-      <form class="fields" method="post" action="/files/{{$.Body.ID}}/confirm">
+      <form class="fields" method="post" action="/documents/{{$.Body.ID}}/confirm">
         <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{$.Body.Version}}">
         <label for="category">Category</label>
         <div><select id="category" name="category" required>
@@ -41,7 +42,7 @@
     {{if .CanCorrect}}<section class="card panel" aria-labelledby="h-correct">
       <h2 id="h-correct">Something is wrong?</h2>
       <p class="note">{{if .DryRun}}Dry run: nothing moves. Documents can be corrected in supervised or live mode.{{else}}The document goes back to review with its values filled in. What you correct there also applies to the next documents of this sender.{{end}}</p>
-      <form method="post" action="/files/{{.ID}}/correct">
+      <form method="post" action="/documents/{{.ID}}/correct">
         <input type="hidden" name="csrf" value="{{.CSRFCorrect}}"><input type="hidden" name="version" value="{{.Version}}">
         <button{{if or .Disabled .DryRun}} disabled{{end}}>Correct</button>
       </form>
@@ -53,7 +54,7 @@
   <div class="table-host auto"><table class="list">
     <thead><tr><th class="w-what"></th><th>Value</th><th class="w-by">Decided by</th><th>Why</th></tr></thead>
     <tbody>
-    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{template "marked" .Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/files/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
+    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{template "marked" .Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/documents/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
     {{end}}</tbody>
   </table></div>
 </section>{{end}}

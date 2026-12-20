@@ -109,8 +109,8 @@ func TestIcons(t *testing.T) {
 }
 
 func TestAppArgs(t *testing.T) {
-	got := appArgs("http://127.0.0.1:8484/since", `C:\Users\me\AppData\Local\TidySafe`, "Chrome")
-	want := []string{"--app=http://127.0.0.1:8484/since", "--window-size=1000,720", `--user-data-dir=C:\Users\me\AppData\Local\TidySafe\Chrome`,
+	got := appArgs("http://127.0.0.1:8484/", `C:\Users\me\AppData\Local\TidySafe`, "Chrome")
+	want := []string{"--app=http://127.0.0.1:8484/", "--window-size=1000,720", `--user-data-dir=C:\Users\me\AppData\Local\TidySafe\Chrome`,
 		"--no-first-run", "--no-default-browser-check"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v", got)
@@ -255,7 +255,7 @@ func TestLauncher(t *testing.T) {
 	}
 	r := run{branded: make(chan windows.HWND, 1)}
 	if err := newLauncher(chrome, append(slices.Clone(others), appWindow{hwnd: 9, title: "Review – TidySafe", exe: chrome, visible: true}), &r).
-		open("http://127.0.0.1:8484/since", `C:\data`); err != nil || r.fronted != 9 || r.started != nil {
+		open("http://127.0.0.1:8484/", `C:\data`); err != nil || r.fronted != 9 || r.started != nil {
 		t.Errorf("window present: %v, fronted %v, started %v", err, r.fronted, r.started)
 	}
 	if h := <-r.branded; h != 9 {
@@ -273,8 +273,8 @@ func TestLauncher(t *testing.T) {
 		shown = append(slices.Clone(others), appWindow{hwnd: 7, title: "Since – TidySafe", exe: chrome, visible: true})
 		shownMu.Unlock()
 	}()
-	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || r.fronted != 0 ||
-		len(r.started) == 0 || r.started[0] != chrome || r.started[1] != "--app=http://127.0.0.1:8484/since" || !slices.Contains(r.started, `--user-data-dir=C:\data\Chrome`) {
+	if err := l.open("http://127.0.0.1:8484/", `C:\data`); err != nil || r.fronted != 0 ||
+		len(r.started) == 0 || r.started[0] != chrome || r.started[1] != "--app=http://127.0.0.1:8484/" || !slices.Contains(r.started, `--user-data-dir=C:\data\Chrome`) {
 		t.Errorf("no window: %v, fronted %v, started %v", err, r.fronted, r.started)
 	}
 	select {
@@ -286,7 +286,7 @@ func TestLauncher(t *testing.T) {
 		t.Error("the new window was not branded")
 	}
 	r = run{branded: make(chan windows.HWND, 1)}
-	if err := newLauncher("", others, &r).open("http://127.0.0.1:8484/since", `C:\data`); !errors.Is(err, pcapp.ErrNoChrome) || r.started != nil {
+	if err := newLauncher("", others, &r).open("http://127.0.0.1:8484/", `C:\data`); !errors.Is(err, pcapp.ErrNoChrome) || r.started != nil {
 		t.Errorf("no Chrome: %v, started %v", err, r.started)
 	}
 }
@@ -381,8 +381,8 @@ func TestTrayIconComesBack(t *testing.T) {
 // right after a start wait for the new window instead of opening another one (C99).
 func TestLauncherWhileLoading(t *testing.T) {
 	const chrome = `C:\Program Files\Google\Chrome\Application\chrome.exe`
-	loading := appWindow{hwnd: 5, title: "127.0.0.1_/since", exe: chrome, visible: true}
-	if h, ok := pickWindow([]appWindow{{hwnd: 6, title: "127.0.0.1_/since", exe: `C:\x\notepad.exe`, visible: true}, loading}); !ok || h != 5 {
+	loading := appWindow{hwnd: 5, title: "127.0.0.1_/", exe: chrome, visible: true}
+	if h, ok := pickWindow([]appWindow{{hwnd: 6, title: "127.0.0.1_/", exe: `C:\x\notepad.exe`, visible: true}, loading}); !ok || h != 5 {
 		t.Errorf("loading window: %v %v, want 5", h, ok)
 	}
 
@@ -399,7 +399,7 @@ func TestLauncherWhileLoading(t *testing.T) {
 		wait:    50 * time.Millisecond, every: time.Millisecond,
 		grace: 10 * time.Second, now: func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }, started: &startTime{},
 	}
-	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || starts != 1 {
+	if err := l.open("http://127.0.0.1:8484/", `C:\data`); err != nil || starts != 1 {
 		t.Fatalf("first click: %v, starts %d", err, starts)
 	}
 	go func() { // the window appears while the second click waits
@@ -411,13 +411,13 @@ func TestLauncherWhileLoading(t *testing.T) {
 	mu.Lock()
 	clock = clock.Add(2 * time.Second)
 	mu.Unlock()
-	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || starts != 1 || fronted != 5 {
+	if err := l.open("http://127.0.0.1:8484/", `C:\data`); err != nil || starts != 1 || fronted != 5 {
 		t.Errorf("second click 2 s later: %v, starts %d, fronted %v; want no new start, window 5 in front", err, starts, fronted)
 	}
 	mu.Lock()
 	shown, clock = nil, clock.Add(20*time.Second) // the window was closed; much later
 	mu.Unlock()
-	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || starts != 2 {
+	if err := l.open("http://127.0.0.1:8484/", `C:\data`); err != nil || starts != 2 {
 		t.Errorf("click after the grace period: %v, starts %d, want a new start", err, starts)
 	}
 }

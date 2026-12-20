@@ -18,7 +18,7 @@
     <div class="brand">TidySafe</div>
     <div class="nav">
       {{range .Nav}}<a class="nav-item" href="{{.Path}}" accesskey="{{.Key}}" title="Alt+{{.Key}}"{{if .Current}} aria-current="page"{{end}}>
-        <span class="glyph" aria-hidden="true">{{.Glyph}}</span>{{.Name}}{{if .Count}} <span class="nav-count">{{if gt .Count 99}}99+{{else}}{{.Count}}{{end}}</span>{{end}}</a>
+        <span class="glyph" aria-hidden="true">{{.Glyph}}</span>{{.Name}}{{if .Count}} <span class="nav-count" title="Waiting for you">{{if gt .Count 99}}99+{{else}}{{.Count}}{{end}}</span>{{end}}{{if .New}} <span class="nav-count new" title="New since your last visit">{{if gt .New 99}}99+{{else}}{{.New}}{{end}}</span>{{end}}</a>
       {{end}}
     </div>
     <div class="sidebar-foot foot">

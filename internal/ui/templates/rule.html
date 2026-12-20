@@ -10,7 +10,7 @@
 <section class="card panel" aria-labelledby="h-matched">
   <h2 id="h-matched">Last documents it matched</h2>
   {{if .Recent}}<ul class="rows">
-    {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><a href="/files/{{.ID}}">{{.Name}}</a></span></li>
+    {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><a href="/documents/{{.ID}}">{{.Name}}</a></span></li>
     {{end}}
   </ul>{{else}}<p class="empty">None yet.</p>{{end}}
 </section>

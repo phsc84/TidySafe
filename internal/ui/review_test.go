@@ -131,83 +131,87 @@ func (u *testUI) shownFlash(w *httptest.ResponseRecorder) (path, body string) {
 	return path, u.do("GET", path, "admin", testPassword, nil, "Cookie", c.Name+"="+c.Value).Body.String()
 }
 
-func TestReviewQueue(t *testing.T) {
+// TestWaiting: the Dashboard lists every open review item, oldest first (C103); the old queue is gone (C110).
+func TestWaiting(t *testing.T) {
 	u := newReviewUI(t)
-	w := u.page("/review")
+	w := u.page("/")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"Open 2 ", "Left unfiled 1 ", "All 2 ", "No date 1 ", "Your approval 1 ",
+	for _, want := range []string{"Waiting for you 2 ",
 		"scan LI78 •••• 3456.pdf Your approval Rechnungen/2026 2026-11-03_Musterwerk_Rechnung.pdf — 2 h",
 		"No date Privat/Briefe/‹year› ‹date›_Anna_Steuerdokument.pdf date 2 h", "Approve selected"} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
-			t.Errorf("queue lacks %q (%d)", want, w.Code)
+			t.Errorf("Dashboard lacks %q (%d)", want, w.Code)
 		}
 	}
 	// Only complete proposals can be selected; nothing of a document is markup.
 	if !strings.Contains(body, `name="ids[]" value="rv-000001"`) || strings.Contains(body, `name="ids[]" value="rv-000002"`) {
 		t.Error("checkboxes")
 	}
-	if strings.Contains(body, "<i>") || strings.Contains(body, "9000 0001") || strings.Contains(body, "rv-000004") {
-		t.Error("markup, IBAN or virtual item in the queue")
+	if strings.Contains(body, "<i>") || strings.Contains(body, "9000 0001") || strings.Contains(body, `href="/waiting/rv-000004"`) {
+		t.Error("markup, IBAN or virtual item in Waiting for you")
+	}
+	if strings.Index(body, `href="/waiting/rv-000001"`) > strings.Index(body, `href="/waiting/rv-000002"`) {
+		t.Error("not oldest first")
 	}
 	if t.Failed() {
 		t.Log(plain)
 	}
-	if p := text(u.page("/review?reason=no_date")); strings.Contains(p, "Musterwerk") || !strings.Contains(p, "brief") {
-		t.Error("reason filter")
-	}
-	if b := u.page("/review?status=unfiled").Body.String(); !strings.Contains(b, "rv-000003") || strings.Contains(b, "ids[]") {
-		t.Error("unfiled items")
-	}
-	if p := text(u.page("/review?status=vanished&reason=%27x&page=99")); !strings.Contains(p, "No file disappeared") {
-		t.Error("empty state")
+	for _, old := range []string{"/review", "/review?status=unfiled", "/review/rv-000001", "/since", "/config", "/files/" + fileA} {
+		if w := u.page(old); w.Code != 404 {
+			t.Errorf("old address %s: %d, want 404 (C110)", old, w.Code)
+		}
 	}
 
 	// Live: no bulk approve. Dry run: the virtual item, until a later decision replaces it.
 	u.backend.view.Policy.Runtime.Mode = config.ModeLive
-	if b := u.page("/review").Body.String(); strings.Contains(b, "Approve selected") || strings.Contains(b, "ids[]") {
+	if b := u.page("/").Body.String(); strings.Contains(b, "Approve selected") || strings.Contains(b, "ids[]") {
 		t.Error("bulk approve in live mode")
 	}
 	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
-	if b := u.page("/review").Body.String(); !strings.Contains(b, "rv-000004") {
+	if b := u.page("/").Body.String(); !strings.Contains(b, `href="/waiting/rv-000004"`) {
 		t.Error("virtual item missing in dry run")
 	}
 	u.event(20, "2026-12-07T09:00:00.000Z", "decision", fileD, `{}`)
-	if b := u.page("/review").Body.String(); strings.Contains(b, "rv-000004") {
+	if b := u.page("/").Body.String(); strings.Contains(b, `href="/waiting/rv-000004"`) {
 		t.Error("outdated virtual item")
 	}
+	u.exec(`UPDATE review_items SET status = 'resolved' WHERE status = 'open'`)
+	if p := text(u.page("/")); !strings.Contains(p, "Nothing is waiting for you.") {
+		t.Error("empty state")
+	}
 	u.backend.db = nil
-	if w := u.page("/review"); w.Code != 503 {
+	if w := u.page("/"); w.Code != 503 {
 		t.Errorf("without an index: %d", w.Code)
 	}
 }
 
-func TestReviewQueuePages(t *testing.T) {
+func TestWaitingPages(t *testing.T) {
 	u := newReviewUI(t)
 	for i := 100; i < 150; i++ {
 		u.exec(`INSERT INTO review_items(id, file_id, created_seq, created_at, reason, status) VALUES (?, ?, ?, '', 'no_rule', 'open')`, fmt.Sprintf("rv-%06d", i), fileA, i)
 	}
-	rows := regexp.MustCompile(`<a href="/review/rv-`)
-	first, second := u.page("/review").Body.String(), u.page("/review?page=2").Body.String()
+	rows := regexp.MustCompile(`<a href="/waiting/rv-`)
+	first, second := u.page("/").Body.String(), u.page("/?wait=2").Body.String()
 	if a, b := len(rows.FindAllString(first, -1)), len(rows.FindAllString(second, -1)); a != 50 || b != 2 {
 		t.Errorf("rows: %d and %d", a, b)
 	}
-	if !strings.Contains(first, `href="/review?page=2"`) || !strings.Contains(second, `href="/review">‹ Prev`) {
+	if !strings.Contains(first, `href="/?wait=2"`) || !strings.Contains(second, `href="/">‹ Prev`) {
 		t.Error("pager")
 	}
 }
 
 func TestReviewItem(t *testing.T) {
 	u := newReviewUI(t)
-	w := u.page("/review/rv-000001")
+	w := u.page("/waiting/rv-000001")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"Review › rv-000001", "Supervised mode", "Pages 7", "read by OCR", "First 5 of 7 pages",
+	for _, want := range []string{"Dashboard › rv-000001", "Supervised mode", "Pages 7", "read by OCR", "First 5 of 7 pages",
 		"CH12 •••• 4321, LI78 •••• 3456 (Privat)", "Proposal Rule r-0001",
 		"Folder Rechnungen/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing, this is complete. Full path /Volumes/Archiv/Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("item lacks %q (%d)", want, w.Code)
 		}
 	}
-	for _, want := range []string{`src="/files/` + fileA + `/preview/5.png"`, `name="version" value="3"`, `value="Musterwerk"`, `value="2026-11-03"`,
+	for _, want := range []string{`src="/documents/` + fileA + `/preview/5.png"`, `name="version" value="3"`, `value="Musterwerk"`, `value="2026-11-03"`,
 		`placeholder="Rechnungen/2026"`, `placeholder="2026-11-03_Musterwerk_Rechnung"`, `<option value="Privat/Briefe/2026">`,
 		`<option value="rechnung" data-dir="Rechnungen/{year}" data-name="{date}_{issuer}_Rechnung" selected>`,
 		`data-name="{date}_{issuer}_Kontoauszug_Privat"`} {
@@ -221,37 +225,37 @@ func TestReviewItem(t *testing.T) {
 	if t.Failed() {
 		t.Log(body)
 	}
-	if !strings.Contains(u.page("/review/rv-000001?reveal=1").Body.String(), "LI7899999000000123456") {
+	if !strings.Contains(u.page("/waiting/rv-000001?reveal=1").Body.String(), "LI7899999000000123456") {
 		t.Error("reveal=1 does not reveal")
 	}
 
 	// The archive match names its reference; the learned folder is the one of the live target.
-	w = u.page("/review/rv-000002")
+	w = u.page("/waiting/rv-000002")
 	body, plain = w.Body.String(), text(w)
 	if !strings.Contains(plain, "Like an earlier document of this sender: 2026-10-01_Anna_Brief.pdf") ||
 		!strings.Contains(body, `data-dir="Privat/Briefe/{year}" data-name="{date}_{issuer}_Steuerdokument" selected`) || !strings.Contains(plain, "File name ‹date›_Anna_Steuerdokument.pdf Please add date") {
 		t.Errorf("archive match: %s", plain)
 	}
-	if b := u.page("/review/rv-000003").Body.String(); !strings.Contains(b, "/rv-000003/reopen") || strings.Contains(b, "/rv-000003/file") {
+	if b := u.page("/waiting/rv-000003").Body.String(); !strings.Contains(b, "/rv-000003/reopen") || strings.Contains(b, "/rv-000003/file") {
 		t.Error("unfiled item")
 	}
-	if b := u.page("/review/rv-000004").Body.String(); !strings.Contains(b, "nothing is filed or stored") || strings.Contains(b, `method="post"`) || strings.Contains(b, "csrf") {
+	if b := u.page("/waiting/rv-000004").Body.String(); !strings.Contains(b, "nothing is filed or stored") || strings.Contains(b, `method="post"`) || strings.Contains(b, "csrf") {
 		t.Error("virtual item has actions")
 	}
 	for _, id := range []string{"rv-999999", "x", "rv-000001%27"} {
-		if w := u.page("/review/" + id); w.Code != 404 {
+		if w := u.page("/waiting/" + id); w.Code != 404 {
 			t.Errorf("%s: %d", id, w.Code)
 		}
 	}
 	u.backend.view.KillSwitch = true
-	if b := u.page("/review/rv-000001").Body.String(); strings.Count(b, "<button") != strings.Count(b, " disabled>") {
+	if b := u.page("/waiting/rv-000001").Body.String(); strings.Count(b, "<button") != strings.Count(b, " disabled>") {
 		t.Error("buttons enabled under the kill switch")
 	}
 }
 
 func TestReviewActions(t *testing.T) {
 	u := newReviewUI(t)
-	const item = "/review/rv-000001"
+	const item = "/waiting/rv-000001"
 	form := func(kv ...string) url.Values {
 		f := url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Musterwerk"}, "date": {"2026-11-03"}, "learn_scheme": {"1"}}
 		for i := 0; i+1 < len(kv); i += 2 {
@@ -272,7 +276,7 @@ func TestReviewActions(t *testing.T) {
 	if c := last(); c.action != "approve" || c.version != 3 || c.actor != "ui:admin" || c.id != "rv-000001" {
 		t.Errorf("unchanged form: %+v", c)
 	}
-	if path != "/review" || !strings.Contains(body, "scan LI78 •••• 3456.pdf was filed as Rechnungen/2026/x.pdf.") {
+	if path != "/waiting/rv-000002" || !strings.Contains(body, "scan LI78 •••• 3456.pdf was filed as Rechnungen/2026/x.pdf.") { // the next waiting document
 		t.Errorf("message after filing: %s", path)
 	}
 	_, body = u.shownFlash(u.submit(item+"/file", form("issuer", " Muster ", "dir", "A/B", "name", "Brief")))
@@ -288,7 +292,7 @@ func TestReviewActions(t *testing.T) {
 	if u.submit(item+"/unfile", form()); last().action != "unfile" {
 		t.Error("unfile")
 	}
-	if path, _ := u.shownFlash(u.submit("/review/rv-000003/reopen", url.Values{"version": {"2"}})); path != "/review/rv-000003" || last().action != "reopen" {
+	if path, _ := u.shownFlash(u.submit("/waiting/rv-000003/reopen", url.Values{"version": {"2"}})); path != "/waiting/rv-000003" || last().action != "reopen" {
 		t.Error("reopen")
 	}
 
@@ -324,7 +328,7 @@ func TestReviewActions(t *testing.T) {
 	if w := u.do("POST", item+"/unfile", "admin", testPassword, good); w.Code != 403 {
 		t.Errorf("token of another action: %d", w.Code)
 	}
-	if w := u.submit("/review/rv-999999/file", form()); w.Code != 404 {
+	if w := u.submit("/waiting/rv-999999/file", form()); w.Code != 404 {
 		t.Errorf("unknown item: %d", w.Code)
 	}
 	u.backend.view.Halted = &pipeline.HaltState{Reason: "circuit_breaker"}
@@ -340,7 +344,7 @@ func TestReviewActions(t *testing.T) {
 
 func TestBulkApprove(t *testing.T) {
 	u := newReviewUI(t)
-	const path = "/review/bulk-approve"
+	const path = "/waiting/approve-selected"
 	u.backend.bulk = pipeline.BulkResult{Done: []pipeline.ResolveResult{{}, {}}}
 	form := func(ids ...string) url.Values {
 		return url.Values{"ids[]": ids, "versions[]": {"rv-000001:3", "rv-000002:1"}}
@@ -378,7 +382,7 @@ func TestDocuments(t *testing.T) {
 	if err := os.WriteFile(u.backend.document, []byte("%PDF-<script>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := "/files/" + fileA
+	base := "/documents/" + fileA
 	w := u.page(base + "/preview/2.png")
 	if w.Code != 200 || w.Body.String() != "png 2" || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("preview: %d %v", w.Code, w.Header())
@@ -388,7 +392,7 @@ func TestDocuments(t *testing.T) {
 		!strings.Contains(cd, "M%C3%A4rz") || w.Header().Get("Content-Type") != "application/octet-stream" {
 		t.Errorf("download: %d %v", w.Code, w.Header())
 	}
-	for _, p := range []string{base + "/preview/3.png", base + "/preview/1", base + "/preview/x.png", "/files/" + fileB + "/download", "/files/..%2f..%2fetc/download"} {
+	for _, p := range []string{base + "/preview/3.png", base + "/preview/1", base + "/preview/x.png", "/documents/" + fileB + "/download", "/documents/..%2f..%2fetc/download"} {
 		if w := u.page(p); w.Code != 404 {
 			t.Errorf("%s: %d", p, w.Code)
 		}
@@ -410,7 +414,7 @@ func TestDocuments(t *testing.T) {
 
 func TestScript(t *testing.T) {
 	u := newReviewUI(t)
-	js := regexp.MustCompile(`/static/app\.[0-9a-f]{8}\.js`).FindString(u.page("/review").Body.String())
+	js := regexp.MustCompile(`/static/app\.[0-9a-f]{8}\.js`).FindString(u.page("/").Body.String())
 	w := u.do("GET", js, "", "", nil)
 	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Body.Len() > 8<<10 {
 		t.Errorf("%q: %d %v, %d bytes", js, w.Code, w.Header(), w.Body.Len())
@@ -425,20 +429,20 @@ func TestReviewFolderOfAccount(t *testing.T) {
 	c := p.Categories["rechnung"]
 	c.SeparateBy = config.SeparateByAccount
 	p.Categories["rechnung"] = c
-	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); w.Code != 200 || !strings.Contains(text(w), "Folder ‹folder of this account› File name 2026-11-03_Musterwerk_Rechnung.pdf Please add folder of this account") || strings.Contains(w.Body.String(), "Rechnungen/") {
+	if w := u.do("GET", "/waiting/rv-000001", "admin", testPassword, nil); w.Code != 200 || !strings.Contains(text(w), "Folder ‹folder of this account› File name 2026-11-03_Musterwerk_Rechnung.pdf Please add folder of this account") || strings.Contains(w.Body.String(), "Rechnungen/") {
 		t.Errorf("unknown account: %d %s", w.Code, text(w))
 	}
-	if w := u.do("GET", "/review", "admin", testPassword, nil); strings.Contains(w.Body.String(), `value="rv-000001`) {
+	if w := u.do("GET", "/", "admin", testPassword, nil); strings.Contains(w.Body.String(), `value="rv-000001`) {
 		t.Error("an item without a folder can be approved")
 	}
 	u.exec(`UPDATE files SET category = 'rechnung', dir_pattern = 'Bank/Anna 001/{year}' WHERE file_id = ?`, fileC)
 	for _, id := range []string{fileA, fileC} {
 		u.exec(`INSERT INTO sender_keys(file_id, kind, hash) VALUES (?, 'account', 'h')`, id)
 	}
-	if w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil); !strings.Contains(text(w), "Folder Bank/Anna 001/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing") {
+	if w := u.do("GET", "/waiting/rv-000001", "admin", testPassword, nil); !strings.Contains(text(w), "Folder Bank/Anna 001/2026 File name 2026-11-03_Musterwerk_Rechnung.pdf Please add Nothing") {
 		t.Errorf("known account: %s", text(w))
 	}
-	if w := u.do("GET", "/review", "admin", testPassword, nil); !strings.Contains(w.Body.String(), `value="rv-000001`) {
+	if w := u.do("GET", "/", "admin", testPassword, nil); !strings.Contains(w.Body.String(), `value="rv-000001`) {
 		t.Error("an item with a known folder cannot be approved")
 	}
 }
@@ -454,7 +458,7 @@ func TestReviewPayment(t *testing.T) {
 	p.Categories["rechnung"] = c
 	u.exec(`UPDATE review_items SET reason = 'payment_open', fields = '["date"]', proposal_json = ? WHERE id = 'rv-000001'`,
 		`{"method":"archive","category":"rechnung","issuer":"Muster & Co","payment":"Hausbank","due_date":"2026-12-05"}`)
-	w := u.do("GET", "/review/rv-000001", "admin", testPassword, nil)
+	w := u.do("GET", "/waiting/rv-000001", "admin", testPassword, nil)
 	body := w.Body.String()
 	for _, want := range []string{`<option value="Hausbank" selected>`, `<option value="Karte-Anna">`, `data-paid`} {
 		if !strings.Contains(body, want) {
@@ -465,23 +469,23 @@ func TestReviewPayment(t *testing.T) {
 		!strings.Contains(s, "Printed on the document: due or charged 2026-12-05.") {
 		t.Errorf("facts: %s", s)
 	}
-	if s := text(u.do("GET", "/review", "admin", testPassword, nil)); !strings.Contains(s, "Payment open Rechnungen/‹year› Muster &amp; Co_‹paid on›_Hausbank.pdf paid on") {
+	if s := text(u.do("GET", "/", "admin", testPassword, nil)); !strings.Contains(s, "Payment open Rechnungen/‹year› Muster &amp; Co_‹paid on›_Hausbank.pdf paid on") {
 		t.Errorf("queue: %s", s)
 	}
 	form := url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Muster & Co"}, "date": {"2026-12-04"}, "payment": {"Hausbank"}}
-	u.submit("/review/rv-000001/file", form)
+	u.submit("/waiting/rv-000001/file", form)
 	if n := len(u.backend.calls); n != 1 || u.backend.calls[0].action != "file" || u.backend.calls[0].v.Payment != "Hausbank" || u.backend.calls[0].v.Date != "2026-12-04" {
 		t.Errorf("calls: %+v", u.backend.calls)
 	}
 	// Other categories have no payment, whatever the form sends.
 	form = url.Values{"version": {"3"}, "category": {"steuern"}, "issuer": {"Amt"}, "date": {"2026-12-04"}, "payment": {"Hausbank"}}
-	u.submit("/review/rv-000001/file", form)
+	u.submit("/waiting/rv-000001/file", form)
 	if v := u.backend.calls[1].v; v.Payment != "" {
 		t.Errorf("payment of another category: %+v", v)
 	}
 
 	u.exec(`UPDATE review_items SET reason = 'sender_open', proposal_json = ? WHERE id = 'rv-000001'`, `{"method":"archive","category":"rechnung","issuer":"","issuers":["Schule","Feuerwehr"]}`)
-	if s := text(u.do("GET", "/review/rv-000001", "admin", testPassword, nil)); !strings.Contains(s, "Possible senders Schule, Feuerwehr") {
+	if s := text(u.do("GET", "/waiting/rv-000001", "admin", testPassword, nil)); !strings.Contains(s, "Possible senders Schule, Feuerwehr") {
 		t.Errorf("possible senders: %s", s)
 	}
 }
@@ -504,16 +508,16 @@ func TestTryInDryRun(t *testing.T) {
 			VALUES (?, '', 'x', 'archived', 'rechnung', 'Muster & Co', ?, 'Hausbank', 'imported', ?, 1)`, fmt.Sprintf("%064d", i), fmt.Sprintf("2026-0%d-01", i+1), i)
 	}
 	get := func(q url.Values) string {
-		w := u.page("/review/rv-000004?" + q.Encode())
+		w := u.page("/waiting/rv-000004?" + q.Encode())
 		if w.Code != 200 {
 			t.Fatalf("%d %s", w.Code, text(w))
 		}
 		return text(w)
 	}
-	if s := text(u.page("/review/rv-000004")); !strings.Contains(s, "Folder ‹category› File name ‹category›.pdf Please add category") || !strings.Contains(s, "Show result") {
+	if s := text(u.page("/waiting/rv-000004")); !strings.Contains(s, "Folder ‹category› File name ‹category›.pdf Please add category") || !strings.Contains(s, "Show result") {
 		t.Errorf("nothing known: %s", s)
 	}
-	if s := text(u.page("/review")); !strings.Contains(s, "neu.pdf Unknown sender ‹category› ‹category›.pdf category") {
+	if s := text(u.page("/")); !strings.Contains(s, "neu.pdf Unknown sender ‹category› ‹category›.pdf category") {
 		t.Errorf("queue: %s", s)
 	}
 	// Step by step: the sender brings its payment method, the date completes the rest.
@@ -548,38 +552,38 @@ func TestTryInDryRun(t *testing.T) {
 	}
 	// Live: the values in the address do nothing.
 	p.Runtime.Mode = config.ModeLive
-	if b := u.page("/review/rv-000001?category=steuern&issuer=Fremd").Body.String(); strings.Contains(b, "Fremd") {
+	if b := u.page("/waiting/rv-000001?category=steuern&issuer=Fremd").Body.String(); strings.Contains(b, "Fremd") {
 		t.Error("values of the address are used outside dry run")
 	}
 }
 
-// Working through the queue (C52): the documents around an item, and the next one after a decision.
+// Working through Waiting for you (C52, C103): the documents around an item, and the next one after a decision.
 func TestReviewNextDocument(t *testing.T) {
-	u := newReviewUI(t) // newest first: 2, 1; 3 is unfiled, 4 virtual
-	if s := text(u.page("/review/rv-000002")); !strings.Contains(s, "‹ Previous 1 of 2 Next ›") {
+	u := newReviewUI(t) // oldest first: 1, 2; 3 is unfiled, 4 virtual
+	if s := text(u.page("/waiting/rv-000002")); !strings.Contains(s, "‹ Previous 2 of 2 Next ›") {
 		t.Errorf("position: %s", s)
 	}
-	if b := u.page("/review/rv-000002").Body.String(); !strings.Contains(b, `href="/review/rv-000001" rel="next"`) || strings.Contains(b, `rel="prev"`) {
+	if b := u.page("/waiting/rv-000002").Body.String(); !strings.Contains(b, `href="/waiting/rv-000001" rel="prev"`) || strings.Contains(b, `rel="next"`) {
 		t.Error("neighbors of the first item")
 	}
-	if b := u.page("/review/rv-000003").Body.String(); strings.Contains(b, "Previous") {
+	if b := u.page("/waiting/rv-000003").Body.String(); strings.Contains(b, "Previous") {
 		t.Error("a closed item has a place in the queue")
 	}
 	form := func() url.Values {
 		return url.Values{"version": {"1"}, "category": {"steuern"}, "issuer": {"Anna"}, "date": {"2026-11-03"}}
 	}
-	if path, body := u.shownFlash(u.submit("/review/rv-000002/file", form())); path != "/review/rv-000001" || !strings.Contains(body, "was filed as") {
-		t.Errorf("after filing: %s", path)
+	if path, body := u.shownFlash(u.submit("/waiting/rv-000002/file", form())); path != "/" || !strings.Contains(body, "was filed as") {
+		t.Errorf("after filing the last one: %s", path)
 	}
-	if path, _ := u.shownFlash(u.submit("/review/rv-000001/unfile", url.Values{"version": {"3"}})); path != "/review" {
-		t.Errorf("after the last one: %s", path)
+	if path, _ := u.shownFlash(u.submit("/waiting/rv-000001/unfile", url.Values{"version": {"3"}})); path != "/waiting/rv-000002" {
+		t.Errorf("after the first one: %s", path)
 	}
 	// In dry run the menu and the dashboard count what waits there, too.
 	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
-	if s := text(u.page("/")); !strings.Contains(s, "Review 3 ") || !strings.Contains(s, "3 Need your decision 0 Would be filed 1 In the archive") || !strings.Contains(s, "Nothing is moved or renamed.") {
+	if s := text(u.page("/")); !strings.Contains(s, "Dashboard 3 ") || !strings.Contains(s, "Waiting for you 3 ") || !strings.Contains(s, "Nothing is moved or renamed.") {
 		t.Errorf("dry run: %s", s)
 	}
-	if s := text(u.page("/review/rv-000004")); !strings.Contains(s, "‹ Previous 1 of 3 Next ›") || !strings.Contains(s, "TidySafe would ask you") {
+	if s := text(u.page("/waiting/rv-000004")); !strings.Contains(s, "‹ Previous 3 of 3 Next ›") || !strings.Contains(s, "TidySafe would ask you") {
 		t.Errorf("virtual item: %s", s)
 	}
 }
@@ -588,11 +592,11 @@ func TestReviewNextDocument(t *testing.T) {
 func TestReviewMoreFields(t *testing.T) {
 	u := newReviewUI(t)
 	const open = `id="more" open`
-	if strings.Contains(u.page("/review/rv-000001").Body.String(), open) {
+	if strings.Contains(u.page("/waiting/rv-000001").Body.String(), open) {
 		t.Error("open without a reason")
 	}
 	u.backend.err = pipeline.FieldErrors{"suffix": "not allowed"}
-	w := u.submit("/review/rv-000001/file", url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"M"}, "date": {"2026-11-03"}})
+	w := u.submit("/waiting/rv-000001/file", url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"M"}, "date": {"2026-11-03"}})
 	if b := w.Body.String(); !strings.Contains(b, open) || !strings.Contains(b, "not allowed") {
 		t.Error("an error in a folded field is not visible")
 	}
@@ -600,7 +604,7 @@ func TestReviewMoreFields(t *testing.T) {
 	c := p.Categories["rechnung"]
 	c.SeparateBy = config.SeparateByAccount
 	p.Categories["rechnung"] = c
-	if !strings.Contains(u.page("/review/rv-000001").Body.String(), open) {
+	if !strings.Contains(u.page("/waiting/rv-000001").Body.String(), open) {
 		t.Error("the missing folder cannot be seen")
 	}
 	if got := fmt.Sprint(markedParts("a/‹year›_x‹")); got != "[{a/ false} {‹year› true} {_x‹ false}]" {

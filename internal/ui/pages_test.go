@@ -72,7 +72,7 @@ func TestHistory(t *testing.T) {
 			t.Errorf("history lacks %q", want)
 		}
 	}
-	for _, want := range []string{`<a href="/files/` + fileC + `">`, `<option value="action_result" selected>`, `data-shortcut="/"`, "/static/app."} {
+	for _, want := range []string{`<a href="/documents/` + fileC + `">`, `<option value="action_result" selected>`, `data-shortcut="/"`, "/static/app."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("history lacks %s", want)
 		}
@@ -168,7 +168,7 @@ func TestRules(t *testing.T) {
 			t.Errorf("rules lack %q (%d)", want, w.Code)
 		}
 	}
-	if b := w.Body.String(); strings.Contains(b, "9000 0001") || strings.Contains(b, "refused") || !strings.Contains(b, `<a href="/review/rv-000001">`) {
+	if b := w.Body.String(); strings.Contains(b, "9000 0001") || strings.Contains(b, "refused") || !strings.Contains(b, `<a href="/waiting/rv-000001">`) {
 		t.Error("IBAN, refusal or origin")
 	}
 	w = u.page("/rules/r-0002")
@@ -193,7 +193,7 @@ func TestRules(t *testing.T) {
 	if b := u.page("/rules").Body.String(); !strings.Contains(b, "Mon 7 Dec 10:00: duplicate &lt;id&gt;") {
 		t.Error("refusal not shown")
 	}
-	if strings.Contains(u.page("/config").Body.String(), "refused") {
+	if strings.Contains(u.page("/settings").Body.String(), "refused") {
 		t.Error("refused rules on the config page")
 	}
 	u.event(61, "2026-12-07T09:01:00.000Z", "config_loaded", "", `{}`)
@@ -212,7 +212,7 @@ func TestConfigPage(t *testing.T) {
 	v.Policy, v.Fingerprint = l.Policy, strings.Repeat("f", 64)
 	v.FingerprintOf = config.FingerprintInput{PolicySHA256: l.SHA256, Provider: "ollama", Model: "gemma4:12b", TidysafeVersion: "v-test"}
 	u.stored.APITokenBcrypt = "secret-hash"
-	w := u.page("/config")
+	w := u.page("/settings")
 	body, plain := w.Body.String(), text(w)
 	for _, want := range []string{strings.Repeat("f", 64), l.SHA256, "Mode dry_run", "Archive /Volumes/Data/Archive", "Own accounts Privat: LI78 •••• 3456",
 		"10 steuern Steuerdokument Steuern/{year} {date}_{issuer}_{label} Steuerauszug", "ollama at http://127.0.0.1:11434", "Files on its own never",
@@ -229,16 +229,16 @@ func TestConfigPage(t *testing.T) {
 	if t.Failed() {
 		t.Log(plain)
 	}
-	if !strings.Contains(u.page("/config?reveal=1").Body.String(), "LI7899999000000123456") {
+	if !strings.Contains(u.page("/settings?reveal=1").Body.String(), "LI7899999000000123456") {
 		t.Error("reveal=1 does not reveal")
 	}
 	// Why a changed policy was refused, as long as it is.
 	u.event(60, "2026-12-07T09:00:00.000Z", "config_rejected", "", `{"file":"/etc/policy.yaml","error":"line 3: <x>"}`)
-	if strings.Contains(u.page("/config").Body.String(), "line 3") {
+	if strings.Contains(u.page("/settings").Body.String(), "line 3") {
 		t.Error("refusal shown although it is solved")
 	}
 	u.exec(`INSERT INTO attention(kind, severity, since, seq) VALUES ('config_rejected', 'critical', '2026-12-07T09:00:00.000Z', 60)`)
-	if !strings.Contains(u.page("/config").Body.String(), fmt.Sprintf("%s: line 3: &lt;x&gt;", "Mon 7 Dec 10:00")) {
+	if !strings.Contains(u.page("/settings").Body.String(), fmt.Sprintf("%s: line 3: &lt;x&gt;", "Mon 7 Dec 10:00")) {
 		t.Error("refusal not shown")
 	}
 }
@@ -250,8 +250,8 @@ func TestEditHints(t *testing.T) {
 	p.Paths.RulesRepo = "/Users/tidysafe/rules"
 	p.UI.SSHHost = "tidysafe-admin"
 	for page, want := range map[string][]string{
-		"/config": {"/usr/local/etc/tidysafe/policy.yaml", `ssh -t tidysafe-admin &#34;LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml&#34;`},
-		"/rules":  {"/Users/tidysafe/rules/rules.yaml", `ssh -t tidysafe-admin &#34;cd / &amp;&amp; sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml&#34;`},
+		"/settings": {"/usr/local/etc/tidysafe/policy.yaml", `ssh -t tidysafe-admin &#34;LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml&#34;`},
+		"/rules":    {"/Users/tidysafe/rules/rules.yaml", `ssh -t tidysafe-admin &#34;cd / &amp;&amp; sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml&#34;`},
 	} {
 		b := u.page(page).Body.String()
 		for _, w := range want {

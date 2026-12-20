@@ -1,39 +1,56 @@
-{{define "content"}}{{with .Body}}
-<div class="tiles">
-  {{range .Tiles}}<a class="tile{{if .Alert}} alert{{else if not .Value}} zero{{end}}" href="{{.Link}}"><span class="tile-value">{{.Value}}</span><span class="tile-name">{{.Name}}</span></a>
-  {{end}}
-</div>
-<div class="columns">
-  <section class="card panel" aria-labelledby="h-recent">
-    <h2 id="h-recent">Recent documents</h2>
-    {{if .Recent}}<ul class="rows">
-      {{range .Recent}}<li><span class="when">{{.When}}</span><span class="what"><strong>{{.Kind}}</strong> {{if .FileID}}<a href="/files/{{.FileID}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Target}} → {{.}}{{end}}</span><span class="how">{{.Method}}</span></li>
-      {{end}}
-    </ul>{{else}}<p class="empty">No document has arrived yet.</p>{{end}}
+{{define "content"}}{{with .Body}}{{$b := .}}
+{{if .Attention}}<section class="card panel" aria-labelledby="h-attention">
+  <h2 id="h-attention">Needs your attention</h2>
+  {{template "attention" .Attention}}
+</section>{{end}}
+{{with .Waiting}}<section class="card panel" aria-labelledby="h-waiting">
+  <h2 id="h-waiting">Waiting for you{{if .Total}}<span class="count" title="Documents waiting for you">{{.Total}}</span>{{end}}</h2>
+  {{if .Rows}}<form class="queue" method="post" action="/waiting/approve-selected">
+    {{if .Bulk}}<div class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .Approvable}}<button class="primary"{{if .Disabled}} disabled{{end}} data-approve>Approve selected</button>
+      <span class="info">Files the selected documents exactly as proposed.</span>{{else}}<span class="info">Nothing can be approved from the list: every document here still lacks something. Open it to add that.</span>{{end}}</div>{{end}}
+    <div class="table-host"><table>
+      <thead><tr>{{if .Bulk}}<th class="check"><input type="checkbox" data-select-all hidden aria-label="Select all"></th>{{end}}<th>Original name</th><th class="w-reason">To check</th><th>Folder</th><th>File name</th><th class="w-open">Please add</th><th class="w-age">Age</th></tr></thead>
+      <tbody>
+      {{range .Rows}}<tr>{{if $b.Waiting.Bulk}}<td class="check">{{if .Selectable}}<input type="checkbox" name="ids[]" value="{{.ID}}" aria-label="Select {{.Name}}"{{if $b.Waiting.Disabled}} disabled{{end}}><input type="hidden" name="versions[]" value="{{.ID}}:{{.Version}}">{{end}}</td>{{end}}
+        <td title="{{.Name}}"><a href="/waiting/{{.ID}}">{{.Name}}</a></td><td title="{{.Why}}">{{.Reason}}</td><td title="{{.Dir}}">{{template "marked" .Dir}}</td><td title="{{.File}}">{{template "marked" .File}}</td><td title="{{.Open}}">{{.Open}}</td><td class="muted">{{.Age}}</td></tr>
+      {{end}}</tbody>
+    </table></div>
+  </form>
+  {{if gt .Pages 1}}<nav class="pager" aria-label="Pages of Waiting for you">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}
+  {{else}}<p class="empty">Nothing is waiting for you.</p>{{end}}
+</section>{{end}}
+{{with .New}}<section class="card panel" aria-labelledby="h-new">
+  <h2 id="h-new">New since your last visit{{with .Since}} <span class="muted">— {{.}}</span>{{end}}</h2>
+  {{with .More}}<p class="note">{{.}}. <a href="/history?event=archive_added">Show them</a></p>{{end}}
+  {{if .Rows}}<div class="table-host"><table>
+    <thead><tr><th class="w-age">When</th><th>Original name</th><th class="w-reason">Result</th><th>Sender</th><th>Folder</th><th>File name</th></tr></thead>
+    <tbody>
+    {{range .Rows}}<tr><td class="muted">{{.Time}}</td><td title="{{.Name}}"><a href="{{.Link}}">{{.Name}}</a></td><td>{{if .Waiting}}<strong>{{.Result}}</strong>{{else}}{{.Result}}{{end}}</td><td title="{{.Sender}}">{{.Sender}}</td>
+      <td title="{{or .Folder .Dir}}">{{if .Folder}}{{template "copy" .Folder}}{{else}}{{template "marked" .Dir}}{{end}}</td><td title="{{.File}}">{{template "marked" .File}}</td></tr>
+    {{end}}</tbody>
+  </table></div>
+  {{else if .Nothing}}<p class="empty">{{with .Since}}Nothing new since {{.}}.{{else}}Nothing has happened yet.{{end}}</p>{{end}}
+  {{if .Changes}}<p class="note">{{.Changes}} {{if eq .Changes 1}}change{{else}}changes{{end}} to TidySafe in this time: <a href="/history">see the history</a>.</p>{{end}}
+  {{if gt .Pages 1}}<nav class="pager" aria-label="Pages of New since your last visit">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}
+  {{if not .Nothing}}<form class="bar seen" method="post" action="/seen">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="to_seq" value="{{.To}}">
+    <button class="primary">Mark as seen</button>
+    <span class="info">What arrives after you opened this page stays new.</span>
+  </form>{{end}}
+  <p class="muted anchor">Events {{.From}} to {{.To}}{{with .Hash}} · {{.}}{{end}}</p>
+</section>{{end}}
+<div class="columns even">
+  <section class="card panel" aria-labelledby="h-run">
+    <h2 id="h-run">Last check of the inbox</h2>
+    {{with .LastRun}}<p>{{.When}} · {{.Took}} · {{.Counts}}</p>{{else}}<p class="empty">None yet.</p>{{end}}
   </section>
-  <div class="stack">
-    <section class="card panel" aria-labelledby="h-attention">
-      <h2 id="h-attention">Needs your attention</h2>
-      {{template "attention" .Attention}}
-    </section>
-    <section class="card panel" aria-labelledby="h-oldest">
-      <h2 id="h-oldest">Waiting for you the longest</h2>
-      {{if .Oldest}}<ul class="rows">
-        {{range .Oldest}}<li><span class="what"><a href="/review/{{.ID}}">{{.Name}}</a> <span class="muted">{{.Reason}}</span></span><span class="how">{{.Age}}</span></li>
-        {{end}}
-      </ul>{{else}}<p class="empty">No document is waiting for you.</p>{{end}}
-    </section>
-    <section class="card panel" aria-labelledby="h-run">
-      <h2 id="h-run">Last check of the inbox</h2>
-      {{with .LastRun}}<p>{{.When}} · {{.Took}} · {{.Counts}}</p>{{else}}<p class="empty">None yet.</p>{{end}}
-    </section>
-    <section class="card panel" aria-labelledby="h-health">
-      <h2 id="h-health">Health</h2>
-      <dl class="health">
-        {{range .Health}}<dt>{{.Name}}</dt><dd><span class="state {{.State}}">{{.Label}}</span> {{.Text}}</dd>
-        {{end}}
-      </dl>
-    </section>
-  </div>
+  <section class="card panel" aria-labelledby="h-health">
+    <h2 id="h-health">Health</h2>
+    <dl class="health">
+      {{range .Health}}<dt>{{.Name}}</dt><dd><span class="state {{.State}}">{{.Label}}</span> {{.Text}}</dd>
+      {{end}}
+    </dl>
+  </section>
 </div>
 {{end}}{{end}}

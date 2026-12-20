@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,26 +17,50 @@ import (
 	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
-// Dashboard (§18.5, Appendix J.2).
+// Dashboard, the one start page (§18.5 UI rework, §19.4, C103): what needs attention, what waits
+// for the user, and the documents since the last visit.
+
+const waitingPageSize = 50
 
 type dashboardBody struct {
-	Tiles     []tile
-	Recent    []recentRow
 	Attention []attentionRow
+	Waiting   waitingBody
+	New       newBody
 	LastRun   *lastRun
 	Health    []healthRow
-	Oldest    []oldestRow
 }
 
-// tile is a number that leads to the documents it counts; Alert: it needs the user.
-type tile struct {
-	Name  string
-	Value int
-	Link  string
-	Alert bool
+// waitingBody lists every open review item, oldest first (C103).
+type waitingBody struct {
+	Rows        []queueRow
+	Total       int
+	Bulk        bool // supervised: approve several at once
+	Approvable  bool // at least one of them is complete
+	Disabled    bool
+	CSRF        string
+	Page, Pages int
+	Prev, Next  string
 }
 
-type recentRow struct{ When, Kind, FileID, Name, Target, Method string }
+type queueRow struct {
+	ID, Name, Reason, Why, Dir, File, Open, Age string
+	Version                                     int64
+	Selectable                                  bool
+}
+
+// newBody is the range after the seen cursor, one row per document (§19.4).
+type newBody struct {
+	Since       string // local time of the last "mark as seen", "" before the first
+	From, To    int64  // the range: From < seq ≤ To
+	Hash        string
+	Rows        []docRow
+	More        string // files found in the archive, only counted
+	Changes     int    // events in the range that are not about a document
+	CSRF        string
+	Page, Pages int
+	Prev, Next  string
+	Nothing     bool
+}
 
 type attentionRow struct{ Severity, Text, Since, Link string }
 
@@ -42,80 +68,188 @@ type lastRun struct{ When, Took, Counts string }
 
 type healthRow struct{ Name, State, Label, Text string }
 
-type oldestRow struct{ ID, Name, Reason, Age string }
-
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, user string) {
+	s.renderDashboard(w, r, user, http.StatusOK, nil)
+}
+
+func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user string, code int, fl *flash) {
 	v := s.b.View()
 	show := masker(v.Policy, r)
+	dry := v.Policy.Runtime.Mode == config.ModeDryRun
+	q := r.URL.Query()
+	now := s.clk.Now()
 	b := dashboardBody{}
-	desc := "What TidySafe did today and what is waiting for you."
-	if v.Policy.Runtime.Mode == config.ModeDryRun {
-		desc = "Dry run: " + modeBadges[config.ModeDryRun][2]
-	}
-	err := s.b.Read(func(db *sql.DB) error { return s.loadDashboard(db, v, show, &b) })
-	if err != nil {
+	b.Waiting = waitingBody{Page: pageParam(q, "wait"), Disabled: locked(v), Bulk: v.Policy.Runtime.Mode == config.ModeSupervised,
+		CSRF: s.csrfToken(user, "/waiting/approve-selected", now)}
+	b.New = newBody{Page: pageParam(q, "page"), CSRF: s.csrfToken(user, "/seen", now)}
+	to, _ := strconv.ParseInt(q.Get("to"), 10, 64) // a later page shows the same range as the first one
+	var items []reviewItem
+	var docs []docState
+	var times []string
+	if err := s.b.Read(func(db *sql.DB) error {
+		var err error
+		if b.Attention, err = loadAttention(db, v); err != nil {
+			return err
+		}
+		if items, err = loadWaiting(db, v.Policy, dry, &b.Waiting); err != nil {
+			return err
+		}
+		if docs, times, err = loadNew(db, v, dry, to, &b.New); err != nil {
+			return err
+		}
+		b.LastRun, err = loadLastRun(db, v.Policy.Location)
+		return err
+	}); err != nil {
 		s.unavailable(w, r, user, "Dashboard", err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard",
-		Desc: desc, Refresh: v.Policy.UI.Since.RefreshSeconds, Body: b})
+	for _, it := range items {
+		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, now), Version: it.Version,
+			Open: "—", Selectable: b.Waiting.Bulk && !it.Virtual && it.complete()}
+		res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
+		row.Dir, row.File = show(res.Dir), show(res.File)
+		if !res.complete() {
+			row.Open = strings.Join(res.Open, ", ")
+			row.Selectable = false // nothing to approve without a target
+		}
+		b.Waiting.Approvable = b.Waiting.Approvable || row.Selectable
+		b.Waiting.Rows = append(b.Waiting.Rows, row)
+	}
+	b.Waiting.Bulk = b.Waiting.Bulk && len(b.Waiting.Rows) > 0
+	for i, d := range docs {
+		b.New.Rows = append(b.New.Rows, s.docRow(v.Policy, show, d, times[i]))
+	}
+	b.Health = s.health(v)
+	links(&b.Waiting.Page, b.Waiting.Pages, &b.Waiting.Prev, &b.Waiting.Next, func(n int) string { return dashboardURL(n, b.New.Page, b.New.To) })
+	links(&b.New.Page, b.New.Pages, &b.New.Prev, &b.New.Next, func(n int) string { return dashboardURL(b.Waiting.Page, n, b.New.To) })
+
+	desc := "What needs you, and the documents since your last visit."
+	if dry {
+		desc += " Dry run: " + modeBadges[config.ModeDryRun][2]
+	}
+	refresh := v.Policy.UI.Since.RefreshSeconds
+	if b.New.Page > 1 || b.Waiting.Page > 1 {
+		refresh = 0
+	}
+	s.render(w, r, code, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard", Desc: desc, Refresh: refresh,
+		Script: true, Flash: fl, Body: b})
 }
 
-func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) string, b *dashboardBody) error {
-	loc, now := v.Policy.Location, s.clk.Now()
-	n := now.In(loc)
-	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, loc).UTC().Format(journal.TimeLayout)
-	dry := v.Policy.Runtime.Mode == config.ModeDryRun
-	var filed, duplicates, review, blocked int
-	const moved = `(SELECT COUNT(*) FROM events WHERE event = 'action_result' AND ts >= ?
-		AND json_extract(data, '$.status') IN ('ok', 'recovered_ok') AND json_extract(data, '$.op') IN `
-	if err := db.QueryRow(`SELECT `+moved+`('file', 'resolve')), `+moved+`('to_duplicates')), (`+openReview+`),
-		(SELECT COUNT(*) FROM files WHERE status = 'blocked')`, today, today, dry).Scan(&filed, &duplicates, &review, &blocked); err != nil {
-		return err
+func pageParam(q url.Values, key string) int {
+	if n, err := strconv.Atoi(q.Get(key)); err == nil && n > 1 {
+		return n
 	}
-	moves := "/history?event=action_result&from=" + n.Format(time.DateOnly)
-	b.Tiles = []tile{{"Need your decision", review, "/review", review > 0}, {"Filed today", filed, moves, false}, {"Duplicates today", duplicates, moves, false},
-		{"Postponed", v.Waiting, "/history?event=file_deferred", false}, {"Blocked after errors", blocked, "/history?event=action_result", blocked > 0}}
-	if dry { // nothing is filed: what would be
-		would := count(db, `SELECT COUNT(*) FROM files f WHERE f.status = 'inbox' AND
-			(SELECT json_extract(e.data, '$.decision') FROM events e WHERE e.file_id = f.file_id AND e.event = 'decision' ORDER BY e.seq DESC LIMIT 1) = 'file'`)
-		b.Tiles[1] = tile{"Would be filed", would, "#h-recent", false}
-		b.Tiles[2] = tile{"In the archive", count(db, `SELECT COUNT(*) FROM files WHERE status = 'archived'`), "/history?event=archive_added", false}
-	}
+	return 1
+}
 
-	// The last result of each document; in dry run the same document may have been decided often.
-	if err := each(db, `SELECT e.ts, json_extract(e.data, '$.op'), json_extract(e.data, '$.status'), COALESCE(json_extract(e.data, '$.dst.root'), ''),
-			COALESCE(json_extract(e.data, '$.dst.path'), ''), COALESCE(f.original_name, ''), COALESCE(f.method, ''), COALESCE(e.file_id, '')
-		FROM events e LEFT JOIN files f ON f.file_id = e.file_id
-		WHERE e.seq IN (SELECT MAX(seq) FROM events WHERE event = 'action_result' AND json_extract(data, '$.status') IN ('ok', 'recovered_ok', 'dry_run', 'failed')
-			GROUP BY file_id)
-		ORDER BY e.seq DESC LIMIT 10`, func(rows *sql.Rows) error {
-		var ts, op, status, root, path, name, method, id string
-		if err := rows.Scan(&ts, &op, &status, &root, &path, &name, &method, &id); err != nil {
-			return err
-		}
-		row := recentRow{When: localTime(ts, loc), Kind: actionText(op, status), Name: show(name)}
-		if fileIDRE.MatchString(id) {
-			row.FileID = id
-		}
-		switch op {
-		case "file", "resolve":
-			row.Target, row.Method = show(path), methodNames[method]
-		case "to_duplicates":
-			row.Target = show(root + "/" + path)
-		}
-		b.Recent = append(b.Recent, row)
-		return nil
-	}); err != nil {
-		return err
+// links sets the previous and next page of a list.
+func links(page *int, pages int, prev, next *string, url func(int) string) {
+	*page = min(*page, max(pages, 1))
+	if *page > 1 {
+		*prev = url(*page - 1)
 	}
-
-	var err error
-	if b.Attention, err = loadAttention(db, v); err != nil {
-		return err
+	if *page < pages {
+		*next = url(*page + 1)
 	}
+}
 
-	if err := each(db, `SELECT ts, data FROM events WHERE event = 'run_finished' ORDER BY seq DESC LIMIT 1`, func(rows *sql.Rows) error {
+func dashboardURL(wait, page int, to int64) string {
+	u := url.Values{}
+	if wait > 1 {
+		u.Set("wait", strconv.Itoa(wait))
+	}
+	if page > 1 {
+		u.Set("page", strconv.Itoa(page))
+		u.Set("to", strconv.FormatInt(to, 10))
+	}
+	if len(u) == 0 {
+		return "/"
+	}
+	return "/?" + u.Encode()
+}
+
+// loadWaiting reads the open review items of one page, oldest first.
+func loadWaiting(db *sql.DB, p *config.Policy, dry bool, b *waitingBody) ([]reviewItem, error) {
+	b.Total = count(db, openReview, dry)
+	b.Pages = max((b.Total+waitingPageSize-1)/waitingPageSize, 1)
+	b.Page = min(b.Page, b.Pages)
+	var items []reviewItem
+	if err := each(db, itemColumns+`WHERE r.status = 'open' AND `+listedItem+` ORDER BY r.created_seq LIMIT ? OFFSET ?`, func(rows *sql.Rows) error {
+		it, err := scanItem(rows.Scan)
+		items = append(items, it)
+		return err
+	}, dry, waitingPageSize, (b.Page-1)*waitingPageSize); err != nil {
+		return nil, err
+	}
+	for i := range items {
+		var err error
+		if items[i].Own, err = pipeline.OwnSchemes(db, p, items[i].FileID); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+// loadNew reads the documents with a notable event after the seen cursor, the latest first.
+func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]docState, []string, error) {
+	var seenAt string
+	if err := db.QueryRow(`SELECT COALESCE((SELECT value FROM meta WHERE key = 'last_seen_at'), ''), COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_seq'), 0),
+		COALESCE((SELECT value FROM meta WHERE key = 'last_hash'), '')`).Scan(&seenAt, &b.To, &b.Hash); err != nil {
+		return nil, nil, err
+	}
+	b.Since = localTime(seenAt, v.Policy.Location)
+	b.From = pipeline.SeenSeq(db)
+	if to > b.From && to < b.To {
+		b.To, b.Hash = to, ""
+	}
+	added := count(db, `SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ? AND seq <= ? AND event = 'archive_added'`, b.From, b.To)
+	listAdded := added <= maxAddedListed
+	if !listAdded {
+		b.More = fmt.Sprintf("%d files were found in the archive for the first time", added)
+	}
+	b.Changes = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceChanges, b.From, b.To)
+	size := max(v.Policy.UI.Since.MaxRows, 1)
+	total := count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, b.From, b.To, listAdded)
+	b.Pages = max((total+size-1)/size, 1)
+	b.Page = min(b.Page, b.Pages)
+	var ids, times []string // first the page, then each document: one connection may be all there is
+	if err := each(db, `SELECT l.file_id, (SELECT ts FROM events WHERE seq = l.last) FROM (SELECT e.file_id, MAX(e.seq) AS last FROM events e
+		WHERE `+sinceActivity+` AND e.file_id IS NOT NULL GROUP BY e.file_id) l ORDER BY l.last DESC LIMIT ?4 OFFSET ?5`, func(rows *sql.Rows) error {
+		var id, ts string
+		err := rows.Scan(&id, &ts)
+		ids, times = append(ids, id), append(times, shortTime(ts, v.Policy.Location))
+		return err
+	}, b.From, b.To, listAdded, size, (b.Page-1)*size); err != nil {
+		return nil, nil, err
+	}
+	var docs []docState
+	for _, id := range ids {
+		f, err := scanFile(db.QueryRow(fileColumns+`WHERE f.file_id = ?`, id).Scan)
+		if err != nil {
+			return nil, nil, err
+		}
+		d, err := loadDocState(db, dry, f)
+		if err != nil {
+			return nil, nil, err
+		}
+		docs = append(docs, d)
+	}
+	b.Nothing = b.From >= b.To || len(docs) == 0 && b.More == "" && b.Changes == 0
+	return docs, times, nil
+}
+
+// shortTime is the time of the day for today, else day and time.
+func shortTime(ts string, loc *time.Location) string {
+	t, err := time.Parse(journal.TimeLayout, ts)
+	if err != nil {
+		return ""
+	}
+	return t.In(loc).Format("2 Jan 15:04")
+}
+
+func loadLastRun(db *sql.DB, loc *time.Location) (*lastRun, error) {
+	var out *lastRun
+	err := each(db, `SELECT ts, data FROM events WHERE event = 'run_finished' ORDER BY seq DESC LIMIT 1`, func(rows *sql.Rows) error {
 		var ts, data string
 		if err := rows.Scan(&ts, &data); err != nil {
 			return err
@@ -127,31 +261,19 @@ func (s *Server) loadDashboard(db *sql.DB, v pipeline.View, show func(string) st
 		if err := json.Unmarshal([]byte(data), &d); err != nil {
 			return err
 		}
-		b.LastRun = &lastRun{When: localTime(ts, loc), Took: fmt.Sprintf("%.1f s", float64(d.DurationMS)/1000), Counts: runText(d.Counts)}
+		out = &lastRun{When: localTime(ts, loc), Took: fmt.Sprintf("%.1f s", float64(d.DurationMS)/1000), Counts: runText(d.Counts)}
 		return nil
-	}); err != nil {
-		return err
-	}
+	})
+	return out, err
+}
 
-	if err := each(db, `SELECT r.id, f.original_name, r.reason, r.created_at FROM review_items r JOIN files f ON f.file_id = r.file_id
-		WHERE r.status = 'open' AND `+listedItem+` ORDER BY r.created_seq LIMIT 5`, func(rows *sql.Rows) error {
-		var id, name, reason, created string
-		if err := rows.Scan(&id, &name, &reason, &created); err != nil {
-			return err
-		}
-		b.Oldest = append(b.Oldest, oldestRow{ID: id, Name: show(name), Reason: shortReason(reason), Age: age(created, now)})
-		return nil
-	}, dry); err != nil {
-		return err
-	}
-
-	var seq, hash string
-	if err := db.QueryRow(`SELECT COALESCE((SELECT value FROM meta WHERE key = 'last_seq'), '0'), COALESCE((SELECT value FROM meta WHERE key = 'last_hash'), '')`).
-		Scan(&seq, &hash); err != nil {
-		return err
-	}
-	b.Health = healthRows(v, seq, hash)
-	return nil
+// health reads the journal tail for the health rows.
+func (s *Server) health(v pipeline.View) []healthRow {
+	seq, hash := "0", ""
+	s.b.Read(func(db *sql.DB) error {
+		return db.QueryRow(`SELECT COALESCE((SELECT value FROM meta WHERE key = 'last_seq'), '0'), COALESCE((SELECT value FROM meta WHERE key = 'last_hash'), '')`).Scan(&seq, &hash)
+	})
+	return healthRows(v, seq, hash)
 }
 
 // each runs a query and calls fn for every row.
@@ -205,14 +327,14 @@ var attentionTexts = map[string][2]string{
 	"halted":                {"TidySafe is stopped", ""},
 	"kill_switch":           {"The kill switch is on", ""},
 	"chain_mismatch":        {"Journal and index do not match; run tidysafe verify-log on the Mac", ""},
-	"config_rejected":       {"The changed configuration is not valid; the previous one stays active", "/config"},
-	"config_tamper":         {"The policy file is writable for TidySafe", "/config"},
+	"config_rejected":       {"The changed configuration is not valid; the previous one stays active", "/settings"},
+	"config_tamper":         {"The policy file is writable for TidySafe", "/settings"},
 	"archive_unavailable":   {"The archive is not available", ""},
 	"disk_low":              {"The disk is almost full", ""},
 	"llm_unavailable":       {"The language model is not available", ""},
 	"egress_open":           {"The firewall for TidySafe is not active; run the installer on the Mac again", ""},
 	"file_blocked":          {"Files are blocked after repeated errors", "/history?event=action_result"},
-	"review_open":           {"Documents are waiting for your review", "/review"},
+	"review_open":           {"Documents are waiting for your review", "/"},
 	"deferred":              {"Documents have been waiting for more than an hour", "/history?event=file_deferred"},
 	"ingest_stale":          {"The upload agent does not answer; is somebody logged in at the Mac?", ""},
 	"icloud_not_downloaded": {"Uploads are not downloaded by iCloud yet", "/history?event=ingest_deferred"},

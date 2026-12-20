@@ -421,7 +421,7 @@ func (a *App) Open(ctx context.Context) {
 		return
 	}
 	r := a.checkAnchor(ctx)
-	switch err := a.Shell.OpenWindow(a.Cfg.UIURL() + "/since"); {
+	switch err := a.Shell.OpenWindow(a.Cfg.UIURL() + "/"); {
 	case errors.Is(err, ErrNoChrome):
 		a.Log.Error("window not opened: Google Chrome not found")
 		a.Shell.Alert(NoChromeText)

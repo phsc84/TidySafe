@@ -159,7 +159,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, "application/manifest+json", map[string]any{"name": "TidySafe", "short_name": "TidySafe", "start_url": "/since", "scope": "/",
+	writeJSON(w, "application/manifest+json", map[string]any{"name": "TidySafe", "short_name": "TidySafe", "start_url": "/", "scope": "/",
 		"display": "standalone", "background_color": "#FFFFFF", "theme_color": "#0F6CBD",
 		"icons": []map[string]string{{"src": s.urls["icon.svg"], "sizes": "any", "type": "image/svg+xml", "purpose": "any"}}})
 }
