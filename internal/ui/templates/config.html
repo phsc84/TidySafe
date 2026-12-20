@@ -1,19 +1,35 @@
 {{define "content"}}{{with .Body}}
 {{with .Refused}}<p class="flash error" role="alert">The changed configuration was refused; the one below stays in force. <span class="problem">{{.}}</span></p>{{end}}
-{{template "edit" .Edit}}
+<section class="card panel" id="mode" aria-labelledby="h-mode">
+  <h2 id="h-mode">Mode</h2>
+  <div class="table-host auto"><table class="list modes">
+    <thead><tr><th class="w-event">Mode</th><th>What happens</th><th class="w-event">Archive</th></tr></thead>
+    <tbody>
+    {{range .Modes}}<tr{{if .Current}} class="current"{{end}}><td>{{if .Current}}<strong>{{.Name}}</strong> <span class="muted">(in force)</span>{{else}}{{.Name}}{{end}}</td><td class="wrap">{{.What}}</td><td>{{.Access}}</td></tr>
+    {{end}}</tbody>
+  </table></div>
+  <h3>Change the mode or another setting</h3>
+  <ol class="steps">
+    <li>On the PC, open the TidySafe menu in the taskbar (the icon by the clock) and choose <strong>Edit settings…</strong></li>
+    <li>Notepad opens the settings in force. Change the line <code>mode: {{.Mode}}</code> (or another setting), then save and close Notepad.</li>
+    <li>Type the Mac password and confirm with <code>yes</code>. The installer checks the settings and gives TidySafe write access to the archive, or takes it away again.</li>
+  </ol>
+  <p class="note">Within about a minute this page shows the new settings. If a setting is not valid, the old ones stay in force and this page says why. Before <code>supervised</code>: INSTALL-MAC, B5.</p>
+  <dl class="health"><dt>File on the Mac</dt><dd>{{template "copy" .PolicyPath}}</dd></dl>
+</section>
 <section class="card panel" aria-labelledby="h-categories">
   <h2 id="h-categories">Categories</h2>
   <div class="table-host auto"><table class="list">
     <thead><tr><th class="w-order num" title="The lower number wins if a document fits several categories">Order</th><th class="w-event">ID</th><th class="w-event">Label</th><th>Folder</th><th>File name</th><th>Signal terms</th></tr></thead>
     <tbody>
-    {{range .Categories}}<tr><td class="num">{{.Precedence}}</td><td title="{{.ID}}">{{.ID}}</td><td title="{{.Label}}">{{.Label}}</td><td title="{{.Dir}}">{{.Dir}}</td><td title="{{.Name}}">{{.Name}}</td><td title="{{.Signals}}">{{.Signals}}</td></tr>
+    {{range .Categories}}<tr><td class="num">{{.Precedence}}</td><td title="{{.ID}}">{{.ID}}</td><td title="{{.Label}}">{{.Label}}</td><td title="{{.Dir}}">{{.Dir}}</td><td title="{{.Name}}">{{.Name}}</td><td class="lines">{{.Signals}}</td></tr>
     {{end}}</tbody>
   </table></div>
 </section>
 <div class="columns even">
-  {{range .Sections}}<section class="card panel" aria-labelledby="h-{{.ID}}">
+  {{range .Sections}}<section class="card panel{{if .Wide}} wide{{end}}" aria-labelledby="h-{{.ID}}">
     <h2 id="h-{{.ID}}">{{.Title}}</h2>
-    <dl class="health">
+    <dl class="health settings">
       {{range .Rows}}<dt>{{.Name}}</dt><dd>{{.Text}}</dd>
       {{end}}
     </dl>

@@ -330,3 +330,11 @@ textarea.code { width: 100%; min-height: 360px; padding: 8px; border: 1px solid 
 .problems { margin: 4px 0 0; padding-left: 18px; }
 a.button { display: inline-flex; align-items: center; height: var(--btn-h); padding: 0 12px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap; }
 a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* Settings (C108, C109) */
+a.badge { text-decoration: none; }
+.settings dd, td.lines { white-space: pre-line; }
+.columns.even > .wide { grid-column: 1 / -1; }
+.modes td.wrap { white-space: normal; }
+.modes tr.current td { background: var(--selection); }
+#mode h3 { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
