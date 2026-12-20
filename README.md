@@ -32,7 +32,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done; QR-bill dropped for v1 (C95) |
 | **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
 | M5 hardening and go-live | in progress: pf, egress check S16, own certificate, shorter "once per Mac" done (C93–C97); go-live checks (5.4, C100, C101) passed on the target; then M5b, then release 1.0 and `supervised` (5.6) |
-| M5b UI usability | spec written (C103–C113): Dashboard as the start page, Documents, Log, rules editor, settings, the Mac installed and updated from the PC app; Dashboard and folder to copy done (5b.1, 5b.2), Documents and Log coded (5b.3, 5b.4) |
+| M5b UI usability | coded (C103–C113, PRs #64–#70): Dashboard as the start page, Documents, Log, rules editor, Settings with the mode steps; the PC app installs and updates the Mac and edits its settings (no shell commands for users); waits for the user's test |
 
 ## Getting started
 
@@ -41,13 +41,14 @@ Development happens on the Windows PC; the Mac has no source checkout (SPEC D28)
 1. Clone, open the folder in VS Code and install the recommended extensions.
 2. `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook` (pre-commit privacy guard).
 3. PC tools: Go 1.27+, Git for Windows, `go install honnef.co/go/tools/cmd/staticcheck@latest` and `go install golang.org/x/vuln/cmd/govulncheck@latest`.
-4. The Mac: [`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) A1–A4 (SSH access with `scripts\setup-ssh.ps1`, Homebrew, Ollama). Then `scripts\check.ps1` must end with `CHECK OK` and `scripts\mac-test.ps1` with `RESULT: OK` (SPEC §23.6; a skipped test on the Mac counts as a failure).
+4. The Mac: [`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) A1–A4 (Remote Login, Homebrew, Ollama), and for development the SSH key with `scripts\setup-ssh.ps1 -AdminUser NAME` (mac-test.ps1 and mac-kit.ps1 use it; users do not need it, C111). Then `scripts\check.ps1` must end with `CHECK OK` and `scripts\mac-test.ps1` with `RESULT: OK` (SPEC §23.6; a skipped test on the Mac counts as a failure).
 5. Continue with `docs/IMPLEMENTATION-PLAN.md`. Working rules for the coding agent: `CLAUDE.md`.
 
 ## Installing on the Mac
 
 [`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) describes every step on the Mac: preparation, installation,
-updates, backup and removal.
+updates, backup and removal. Installing and updating are done by the PC app `tidysafe-pc.exe`, which carries
+the Mac program (double-click it; then *Update the Mac…* and *Edit settings…* in its tray menu).
 
 ## Build and check
 

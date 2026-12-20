@@ -4,18 +4,20 @@ Everything that has to be done **on the Mac**, from an empty Mac to a running Ti
 everything later: updates, changes, backup, moving to another Mac, removal. If a step is not
 here, it is not needed.
 
-- **Part A** is done once per Mac. **Part B** installs; the same command updates later.
-- Commands in blocks marked **PC** are typed in PowerShell on the PC. Blocks marked **Mac** are
-  typed in a session on the Mac: `ssh -t tidysafe-admin`.
+- **Part A** is done once per Mac. **Part B** installs, with the TidySafe app on the PC; the same app
+  updates later. You type no commands for it: the app asks for the Mac password and shows the
+  installer's questions in its own window.
 - **Screen** means: at the Mac's own screen (or with Screen Sharing); macOS does not allow it
-  from outside.
+  from outside. Two things are typed in *Terminal* there: Homebrew (A3) and the fingerprint (A2).
+- A few rare tasks in part C and E are commands for **PowerShell on the PC**. They use the `ssh`
+  that comes with Windows and ask for the Mac password.
 
 **Values used below.** Replace them with yours:
 
 | Value | Example |
 |---|---|
-| Mac admin user | `ADMIN` |
-| Mac address, host name in the PC's SSH configuration | `10.10.10.10`, `tidysafe-admin` |
+| Mac admin user (short name, Terminal: `whoami`) | `ADMIN` |
+| Mac address | `10.10.10.10` |
 | Disk with the archive | `/Volumes/Data` |
 | Archive folder | `/Volumes/Data/Archive` |
 | TidySafe's own folder (inbox, review, duplicates), on the same disk | `/Volumes/Data/tidysafe` |
@@ -25,18 +27,20 @@ here, it is not needed.
 | Step | What | Where | Password |
 |---|---|---|---|
 | A1 | macOS settings: updates, FileVault, stay logged in | Screen | yes |
-| A2 | Remote Login and access from the PC | Screen, PC | yes |
-| A3 | Homebrew (one command) | Mac | yes |
+| A2 | Remote Login, fixed address, the Mac's fingerprint | Screen | yes |
+| A3 | Homebrew (one command) | Screen | yes |
 | A4 | Ollama and the language model: by the installer | – | – |
-| A5 | Disk: APFS, a backup first | Mac | – |
+| A5 | Disk: APFS, a backup first | – | – |
 | A6 | Archive reachable from the PC | Screen | – |
 | A7 | iCloud Drive on | Screen | – |
-| A8 | Settings: `policy.yaml`, `rules.yaml` | Mac | – |
+| A8 | Settings: in Notepad, when the app asks | PC | – |
 | A9 | Certificate for the signature: by the installer | – | – |
-| B1–B3 | Build, install, allow the disk | PC, Screen | yes |
+| B1 | The TidySafe app installs itself and TidySafe on the Mac | PC | yes |
+| B2 | What the installer asks and does | PC | yes |
+| B3 | Allow the disk | Screen | yes |
 | B4 | Check | PC | – |
 | B5 | With the first stable release: switch to filing with your approval | PC | yes |
-| B6 | The PC: TidySafe app (tray, window, notifications) | PC | yes |
+| B6 | The app: tray, window, notifications, update | PC | – |
 | B7 | Go-live checks, before B5 | PC | yes |
 
 ---
@@ -46,7 +50,7 @@ here, it is not needed.
 Most of what a Mac needs, the installer (B2) sets up by itself and lists before it asks for `yes`:
 the reading tools, Ollama and the language model, the disk's file ownership, the iCloud folder, the
 energy settings and the signature (C96). What is left here is what macOS allows only at its screen,
-the access from the PC, Homebrew and your settings.
+Homebrew and your settings.
 
 ### A1 macOS settings (Screen)
 
@@ -61,35 +65,25 @@ Requirements: a Mac with Apple silicon, an admin user, a current macOS.
 On a Mac mini the installer also switches off sleep and lets the Mac start again after a power
 failure (`pmset`).
 
-### A2 Remote Login and access from the PC
+### A2 Remote Login, fixed address and the Mac's fingerprint (Screen)
 
-1. **Screen:** *System Settings → General → Sharing → Remote Login* on. Open its ⓘ:
+1. *System Settings → General → Sharing → Remote Login* on. Open its ⓘ:
    - *Allow full disk access for remote users*: **on**. Without it, the installation from the PC
      cannot reach the iCloud folder and the external disk.
    - *Allow access for*: *Only these users*, and add the admin user.
 2. **Fixed address:** give the Mac a fixed IP address in the router (or under *Network → Details →
    TCP/IP*).
-3. **PC,** in the folder of the repository:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\setup-ssh.ps1 -AdminUser ADMIN
+3. **The fingerprint:** open *Terminal* and type
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
    ```
-   Use the built-in Windows `ssh`, not PuTTY. The script is safe to re-run; each step is skipped
-   when already done. It asks for:
-   - a UAC confirmation, only if the Windows ssh-agent service is not yet automatic and running;
-   - a new passphrase for the key `~/.ssh/tidysafe_admin` (twice), then once for `ssh-add`; the
-     agent keeps the key across reboots;
-   - `yes` for the Mac's host key fingerprint. A real check compares it with
-     `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` **at the Mac's screen** (over SSH it proves
-     nothing). The key is pinned from then on, and the PC app takes it from there (SPEC §20.3);
-   - the Mac password of `ADMIN`, once, to install the public key.
+   Write down the part that starts with `SHA256:`, or leave the window open. The app on the PC shows
+   the fingerprint of the Mac it reaches (B1); only if both are the same is it really this Mac.
 
-   It adds the host `tidysafe-admin` to `~/.ssh/config` and ends with a login test that must pass
-   without a prompt.
+### A3 Homebrew (Screen)
 
-### A3 Homebrew
-
-**Mac** (asks for the password and may take a while; it also installs Apple's Command Line Tools,
-which contain `git`):
+In *Terminal* (it asks for the password and may take a while; it also installs Apple's Command Line
+Tools, which contain `git`):
 ```sh
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 ```
@@ -100,17 +94,13 @@ reading tools (`poppler`, `tesseract`, `tesseract-lang`) and Ollama with Homebre
 
 Done by the installer: it installs Ollama, starts it and downloads the model named under
 `classification.llm.model` in `policy.yaml` (about 8 GB, once). If it says that Ollama does not
-start, run `brew services start ollama` once in Terminal at the Mac's screen, then B2 again.
+start, run `brew services start ollama` once in Terminal at the Mac's screen, then *Update the Mac…* in the app's tray menu.
 Never set `OLLAMA_HOST` to another address than `127.0.0.1`.
 
 ### A5 The disk
 
-1. The archive, and with it TidySafe's own folder, must be on **one APFS volume**. Check the format:
-
-   **Mac**
-   ```sh
-   diskutil info /Volumes/Data | grep -E "Personality|Owners"
-   ```
+1. The archive, and with it TidySafe's own folder, must be on **one APFS volume** (*Disk Utility*
+   shows the format). The installer checks it and stops if not.
 2. **External disks** ignore file ownership by default. TidySafe needs it, because it runs as its
    own user with few rights, so the installer switches it on (`diskutil enableOwnership`). The
    setting belongs to this Mac, not to the disk: after moving the disk to another Mac, the installer
@@ -139,15 +129,13 @@ drive. TidySafe itself does not need this step; it is for working in the archive
 
 ### A8 Settings
 
-All private settings are in two files in `~/tidysafe-install` on the Mac. They never go into the
-repository. This step is for the first installation; later changes: part C. **Copy them from the
-backup if you have one** (part D). Otherwise `scripts\mac-kit.ps1` (B1) copies the two examples there
-as a start, and you edit them:
-```powershell
-ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim ~/tidysafe-install/policy.yaml"
-```
-Keep the `LANG=…` part: without it, an editor over SSH can destroy umlauts. (`nano` on the Mac is
-`pico` and does destroy them.)
+All private settings are in two files on the Mac, `policy.yaml` (settings) and `rules.yaml` (rules).
+They never go into the repository. **If you have them from a backup** (part D), copy them into the
+folder `tidysafe-install` in the admin user's home folder (Finder, at the Mac) before B1.
+
+Otherwise the app copies the examples there in B1 and opens `policy.yaml` in **Notepad** before the
+first installation. Enter your values, save (Ctrl+S), close Notepad and press Enter in the app's
+window:
 
 | In `policy.yaml` | Enter |
 |---|---|
@@ -162,16 +150,15 @@ Keep the `LANG=…` part: without it, an editor over SSH can destroy umlauts. (`
 | `archive_sync.old_folders` | names of folders for old documents, e.g. `["_old"]` |
 | `categories.<name>.tax_year` | `true` where the folder year is the year a document is about, not that of its date (tax documents) |
 | `ui.archive_shown_as` | the archive as you see it on the PC, e.g. `'M:\Archive'` |
-| `ui.api.enabled` | `false`; the installer switches it on with the PC's setup (B6) |
+| `ui.api.enabled` | `false`; the installer switches it on for the app (B1) |
 
 The installer fills in what the Mac knows, as long as the file still holds the example values:
 `paths.archive_root_id` (a new ID, or that of the archive's marker), `control.allowed_uids` (your
 user number) and `ADMIN` in `ingest.source`. Leave `runtime.mode: dry_run`, `paths.state_dir`,
-`paths.rules_repo` and `secrets.file` as they are. Every key is described in SPEC-mac.md §7.1. Check
-both files; this changes nothing:
-```powershell
-ssh tidysafe-admin "cd tidysafe-install && bin/tidysafe rules check --policy policy.yaml rules.yaml"
-```
+`paths.rules_repo` and `secrets.file` as they are. Every key is described in SPEC-mac.md §7.1. The
+installer checks the file before it changes anything; if something is wrong, it stops and says what.
+Later changes: *Edit settings…* in the app (part C). The rules are edited in the web page
+(*Rules → Edit rules.yaml*) or made from a document (*Create a rule*).
 
 ### A9 Certificate for the signature
 
@@ -182,40 +169,58 @@ macOS every version is then the same program, and the permission stays after an 
 to be done in Keychain Access, and no keychain password is asked for. The folder is in the Time
 Machine backup.
 
-**Replace the certificate** (only if it is lost or damaged): `ssh -t tidysafe-admin "sudo rm -rf
-/usr/local/var/tidysafe-signing"`, then B2, then B3 once more, because a new certificate is a new
+**Replace the certificate** (only if it is lost or damaged): in Terminal at the Mac `sudo rm -rf
+/usr/local/var/tidysafe-signing`, then *Update the Mac…* in the app's tray menu, then B3 once more, because a new certificate is a new
 signature for macOS. The uninstaller (Part E) removes it.
+
+---
 
 ---
 
 ## Part B — install and update
 
-The same three commands, the first time and for every update.
+The TidySafe app for the PC, `tidysafe-pc.exe`, carries the Mac program of the same version and its
+installer. It installs both, the first time and for every update. It needs **Google Chrome** on the
+PC (it stops without it).
 
-### B1 Build and copy
+### B1 The app installs itself and TidySafe on the Mac
 
-**PC,** in the folder of the repository:
-```powershell
-git pull
-powershell -ExecutionPolicy Bypass -File scripts\mac-kit.ps1
-```
-It builds the program and copies it with the installer to `~/tidysafe-install` on the Mac. It never
-touches `policy.yaml` and `rules.yaml` there. The first time, continue with A8.
+1. **Get `tidysafe-pc.exe`:** from a release, or build it in the folder of the repository with
+   `powershell -ExecutionPolicy Bypass -File scripts\build.ps1` (it is then in `dist\`).
+2. **Double-click it.** It installs itself for your Windows user and asks, in its own window:
 
-### B2 Install
+| It asks for | Answer |
+|---|---|
+| *Address of the Mac* | its fixed IP address (A2) |
+| *Short name of your admin user on the Mac* | `ADMIN` |
+| *Does the Mac show the same?* (the fingerprint) | **yes** only if it is the one of A2, 3. Otherwise stop: it is not your Mac |
+| *Mac password for ADMIN* | the Mac password. It is used for this run only and never stored |
+| Notepad with `policy.yaml` | only the first time: A8; save, close Notepad, press Enter |
+| *Run the installer on the Mac now?* | **yes** |
+| the installer's questions | B2 |
 
-**PC**
-```powershell
-ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
-```
+Then it creates its key for the connection (protected by your Windows login, no passphrase), copies
+TidySafe to the Mac (`~/tidysafe-install`) and runs the installer there. The installer creates the
+hidden user `tidysafe-tunnel` (it can open the web page through SSH and nothing else; the installer
+checks that) and a token for notifications, which the app fetches. Then the app tests the
+connection, shows a test notification (it stays in the notification center) and opens the window.
+Log in once (user `admin`, the password of B2) and let the browser save the password. It is saved
+for this window only.
+
+If the app stops, the reason stands above; double-click it again when it is fixed. Every step that
+is done already is skipped.
+
+### B2 What the installer asks and does
 
 | It asks for | When |
 |---|---|
-| Mac password (`Password:`) | always, for `sudo` |
 | `yes` | always, after showing what it will do |
-| which settings or rules to use: Enter = the ones in force, `here` = the ones in `~/tidysafe-install` | only if they differ |
 | password for TidySafe's web page, twice | only the first time; at least 12 characters |
 | Enter after allowing the disk (B3) | the first time, and once more when the certificate is new |
+
+The Mac password for `sudo` comes from the app; you typed it there once. Which settings to use the
+app answers itself: the ones in force (after *Edit settings…*: the new ones). The rules are always
+the ones in force, which the web page edits.
 
 What it does, in this order: fills in what the Mac knows into new settings (A8); checks the
 settings, the disk and the folders; installs what is missing with Homebrew, starts Ollama and
@@ -230,7 +235,8 @@ rules (TidySafe may only talk to the language model and answer its web page, App
 runs the startup checks; starts TidySafe and the upload agent.
 
 It must end with `Installed. TidySafe runs in …. Signed: yes.` If it ends with `STOPPED`, the
-reason stands above. No document was changed, and it can be run again.
+reason stands above. No document was changed, and it can be run again: *Update the Mac…* in the
+app's tray menu.
 
 ### B3 Allow the external disk (Screen)
 
@@ -253,20 +259,14 @@ If macOS asks whether `tidysafe` may access files in iCloud Drive or on a remova
 
 ### B4 Check
 
-1. **PC**
-   ```powershell
-   ssh tidysafe-admin "/usr/local/bin/tidysafe status"
-   ```
-   `state: running`, `uploads: ingest agent running`, `attention: none`.
-2. **Web page.** Leave this window open:
-   ```powershell
-   ssh -N -L 8484:127.0.0.1:8484 tidysafe-admin
-   ```
-   Open <http://127.0.0.1:8484> (not `localhost`), user `admin`, the password of B2.
-3. **Upload:** put a PDF into `tidysafe-upload` in iCloud Drive. After a few minutes it is in
-   `_ingested/<year-month>`, and the web page shows it under *History* or *Review*.
-4. After the first start, TidySafe reads the whole archive in small steps. Some thousand documents
-   take about an hour. `journal: seq …` in the status grows until it is done.
+1. **The window** (click the tray icon): the *Dashboard* shows *Needs your attention* only if
+   something is wrong. *Log* shows *Health now* (language model, archive, disk, journal) and the
+   last check of the inbox.
+2. **Upload:** put a PDF into `tidysafe-upload` in iCloud Drive. After a few minutes it is in
+   `_ingested/<year-month>`, and the window shows it on the *Dashboard* under *New since your last
+   visit*, and under *Documents*.
+3. After the first start, TidySafe reads the whole archive in small steps. Some thousand documents
+   take about an hour. *Log → Health now → Journal* grows until it is done.
 
 ### B5 Switch to `supervised`: filing, with your approval
 
@@ -276,86 +276,70 @@ left out. `dry_run` is the default, and an update never changes the mode.
 | `runtime.mode` | What happens | Access to the archive |
 |---|---|---|
 | `dry_run` | nothing is moved or renamed; TidySafe shows what it would do | read only |
-| `supervised` | every document waits in *Review* with its proposed folder and name; it is renamed and filed only after you approve it | write |
-| `live` | clear documents are filed at once, the others wait in *Review* | write |
+| `supervised` | every document waits under *Waiting for you* with its proposed folder and name; it is renamed and filed only after you approve it | write |
+| `live` | clear documents are filed at once, the others wait for you | write |
 
 **Before the switch**
 
-- The proposals under *Review* and *Recent documents* have been right for some time. What is wrong is
-  easier to correct now, in the settings or the rules, than in filed documents.
-- B4 shows `attention: none`.
+- The proposals under *Waiting for you* and *Documents* have been right for some time. What is wrong
+  is easier to correct now, in the settings or the rules, than in filed documents.
+- The *Dashboard* shows nothing under *Needs your attention*.
+- The go-live checks (B7) passed.
 - The last Time Machine backup is recent and contains the archive (part D).
 
-**The switch**
+**The switch** (the page *Settings* lists the same steps)
 
-1. **PC:** change the line `mode: dry_run` to `mode: supervised` and save:
-   ```powershell
-   ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml"
-   ```
-   Within a minute the dashboard and the page *Config* say that the change was refused, because TidySafe has no
-   write access to the archive. That is expected; the next step gives it.
-2. **PC:** run the installer:
-   ```powershell
-   ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
-   ```
-   - Which settings to use: **Enter**, the ones in force.
-   - The summary must say `write access` and `mode supervised`. Then type `yes`.
-   - It ends with `Installed. TidySafe runs in supervised.`
-3. **Check:** the web page shows **SUPERVISED** at the bottom left, and the refusal is gone.
+1. Tray menu of the app: **Edit settings…**, then the Mac password.
+2. Notepad opens the settings in force: change `mode: dry_run` to `mode: supervised`, save, close
+   Notepad and press Enter in the app's window.
+3. The installer shows its summary. It must say `write access` and `mode supervised`. Type **yes**.
+   It ends with `Installed. TidySafe runs in supervised.`
+4. **Check:** the window shows **SUPERVISED** at the bottom left.
 
 **The first documents**
 
-4. The documents from the inbox are now under *Review*. Until you decide, they lie in `review` in
-   TidySafe's own folder, with a short code in front of their name. Nothing is in the archive yet.
-5. Open **one**, check *Full path*, add what is marked, and press **Approve & file**. The next document
+5. The documents from the inbox are now under *Waiting for you*. Until you decide, they lie in
+   `review` in TidySafe's own folder, with a short code in front of their name. Nothing is in the
+   archive yet.
+6. Open **one**, check *Full path*, add what is marked, and press **File now**. The next document
    opens by itself.
-6. Look at the filed document in the archive, from the PC: right folder, right name, and you can
-   rename it there. Only then go on with the others. In the list, several complete documents can be
-   approved at once.
+7. Look at the filed document in the archive, from the PC (*Copy* beside its folder, then paste it
+   into Explorer): right folder, right name, and you can rename it there. Only then go on with the
+   others. On the *Dashboard*, several complete documents can be approved at once.
 
-A filed document can still be changed: *Correct* on its page puts it back into *Review*. *Leave
-unfiled* keeps a document out of the archive.
+A filed document can still be changed: *Correct* on its page puts it back under *Waiting for you*.
+*Leave unfiled* keeps a document out of the archive.
 
-**Back to `dry_run`:** first decide the documents in *Review*; in `dry_run` they cannot be filed. Then
-the steps 1 and 2 with `mode: dry_run`. It applies as soon as the file is saved, and the installer
-takes the write access away again. To stop all filing at once, use the kill switch instead (part C).
+**Back to `dry_run`:** first decide the documents under *Waiting for you*; in `dry_run` they cannot
+be filed. Then the steps 1 to 3 with `mode: dry_run`; the installer takes the write access away
+again. To stop all filing at once, use the kill switch instead (part C).
 
-**Later to `live`:** the steps 1 and 2 with `mode: live`, after some weeks in `supervised` without
-corrections, and after A7, 4.
+**Later to `live`:** the steps 1 to 3 with `mode: live`, after some weeks in `supervised` without
+corrections, and after A7, 3.
 
-### B6 The PC: the TidySafe app
+### B6 The app: tray, window, notifications, update
 
-After this, the tray icon keeps the connection to the Mac, shows its state and notifies you; the
-window opens with one click. It works in every mode. It needs **Google Chrome** on the PC (setup
-stops without it). For each PC:
+The tray icon keeps the connection to the Mac, shows its state and notifies you; the window opens
+with one click. It works in every mode.
 
-1. **PC:** build it (or take it from a release):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
-   ```
-2. **PC:** double-click `dist\tidysafe-pc.exe`. It installs itself for your Windows user, creates its
-   key, hands it to the Mac and asks *Run the installer on the Mac now?* Type **yes**, then the Mac
-   password, and **yes** again when the installer asks. The installer creates the hidden user
-   `tidysafe-tunnel` (it can open the web page through SSH and nothing else; the installer checks
-   that) and a token for notifications, which the app fetches. No passphrase: the key is protected by
-   your Windows login.
-3. The app tests the connection, shows a test notification (it stays in the notification center)
-   and opens the window. Log in once (user `admin`, the password of B2) and let the browser save the
-   password. It is saved for this window only.
+The window opens with the *Dashboard*: what needs you, what waits for you, and the documents since
+your last visit. *Mark as seen* there, and next time only what is new is listed. Notifications
+contain numbers only, never names. The tray icon is grey while the Mac cannot be reached, amber when
+something needs you, red when TidySafe stopped itself.
 
-**Update:** build again and double-click `dist\tidysafe-pc.exe`. It replaces the installed app and
-restarts it; everything else stays.
+**Tray menu:** *Edit settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
+the Mac and runs the installer; also repairs an installation), *Open log*, *About*.
 
-The window opens with *Since your last visit*. *Mark as seen* there, and next time only what is new is
-listed. Notifications contain numbers only, never names. The tray icon is grey while the Mac cannot
-be reached, amber when something needs you, red when TidySafe stopped itself.
+**Update:** double-click the new `tidysafe-pc.exe`. It replaces the installed app and offers to
+update the Mac when its version differs (Mac password, **yes**); everything else stays.
 
 | If | Then |
 |---|---|
 | no test notification | Windows *Settings → System → Notifications*: on, also for *TidySafe* |
 | grey icon (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `%LOCALAPPDATA%\Programs\TidySafe`) names the cause |
-| *the key is not accepted* | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list; then run `tidysafe-pc.exe` again |
-| *the Mac's identity has changed* | the app stops on purpose. If the Mac was reinstalled or replaced, run `tidysafe-pc.exe setup`: it shows the old and the new fingerprint and the command that shows the fingerprint at the Mac; type **yes** only if they match. Otherwise do not connect |
+| *the key is not accepted* | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list; then double-click `tidysafe-pc.exe` again |
+| *the Mac's identity has changed* | the app stops on purpose. If the Mac was reinstalled or replaced, run `tidysafe-pc.exe setup`: it shows the old and the new fingerprint; compare with A2, 3 and type **yes** only if they match. Otherwise do not connect |
+| *the Mac refused the password* | the password of `ADMIN` on the Mac; after three tries the run ends, start it again |
 | *journal anchor mismatch* | the history on the Mac was changed or replaced, e.g. by restoring a backup. Check: part C, *Check the journal* |
 | *token rejected* | `tidysafe-pc.exe setup --new-token` (only one PC gets notifications: setting up another PC replaces the token) |
 | remove it from this PC | `tidysafe-pc.exe uninstall` (`--remove-data` also removes key, token and the saved password) |
@@ -365,14 +349,14 @@ be reached, amber when something needs you, red when TidySafe stopped itself.
 Once before switching to `supervised` (B5), and after a new Mac or macOS version. They interrupt
 TidySafe for about 10 minutes and put everything back; no document or setting is changed (SPEC §23.7).
 
-**PC**
+**PowerShell on the PC** (asks for the Mac password, twice):
 ```powershell
-ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/golive-check.sh"
+ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/golive-check.sh"
 ```
 
 It kills TidySafe once (launchd must restart it), sets and removes the kill switch, makes it start
 *halted* and checks that only `tidysafe resume` ends that, unmounts the archive's disk for about two
-minutes, checks the firewall and the tunnel, and runs doctor as both users. The PC app shows *Daemon
+minutes, checks the firewall and the tunnel, and runs doctor as both users. The app shows *Daemon
 down* in between; that is expected. It ends with `Result: N passed, 0 failed`.
 
 If the disk cannot be unmounted (`SKIP`), the output names what still uses it. Close Finder windows
@@ -383,56 +367,50 @@ drive: switch **File Sharing** off (System Settings → General → Sharing) for
 
 ## Part C — later
 
-**Change settings or rules.** Edit the files in force. The pages *Config* and *Rules* show their path
-and this command ready to copy:
+**Change settings:** tray menu of the app → **Edit settings…**: the Mac password, Notepad with the
+settings in force, save, close, Enter, then **yes** for the installer, which checks and installs
+them. If something in it is wrong, the installer says so and the old settings stay in force.
 
-| File | Command (**PC**) |
+**Change rules:** in the window, *Rules → Edit rules.yaml*: **Check** finds mistakes with their line,
+**Save** puts the rules in force at once and records the change in the local git repository in
+`/Users/tidysafe/rules`. Most special cases need no editing at all: open the document under *Waiting
+for you* and choose *Create a rule*; the page shows what the rule would do before it is created.
+
+**Rare tasks** (**PowerShell on the PC**; each asks for the Mac password):
+
+| Task | Command |
 |---|---|
-| Settings | `ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml"` |
-| Rules (asks for the Mac password) | `ssh -t tidysafe-admin "cd / && sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml"` |
-
-A saved change applies by itself within about a minute. If something in it is wrong, the page says so
-and the old version stays in force. Only changes to `mode` (B5), `paths`, `control`, `secrets` and
-`ui.bind` need B2 afterwards. The installer then finds that its own copy in `~/tidysafe-install` is older and asks
-which one to use: **Enter** takes the one in force.
-
-| Task | Command (**PC**) |
-|---|---|
-| State | `ssh tidysafe-admin "/usr/local/bin/tidysafe status"` |
-| Stop all filing at once (kill switch) | `ssh tidysafe-admin "/usr/local/bin/tidysafe stop"` |
-| Continue | `ssh tidysafe-admin "/usr/local/bin/tidysafe resume"` |
-| Startup checks | `ssh -t tidysafe-admin "cd /; sudo -u tidysafe /usr/local/bin/tidysafe doctor"` |
-| New password for the web page | `ssh -t tidysafe-admin "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets set ui-password"` |
-| Check the journal | `ssh -t tidysafe-admin "cd /; sudo -u tidysafe /usr/local/bin/tidysafe verify-log"` |
-| Read the keys again after changing `accounts` or `clients` (after B2) | `ssh tidysafe-admin "/usr/local/bin/tidysafe index-archive --rekey"` |
-| Update the reading tools | `ssh -t tidysafe-admin "/opt/homebrew/bin/brew upgrade"` |
-
-**Rules without an editor.** Most special cases need no editor: open the document under *Review* and choose
-*Create a rule*. The page shows what the rule would do before it is created. TidySafe adds it to the end of
-`rules.yaml` and records it in the local git repository in `/Users/tidysafe/rules`.
+| State | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe status"` |
+| Stop all filing at once (kill switch) | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe stop"` |
+| Continue | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe resume"` |
+| Startup checks | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe doctor"` |
+| New password for the web page | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets set ui-password"` |
+| Check the journal | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe verify-log"` |
+| Read the keys again after changing `accounts` or `clients` (after *Edit settings…*) | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe index-archive --rekey"` |
+| Update the reading tools | `ssh -t ADMIN@10.10.10.10 "/opt/homebrew/bin/brew upgrade"` |
 
 **The language model** is asked only about documents that neither a rule nor the archive decides. It
 proposes, you decide. Leave `auto_file` off. To work without the model: `classification.llm.enabled: false`.
-Unknown senders then come to *Review* without a proposal.
+Unknown senders then wait for you without a proposal.
 
 **If something does not work**
 
 | What you see | Reason and what to do |
 |---|---|
-| `the daemon is not reachable` | Is the user logged in at the Mac, and the disk connected? Then B2. |
+| `the daemon is not reachable` | Is the user logged in at the Mac, and the disk connected? Then *Update the Mac…* in the tray. |
 | `operation not permitted` in the installer | B3 |
-| `Signed: no` | B2 again; if it stays, replace the certificate (A9). TidySafe works without it, but B3 is then needed after each update. |
-| *The firewall is not active* (S16) | B2 loads it again. If it comes back after each restart: `ssh -t tidysafe-admin "sudo launchctl print system/local.tidysafe.pf"` shows why. |
-| `ingest agent not running` | Log in at the Mac's screen. If it stays: B2. |
+| `Signed: no` | *Update the Mac…* again; if it stays, replace the certificate (A9). TidySafe works without it, but B3 is then needed after each update. |
+| *The firewall is not active* (S16) | *Update the Mac…* loads it again. If it comes back after each restart: `ssh -t ADMIN@10.10.10.10 "sudo launchctl print system/local.tidysafe.pf"` shows why. |
+| `ingest agent not running` | Log in at the Mac's screen. If it stays: *Update the Mac…*. |
 | `cannot read the upload folder` | A7; and A2, *full disk access for remote users*, for the installation |
 | `… not downloaded` stays above 0 | *Keep Downloaded* (A7, 3); else turn *Optimize Mac Storage* off |
 | `the disk ignores ownership` | A5, 2 (also after moving the disk to another Mac) |
-| `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories in `policy.yaml`, then B2 |
-| `mode … needs write access to the archive` | B5, 2: run the installer |
-| Documents stay *Postponed* with `llm_unavailable` | Ollama does not answer (A4): `ssh tidysafe-admin "/opt/homebrew/bin/brew services restart ollama"`. They go on by themselves. |
-| *A new rule is in force, but git did not record it* | `ssh -t tidysafe-admin "cd /; sudo -u tidysafe git -C /Users/tidysafe/rules status"` says why. The rule works anyway. |
+| `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories with *Edit settings…* |
+| `mode … needs write access to the archive` | B5: *Edit settings…* runs the installer, which gives it |
+| Documents stay *Postponed* with `llm_unavailable` | Ollama does not answer (A4): `ssh ADMIN@10.10.10.10 "/opt/homebrew/bin/brew services restart ollama"`. They go on by themselves. |
+| *A new rule is in force, but git did not record it* | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe git -C /Users/tidysafe/rules status"` says why. The rule works anyway. |
 | `HALTED` | the reason stands behind it; after fixing it: `tidysafe resume` |
-| Details | `ssh -t tidysafe-admin "sudo tail -20 /Users/tidysafe/state/log/tidysafe.log"`, upload agent: `~/Library/Logs/tidysafe-ingest.err` |
+| Details | `ssh -t ADMIN@10.10.10.10 "sudo tail -20 /Users/tidysafe/state/log/tidysafe.log"`, upload agent: `~/Library/Logs/tidysafe-ingest.err` |
 
 **After a macOS update or restart:** log in at the Mac. Then B4, 1.
 
@@ -460,14 +438,15 @@ everywhere. Other volumes are often excluded by default.
 
 **Another Mac, or this one after erasing it:** A1 to A7; instead of A8 copy `policy.yaml` and
 `rules.yaml` from the backup into `~/tidysafe-install`; B1 to B4. To keep the history, restore `/Users/tidysafe/state`
-before B2; the installer sets its owner's folders, and this sets the files in them after B2 has
-created the user: `sudo chown -R tidysafe:tidysafe /Users/tidysafe`, then B2 again.
+before B1; the installer sets its owner's folders, and this, in Terminal at the Mac, sets the files in them
+after B1 has created the user: `sudo chown -R tidysafe:tidysafe /Users/tidysafe`, then *Update the Mac…*
+in the app's tray menu.
 
 ## Part E — remove TidySafe
 
-**PC**
+**PowerShell on the PC** (asks for the Mac password, twice):
 ```powershell
-ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/uninstall.sh"
+ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh"
 ```
 On each PC first: `tidysafe-pc.exe uninstall --remove-data`.
 
@@ -501,5 +480,3 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | `~/tidysafe-test/` | test programs from development; may be deleted | admin |
 | TidySafe's own folder | `inbox`, `review`, `duplicates` | `tidysafe` |
 | archive folder | `.tidysafe-root` and `.tidysafe-probe/`, both hidden: **do not delete** | |
-
-Not part of this guide yet, because it comes with a later milestone: the firewall rules (M5).
