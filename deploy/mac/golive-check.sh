@@ -104,7 +104,7 @@ if diskutil unmount "$DISK" >"$T/unmount" 2>&1; then
 else
   skip "the disk could not be unmounted: $(tr '\n' ' ' <"$T/unmount")"
   # who keeps the disk busy: lsof lists the open files on the volume's filesystem
-  holders=$(lsof -nP +f -- "$DISK" 2>/dev/null | awk 'NR>1{print $1" (pid "$2", user "$3")"}' | sort -u)
+  holders=$(lsof -nP +f -- "$DISK" 2>/dev/null | awk 'NR>1{p=$9; for(i=10;i<=NF;i++) p=p" "$i; print $1" (pid "$2"): "p}' | sort -u | head -20)
   if [ -n "$holders" ]; then
     printf '        open files on %s:\n' "$DISK"; printf '%s\n' "$holders" | sed 's/^/          /'
   fi
