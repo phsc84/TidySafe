@@ -162,7 +162,16 @@ A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (al
 - ≥ 1 week of `dry_run` and ≥ 2 weeks of `supervised`.
 - 0 critical silent errors on the eval set.
 - 0 category/date corrections on would-be-auto-filed items.
-- Crash, kill-switch, halted, unmounted-volume, pf and tunnel checks pass on the target.
+- Crash, kill-switch, halted, unmounted-volume, pf and tunnel checks pass on the target. `deploy/mac/golive-check.sh` (C100, run with `sudo` on the Mac, INSTALL-MAC B7) runs them on the real installation and puts everything back:
+  1. **Crash:** `SIGKILL` to the daemon; launchd restarts it within 2 minutes, and `verify-log` passes.
+  2. **Kill switch:** `tidysafe stop` shows it in `status`; `tidysafe resume` removes it.
+  3. **Halted:** a `halt.json` (reason `golive_check`) written while the daemon is stopped makes it start `HALTED`, a restart keeps it, and only `tidysafe resume` ends it.
+  4. **Unmounted volume:** with the archive's disk unmounted, the health probe journals the archive as missing, and the daemon neither crashes nor halts; mounted again, it is journaled as available. If the disk is in use, the check is skipped and run again.
+  5. **pf:** `curl` as `tidysafe` reaches no web site, and the web page answers (§21.3).
+  6. **Tunnel:** sshd offers the tunnel user only public-key authentication, and `sshd -T` applies the forward-only settings of App. H.
+  7. `doctor` passes as the daemon user and as the admin user.
+
+  The crash points inside a move (after the intent, after the rename, mid-write) are not provoked on the target: the `faultinject` tests (`mac-test.ps1 -Tags integration,faultinject`) cover them with real files on the Mac.
 - `doctor` is green; `mode: live` is set manually.
 
 ### 23.8 Model selection (open-weight)

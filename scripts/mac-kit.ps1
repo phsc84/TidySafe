@@ -27,7 +27,7 @@ try {
     if (Test-Path $kit) { Remove-Item -Recurse -Force $kit }
     New-Item -ItemType Directory -Force (Join-Path $kit 'bin') | Out-Null
     Copy-Item (Join-Path $root 'dist\tidysafe') (Join-Path $kit 'bin\tidysafe')
-    foreach ($f in 'deploy\mac\install.sh', 'deploy\mac\uninstall.sh', 'deploy\launchd\tidysafe.plist', 'deploy\launchd\tidysafe-ingest.plist', 'deploy\launchd\tidysafe-pf.plist', 'deploy\pf\tidysafe.anchor', 'deploy\ssh\tidysafe-sshd.conf') {
+    foreach ($f in 'deploy\mac\install.sh', 'deploy\mac\uninstall.sh', 'deploy\mac\golive-check.sh', 'deploy\launchd\tidysafe.plist', 'deploy\launchd\tidysafe-ingest.plist', 'deploy\launchd\tidysafe-pf.plist', 'deploy\pf\tidysafe.anchor', 'deploy\ssh\tidysafe-sshd.conf') {
         $text = [IO.File]::ReadAllText((Join-Path $root $f)) -replace "`r`n", "`n" # LF for the Mac
         [IO.File]::WriteAllText((Join-Path $kit (Split-Path -Leaf $f)), $text, (New-Object Text.UTF8Encoding($false)))
     }
@@ -39,10 +39,10 @@ Write-Host "== Copy to ${MacHost}:~/tidysafe-install"
 Invoke-Native $ssh @('-o', 'BatchMode=yes', $MacHost, 'mkdir -p tidysafe-install/bin && chmod 700 tidysafe-install')
 Push-Location $kit
 try {
-    Invoke-Native $scp @('-q', '-o', 'BatchMode=yes', 'install.sh', 'uninstall.sh', 'tidysafe.plist', 'tidysafe-ingest.plist', 'tidysafe-pf.plist', 'tidysafe.anchor', 'tidysafe-sshd.conf', "${MacHost}:tidysafe-install/")
+    Invoke-Native $scp @('-q', '-o', 'BatchMode=yes', 'install.sh', 'uninstall.sh', 'golive-check.sh', 'tidysafe.plist', 'tidysafe-ingest.plist', 'tidysafe-pf.plist', 'tidysafe.anchor', 'tidysafe-sshd.conf', "${MacHost}:tidysafe-install/")
     Invoke-Native $scp @('-q', '-o', 'BatchMode=yes', 'bin/tidysafe', "${MacHost}:tidysafe-install/bin/tidysafe")
 } finally { Pop-Location }
-Invoke-Native $ssh @('-o', 'BatchMode=yes', $MacHost, 'cd tidysafe-install && chmod 700 install.sh uninstall.sh bin/tidysafe && bin/tidysafe version')
+Invoke-Native $ssh @('-o', 'BatchMode=yes', $MacHost, 'cd tidysafe-install && chmod 700 install.sh uninstall.sh golive-check.sh bin/tidysafe && bin/tidysafe version')
 
 # The first time: the two example files as a start for your settings (A8, C96). Existing ones are
 # never overwritten; the installer fills in what the Mac knows (archive ID, your user number, ADMIN).

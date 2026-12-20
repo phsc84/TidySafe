@@ -37,6 +37,7 @@ here, it is not needed.
 | B4 | Check | PC | – |
 | B5 | With the first stable release: switch to filing with your approval | PC | yes |
 | B6 | The PC: TidySafe app (tray, window, notifications) | PC | yes |
+| B7 | Go-live checks, before B5 | PC | yes |
 
 ---
 
@@ -358,6 +359,25 @@ be reached, amber when something needs you, red when TidySafe stopped itself.
 | *journal anchor mismatch* | the history on the Mac was changed or replaced, e.g. by restoring a backup. Check: part C, *Check the journal* |
 | *token rejected* | `tidysafe-pc.exe setup --new-token` (only one PC gets notifications: setting up another PC replaces the token) |
 | remove it from this PC | `tidysafe-pc.exe uninstall` (`--remove-data` also removes key, token and the saved password) |
+
+### B7 Go-live checks
+
+Once before switching to `supervised` (B5), and after a new Mac or macOS version. They interrupt
+TidySafe for about 10 minutes and put everything back; no document or setting is changed (SPEC §23.7).
+
+**PC**
+```powershell
+ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/golive-check.sh"
+```
+
+It kills TidySafe once (launchd must restart it), sets and removes the kill switch, makes it start
+*halted* and checks that only `tidysafe resume` ends that, unmounts the archive's disk for about two
+minutes, checks the firewall and the tunnel, and runs doctor as both users. The PC app shows *Daemon
+down* in between; that is expected. It ends with `Result: N passed, 0 failed`.
+
+If the disk cannot be unmounted (`SKIP`), the output names what still uses it. Close Finder windows
+on it. If it is `smbd` (file sharing), Windows keeps folders on the share open even without a mapped
+drive: switch **File Sharing** off (System Settings → General → Sharing) for the run, then on again.
 
 ---
 
