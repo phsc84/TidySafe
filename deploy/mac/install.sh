@@ -435,6 +435,11 @@ chown "$ADMIN:staff" "$AHOME/Library/LaunchAgents/$AGENT.plist"; chmod 0644 "$AH
 start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/$AGENT.plist" || echo "  the upload agent could not be started; are you logged in at the Mac's screen?"
 for _ in $(seq 1 20); do if status | grep -q 'agent running'; then break; fi; sleep 2; done
 status
+# The web page answers through the firewall (App. G): its replies are packets of the user tidysafe.
+ui_code() { curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" 2>/dev/null || true; }
+for _ in $(seq 1 10); do [ "$(ui_code)" != 000 ] && break; sleep 1; done
+[ "$(ui_code)" != 000 ] || die "TidySafe runs, but its web page does not answer: the firewall drops its replies (sudo pfctl -a com.apple/tidysafe -s rules)"
+echo "  ok: the web page answers"
 
 # After the start: a problem here does not stop TidySafe.
 if [ -n "$PC_KEY" ]; then

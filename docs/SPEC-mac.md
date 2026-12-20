@@ -799,9 +799,11 @@ The boot entry loads the anchor there and enables pf (C93).
 # The daemon (user tidysafe) may only talk to Ollama on loopback and answer the UI.
 # pf matches a connection to a listening port against the user who listens, so the daemon's
 # replies to the UI (from the SSH tunnel) are packets of tidysafe too: the second rule lets them out.
+# "flags any no state": a pass rule otherwise matches only SYN packets (pf adds flags S/SA), and a
+# reply carries an ACK, so it would fall through to the block rule.
 
 pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
-pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe
+pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe flags any no state
 block drop out quick proto { tcp udp } from any to any user tidysafe
 ```
 
@@ -815,7 +817,7 @@ everything else, so enabling pf changes nothing for other programs.
 
 - **Install and update:** the installer writes both files, loads the entry, and checks with
   `pfctl -a com.apple/tidysafe -s rules` (the rules, with the UI port; pfctl shows the block rule as two, for tcp and udp) and `pfctl -s info`
-  (`Status: Enabled`). A failing check stops the installer.
+  (`Status: Enabled`), and after the start that the web page answers on the UI port (its replies pass the firewall). A failing check stops the installer.
 - **Uninstall:** `pfctl -a com.apple/tidysafe -F all`, then both files are removed. pf stays enabled
   until the next restart, with Apple's rules only.
 - **Seen by the daemon:** S16 (§6.7).
