@@ -37,7 +37,7 @@ const width, height = 1000, 720
 const windowSuffix = " – TidySafe"
 
 // loadingPrefix begins the title of an app window whose page has no title yet: Chrome names it
-// after the URL, host and path joined by "_" ("127.0.0.1_/since"; the UI is always at 127.0.0.1,
+// after the URL, host and path joined by "_" ("127.0.0.1_/"; the UI is always at 127.0.0.1,
 // D2). While the tunnel is slow this lasts seconds, and the window must still be found (C99).
 const loadingPrefix = "127.0.0.1_/"
 

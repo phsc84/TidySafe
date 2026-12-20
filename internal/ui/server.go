@@ -93,25 +93,23 @@ func New(o Options) (*Server, error) {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	s.mux.HandleFunc("GET /static/{file}", s.static)
 	s.get("/{$}", s.dashboard)
-	s.get("/review", s.reviewQueue)
-	s.post("/review/bulk-approve", false, s.bulkApprove)
-	s.get("/review/{id}", s.reviewItemPage)
+	s.post("/waiting/approve-selected", false, s.bulkApprove)
+	s.get("/waiting/{id}", s.reviewItemPage)
 	for _, a := range []string{pipeline.ActionApprove, pipeline.ActionFile, pipeline.ActionUnfile, pipeline.ActionReopen} {
-		s.post("/review/{id}/"+a, false, s.resolve(a))
+		s.post("/waiting/{id}/"+a, false, s.resolve(a))
 	}
-	s.get("/review/{id}/rule", s.ruleDraftPage)
-	s.post("/review/{id}/rule", false, s.createRule)
+	s.get("/waiting/{id}/rule", s.ruleDraftPage)
+	s.post("/waiting/{id}/rule", false, s.createRule)
 	s.get("/history", s.history)
-	s.get("/files/{file_id}", s.filePage)
-	s.post("/files/{file_id}/correct", false, s.correct)
-	s.post("/files/{file_id}/confirm", false, s.confirm)
-	s.get("/files/{file_id}/preview/{page}", s.preview)
-	s.get("/files/{file_id}/download", s.download)
+	s.get("/documents/{file_id}", s.filePage)
+	s.post("/documents/{file_id}/correct", false, s.correct)
+	s.post("/documents/{file_id}/confirm", false, s.confirm)
+	s.get("/documents/{file_id}/preview/{page}", s.preview)
+	s.get("/documents/{file_id}/download", s.download)
 	s.get("/rules", s.rulesPage)
 	s.get("/rules/{id}", s.rulePage)
-	s.get("/config", s.configPage)
-	s.get("/since", s.since)
-	s.post("/since/seen", true, s.markSeen) // it moves no files
+	s.get("/settings", s.configPage)
+	s.post("/seen", true, s.markSeen) // it moves no files
 	s.mux.HandleFunc("GET /anchor", s.anchor)
 	s.mux.HandleFunc("GET /api/summary", s.summary)
 	s.mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
@@ -208,17 +206,16 @@ func locked(v pipeline.View) bool { return v.Halted != nil || v.KillSwitch }
 // navItem is one entry of the sidebar (§18.5, §18.7); Key is its Alt shortcut.
 type navItem struct {
 	Name, Path, Glyph, Key string
-	Count                  int
+	Count, New             int // on the Dashboard: waiting for you, new since the last visit (C103)
 	Current                bool
 }
 
+// navItems is the menu of C103; *History* stands where *Documents* and *Log* come next (C105, C106).
 var navItems = []navItem{
-	{Name: "Since", Path: "/since", Glyph: "", Key: "0"},
 	{Name: "Dashboard", Path: "/", Glyph: "", Key: "1"},
-	{Name: "Review", Path: "/review", Glyph: "", Key: "2"},
-	{Name: "History", Path: "/history", Glyph: "", Key: "3"},
-	{Name: "Rules", Path: "/rules", Glyph: "", Key: "4"},
-	{Name: "Config", Path: "/config", Glyph: "", Key: "5"},
+	{Name: "History", Path: "/history", Glyph: "", Key: "2"},
+	{Name: "Rules", Path: "/rules", Glyph: "", Key: "3"},
+	{Name: "Settings", Path: "/settings", Glyph: "", Key: "4"},
 }
 
 // page is the data of the shell; Body belongs to the page's own template.
@@ -263,12 +260,14 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	review, unseen := 0, 0
 	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
 		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
-		unseen = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceActivity, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
+		unseen = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
 		return nil
 	})
 	for _, n := range navItems {
 		n.Current = n.Path == path
-		n.Count = map[string]int{"/review": review, "/since": unseen}[n.Path]
+		if n.Path == "/" {
+			n.Count, n.New = review, unseen
+		}
 		p.Nav = append(p.Nav, n)
 	}
 	var buf bytes.Buffer
@@ -299,5 +298,5 @@ func count(db *sql.DB, q string, args ...any) int {
 	return n
 }
 
-// openReview counts what the queue lists as open; its argument is true in dry run.
+// openReview counts what Waiting for you lists; its argument is true in dry run.
 const openReview = `SELECT COUNT(*) FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.status = 'open' AND ` + listedItem

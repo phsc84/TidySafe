@@ -60,7 +60,7 @@ func TestTrail(t *testing.T) {
 	u := trailUI(t)
 	has := func(id string, want ...string) string {
 		t.Helper()
-		w := u.page("/files/" + id)
+		w := u.page("/documents/" + id)
 		s := text(w)
 		s = s[strings.Index(s, "Who decided what")+1:]
 		for _, x := range want {
@@ -106,7 +106,7 @@ func TestTrail(t *testing.T) {
 		u.event(seq, "2026-12-14T10:00:00.000Z", "classification", fileB, `{"method":"llm","model":"gemma4:12b","confidence_pm":990,"dir_pattern":"","name_pattern":"",`+data+`}`)
 		u.event(seq+1, "2026-12-14T10:00:00.000Z", "decision", fileB, `{"decision":"review","reason":"llm_proposal","mode":"dry_run","date":"2026-12-01","date_source":"llm"}`)
 		u.event(seq+2, "2026-12-14T10:00:00.000Z", "review_created", fileB, `{"review_id":"rv-000002","proposal":`+proposal+`}`)
-		s := text(u.page("/files/" + fileB))
+		s := text(u.page("/documents/" + fileB))
 		return s[strings.Index(s, "Who decided what")+1:]
 	}
 	for i, c := range []struct{ data, proposal, want string }{
@@ -124,7 +124,7 @@ func TestTrail(t *testing.T) {
 	}
 
 	// A file that is only tracked has steps, but nobody decided anything.
-	if b := u.page("/files/" + fileC).Body.String(); strings.Contains(b, "style=") {
+	if b := u.page("/documents/" + fileC).Body.String(); strings.Contains(b, "style=") {
 		t.Error("inline style")
 	}
 }

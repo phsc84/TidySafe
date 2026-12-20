@@ -20,12 +20,14 @@ if (all) {
   changed();
 }
 
-// "Copy" beside a command; without a clipboard the button stays hidden.
+// "Copy" beside a command or a folder (C104, C108); without a clipboard the button stays hidden
+// and the text stays selectable.
 if (navigator.clipboard) {
-  document.querySelectorAll("[data-copy]").forEach((b) => {
+  document.querySelectorAll("[data-copy], [data-copy-text]").forEach((b) => {
     b.hidden = false;
     b.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);
+      const text = b.dataset.copyText !== undefined ? b.dataset.copyText : document.getElementById(b.dataset.copy).textContent;
+      await navigator.clipboard.writeText(text);
       b.textContent = "Copied";
       setTimeout(() => { b.textContent = "Copy"; }, 2000);
     });

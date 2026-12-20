@@ -166,10 +166,10 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 		return
 	}
 	if b.Outcome != nil {
-		b.Outcome.Path = show(b.Outcome.Path)
+		b.Outcome.Path, b.Outcome.Folder = show(b.Outcome.Path), show(b.Outcome.Folder)
 	}
 
-	now, base := s.clk.Now(), "/files/"+f.id
+	now, base := s.clk.Now(), "/documents/"+f.id
 	if archived {
 		b.CanCorrect, b.CSRFCorrect = true, s.csrfToken(user, base+"/correct", now)
 	}
@@ -340,7 +340,7 @@ func (s *Server) correct(w http.ResponseWriter, r *http.Request, user string) {
 		s.renderFile(w, r, user, code, &flash{Error: true, Text: text}, nil, nil)
 		return
 	}
-	s.redirect(w, r, "/review/"+res.ReviewID, "The document is back in review. Correct the values and file it again.")
+	s.redirect(w, r, "/waiting/"+res.ReviewID, "The document is back in review. Correct the values and file it again.")
 }
 
 // confirm makes a file the user added to the archive a reference (§12.7 Confirm).
@@ -368,5 +368,5 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, user string) {
 	if res.NoDate {
 		text += " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
 	}
-	s.redirect(w, r, "/files/"+f.id, text)
+	s.redirect(w, r, "/documents/"+f.id, text)
 }

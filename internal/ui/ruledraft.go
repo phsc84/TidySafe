@@ -101,7 +101,7 @@ func (s *Server) renderRuleDraft(w http.ResponseWriter, r *http.Request, user st
 	}
 	b := ruleDraftBody{ID: id, Name: mask(it.Name), Categories: categoryChoices(p, dr.Category), Issuer: dr.Issuer, Priority: strconv.Itoa(dr.Priority),
 		Suggested: dr.Suggested, Errors: dr.Errors, Checked: dr.Checked, OK: dr.Checked && dr.Origin == "", Origin: dr.Origin, RuleID: dr.ID, DateOpen: dr.DateOpen,
-		Matches: dr.Matches, Changed: dr.Changed, Disabled: locked(v), CSRF: s.csrfToken(user, "/review/"+id+"/rule", s.clk.Now())}
+		Matches: dr.Matches, Changed: dr.Changed, Disabled: locked(v), CSRF: s.csrfToken(user, "/waiting/"+id+"/rule", s.clk.Now())}
 	b.More = dr.Errors["priority"] != "" || dr.Checked && dr.Origin != ""
 	label := func(category string) string {
 		if c, ok := p.Categories[category]; ok {
@@ -142,6 +142,6 @@ func (s *Server) renderRuleDraft(w http.ResponseWriter, r *http.Request, user st
 	for _, c := range dr.Changes {
 		b.Changes = append(b.Changes, changeRow{ID: c.FileID, Name: mask(c.Name), Category: orDash(label(c.Category)), Issuer: orDash(mask(c.Issuer))})
 	}
-	s.render(w, r, code, "ruledraft", "/review", user, page{Title: "New rule", Crumb: "New rule", Parent: &navItem{Name: "Review", Path: "/review/" + id},
+	s.render(w, r, code, "ruledraft", "/", user, page{Title: "New rule", Crumb: "New rule", Parent: &navItem{Name: id, Path: "/waiting/" + id},
 		Desc: "For documents like " + b.Name + ".", Flash: fl, Body: b})
 }

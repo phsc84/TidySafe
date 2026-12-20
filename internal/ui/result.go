@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -195,6 +196,7 @@ type outcome struct {
 	Label, Path string
 	Open        string // what the user has to add
 	ReviewID    string
+	Folder      string // the folder to copy, for a filed document (C104)
 	rel         string // Path below archive_root
 }
 
@@ -202,7 +204,7 @@ type outcome struct {
 // last decision, or of its review item as far as it is known. nil if there is none.
 func (s *Server) loadOutcome(p *config.Policy, f fileRow) (*outcome, error) {
 	if f.root == "archive_root" && f.rel != "" {
-		return &outcome{Label: "Filed as", Path: fullPath(p, f.rel), rel: f.rel}, nil
+		return &outcome{Label: "Filed as", Path: fullPath(p, f.rel), Folder: fullPath(p, path.Dir(f.rel)), rel: f.rel}, nil
 	}
 	if f.status != "inbox" && f.status != "review" {
 		return nil, nil

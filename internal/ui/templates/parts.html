@@ -10,8 +10,9 @@
 </section>{{end}}
 {{define "field-error"}}<span class="field-error">{{with .}}{{.}}{{end}}</span>{{end}}
 {{define "preview"}}{{$b := .}}{{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
-      {{range .Pages}}<img id="page-{{.}}" src="/files/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">
+      {{range .Pages}}<img id="page-{{.}}" src="/documents/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">
       {{end}}
     </div>
     {{if gt (len .Pages) 1}}<p class="pager">Page {{range .Pages}}<a href="#page-{{.}}">{{.}}</a> {{end}}<span class="muted">{{.MorePages}}</span></p>{{end}}
     {{else}}<p class="empty">There is no preview for this file.</p>{{end}}{{end}}
+{{define "copy"}}<span class="copyable"><span class="path">{{.}}</span> <button type="button" class="copy" data-copy-text="{{.}}" hidden>Copy</button></span>{{end}}

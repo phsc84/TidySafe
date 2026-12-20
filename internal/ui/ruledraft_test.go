@@ -29,8 +29,8 @@ func (f *fakeBackend) CreateRule(_ context.Context, id string, in pipeline.RuleI
 // The rule page (§14.2, §18.5): conditions by key, nothing stored by a check, created as checked.
 func TestRuleDraft(t *testing.T) {
 	u := newReviewUI(t)
-	const path = "/review/rv-000001/rule"
-	if b := u.page("/review/rv-000001").Body.String(); !strings.Contains(b, `href="`+path+`"`) {
+	const path = "/waiting/rv-000001/rule"
+	if b := u.page("/waiting/rv-000001").Body.String(); !strings.Contains(b, `href="`+path+`"`) {
 		t.Error("no way to the rule page")
 	}
 	u.backend.draft = pipeline.RuleDraft{RuleInput: pipeline.RuleInput{Category: "rechnung", Issuer: "Musterwerk <b>", Priority: 100, Phrases: []string{"Strom"}},
@@ -89,7 +89,7 @@ func TestRuleDraft(t *testing.T) {
 	if b := u.page(path).Body.String(); strings.Contains(b, `method="post"`) || !strings.Contains(b, "r-0001 goes first") {
 		t.Error("draft that does not decide")
 	}
-	if w := u.page("/review/rv-999999/rule"); w.Code != 404 {
+	if w := u.page("/waiting/rv-999999/rule"); w.Code != 404 {
 		t.Errorf("unknown item: %d", w.Code)
 	}
 	u.backend.view.KillSwitch = true

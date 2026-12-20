@@ -61,7 +61,7 @@ func newRuleRow(db *sql.DB, p *config.Policy, show func(string) string, r rules.
 	if r.Meta.Origin != "" {
 		row.Origin = show(r.Meta.Origin)
 		if reviewIDRE.MatchString(r.Meta.Origin) {
-			row.OriginLink = "/review/" + r.Meta.Origin
+			row.OriginLink = "/waiting/" + r.Meta.Origin
 		}
 	}
 	err := each(db, `SELECT hits, COALESCE(last_hit, '') FROM rule_hits WHERE rule_id = ?`, func(rows *sql.Rows) error {
@@ -250,7 +250,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		x, y := b.Categories[i], b.Categories[j]
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
-	s.render(w, r, http.StatusOK, "config", "/config", user, page{Title: "Config", Crumb: "Config",
+	s.render(w, r, http.StatusOK, "config", "/settings", user, page{Title: "Config", Crumb: "Config",
 		Desc: "The settings in force.", Script: true, Body: b})
 }
 

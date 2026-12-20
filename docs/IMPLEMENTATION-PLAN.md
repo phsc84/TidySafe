@@ -200,8 +200,8 @@ settings edited from the PC app, no shell commands). SPEC-webui §18.5 *UI rewor
 
 | # | Task | Spec | Status |
 |---|---|---|---|
-| 5b.1 | Dashboard as the start page: attention, *Waiting for you*, *New since your last visit*, *Mark as seen*; *File now*; menu Dashboard · Documents · Rules · Settings · Log; old addresses removed; PC app and manifest open `/` (with the new addresses of C110) | C103, C110, §18.5, §19.4, §20.4, §20.7 | open |
-| 5b.2 | Folder to copy (`ui.archive_shown_as`) and **Copy** buttons for folders and commands | C104, C108 | open |
+| 5b.1 | Dashboard as the start page: attention, *Waiting for you*, *New since your last visit*, *Mark as seen*; *File now*; menu Dashboard · Documents · Rules · Settings · Log; old addresses removed; PC app and manifest open `/` (with the new addresses of C110) | C103, C110, §18.5, §19.4, §20.4, §20.7 | coded (PR: Dashboard, C110 addresses; *History* stays in the menu until 5b.3/5b.4); waits for the user's test |
+| 5b.2 | Folder to copy (`ui.archive_shown_as`) and **Copy** buttons for folders and commands | C104, C108 | coded with 5b.1 (folder on Dashboard and file page; Copy for commands already there); waits for the user's test |
 | 5b.3 | *Documents*: one row per inbox document, filters, sorting, CSV | C105 | open |
 | 5b.4 | *Log*: categories, health now, last inbox check, *Technical* view | C106 | open |
 | 5b.5 | Rules editor with Check and Save, `rules_edited`, commit | C107, §14.5 | open |

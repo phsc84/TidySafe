@@ -11,13 +11,13 @@
 {{else if and .Rows (not .Technical)}}<div class="table-host auto"><table class="events">
   <thead><tr><th class="w-time">Time</th><th>Document</th><th class="w-text">What happened</th><th class="w-actor">By</th></tr></thead>
   <tbody>
-  {{range .Rows}}<tr><td class="muted">{{.Short}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/files/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td class="sentence" title="{{.Text}}">{{.Text}}</td><td class="muted">{{.By}}</td></tr>
+  {{range .Rows}}<tr><td class="muted">{{.Short}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/documents/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td class="sentence" title="{{.Text}}">{{.Text}}</td><td class="muted">{{.By}}</td></tr>
   {{end}}</tbody>
 </table></div>
 {{else if .Rows}}<div class="table-host auto"><table class="events">
   <thead><tr><th class="w-seq num">Seq</th><th class="w-time">Time</th><th class="w-event">Event</th><th class="w-actor">Actor</th><th>Document</th><th class="w-text">Summary</th></tr></thead>
   <tbody>
-  {{range .Rows}}<tr><td class="num muted">{{.Seq}}</td><td>{{.When}}</td><td title="{{.Event}}">{{.Event}}</td><td class="muted" title="{{.Actor}}">{{.Actor}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/files/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td title="{{.Text}}">{{.Text}}</td></tr>
+  {{range .Rows}}<tr><td class="num muted">{{.Seq}}</td><td>{{.When}}</td><td title="{{.Event}}">{{.Event}}</td><td class="muted" title="{{.Actor}}">{{.Actor}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/documents/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td title="{{.Text}}">{{.Text}}</td></tr>
   {{end}}</tbody>
 </table></div>{{end}}
 {{if .Rows}}<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} event{{if ne .Total 1}}s{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>

@@ -29,14 +29,14 @@ func TestGuard(t *testing.T) {
 		name, path, host, origin string
 		want                     int
 	}{
-		{"ok", "/since", "127.0.0.1:8484", "", 200},
-		{"same origin", "/since/seen", "127.0.0.1:8484", "http://127.0.0.1:8484", 200},
+		{"ok", "/", "127.0.0.1:8484", "", 200},
+		{"same origin", "/seen", "127.0.0.1:8484", "http://127.0.0.1:8484", 200},
 		{"localhost host", "/since", "localhost:8484", "", 421},
 		{"rebinding host", "/since", "evil.example.com:8484", "", 421},
 		{"wrong port", "/since", "127.0.0.1:9999", "", 421},
-		{"foreign origin", "/since", "127.0.0.1:8484", "http://evil.example.com", 403},
-		{"localhost origin", "/since", "127.0.0.1:8484", "http://localhost:8484", 403},
-		{"null origin", "/since", "127.0.0.1:8484", "null", 403},
+		{"foreign origin", "/", "127.0.0.1:8484", "http://evil.example.com", 403},
+		{"localhost origin", "/", "127.0.0.1:8484", "http://localhost:8484", 403},
+		{"null origin", "/", "127.0.0.1:8484", "null", 403},
 	}
 	for _, c := range cases {
 		r := httptest.NewRequest(http.MethodGet, c.path, nil)
@@ -59,7 +59,7 @@ func TestGuard(t *testing.T) {
 
 func TestCacheControl(t *testing.T) {
 	h := newTestGuard(t)
-	for path, want := range map[string]string{"/since": "no-store", "/static/app.3f2a.css": ""} {
+	for path, want := range map[string]string{"/": "no-store", "/static/app.3f2a.css": ""} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host = "127.0.0.1:8484"
 		w := httptest.NewRecorder()

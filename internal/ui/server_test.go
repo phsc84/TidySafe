@@ -133,7 +133,7 @@ func (u *testUI) page(path string) *httptest.ResponseRecorder {
 
 func TestAuthRequired(t *testing.T) {
 	u := newTestUI(t)
-	for _, path := range []string{"/", "/since", "/review", "/history", "/rules", "/config", "/nothing"} {
+	for _, path := range []string{"/", "/since", "/review", "/history", "/rules", "/settings", "/nothing"} {
 		w := u.do("GET", path, "", "", nil)
 		if w.Code != 401 || !strings.HasPrefix(w.Header().Get("WWW-Authenticate"), "Basic ") || strings.Contains(w.Body.String(), "nav") {
 			t.Errorf("%s without login: %d", path, w.Code)
@@ -290,14 +290,14 @@ func TestPost(t *testing.T) {
 func TestShell(t *testing.T) {
 	u := newTestUI(t)
 	body := u.page("/").Body.String()
-	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="0"`, `accesskey="5"`,
+	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="2"`, `accesskey="4"`,
 		`class="badge live" title="Clear documents`, ">LIVE<", "admin", "v-test", `http-equiv="refresh" content="60"`,
 		`<html lang="en" translate="no">`, `<meta name="google" content="notranslate">`} { // C75
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)
 		}
 	}
-	if strings.Contains(body, `class="banner"`) || strings.Contains(body, "nav-count") || strings.Contains(body, "<script") || strings.Contains(body, "style=") {
+	if strings.Contains(body, `class="banner"`) || strings.Contains(body, "nav-count") || strings.Contains(body, "<script>") || strings.Contains(body, "style=") {
 		t.Error("banner or counters without a reason, or inline code the CSP blocks")
 	}
 	// The style sheet is served under its hashed name, cacheable, without login.
@@ -314,14 +314,14 @@ func TestShell(t *testing.T) {
 
 	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
 	u.backend.view.Halted = &pipeline.HaltState{Reason: "circuit_breaker", Since: "2026-12-07T09:52:00.000Z"}
-	body = u.page("/review").Body.String()
+	body = u.page("/").Body.String()
 	for _, want := range []string{"Halted since Mon 7 Dec 10:52 — circuit_breaker.", "tidysafe resume", "DRY RUN"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("halted page lacks %q", want)
 		}
 	}
 	u.backend.view.Halted, u.backend.view.KillSwitch = nil, true
-	if body = u.page("/review").Body.String(); !strings.Contains(body, "The kill switch is on.") {
+	if body = u.page("/").Body.String(); !strings.Contains(body, "The kill switch is on.") {
 		t.Error("no banner for the kill switch")
 	}
 	// While the index is rebuilt the page says so.
@@ -364,6 +364,7 @@ var tags = regexp.MustCompile(`<[^>]*>`)
 func TestDashboard(t *testing.T) {
 	u := newTestUI(t)
 	u.fillDashboard()
+	u.meta("last_seq", "6")
 	w := u.page("/")
 	if w.Code != 200 {
 		t.Fatalf("dashboard: %d\n%s", w.Code, w.Body)
@@ -371,28 +372,33 @@ func TestDashboard(t *testing.T) {
 	raw := w.Body.String()
 	text := strings.Join(strings.Fields(tags.ReplaceAllString(raw, " ")), " ")
 	for _, want := range []string{
-		"1 Need your decision 1 Filed today 1 Duplicates today 2 Postponed 1 Blocked after errors",
-		"Review 1 ",
-		"Mon 7 Dec 09:02 would file brief.pdf → Rechnungen/2026/a.pdf rule",
-		"duplicate &lt;b&gt;x&lt;/b&gt;.pdf → duplicates/Rechnungen/2026/a.pdf",
-		"filed scan LI78 •••• 3456.pdf",
 		"critical The changed configuration is not valid; the previous one stays active (policy) since Mon 7 Dec 10:00 Open warning The language model",
+		"Waiting for you 1 Original name To check Folder File name Please add Age brief.pdf Unknown sender ‹category› ‹category› . category 3 days",
+		"New since your last visit When Original name Result Sender Folder File name 7 Dec 09:02 brief.pdf Filed", "Events 4 to 6",
 		"6.4 s · 1 filed, 1 to review, 1 duplicate",
-		"Language model problem timeout", "Archive not checked yet", "Disk OK 812 GB free", "Journal OK seq 0",
-		"brief.pdf Unknown sender 3 days",
+		"Language model problem timeout", "Archive not checked yet", "Disk OK 812 GB free", "Journal OK seq 6",
+		"Dashboard 1 1 ",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("dashboard lacks %q", want)
 		}
 	}
-	if strings.Contains(raw, "0001 2345 6") {
-		t.Error("IBAN not masked")
+	for _, gone := range []string{"Need your decision", "Filed today", "Recent documents"} { // the tiles of before C103
+		if strings.Contains(text, gone) {
+			t.Errorf("dashboard still shows %q", gone)
+		}
 	}
-	if strings.Count(raw, `<a href="/files/`) > 0 || strings.Count(text, "brief.pdf") != 2 { // its last result, and waiting
-		t.Error("a document is listed more than once")
+	if strings.Count(text, "brief.pdf") != 2 { // waiting, and new: once in each
+		t.Error("a document is listed more than once in a section")
 	}
 	if t.Failed() {
 		t.Log(text)
+	}
+	// From the start of the journal: the filed document, its IBAN masked unless revealed.
+	u.exec(`UPDATE meta SET value = '0' WHERE key = 'last_seen_seq'`)
+	u.backend.view.Policy.UI.Since.MaxRows = 500
+	if raw := u.page("/").Body.String(); !strings.Contains(raw, "scan LI78 •••• 3456.pdf") || strings.Contains(raw, "0001 2345 6") {
+		t.Errorf("IBAN not masked: %s", tags.ReplaceAllString(raw, " "))
 	}
 	if !strings.Contains(u.page("/?reveal=1").Body.String(), "LI78 9999 9000 0001 2345 6") {
 		t.Error("reveal=1 does not reveal")

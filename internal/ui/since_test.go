@@ -34,15 +34,16 @@ func (u *testUI) meta(key, value string) {
 	u.exec(`INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 }
 
-// "Since your last visit" (§19.4).
-func TestSince(t *testing.T) {
+// "New since your last visit" on the Dashboard (§19.4, C103): one row per document.
+func TestNewSinceLastVisit(t *testing.T) {
 	u := newReviewUI(t)
-	u.backend.view.Policy.UI.Since.MaxRows = 500
+	p := u.backend.view.Policy
+	p.UI.Since.MaxRows, p.UI.ArchiveShownAs = 500, `M:\Archiv`
 	u.meta("last_seen_seq", "100")
 	u.meta("last_seen_at", "2026-12-06T18:40:00.000Z")
-	u.event(90, "2026-12-06T10:00:00.000Z", "action_result", fileC, `{"op":"file","status":"ok","dst":{"root":"archive_root","path":"alt.pdf"}}`)
+	u.event(90, "2026-12-06T10:00:00.000Z", "action_result", fileD, `{"op":"file","status":"ok"}`) // before the cursor
 	u.event(101, "2026-12-06T22:30:00.000Z", "ingest_result", fileA, `{"status":"ok","dst_name":"scan.pdf"}`)
-	u.event(102, "2026-12-07T08:00:00.000Z", "action_result", fileA, `{"op":"file","status":"ok","dst":{"root":"archive_root","path":"Rechnungen/LI78 9999 9000 0001 2345 6.pdf"}}`)
+	u.event(102, "2026-12-07T08:00:00.000Z", "action_result", fileC, `{"op":"file","status":"ok","dst":{"root":"archive_root","path":"Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf"}}`)
 	u.event(103, "2026-12-07T08:01:00.000Z", "action_result", fileB, `{"op":"to_review","status":"ok","dst":{"root":"review","path":"x.pdf"}}`)
 	u.event(104, "2026-12-07T08:01:00.000Z", "review_created", fileB, `{"review_id":"rv-000002","reason":"no_date"}`)
 	u.event(105, "2026-12-07T08:02:00.000Z", "rule_created", "", `{"rule_id":"r-0009"}`)
@@ -52,19 +53,26 @@ func TestSince(t *testing.T) {
 	u.exec(`INSERT INTO attention(kind, severity, since, seq) VALUES ('review_open', 'info', '2026-12-07T08:01:00.000Z', 1)`)
 	u.backend.view.Counts = map[string]int{"review_open": 3}
 
-	w := u.page("/since")
+	w := u.page("/")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"What happened after Sun 6 Dec 19:40.", "info Documents are waiting for your review: 3 since Mon 7 Dec 09:01", "1 Filed 1 Sent to review 0 Decided by you 1 Uploaded 0 Duplicates 0 Errors",
-		"7 Dec, 09:02 rule r-0009 created", "Today 09:01 &lt;i&gt;brief&lt;/i&gt;.pdf in review as rv-000002", "09:00 scan LI78 •••• 3456.pdf filed → Rechnungen/LI78 •••• 3456.pdf TidySafe",
-		"Yesterday 23:30 scan LI78", "Events 100 to 106 · abc123", "Since 3 "} {
+	for _, want := range []string{"Needs your attention info Documents are waiting for your review: 3 since Mon 7 Dec 09:01",
+		"New since your last visit — Sun 6 Dec 19:40",
+		"7 Dec 09:01 &lt;i&gt;brief&lt;/i&gt;.pdf Waiting for you",
+		"7 Dec 09:00 alt.pdf Filed",
+		"6 Dec 23:30 scan LI78 •••• 3456.pdf Waiting for you",
+		"1 change to TidySafe in this time", "Events 100 to 106 · abc123", "Dashboard 2 3 "} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
-			t.Errorf("since lacks %q (%d)", want, w.Code)
+			t.Errorf("Dashboard lacks %q (%d)", want, w.Code)
 		}
 	}
-	for _, no := range []string{"alt.pdf", "sent to review", "disk", "0001 2345"} {
-		if strings.Contains(plain, no) {
-			t.Errorf("since shows %q", no)
-		}
+	if !strings.Contains(body, `data-copy-text="M:\Archiv\Privat\Briefe\2026"`) || strings.Count(body, `data-copy-text=`) != 1 {
+		t.Error("folder to copy: only for the filed document, as seen on the PC (C104)")
+	}
+	if !strings.Contains(body, `<a href="/waiting/rv-000002">&lt;i&gt;brief&lt;/i&gt;.pdf</a>`) || !strings.Contains(body, `<a href="/documents/`+fileC+`">alt.pdf</a>`) {
+		t.Error("links: waiting → its item, else the file page")
+	}
+	if strings.Contains(plain, "neu.pdf Filed") || strings.Contains(plain, "0001 2345") {
+		t.Error("an event before the cursor, or an IBAN")
 	}
 	if !strings.Contains(body, `name="to_seq" value="106"`) || strings.Contains(body, "style=") || !strings.Contains(body, `http-equiv="refresh"`) {
 		t.Error("form, inline style or refresh")
@@ -75,7 +83,7 @@ func TestSince(t *testing.T) {
 
 	// Mark as seen: what the page showed; also while halted.
 	u.backend.view.KillSwitch = true
-	if path, body := u.shownFlash(u.submit("/since/seen", url.Values{"to_seq": {"106"}})); path != "/since" || !strings.Contains(body, "Marked as seen.") {
+	if path, body := u.shownFlash(u.submit("/seen", url.Values{"to_seq": {"106"}})); path != "/" || !strings.Contains(body, "Marked as seen.") {
 		t.Error("mark as seen")
 	}
 	if c := u.backend.calls[len(u.backend.calls)-1]; c.action != "seen" || c.version != 106 || c.actor != "ui:admin" {
@@ -83,13 +91,13 @@ func TestSince(t *testing.T) {
 	}
 	u.backend.view.KillSwitch = false
 	u.meta("last_seen_seq", "106")
-	if s := text(u.page("/since")); !strings.Contains(s, "Nothing new since then.") || strings.Contains(s, "Mark as seen") || strings.Contains(s, "Since 3") {
+	if s := text(u.page("/")); !strings.Contains(s, "Nothing new since Sun 6 Dec 19:40.") || strings.Contains(s, "Mark as seen") || strings.Contains(s, "Dashboard 2 3") {
 		t.Errorf("nothing new: %s", s)
 	}
 }
 
-// Many files found in the archive are only counted; in dry run the last decision of a document counts.
-func TestSinceDryRun(t *testing.T) {
+// Many files found in the archive are only counted; a document decided again in dry run is one row.
+func TestNewDryRun(t *testing.T) {
 	u := newReviewUI(t)
 	p := u.backend.view.Policy
 	p.Runtime.Mode, p.UI.Since.MaxRows = config.ModeDryRun, 2
@@ -101,14 +109,15 @@ func TestSinceDryRun(t *testing.T) {
 	u.event(302, "2026-12-07T08:03:00.000Z", "decision", fileB, `{"decision":"review","reason":"payment_open","mode":"dry_run"}`)
 	u.event(303, "2026-12-07T08:04:00.000Z", "decision", fileD, `{"decision":"review","reason":"no_rule","mode":"dry_run"}`)
 	u.meta("last_seq", "303")
-	s := text(u.page("/since"))
-	for _, want := range []string{"30 files were found in the archive for the first time", "1 Would be filed 2 Would need you", "neu.pdf would need you (Unknown sender)", "brief&lt;/i&gt;.pdf would need you (Payment open)", "Page 1/2", "Nothing is moved or renamed."} {
+	s := text(u.page("/"))
+	for _, want := range []string{"30 files were found in the archive for the first time", "neu.pdf In the inbox", "brief&lt;/i&gt;.pdf Waiting for you",
+		"Page 1/2", "Nothing is moved or renamed."} {
 		if !strings.Contains(s, want) {
 			t.Errorf("lacks %q: %s", want, s)
 		}
 	}
-	w := u.page("/since?page=2&to=303")
-	if s := text(w); !strings.Contains(s, "would be filed") || strings.Contains(s, "No date") || strings.Contains(w.Body.String(), "refresh") {
+	w := u.page("/?page=2&to=303")
+	if s := text(w); !strings.Contains(s, "scan LI78 •••• 3456.pdf Waiting for you") || strings.Contains(s, "neu.pdf") || strings.Contains(w.Body.String(), "refresh") {
 		t.Errorf("second page: %s", s)
 	}
 }
@@ -210,7 +219,7 @@ func TestManifest(t *testing.T) {
 		Start string `json:"start_url"`
 		Icons []struct{ Src string }
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Header().Get("Content-Type") != "application/manifest+json" || m.Start != "/since" || len(m.Icons) != 1 {
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Header().Get("Content-Type") != "application/manifest+json" || m.Start != "/" || len(m.Icons) != 1 {
 		t.Fatalf("%v %s", err, w.Body)
 	}
 	if w := u.do("GET", m.Icons[0].Src, "", "", nil); w.Code != 200 || w.Header().Get("Content-Type") != "image/svg+xml" {

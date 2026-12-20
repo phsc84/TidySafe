@@ -172,6 +172,8 @@ code { font: 12px Consolas, monospace; }
 /* Shell */
 a.nav-item { color: inherit; text-decoration: none; }
 .nav-count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.nav-count + .nav-count { margin-left: 4px; }
+.nav-count.new { background: var(--control); color: var(--text); }
 .foot { flex-wrap: wrap; gap: 6px; }
 .foot .badge { flex-basis: 100%; }
 .foot .user, .foot .version { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -184,10 +186,6 @@ a.nav-item { color: inherit; text-decoration: none; }
 .flash { background: var(--success-back); color: var(--success); }
 
 /* Dashboard */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--gap); }
-.tile { display: grid; padding: 10px 12px; border: 1px solid var(--lines); border-radius: var(--radius); }
-.tile-value { font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.tile-name { color: var(--text-2); font-size: 12px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--gap); align-items: start; }
 .stack { display: grid; gap: var(--gap); }
 .panel { display: block; }
@@ -292,10 +290,6 @@ tr.off td { color: var(--text-2); }
 /* UX review (M2.11k, C52) */
 mark { background: var(--warning-back); color: var(--warning); border-radius: 3px; padding: 0 2px; white-space: nowrap; }
 .result { align-items: baseline; }
-a.tile { color: inherit; text-decoration: none; }
-a.tile:hover { border-color: var(--accent); background: var(--surface-alt); }
-.tile.zero .tile-value { color: var(--text-2); font-weight: 400; }
-.tile.alert { border-color: var(--warning); background: var(--warning-back); }
 .fields :is(input, select):required:invalid { border-color: var(--warning); background: var(--warning-back); } /* still missing */
 .more summary { color: var(--accent-text); cursor: pointer; }
 .more[open] summary { margin-bottom: 8px; }
@@ -314,4 +308,9 @@ table.list.narrow { min-width: 0; }
 .create button.primary { width: auto; }
 .panel > .note + .fields { margin-top: 12px; }
 @media (max-width: 800px) { .columns.review > .panel { position: static; } .columns.review .pages { height: 480px; } }
-@media (forced-colors: active) { mark, .tile.alert { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { mark { border: 1px solid CanvasText; } }
+
+/* Folder to copy (C104) and Copy buttons (C108) */
+.copyable { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.copyable .path { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.copy:not(.nav-item):not(.link) { height: 22px; padding: 0 8px; font-size: 12px; }
