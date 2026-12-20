@@ -336,3 +336,42 @@ func TestBrandWindow(t *testing.T) {
 		t.Errorf("app ID %q, want %q", id, pcapp.AppID)
 	}
 }
+
+// TestTrayIconComesBack: an icon update Windows refuses is not lost (C98). Here the icon is deleted
+// behind the tray's back, so NIM_MODIFY fails; the tray reports it, adds the icon again with the
+// current state, and reports the recovery.
+func TestTrayIconComesBack(t *testing.T) {
+	var mu sync.Mutex
+	var results []error
+	tr := &Tray{class: ClassName + "IconTest", tip: "TidySafe test",
+		h: Handlers{IconResult: func(err error) { mu.Lock(); results = append(results, err); mu.Unlock() }}}
+	done := make(chan struct{})
+	err := tr.Run(func() {
+		defer close(done)
+		defer tr.Close()
+		tr.remove() // Shell_NotifyIcon works from any thread: the icon is gone
+		tr.SetIcon(pcapp.IconDaemonDown, "TidySafe test: daemon down")
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			n := len(results)
+			mu.Unlock()
+			if n >= 2 {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if len(results) != 2 || results[0] == nil || results[1] != nil {
+		t.Fatalf("IconResult calls = %v, want [refused, recovered]", results)
+	}
+	if tr.failures != 0 {
+		t.Errorf("failures = %d after the recovery, want 0", tr.failures)
+	}
+}

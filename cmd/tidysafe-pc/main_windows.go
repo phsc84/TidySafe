@@ -354,6 +354,13 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 			}
 			log.Info("balloon accepted by Windows", "title", title)
 		},
+		IconResult: func(err error) {
+			if err != nil {
+				log.Warn("tray icon not updated, trying again", "error", err.Error())
+				return
+			}
+			log.Info("tray icon updated after a retry")
+		},
 	})
 	app.Shell = shell{Tray: tray, dataDir: files.Dir}
 	app.Init()

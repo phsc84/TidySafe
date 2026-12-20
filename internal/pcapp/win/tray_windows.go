@@ -62,6 +62,9 @@ type Handlers struct {
 	About                func()
 	// BalloonResult gets Windows' answer to each balloon (nil: accepted), on the tray's thread.
 	BalloonResult func(title string, err error)
+	// IconResult reports a failed icon update (err) and the first success after one (nil), on the
+	// tray's thread (C98).
+	IconResult func(err error)
 }
 
 // Tray is the notification-area icon with its menu and balloons (§20.7.2). It implements the
@@ -80,6 +83,7 @@ type Tray struct {
 	tip      string
 	balloons [][2]string
 	added    bool
+	failures int // icon updates refused by Windows in a row; retried by a timer (C98)
 }
 
 var (
@@ -229,7 +233,8 @@ func (t *Tray) apply() {
 	d.Flags = nifIcon | nifTip | nifShowTip
 	d.Icon = t.icons[icon]
 	copyUTF16(d.Tip[:], tip)
-	call(procShellNotifyIconW, nimModify, uintptr(unsafe.Pointer(&d)))
+	r, _, e := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&d)))
+	t.iconUpdated(r != 0, e)
 	for _, b := range balloons {
 		d := t.data()
 		d.Flags = nifInfo
@@ -246,6 +251,51 @@ func (t *Tray) apply() {
 			}
 			t.h.BalloonResult(b[0], err)
 		}
+	}
+}
+
+// Icon updates refused by Windows are retried every second, for up to 30 s (C98).
+const (
+	retryTimerID   = 1
+	retryInterval  = 1000 // ms
+	maxIconRetries = 30
+)
+
+// iconUpdated handles Windows' answer to an icon update (window thread). Shell_NotifyIcon may refuse
+// one while Explorer is busy, e.g. showing a toast; the app pushes a state only when it changes, so
+// a refused update would leave the old icon until the next change (C98). If the icon itself is
+// gone, adding it again brings it back with the current state.
+func (t *Tray) iconUpdated(ok bool, err error) {
+	t.mu.Lock()
+	failures := t.failures
+	if ok {
+		t.failures = 0
+	} else {
+		t.failures++
+	}
+	t.mu.Unlock()
+	switch {
+	case ok && failures > 0:
+		call(procKillTimer, uintptr(t.hwnd), retryTimerID)
+		if t.h.IconResult != nil {
+			t.h.IconResult(nil)
+		}
+	case !ok && failures == 0:
+		if t.h.IconResult != nil {
+			t.h.IconResult(fmt.Errorf("Shell_NotifyIconW refused the icon update: %w", err))
+		}
+		fallthrough
+	case !ok && failures < maxIconRetries:
+		if t.addIcon() { // the icon was gone: it is back, with the current state
+			t.iconUpdated(true, nil)
+			return
+		}
+		call(procSetTimer, uintptr(t.hwnd), retryTimerID, retryInterval, 0)
+	case !ok:
+		call(procKillTimer, uintptr(t.hwnd), retryTimerID)
+		t.mu.Lock()
+		t.failures = 0 // the next change of state tries again
+		t.mu.Unlock()
 	}
 }
 
@@ -348,6 +398,9 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	case m == updateMsg:
 		t.apply()
+		return 0
+	case m == wmTimer && wparam == retryTimerID:
+		t.apply() // a refused icon update, tried again (C98)
 		return 0
 	case m == t.taskbar && t.taskbar != 0:
 		t.addIcon()

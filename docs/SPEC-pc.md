@@ -191,7 +191,7 @@ The window gets TidySafe's app ID `TidySafe.PC` with the relaunch command (`"<ex
 #### 20.7.2 Tray icon and menu
 
 - Click: *Open*. Right click: **Open TidySafe** (default) · status line (disabled; e.g. "Connected · seq 1046", "Offline since 09:12 — retrying") · *Reconnect now* · *Open window at logon* ✓ · *Show notifications* ✓ · *Open log* (`app.log` in the default program for text files) · *About* (PC and Mac version, the Mac's from the last poll) · *Quit*.
-- Tooltip: state and counts, e.g. "TidySafe — connected · 2 to review" (≤ 127 characters).
+- Tooltip: state and counts, e.g. "TidySafe — connected · 2 to review" (≤ 127 characters). An icon update Windows refuses (`Shell_NotifyIconW` may, while Explorer is busy) is tried again every second for up to 30 s, and the icon is added again if it is gone; refusal and recovery are logged (C98).
 - Win32 through `golang.org/x/sys/windows` only (`Shell_NotifyIconW` version 4, popup menu, icon re-added on `TaskbarCreated`); no tray module (D8). Icons are embedded (App. I.4).
 
 #### 20.7.3 `GET /api/summary`
