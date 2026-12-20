@@ -108,7 +108,7 @@ else
   if [ -n "$holders" ]; then
     printf '        open files on %s:\n' "$DISK"; printf '%s\n' "$holders" | sed 's/^/          /'
   fi
-  printf '        close what holds the disk (Finder windows, the network drive M: on the PC), then run this again\n'
+  printf '        close what holds the disk (Finder windows; for smbd switch File Sharing off in System Settings > General > Sharing), then run this again\n'
 fi
 
 say "5. pf: TidySafe reaches nothing outside, its web page answers"

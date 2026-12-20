@@ -375,8 +375,9 @@ It kills TidySafe once (launchd must restart it), sets and removes the kill swit
 minutes, checks the firewall and the tunnel, and runs doctor as both users. The PC app shows *Daemon
 down* in between; that is expected. It ends with `Result: N passed, 0 failed`.
 
-If the disk cannot be unmounted (`SKIP`), something still uses it: close Finder windows on it and
-disconnect the network drive on the PC (A6), then run it again.
+If the disk cannot be unmounted (`SKIP`), the output names what still uses it. Close Finder windows
+on it. If it is `smbd` (file sharing), Windows keeps folders on the share open even without a mapped
+drive: switch **File Sharing** off (System Settings → General → Sharing) for the run, then on again.
 
 ---
 
