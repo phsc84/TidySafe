@@ -17,34 +17,33 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/?page=` | yes | Dashboard: attention, waiting for you, new since your last visit (§19, C103) |
-| GET | `/since` | yes | 303 to `/` (C103) |
-| POST | `/since/seen` | yes | `csrf`, `to_seq` |
-| GET | `/review?reason=&status=` | yes | 303 to `/documents` with the matching result filter (C103) |
-| GET | `/review/{id}` | yes | Item |
-| POST | `/review/{id}/approve` | yes | `csrf`, `version`, `create_rule` |
-| POST | `/review/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `dir`, `name`, `learn_scheme`, `create_rule` |
-| POST | `/review/{id}/unfile`, `/reopen` | yes | `csrf`, `version` |
-| POST | `/review/bulk-approve` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` (`<id>:<version>` of every listed item, because a browser sends only the checked `ids[]`) |
-| GET | `/review/{id}/rule?category=&issuer=&use=&p=&priority=` | yes | rule draft and its checks; stores nothing; without `priority`: TidySafe's proposal (C55) |
-| POST | `/review/{id}/rule` | yes | `csrf`, the checked values, `accept`: creates the rule |
+| POST | `/seen` | yes | `csrf`, `to_seq` |
+| GET | `/waiting/{id}` | yes | Review item (C110; *Waiting for you*) |
+| POST | `/waiting/{id}/approve` | yes | `csrf`, `version`, `create_rule` |
+| POST | `/waiting/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `dir`, `name`, `learn_scheme`, `create_rule` |
+| POST | `/waiting/{id}/unfile`, `/reopen` | yes | `csrf`, `version` |
+| POST | `/waiting/approve-selected` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` (`<id>:<version>` of every listed item, because a browser sends only the checked `ids[]`) |
+| GET | `/waiting/{id}/rule?category=&issuer=&use=&p=&priority=` | yes | rule draft and its checks; stores nothing; without `priority`: TidySafe's proposal (C55) |
+| POST | `/waiting/{id}/rule` | yes | `csrf`, the checked values, `accept`: creates the rule |
 | GET | `/documents?from=&to=&result=&method=&category=&q=&sort=&dir=&page=` | yes | Documents, 50 per page (C105) |
 | GET | `/documents.csv?` the same filters | yes | CSV of all matching documents, `Content-Disposition: attachment` (C105) |
 | GET | `/log?from=&to=&category=&q=&sort=&dir=&view=&event=&file=&page=` | yes | Log, 50 per page; `view=technical` lists every event (C106) |
-| GET | `/history?…` | yes | 303 to `/log` (with `event` or `file`: `view=technical` and the same filters; C106) |
-| GET | `/files/{file_id}` | yes | File detail |
-| GET | `/files/{file_id}/preview/{n}.png` | yes | n ≤ 5 |
-| GET | `/files/{file_id}/download` | yes | `Content-Disposition: attachment` |
-| POST | `/files/{file_id}/correct` | yes | `csrf`, `version`: archived file → review with current values pre-filled (§14.1); redirects to the review item |
-| POST | `/files/{file_id}/confirm` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `learn_scheme`: archived file that is only tracked → reference (§12.7) |
+| GET | `/documents/{file_id}` | yes | File detail (C110) |
+| GET | `/documents/{file_id}/preview/{n}.png` | yes | n ≤ 5 |
+| GET | `/documents/{file_id}/download` | yes | `Content-Disposition: attachment` |
+| POST | `/documents/{file_id}/correct` | yes | `csrf`, `version`: archived file → review with current values pre-filled (§14.1); redirects to the review item |
+| POST | `/documents/{file_id}/confirm` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `learn_scheme`: archived file that is only tracked → reference (§12.7) |
 | GET | `/rules`, `/rules/{id}` | yes | rules in force |
 | GET | `/rules/edit` | yes | editor with `rules.yaml` and its `version` (C107) |
 | POST | `/rules/edit` | yes | `csrf`, `version`, `text`, `action` (`check` or `save`); body up to 256 KiB (§14.5) |
-| GET | `/config` | yes | Settings, read-only (the policy is not writable by the daemon, I6) |
+| GET | `/settings` | yes | Settings, read-only (the policy is not writable by the daemon, I6; C110) |
 | GET | `/anchor?seq=` | **no** | `{"seq","hash","ts"}` of the tail, or of record `seq` if given; rate limit 10/min |
 | GET | `/api/summary?after=` | **token** | counts and attention since `after` (§20.7.3); bearer token, rate-limited |
 | GET | `/manifest.webmanifest` | no | web app manifest (§20.7.1) |
 | GET | `/healthz` | **no** | `ok` |
 | GET | `/static/{file}` | no | hashed names, immutable cache |
+
+**Old addresses (C110).** The paths are named after the pages. The old ones answer a GET with 308 to the new one (query kept), so bookmarks and older PC apps keep working; old POST paths are gone (forms are always rendered with the new ones): `/since` → `/`, `/review` → `/documents?result=waiting` (and its `status` as `result`), `/review/{id}…` → `/waiting/{id}…`, `/files/{file_id}…` → `/documents/{file_id}…`, `/history` → `/log` (with `event` or `file`: `view=technical`), `/config` → `/settings`. Elsewhere in the spec the old names may still stand for these pages.
 
 - POSTs use Post/Redirect/Get (303 + signed one-time flash cookie). Validation errors return 422.
 - `/anchor` and `/healthz` reveal no document data. They are unauthenticated so the PC app needs no password for them.
@@ -86,7 +85,7 @@ Wireframes are in Appendix J.2.
 - **Documents (`/documents`, C105):**
   - One row per document whose first event is `file_detected` (it came in through the inbox), all of them, however old. Files only known from reading the archive (`archive_added`) are not listed.
   - Columns: *Arrived* (time of `file_detected`), *Original name*, *Category*, *Sender*, *Date* (of the document), *Decided by* (Rule `r-…`, Archive, Model, You, —), *Result* (as on the Dashboard), *Place* (folder and file name now; the folder to copy if filed). Values as in the index now, masked as everywhere (§18.6).
-  - Filters: `from`/`to` (days in `ui.timezone`, of *Arrived*), `result`, `method` (`rule`/`archive`/`llm`/`user`), `category`, `q` (part of the original name, sender or place, or a `file_id` of 8 or more characters). A filter that cannot be read answers 422 with a message and no rows.
+  - Filters: `from`/`to` (days in `ui.timezone`, of *Arrived*), `result` (`waiting`, `filed`, `would_file`, `duplicate`, `postponed`, `blocked`, `unfiled`, `removed`, `moved`), `method` (`rule`/`archive`/`llm`/`user`), `category`, `q` (part of the original name, sender or place, or a `file_id` of 8 or more characters). A filter that cannot be read answers 422 with a message and no rows.
   - Sorting: every column header is a link that sorts by it (`sort` = the column, `dir` = `asc`/`desc`; the same header again turns the direction). Default: *Arrived*, newest first. The filters stay when sorting and paging.
   - **Download as CSV** (`/documents.csv`) with the same filters and order, all rows: the columns above plus `file_id` and the full place; `;` as separator, UTF-8 with BOM, RFC 4180 quoting. IBANs are masked. A cell that starts with `=`, `+`, `-`, `@`, a tab or a CR gets a leading `'`, so that a spreadsheet does not run it as a formula (document names are untrusted, I5).
 - **Log (`/log`, C106):**
@@ -95,8 +94,8 @@ Wireframes are in Appendix J.2.
   - Filters: `from`/`to`, `category`, `q` (text in the summary); sorting by *Time* or *Category* as on *Documents*.
   - **Technical** (`view=technical`): every event with number and event name, filters `event` and `file` as the old *History* had (`event=all` included).
   - Only what TidySafe on the Mac records is listed; the PC app writes its own `app.log` (§20.3).
-- **Rules:** *Edit rules.yaml* opens `/rules/edit` (§14.5): a monospace editor with the file, the next free rule ID, **Check** and **Save**. Errors stand above the editor with their line, and the editor keeps the text. Saved: back to `/rules` with "Saved, commit <short hash>". Without script the same form works; `app.js` keeps the Tab key in the editor (two spaces) and warns before leaving with unsaved changes. The vim command stays below as the other way.
-- **Settings → Mode (C108):** the first section: the mode in force and what it does (the table of INSTALL-MAC B5), and the steps to change it: (1) the command that opens `policy.yaml` (`ui.ssh_host`), (2) the line `mode: …` to change, (3) the installer command, which grants or removes the write access. The mode badge in the menu links here. The page changes nothing (I6).
+- **Rules:** *Edit rules.yaml* opens `/rules/edit` (§14.5): a monospace editor with the file, the next free rule ID, **Check** and **Save**. Errors stand above the editor with their line, and the editor keeps the text. Saved: back to `/rules` with "Saved, commit <short hash>". Without script the same form works; `app.js` keeps the Tab key in the editor (two spaces) and warns before leaving with unsaved changes. The vim command stays below as the other way. *Settings* likewise names *Edit settings…* in the tray instead of the vim command (C113).
+- **Settings → Mode (C108):** the first section: the mode in force and what it does (the table of INSTALL-MAC B5), and the steps to change it (C113): (1) *Edit settings…* in the TidySafe tray menu on the PC, (2) change the line `mode: …`, save and close Notepad, (3) type the Mac password and confirm with `yes`; the installer grants or removes the write access. The mode badge in the menu links here. The page changes nothing (I6).
 - **Copy (C108):** every command and every folder shown on a page has a **Copy** button (`app.js`, `navigator.clipboard`; the page at `127.0.0.1` is a secure context). Without script the text stays selectable.
 - **Settings easier to read (C109):** lists (own accounts, client numbers, payment methods, file types, archive folders, signal terms) show one entry per line. *Reading documents* and *Paths* take the full width.
 
@@ -128,7 +127,7 @@ Details (M2.7):
   - **Dry run:** the form is shown for virtual items too. `app.js` sends it 0.4 s after the last input, once nothing is missing, and shows the errors per field and whether the name is taken (C53); without script the button *Show result* does the same. It is sent with GET to the item page, which checks the values as filing would (422 texts per field) and shows the result; nothing is stored, journaled or sent to the worker. In the other modes values in the address are ignored.
   - A learned file name without the date (§11.1) is filed, with a warning afterwards.
   - Page images are rendered by the worker, one document at a time, and cached (§9.2, §6.3). Pages do not wait for them, only the images do. All pages are in one scroll area and the pager links to them, so paging does not lose input.
-  - `/files/{file_id}/download` and the previews check place, link count and hash first; a file that was moved or changed is 404. The original is sent as `application/octet-stream` and never displayed in the UI's origin.
+  - `/documents/{file_id}/download` and the previews check place, link count and hash first; a file that was moved or changed is 404. The original is sent as `application/octet-stream` and never displayed in the UI's origin.
   - The reference of an archive match links to its file page. Grounding, *Create rule* and the categories of an ambiguous sender come with M3, the QR-bill with M4.
 - **History (M2.9, C52):** newest first. Without `event`, only what matters to the user is listed (results of moves, decisions of the user, changes the user made in the archive, mode, refused settings, stops, errors), without the files found by the first reading of the archive, with time, document, what happened and by whom. `event=all` lists everything; with `event` set, number and event name are shown, too. `from` and `to` are days in `ui.timezone`, both included. `event` is an event name of §15.5. `method` is how the file of the event is filed now (`llm` includes `llm_auto`). `file` is a part of the original name or of the place, or a `file_id` or its first 8 or more characters; such a search also finds documents of the first reading of the archive. A filter that cannot be read answers 422 with a message and no rows.
 - **File (M2.9):**
@@ -217,20 +216,20 @@ The Windows side of both programs (browser launcher, data folder, resources, bui
 | `halted` | critical | `halt.json` present | `/` |
 | `kill_switch` | critical | kill-switch file present (any directory entry; a stat error other than "not found" also counts, fail closed) | `/` |
 | `chain_mismatch` | critical | set at a startup verification failure until verify succeeds | `/` |
-| `config_rejected` | critical | last load attempt rejected | `/config` |
-| `config_tamper` | critical | policy writable | `/config` |
+| `config_rejected` | critical | last load attempt rejected | `/settings` |
+| `config_tamper` | critical | policy writable | `/settings` |
 | `archive_unavailable` | warning | volume missing/marker mismatch > `attention.archive_unavailable_after` | `/` |
 | `disk_low` | warning | measured free space < `min_free_disk_mb`; free space that cannot be read (the volume is missing) raises none, `archive_unavailable` covers it (C101) | `/` |
 | `llm_unavailable` | warning | LLM endpoint unhealthy > `attention.llm_unavailable_after` | `/` |
 | `egress_open` | warning | S16 for more than 10 minutes: the egress firewall does not drop the daemon's packets (pf off or anchor not loaded, e.g. after a macOS update; C93) | `/` |
-| `file_blocked` | warning | ≥ 1 file blocked (count) | `/history?event=action_result` |
+| `file_blocked` | warning | ≥ 1 file blocked (count) | `/documents?result=blocked` |
 | `rules_repo_has_remote` | warning | detected at the last commit attempt | `/rules` |
 | `rules_commit_failed` | warning | last commit failed | `/rules` |
-| `review_open` | info, or warning if any item is older than `attention.review_older_than` | ≥ 1 open, non-virtual item (count) | `/review` |
-| `deferred` | info | ≥ 1 file deferred > 1 h (count, by reason) | `/history?event=file_deferred` |
+| `review_open` | info, or warning if any item is older than `attention.review_older_than` | ≥ 1 open, non-virtual item (count) | `/` |
+| `deferred` | info | ≥ 1 file deferred > 1 h (count, by reason) | `/documents?result=postponed` |
 | `ingest_stale` | warning | no ingest heartbeat for > `ingest.stale_after` while `ingest.enabled` (typical cause: admin user logged out, Mac restarted, agent not loaded) | `/` |
-| `icloud_not_downloaded` | warning | ≥ 1 upload file still a cloud placeholder for > `ingest.not_downloaded_after` (count) | `/history?event=ingest_deferred` |
-| `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | `/history?event=ingest_result` |
+| `icloud_not_downloaded` | warning | ≥ 1 upload file still a cloud placeholder for > `ingest.not_downloaded_after` (count) | `/log?view=technical&event=ingest_deferred` |
+| `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | `/log?view=technical&event=ingest_result` |
 
 `ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. 
 Details (M4.1, C57; `pipeline/attention.go`): `file_blocked`, `review_open`, `deferred`, `icloud_not_downloaded` and `ingest_failed` are evaluated after every scan. Only transitions are journaled: active, ended, other severity. Their counts are not part of the events; pages and `/api/summary` show the current ones. `deferred` and `icloud_not_downloaded` measure since the daemon's start. `ingest_failed` looks at the last attempt of each file within 7 days.
@@ -338,7 +337,7 @@ Edit rules.yaml                                     next free ID: r-0008
 [Check] [Save] [Cancel]      Or on the Mac: ssh -t tidysafe-admin "…vim…"  [Copy]
 ```
 
-**Review item (`/review/{id}`)**
+**Review item (`/waiting/{id}`)**
 
 ```
 ← Review    IMG_2210.heic [llm_proposal] rv-000231

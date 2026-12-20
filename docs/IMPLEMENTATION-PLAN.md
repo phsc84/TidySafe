@@ -194,18 +194,22 @@ before M5. The user stays in `dry_run` until the first stable release (5.6), the
 
 ## M5b — UI usability (before 1.0)
 
-Spec: C103–C109, from the user's UI review of 2026-12-20 (mode: no switch in the page; rules
-edited in the page, which widens I1 (f); settings and folders by copying). SPEC-webui §18.5 *UI rework*.
+Spec: C103–C113, from the user's UI review of 2026-12-20 (mode: no switch in the page; rules
+edited in the page, which widens I1 (f); folders by copying; the Mac installed, updated and its
+settings edited from the PC app, no shell commands). SPEC-webui §18.5 *UI rework*.
 
 | # | Task | Spec | Status |
 |---|---|---|---|
-| 5b.1 | Dashboard as the start page: attention, *Waiting for you*, *New since your last visit*, *Mark as seen*; *File now*; menu Dashboard · Documents · Rules · Settings · Log; `/since` and `/review` redirect; PC app and manifest open `/` | C103, §18.5, §19.4, §20.4, §20.7 | open |
+| 5b.1 | Dashboard as the start page: attention, *Waiting for you*, *New since your last visit*, *Mark as seen*; *File now*; menu Dashboard · Documents · Rules · Settings · Log; `/since` and `/review` redirect; PC app and manifest open `/` (with the new addresses of C110) | C103, C110, §18.5, §19.4, §20.4, §20.7 | open |
 | 5b.2 | Folder to copy (`ui.archive_shown_as`) and **Copy** buttons for folders and commands | C104, C108 | open |
 | 5b.3 | *Documents*: one row per inbox document, filters, sorting, CSV | C105 | open |
 | 5b.4 | *Log*: categories, health now, last inbox check, *Technical* view; `/history` redirects | C106 | open |
 | 5b.5 | Rules editor with Check and Save, `rules_edited`, commit | C107, §14.5 | open |
 | 5b.6 | *Settings*: *Mode* section with the steps, lists one per line, wide sections | C108, C109 | open |
-| 5b.7 | INSTALL-MAC and README follow the new pages (B4, B5, *Review* → *Waiting for you*); the user tests in Chrome on the PC | — | open |
+| 5b.7 | PC app: Mac kit embedded (`build.ps1`), maintenance runs with the embedded client and the password once per run, *Update the Mac…*, version check in setup | C111, §20.3.1 | open |
+| 5b.8 | PC app setup: Mac address, admin name, host key fingerprint to compare; no `setup-ssh.ps1` for users | C112, §20.3 | open |
+| 5b.9 | *Edit settings…* (Notepad, installer `--settings new`) and *Settings → Mode* steps | C113 | open |
+| 5b.10 | INSTALL-MAC and README follow (no shell commands left for the user except Homebrew and the fingerprint at the Mac; *Review* → *Waiting for you*); the user tests in Chrome on the PC | — | open |
 
 ## Open inputs from the user
 
