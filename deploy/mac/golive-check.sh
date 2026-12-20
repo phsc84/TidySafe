@@ -102,7 +102,13 @@ if diskutil unmount "$DISK" >"$T/unmount" 2>&1; then
   if [ -d "$ARCHIVE" ] && wait_for 150 more_up && running; then pass "the disk is back, the archive is reported available again"
   else fail "after mounting again: the archive is not reported available within 150 s"; fi
 else
-  skip "the disk could not be unmounted ($(tail -1 "$T/unmount")); close Finder windows and the network drive on the PC, then run this again"
+  skip "the disk could not be unmounted: $(tr '\n' ' ' <"$T/unmount")"
+  # who keeps the disk busy: lsof lists the open files on the volume's filesystem
+  holders=$(lsof -nP +f -- "$DISK" 2>/dev/null | awk 'NR>1{print $1" (pid "$2", user "$3")"}' | sort -u)
+  if [ -n "$holders" ]; then
+    printf '        open files on %s:\n' "$DISK"; printf '%s\n' "$holders" | sed 's/^/          /'
+  fi
+  printf '        close what holds the disk (Finder windows, the network drive M: on the PC), then run this again\n'
 fi
 
 say "5. pf: TidySafe reaches nothing outside, its web page answers"
