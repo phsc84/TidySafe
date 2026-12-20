@@ -817,7 +817,7 @@ everything else, so enabling pf changes nothing for other programs.
 
 - **Install and update:** the installer writes both files, loads the entry, and checks with
   `pfctl -a com.apple/tidysafe -s rules` (the rules, with the UI port; pfctl shows the block rule as two, for tcp and udp) and `pfctl -s info`
-  (`Status: Enabled`), and after the start that the web page answers on the UI port (its replies pass the firewall). A failing check stops the installer.
+  (`Status: Enabled`), and after the start that the web page answers on the UI port (its replies pass the firewall). If the rules are not active after 10 seconds, the installer loads the anchor and enables pf itself, with the commands of the entry, and checks again for up to 20 seconds; if that fails too, it prints what pf has loaded and its status, and stops (C102).
 - **Uninstall:** `pfctl -a com.apple/tidysafe -F all`, then both files are removed. pf stays enabled
   until the next restart, with Apple's rules only.
 - **Seen by the daemon:** S16 (§6.7).
