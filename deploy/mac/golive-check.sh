@@ -26,10 +26,18 @@ test_halt() { status | grep -q 'HALTED.*golive_check'; }
 pid()       { launchctl print "system/$DAEMON" 2>/dev/null | awk '$1=="pid" && $2=="=" {print $3; exit}'; }
 new_pid()   { local p; p=$(pid); [ -n "$p" ] && [ "$p" != "$P1" ]; }
 stopped()   { ! launchctl print "system/$DAEMON" >/dev/null 2>&1; }
-# health events of the archive in the journal; JCS sorts the keys (component, detail, ok)
-archive_events() { cat "$STATE"/audit/*.jsonl 2>/dev/null | grep -c "\"component\":\"archive\",\"detail\":\"[^\"]*\",\"ok\":$1"; }
-more_down() { [ "$(archive_events false)" -gt "$DOWN0" ]; }
-more_up()   { [ "$(archive_events true)" -gt "$UP0" ]; }
+# Health events of the archive in the journal, by seq. JCS sorts the keys: component, detail, ok
+# inside data, and seq after data. A restarted daemon logs its first probe round as a change too,
+# so only an event after the unmount counts as "missing", and only one after that as "back".
+archive_seq() { # true|false: the highest seq of an archive health event with that ok, 0 if none
+  local s
+  s=$(cat "$STATE"/audit/*.jsonl 2>/dev/null |
+    sed -nE 's/.*"data":\{"component":"archive","detail":"[^"]*","ok":'"$1"'\}.*"seq":([0-9]+).*/\1/p' | sort -n | tail -1)
+  echo "${s:-0}"
+}
+last_seq()  { cat "$STATE"/audit/*.jsonl 2>/dev/null | sed -nE 's/.*"seq":([0-9]+).*/\1/p' | sort -n | tail -1; }
+more_down() { DOWN_SEQ=$(archive_seq false); [ "$DOWN_SEQ" -gt "$SEQ0" ]; }
+more_up()   { [ "$(archive_seq true)" -gt "$DOWN_SEQ" ]; }
 wait_for()  { # seconds, command...: true as soon as the command succeeds
   local n=$1; shift
   for _ in $(seq 1 "$n"); do "$@" && return 0; sleep 1; done; return 1
@@ -91,7 +99,7 @@ if wait_for 30 running && [ ! -e "$STATE/halt.json" ]; then pass "resume: runnin
 else fail "resume: $(status | head -1)"; fi
 
 say "4. Unmounted volume: no crash, no halt, the archive is reported missing, then back"
-DOWN0=$(archive_events false); UP0=$(archive_events true); P1=$(pid)
+SEQ0=$(last_seq); SEQ0=${SEQ0:-0}; DOWN_SEQ=0; P1=$(pid)
 if diskutil unmount "$DISK" >"$T/unmount" 2>&1; then
   UNMOUNTED=yes
   if wait_for 150 more_down; then pass "the health probe reports the archive missing"
