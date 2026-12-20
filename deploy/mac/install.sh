@@ -20,6 +20,17 @@ say()  { printf '\n== %s\n' "$1"; }
 die()  { printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
 trap 'printf "\nSTOPPED in line %s. No document was changed. Nothing is lost: the script can be run again.\n" "$LINENO" >&2' ERR
 
+# --settings in-force|new answers the question below for the PC app (SPEC 20.3.1, C113): the settings
+# in force, or the ones here (Edit settings… copied them).
+SETTINGS=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --settings) SETTINGS="${2:-}"; shift 2 || die "--settings needs in-force or new" ;;
+    *) die "unknown option $1 (sudo bash install.sh [--settings in-force|new])" ;;
+  esac
+done
+case "$SETTINGS" in ""|in-force|new) ;; *) die "--settings is in-force or new, not $SETTINGS" ;; esac
+
 [ "$(id -u)" = 0 ] || die "please run it with sudo"
 ADMIN="${SUDO_USER:-}"; [ -n "$ADMIN" ] && [ "$ADMIN" != root ] || die "please run it with sudo from your admin account"
 ADMIN_UID=$(id -u "$ADMIN")
@@ -80,11 +91,15 @@ fill_settings() {
 # --- settings ---
 # The installed files are the ones in force and may have been edited. If the ones here differ, the
 # user decides; the one not used is kept as *.other.
-same_or_ask() { # file here, installed file
+same_or_ask() { # file here, installed file, policy|rules
   [ -f "$2" ] || return 0
   if cmp -s "$1" "$2"; then return 0; fi
   echo; echo "$1 here differs from the one in force ($2)."
-  read -r -p 'Use the one in force (Enter), or the one here (type here)? ' a
+  case "$SETTINGS:$3" in
+    new:policy) a=here ;;
+    new:*|in-force:*) a="" ;; # rules.yaml: the rules in force, which the web page edits (C107)
+    *) read -r -p 'Use the one in force (Enter), or the one here (type here)? ' a ;;
+  esac
   if [ "$a" = here ]; then echo "  using the one here"; return 0; fi
   install -o "$ADMIN" -m 0600 "$1" "$1.other"; install -o "$ADMIN" -m 0600 "$2" "$1"; echo "  using the one in force"
 }
@@ -94,7 +109,7 @@ if [ ! -f "$ETC/policy.yaml" ]; then # first installation: what the Mac knows (C
   [ -n "$NEW_ID" ] || NEW_ID=$(uuidgen)
   fill_settings policy.yaml "$ADMIN_UID" "$AHOME" "$NEW_ID"
 fi
-same_or_ask policy.yaml "$ETC/policy.yaml"; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml"
+same_or_ask policy.yaml "$ETC/policy.yaml" policy; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml" rules
 
 # A PC was set up (the PC app tidysafe-pc.exe, SPEC 20.3): its key is here. The notifications need the
 # interface for them, which is off by default.

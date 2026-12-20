@@ -67,6 +67,8 @@ var (
 	pcOwnPaths = set("deploy/pc/icons")
 	// SSH calls that would open anything but a direct-tcpip channel (I15, D30).
 	sshSessionCalls = set("NewSession", "RequestPty", "OpenChannel", "RequestSubsystem")
+	// Only the admin login of the maintenance runs opens session channels (§20.3.1, C111, I17).
+	pcSessionFiles = set("internal/pcsetup/mac.go")
 	// Only the browser launcher of pcapp/win runs a program (§20.7.1).
 	pcExecFiles = set("internal/pcapp/win/launch_windows.go")
 )
@@ -230,8 +232,8 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 	_, hasSSH := localNames["golang.org/x/crypto/ssh"]
 	if isPC {
 		ast.Inspect(f, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok && sshSessionCalls[sel.Sel.Name] && (hasSSH || pcPackages[pkg]) {
-				add("pc-ssh-session", "%s: the PC app opens only direct-tcpip channels (I15, I17, D30)", sel.Sel.Name)
+			if sel, ok := n.(*ast.SelectorExpr); ok && sshSessionCalls[sel.Sel.Name] && (hasSSH || pcPackages[pkg]) && !pcSessionFiles[rel] {
+				add("pc-ssh-session", "%s: the PC app opens only direct-tcpip channels; only pcsetup/mac.go opens sessions for the maintenance runs (I15, I17, D30, C111)", sel.Sel.Name)
 			}
 			return true
 		})

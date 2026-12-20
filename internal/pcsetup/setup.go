@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,10 +80,13 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 	if err != nil {
 		return err
 	}
+	handedOver := false
 	if !accepted || token == "" {
-		if err := e.handOver(ctx, accepted, token != ""); err != nil {
+		handed, err := e.handOver(ctx, cfg, accepted, token != "")
+		if err != nil {
 			return err
 		}
+		handedOver = true
 		if !accepted {
 			if accepted, err = e.probe(ctx, cfg, key); err != nil {
 				return err
@@ -93,18 +96,23 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 			}
 		}
 		if token == "" {
-			if token, err = e.fetchToken(ctx); err != nil {
-				return err
-			}
+			token = handed
 		}
 	}
 
 	e.step("connection test")
-	if seq, err := ConnectionTest(ctx, e.dialer(cfg, key), cfg, token); err != nil {
+	seq, macV, err := ConnectionTest(ctx, e.dialer(cfg, key), cfg, token)
+	if err != nil {
 		e.done(err.Error())
 		return errors.New("the connection test failed; nothing after it was changed")
-	} else {
-		e.done(fmt.Sprintf("Connection OK (seq %d)", seq))
+	}
+	e.done(fmt.Sprintf("Connection OK (seq %d)", seq))
+	// The Mac runs another version: offer the update (§20.3 step 6, C111).
+	if !handedOver && macV != "" && macV != e.Version {
+		e.printf("\nThe Mac runs TidySafe %s, this app carries %s.\n", macV, e.Version)
+		if err := e.macUpdate(ctx, cfg); err != nil && !errors.Is(err, ErrStopped) {
+			return err
+		}
 	}
 
 	if err := e.integrate(); err != nil {
@@ -190,13 +198,10 @@ func (e *Env) configure(ctx context.Context, o Options) (pcapp.Config, error) {
 	e.step("configuration " + e.Files.Config())
 	b, err := os.ReadFile(e.Files.Config())
 	var cfg pcapp.Config
+	fresh := false
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		cfg = pcapp.DefaultConfig()
-		if cfg.Host, cfg.SSHPort, err = e.adminAddress(ctx, cfg.AdminHost); err != nil {
-			return cfg, err
-		}
-		e.done(fmt.Sprintf("new: Mac %s, SSH port %d, UI port %d", cfg.Host, cfg.SSHPort, cfg.UIPort))
+		cfg, fresh = pcapp.DefaultConfig(), true
 	case err != nil:
 		return cfg, err
 	default:
@@ -205,6 +210,34 @@ func (e *Env) configure(ctx context.Context, o Options) (pcapp.Config, error) {
 		if err != nil && !(errors.As(err, &ce) && ce.Key == "host_key") {
 			return cfg, fmt.Errorf("%w (fix or delete the file)", err)
 		}
+	}
+	// What OpenSSH's config knows from a PC set up before C112, as the default.
+	def := sshConfigHost(filepath.Join(e.Home, ".ssh", "config"), cfg.AdminHost)
+	if o.Plan && (fresh || cfg.AdminUser == "") {
+		e.done("would ask for the Mac's address and the admin's short name")
+		return cfg, nil
+	}
+	if fresh {
+		if def.port != 0 {
+			cfg.SSHPort = def.port
+		}
+		if cfg.Host, err = e.askValue("Address of the Mac (its IP address or name)", def.host, func(v string) bool {
+			c := cfg
+			c.Host = v
+			var ce *pcapp.ConfigError
+			return !errors.As(c.Validate(), &ce) || ce.Key != "host"
+		}); err != nil {
+			return cfg, err
+		}
+	}
+	if cfg.AdminUser == "" { // new, or set up before C112
+		if cfg.AdminUser, err = e.askValue("Short name of your admin user on the Mac (Terminal: whoami)", def.user, pcapp.AdminUserRe.MatchString); err != nil {
+			return cfg, err
+		}
+	}
+	if fresh {
+		e.done(fmt.Sprintf("new: Mac %s, SSH port %d, admin %s, UI port %d", cfg.Host, cfg.SSHPort, cfg.AdminUser, cfg.UIPort))
+	} else {
 		e.done("kept")
 	}
 
@@ -214,15 +247,23 @@ func (e *Env) configure(ctx context.Context, o Options) (pcapp.Config, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return cfg, err
 	}
-	line, err := FindHostKey(kh, cfg.Host, cfg.SSHPort)
-	if err != nil {
-		return cfg, fmt.Errorf("%w: run scripts\\setup-ssh.ps1 first", err)
-	}
 	if _, _, _, _, perr := ssh.ParseAuthorizedKey([]byte(cfg.HostKey)); cfg.HostKey == "" || perr != nil {
-		cfg.HostKey = line // new, or unreadable in config.json
-		e.done("pinned from known_hosts")
-	}
-	if o.Plan {
+		line, err := FindHostKey(kh, cfg.Host, cfg.SSHPort)
+		switch {
+		case err == nil: // a PC set up with setup-ssh.ps1
+			cfg.HostKey = line
+			e.done("pinned from known_hosts")
+		case !errors.Is(err, ErrNoKnownHost):
+			return cfg, err
+		case o.Plan:
+			e.done("would show the Mac's fingerprint to compare")
+			return cfg, nil
+		default:
+			if err := e.firstHostKey(ctx, &cfg); err != nil {
+				return cfg, err
+			}
+		}
+	} else if o.Plan {
 		e.done("would compare the pinned key with the one the Mac presents")
 	} else if err := e.checkHostKey(ctx, &cfg, kh, khPath); err != nil {
 		return cfg, err
@@ -236,6 +277,52 @@ func (e *Env) configure(ctx context.Context, o Options) (pcapp.Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// askValue asks for a value; Enter takes the default. Three answers that are not valid end setup.
+func (e *Env) askValue(q, def string, valid func(string) bool) (string, error) {
+	for range 3 {
+		if def != "" {
+			e.printf("%s [%s]: ", q, def)
+		} else {
+			e.printf("%s: ", q)
+		}
+		l, err := e.Con.ReadLine()
+		if err != nil {
+			return "", err
+		}
+		v := strings.TrimSpace(l)
+		if v == "" {
+			v = def
+		}
+		if v != "" && valid(v) {
+			return v, nil
+		}
+		e.printf("   That is not valid.\n")
+	}
+	return "", errors.New("no valid answer; run setup again")
+}
+
+// firstHostKey pins the Mac's host key the first time (§20.3 step 3, C112): the user compares
+// its fingerprint with the one the Mac shows; only "yes" pins it. Never trust on first use.
+func (e *Env) firstHostKey(ctx context.Context, cfg *pcapp.Config) error {
+	scan := e.Scan
+	if scan == nil {
+		scan = ScanHostKey
+	}
+	k, err := scan(ctx, cfg.SSHAddr())
+	if err != nil {
+		return fmt.Errorf("the Mac does not answer at %s (%v): is it on, and is Remote Login on (INSTALL-MAC A2)?", cfg.SSHAddr(), err)
+	}
+	e.printf("\n   The Mac at %s presents this fingerprint:\n\n     %s\n\n", cfg.SSHAddr(), ssh.FingerprintSHA256(k))
+	e.printf("   Compare it with the one the Mac shows (INSTALL-MAC A2). At the Mac itself, in Terminal:\n")
+	e.printf("     ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n\n")
+	if !e.ask("   Does the Mac show the same?") {
+		return errors.New("the fingerprint was not confirmed; nothing is connected to this Mac")
+	}
+	cfg.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
+	e.done("pinned")
+	return nil
 }
 
 // checkHostKey compares the pinned host key with the one the Mac presents in the SSH handshake
@@ -270,35 +357,53 @@ func (e *Env) checkHostKey(ctx context.Context, cfg *pcapp.Config, kh []byte, kh
 		return errors.New("the new host key was not accepted; the connection stays blocked")
 	}
 	cfg.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(presented)))
-	if err := pcapp.WriteFileAtomic(khPath, ReplaceKnownHost(kh, cfg.Host, cfg.SSHPort, presented)); err != nil {
-		return fmt.Errorf("known_hosts: %w", err)
+	if _, err := FindHostKey(kh, cfg.Host, cfg.SSHPort); err == nil { // OpenSSH knows the Mac: keep it in step
+		if err := pcapp.WriteFileAtomic(khPath, ReplaceKnownHost(kh, cfg.Host, cfg.SSHPort, presented)); err != nil {
+			return fmt.Errorf("known_hosts: %w", err)
+		}
 	}
-	e.done("the new key is trusted (config.json and known_hosts)")
+	e.done("the new key is trusted")
 	return nil
 }
 
-// adminAddress asks ssh.exe -G for the admin host's address and port (§20.3 step 2).
-func (e *Env) adminAddress(ctx context.Context, admin string) (string, int, error) {
-	out, err := e.Run.Run(ctx, "ssh", []string{"-G", admin}, false)
+// sshDefaults is what ~/.ssh/config says about the admin host (a PC set up before C112).
+type sshDefaults struct {
+	host, user string
+	port       int
+}
+
+// sshConfigHost reads HostName, User and Port of a Host block of an OpenSSH config file. It runs
+// no program (§5.1); what it cannot read is left empty.
+func sshConfigHost(path, alias string) sshDefaults {
+	var d sshDefaults
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return "", 0, fmt.Errorf("ssh -G %s: %w (run scripts\\setup-ssh.ps1 first)", admin, err)
+		return d
 	}
-	host, port := "", 22
-	for _, l := range strings.Split(string(out), "\n") {
-		k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
-		switch k {
+	in := false
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(strings.ReplaceAll(l, "=", " "))
+		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		switch strings.ToLower(f[0]) {
+		case "host", "match":
+			in = strings.EqualFold(f[0], "host") && slices.Contains(f[1:], alias)
 		case "hostname":
-			host = v
+			if in && d.host == "" {
+				d.host = f[1]
+			}
+		case "user":
+			if in && d.user == "" {
+				d.user = f[1]
+			}
 		case "port":
-			if n, err := strconv.Atoi(v); err == nil {
-				port = n
+			if in && d.port == 0 {
+				d.port, _ = strconv.Atoi(f[1])
 			}
 		}
 	}
-	if host == "" || host == admin {
-		return "", 0, fmt.Errorf("no address for %s in ~/.ssh/config: run scripts\\setup-ssh.ps1 first", admin)
-	}
-	return host, port, nil
+	return d
 }
 
 // --- Step 4: the key ---
@@ -371,56 +476,72 @@ func (e *Env) storedToken(o Options) (string, error) {
 	return "", nil
 }
 
-// --- Steps 6 and 7: hand-over and token ---
+// --- Steps 6 and 7: hand-over and token (a maintenance run, §20.3.1) ---
 
-func (e *Env) admin(ctx context.Context, command string) ([]byte, error) {
-	return e.Run.Run(ctx, "ssh", []string{"-o", "BatchMode=yes", e.adminHost(), command}, false)
-}
-
-func (e *Env) adminHost() string {
-	c, err := os.ReadFile(e.Files.Config())
-	if err == nil {
-		var cfg struct {
-			AdminHost string `json:"admin_host"`
-		}
-		if json.Unmarshal(c, &cfg) == nil && cfg.AdminHost != "" {
-			return cfg.AdminHost
-		}
+// handOver logs in as the admin user once: it leaves the key and the token request, copies the
+// kit if the Mac needs it, runs the installer on "yes" and fetches the token it made.
+func (e *Env) handOver(ctx context.Context, cfg pcapp.Config, accepted, haveToken bool) (string, error) {
+	e.step("hand-over to the Mac (admin login " + cfg.AdminUser + "@" + cfg.Host + ")")
+	m, pw, err := e.login(ctx, cfg)
+	if err != nil {
+		return "", err
 	}
-	return pcapp.DefaultAdminHost
-}
-
-func (e *Env) handOver(ctx context.Context, accepted, haveToken bool) error {
-	e.step("hand-over to the Mac (admin login " + e.adminHost() + ")")
-	if _, err := e.admin(ctx, "test -f "+kitInstaller); err != nil {
-		return fmt.Errorf("~/%s/install.sh is missing on the Mac (or the admin login failed): run scripts\\mac-kit.ps1 first: %w", kit, err)
-	}
+	defer m.Close()
+	defer clear(pw)
 	if !accepted {
-		if _, err := e.Run.Run(ctx, "scp", []string{"-q", "-o", "BatchMode=yes", e.Files.PubKey(), e.adminHost() + ":" + kitPub}, false); err != nil {
-			return fmt.Errorf("the key could not be copied to the Mac: %w", err)
+		pub, err := os.ReadFile(e.Files.PubKey())
+		if err != nil {
+			return "", err
+		}
+		if err := macWrite(ctx, m, "pc-tunnel.pub", pub); err != nil {
+			return "", err
 		}
 		e.done("key copied to ~/" + kitPub)
 	}
 	if !haveToken {
-		if _, err := e.admin(ctx, "touch "+kitWants); err != nil {
-			return fmt.Errorf("could not ask the Mac for a token: %w", err)
+		if err := macWrite(ctx, m, "pc-wants-token", []byte{}); err != nil {
+			return "", err
 		}
 		e.done("asked the Mac for an API token")
 	}
-	installer := "sudo bash ~/" + kitInstaller
-	if !e.ask("Run the installer on the Mac now? It asks for the Mac password.") {
-		e.printf("\nRun it yourself, then this setup again:\n  ssh -t %s \"%s\"\n", e.adminHost(), installer)
-		return ErrStopped
+	if err := e.kitIfNeeded(ctx, m); err != nil {
+		return "", err
 	}
-	if _, err := e.Run.Run(ctx, "ssh", []string{"-t", e.adminHost(), installer}, true); err != nil {
-		return fmt.Errorf("the installer on the Mac failed: %w", err)
+	if !e.ask("Run the installer on the Mac now?") {
+		e.printf("\nRun setup again when you are ready, or choose Update the Mac… in the TidySafe tray menu.\n")
+		return "", ErrStopped
 	}
-	return nil
+	if err := e.runInstaller(ctx, m, pw, "in-force"); err != nil {
+		return "", err
+	}
+	if haveToken {
+		return "", nil
+	}
+	return e.fetchToken(ctx, m)
 }
 
-func (e *Env) fetchToken(ctx context.Context) (string, error) {
+// kitIfNeeded copies the kit when TidySafe is missing on the Mac, has another version, or the
+// installer is not in ~/tidysafe-install.
+func (e *Env) kitIfNeeded(ctx context.Context, m Mac) error {
+	v := macVersion(ctx, m)
+	_, missing := m.Output(ctx, existsCmd("install.sh"), nil)
+	switch {
+	case v == "":
+		e.done("TidySafe is not installed on the Mac yet")
+	case v != e.Version:
+		e.done("the Mac has " + v + ", this app carries " + e.Version)
+	case missing != nil:
+		e.done("the installer is missing in ~/" + kit)
+	default:
+		e.done("the Mac has " + v + ", like this app")
+		return nil
+	}
+	return e.copyKit(ctx, m)
+}
+
+func (e *Env) fetchToken(ctx context.Context, m Mac) (string, error) {
 	e.step("API token")
-	out, err := e.admin(ctx, "cat "+kitToken+" 2>/dev/null")
+	out, err := m.Output(ctx, "/bin/cat "+kitToken, nil)
 	t := strings.TrimSpace(string(out))
 	clear(out)
 	if err != nil || !pcapp.ValidToken(t) {
@@ -429,28 +550,63 @@ func (e *Env) fetchToken(ctx context.Context) (string, error) {
 	if err := pcapp.SaveToken(e.Sys.Protector(), e.Files.Token(), t); err != nil {
 		return "", err
 	}
-	if _, err := e.admin(ctx, "rm -f "+kitToken); err != nil {
+	if _, err := m.Output(ctx, "/bin/rm -f "+kitToken, nil); err != nil {
 		e.done("warning: the token could not be deleted on the Mac: rm ~/" + kitToken)
 	}
 	e.done("stored with DPAPI, deleted on the Mac")
 	return t, nil
 }
 
+// MacUpdate is Update the Mac… (§20.3.1): the Mac's version, then on "yes" the kit and the
+// installer with the settings in force. It also repairs an installation of the same version.
+func MacUpdate(ctx context.Context, e *Env) error {
+	cfg, err := pcapp.LoadConfig(e.Files.Config())
+	if err != nil {
+		return fmt.Errorf("%w; run setup", err)
+	}
+	return e.macUpdate(ctx, cfg)
+}
+
+func (e *Env) macUpdate(ctx context.Context, cfg pcapp.Config) error {
+	e.step("update the Mac (admin login " + cfg.AdminUser + "@" + cfg.Host + ")")
+	m, pw, err := e.login(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer m.Close()
+	defer clear(pw)
+	switch v := macVersion(ctx, m); v {
+	case "":
+		e.done("TidySafe is not installed on the Mac yet; this app carries " + e.Version)
+	case e.Version:
+		e.done("the Mac has " + v + ", like this app; installing it again repairs it")
+	default:
+		e.done("the Mac has " + v + ", this app carries " + e.Version)
+	}
+	if !e.ask("Install TidySafe " + e.Version + " on the Mac now?") {
+		return ErrStopped
+	}
+	if err := e.copyKit(ctx, m); err != nil {
+		return err
+	}
+	return e.runInstaller(ctx, m, pw, "in-force")
+}
+
 // --- Step 8: connection test ---
 
 // ConnectionTest checks tunnel, /anchor and /api/summary with the exact cause (§20.3 step 8);
 // diag runs it too.
-func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token string) (int64, error) {
+func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token string) (int64, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	c, err := d.Dial(ctx)
 	switch {
 	case errors.Is(err, pcapp.ErrHostKey):
-		return 0, errors.New("the Mac's identity has changed: run setup, which shows the new fingerprint")
+		return 0, "", errors.New("the Mac's identity has changed: run setup, which shows the new fingerprint")
 	case errors.Is(err, pcapp.ErrAuth):
-		return 0, errors.New("key not authorized: the installer on the Mac has not run yet; run setup again")
+		return 0, "", errors.New("key not authorized: the installer on the Mac has not run yet; run setup again")
 	case err != nil:
-		return 0, fmt.Errorf("the Mac is not reachable: %v", err)
+		return 0, "", fmt.Errorf("the Mac is not reachable: %v", err)
 	}
 	defer c.Close()
 	api := pcapp.NewAPI(c, cfg.UIAddr(), token)
@@ -458,17 +614,18 @@ func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token
 	tail, err := api.Anchor(ctx, 0)
 	switch {
 	case errors.Is(err, pcapp.ErrDaemonDown):
-		return 0, fmt.Errorf("UI port %d refused: TidySafe is not running on the Mac, or ui_port in config.json differs from ui.bind", cfg.UIPort)
+		return 0, "", fmt.Errorf("UI port %d refused: TidySafe is not running on the Mac, or ui_port in config.json differs from ui.bind", cfg.UIPort)
 	case err != nil:
-		return 0, fmt.Errorf("GET /anchor: %v", err)
+		return 0, "", fmt.Errorf("GET /anchor: %v", err)
 	}
-	if _, err := api.Summary(ctx, nil); err != nil {
+	sum, err := api.Summary(ctx, nil)
+	if err != nil {
 		if errors.Is(err, pcapp.ErrTokenRejected) {
-			return 0, errors.New("token rejected: run setup --new-token")
+			return 0, "", errors.New("token rejected: run setup --new-token")
 		}
-		return 0, fmt.Errorf("GET /api/summary: %v", err)
+		return 0, "", fmt.Errorf("GET /api/summary: %v", err)
 	}
-	return tail.Seq, nil
+	return tail.Seq, sum.Version, nil
 }
 
 // --- Step 9: integration ---
@@ -479,7 +636,7 @@ func (e *Env) integrate() error {
 	run := `"` + exe + `" run --logon`
 	if e.Sys.RunEntry() != run {
 		if err := e.Sys.SetRunEntry(run); err != nil {
-			return fmt.Errorf("Run entry: %w", err)
+			return fmt.Errorf("the Run entry: %w", err)
 		}
 		e.done("starts at logon")
 	}

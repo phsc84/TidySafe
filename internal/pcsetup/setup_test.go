@@ -84,61 +84,92 @@ func (s *fakeSys) CreateShortcut(lnk, target, args, _ string, toast bool) error 
 	return os.WriteFile(lnk, []byte(target+" "+args), 0o644)
 }
 
-// fakeMac answers the admin login's commands like the Mac with the installer kit.
+// fakeMac is the admin login of maintenance runs, answering the fixed commands like the Mac.
 type fakeMac struct {
 	mu          sync.Mutex
 	calls       []string
-	kit         bool
-	pubCopied   bool
-	wantsToken  bool
-	token       string // left by the installer in ~/tidysafe-install/api-token
-	authorize   func() // the installer adds the key
+	files       map[string][]byte // ~/tidysafe-install
+	version     string            // installed TidySafe, "" if none
+	token       string            // left by the installer in ~/tidysafe-install/api-token
+	authorize   func()            // the installer adds the key
 	installerOK bool
+	password    string
+	logins      int
 }
 
-func (m *fakeMac) Run(_ context.Context, tool string, args []string, interactive bool) ([]byte, error) {
+func (m *fakeMac) login(_ context.Context, cfg pcapp.Config, pw []byte) (Mac, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	line := tool + " " + strings.Join(args, " ")
-	if interactive {
-		line = "[tty] " + line
+	m.logins++
+	if string(pw) != m.password || cfg.AdminUser != "admin" {
+		return nil, ErrWrongPassword
 	}
-	m.calls = append(m.calls, line)
+	return m, nil
+}
+
+func (m *fakeMac) Close() error { return nil }
+
+func (m *fakeMac) Output(_ context.Context, cmd string, stdin []byte) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	switch {
-	case tool == "ssh" && args[0] == "-G":
-		return []byte("user admin\nhostname 10.10.10.10\nport 22\n"), nil
-	case tool == "ssh" && strings.HasSuffix(line, "test -f "+kitInstaller):
-		if !m.kit {
+	case cmd == macVersionCmd:
+		m.calls = append(m.calls, "version")
+		if m.version == "" {
+			return nil, errors.New("exit status 127")
+		}
+		return []byte("tidysafe " + m.version + " (commit abc, go1.27)\n"), nil
+	case strings.HasPrefix(cmd, "/bin/test -e "+kit+"/"):
+		name := strings.TrimPrefix(cmd, "/bin/test -e "+kit+"/")
+		m.calls = append(m.calls, "test "+name)
+		if _, ok := m.files[name]; !ok {
 			return nil, errors.New("exit status 1")
 		}
 		return nil, nil
-	case tool == "scp":
-		m.pubCopied = true
-		return nil, nil
-	case tool == "ssh" && strings.HasSuffix(line, "touch "+kitWants):
-		m.wantsToken = true
-		return nil, nil
-	case interactive && strings.HasSuffix(line, "sudo bash ~/"+kitInstaller):
-		if !m.installerOK {
-			return nil, errors.New("exit status 1")
+	case strings.HasPrefix(cmd, "umask 077 && "):
+		f := strings.Fields(cmd)
+		name := strings.TrimPrefix(f[len(f)-1], kit+"/")
+		if want, _ := writeCmd(name); want != cmd {
+			return nil, fmt.Errorf("unexpected write: %s", cmd)
 		}
-		if m.pubCopied && m.authorize != nil {
-			m.authorize()
-		}
-		if m.wantsToken {
-			m.token = "ts_" + strings.Repeat("Q", 30)
-		}
+		m.calls = append(m.calls, "write "+name)
+		m.files[name] = slices.Clone(stdin)
 		return nil, nil
-	case tool == "ssh" && strings.Contains(line, "cat "+kitToken):
+	case cmd == "/bin/cat "+kitToken:
+		m.calls = append(m.calls, "cat token")
 		return []byte(m.token + "\n"), nil
-	case tool == "ssh" && strings.HasSuffix(line, "rm -f "+kitToken):
+	case cmd == "/bin/rm -f "+kitToken:
+		m.calls = append(m.calls, "rm token")
 		m.token = ""
 		return nil, nil
 	}
-	return nil, fmt.Errorf("unexpected: %s", line)
+	return nil, fmt.Errorf("unexpected: %s", cmd)
+}
+
+func (m *fakeMac) Interactive(_ context.Context, cmd string, pw []byte, con Console) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls = append(m.calls, "[tty] "+cmd)
+	if string(pw) != m.password || !m.installerOK {
+		return errors.New("exit status 1")
+	}
+	if _, ok := m.files["pc-tunnel.pub"]; ok && m.authorize != nil {
+		m.authorize()
+	}
+	if _, ok := m.files["pc-wants-token"]; ok {
+		m.token = "ts_" + strings.Repeat("Q", 30)
+		delete(m.files, "pc-wants-token")
+	}
+	m.version = "v-test"
+	return nil
 }
 
 func (m *fakeMac) log() []string { m.mu.Lock(); defer m.mu.Unlock(); return slices.Clone(m.calls) }
+
+// fakeKit is the Mac kit of a build.
+type fakeKit struct{}
+
+func (fakeKit) Read(src string) ([]byte, error) { return []byte("kit:" + src), nil }
 
 type fakeConsole struct {
 	bytes.Buffer
@@ -155,7 +186,6 @@ func (c *fakeConsole) next() (string, error) {
 }
 func (c *fakeConsole) ReadLine() (string, error)     { return c.next() }
 func (c *fakeConsole) ReadPassword() (string, error) { return c.next() }
-func (c *fakeConsole) Files() (*os.File, *os.File)   { return nil, nil }
 
 // fakeTunnel stands for the Mac's sshd: it accepts the keys in authorized and forwards to the UI.
 type fakeTunnel struct {
@@ -217,15 +247,16 @@ func (t *fakeTunnel) authorize(pubLine string) {
 // --- the PC ---
 
 type pc struct {
-	t      *testing.T
-	env    *Env
-	sys    *fakeSys
-	mac    *fakeMac
-	con    *fakeConsole
-	tunnel *fakeTunnel
-	home   string
-	dist   string
-	token  string // the token the fake daemon accepts
+	t          *testing.T
+	env        *Env
+	sys        *fakeSys
+	mac        *fakeMac
+	con        *fakeConsole
+	tunnel     *fakeTunnel
+	home       string
+	dist       string
+	token      string // the token the fake daemon accepts
+	macVersion string // the version the fake daemon reports
 }
 
 func hostKeyLine(t *testing.T) string {
@@ -253,7 +284,10 @@ func newPC(t *testing.T) *pc {
 	hashed := "|1|" + base64.StdEncoding.EncodeToString(salt) + "|" + base64.StdEncoding.EncodeToString(m.Sum(nil))
 	os.WriteFile(filepath.Join(home, ".ssh", "known_hosts"), []byte("other.example.org "+hostKeyLine(t)+"\n"+hashed+" "+hk+"\n"), 0o644)
 
-	p := &pc{t: t, home: home, dist: dist, token: "ts_" + strings.Repeat("Q", 30)}
+	// ~/.ssh/config as setup-ssh.ps1 leaves it: the defaults for address and admin name.
+	os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Host other\n  HostName 10.0.0.1\n\nHost tidysafe-admin\n  HostName 10.10.10.10\n  User admin\n"), 0o644)
+
+	p := &pc{t: t, home: home, dist: dist, token: "ts_" + strings.Repeat("Q", 30), macVersion: "v-test"}
 	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/anchor":
@@ -263,13 +297,13 @@ func newPC(t *testing.T) *pc {
 				w.WriteHeader(401)
 				return
 			}
-			json.NewEncoder(w).Encode(pcapp.Summary{V: 1, Tail: 1046})
+			json.NewEncoder(w).Encode(pcapp.Summary{V: 1, Tail: 1046, Version: p.macVersion})
 		}
 	}))
 	t.Cleanup(daemon.Close)
 	p.tunnel = &fakeTunnel{authorized: map[string]bool{}, hostKey: hk, ui: daemon.Listener.Addr().String()}
 	p.sys = &fakeSys{desktop: filepath.Join(home, "Desktop"), programs: filepath.Join(home, "Programs")}
-	p.mac = &fakeMac{kit: true, installerOK: true}
+	p.mac = &fakeMac{installerOK: true, password: "pw", files: map[string][]byte{}}
 	p.con = &fakeConsole{}
 	files := pcapp.Files{Dir: filepath.Join(local, "TidySafe")}
 	p.mac.authorize = func() {
@@ -277,7 +311,7 @@ func newPC(t *testing.T) *pc {
 		p.tunnel.authorize(strings.TrimSpace(string(b)))
 	}
 	p.env = &Env{Files: files, ProgramDir: filepath.Join(local, "Programs", "TidySafe"), Self: self, Home: home,
-		Computer: "PC1", Version: "v-test", Sys: p.sys, Run: p.mac, Con: p.con, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond}
+		Computer: "PC1", Version: "v-test", Sys: p.sys, Con: p.con, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond}
 	return p
 }
 
@@ -286,10 +320,14 @@ func (p *pc) setup(o Options, answers ...string) error {
 	return Setup(context.Background(), p.env, o)
 }
 
+// fresh are the answers of a first setup on a PC set up with setup-ssh.ps1: address and admin name
+// from ~/.ssh/config (Enter), the Mac password, then the installer question.
+func fresh(installer string) []string { return []string{"", "", "pw", installer} }
+
 func TestSetupFreshPC(t *testing.T) {
 	p := newPC(t)
 	p.sys.running = true // an older version runs and is asked to quit
-	if err := p.setup(Options{}, "yes"); err != nil {
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
 	}
 	if !p.sys.quitAsked {
@@ -299,24 +337,25 @@ func TestSetupFreshPC(t *testing.T) {
 		t.Error("program not installed")
 	}
 	cfg, err := pcapp.LoadConfig(p.env.Files.Config())
-	if err != nil || cfg.Host != "10.10.10.10" || cfg.SSHPort != 22 || cfg.UIPort != 8484 || !sameKey(cfg.HostKey, p.tunnel.hostKey) {
+	if err != nil || cfg.Host != "10.10.10.10" || cfg.SSHPort != 22 || cfg.UIPort != 8484 || cfg.AdminUser != "admin" || !sameKey(cfg.HostKey, p.tunnel.hostKey) {
 		t.Fatalf("config %+v %v", cfg, err)
 	}
 	pub, _ := os.ReadFile(p.env.Files.PubKey())
 	if !strings.HasPrefix(string(pub), "ssh-ed25519 ") || !strings.HasSuffix(string(pub), " tidysafe-pc@PC1\n") {
 		t.Errorf("pc-tunnel.pub %q", pub)
 	}
-	want := []string{
-		"ssh -G tidysafe-admin",
-		"ssh -o BatchMode=yes tidysafe-admin test -f tidysafe-install/install.sh",
-		"scp -q -o BatchMode=yes " + p.env.Files.PubKey() + " tidysafe-admin:tidysafe-install/pc-tunnel.pub",
-		"ssh -o BatchMode=yes tidysafe-admin touch tidysafe-install/pc-wants-token",
-		"[tty] ssh -t tidysafe-admin sudo bash ~/tidysafe-install/install.sh",
-		"ssh -o BatchMode=yes tidysafe-admin cat tidysafe-install/api-token 2>/dev/null",
-		"ssh -o BatchMode=yes tidysafe-admin rm -f tidysafe-install/api-token",
-	}
+	want := []string{"write pc-tunnel.pub", "write pc-wants-token", "version", "test install.sh",
+		"write bin/tidysafe", "write install.sh", "write uninstall.sh", "write golive-check.sh", "write tidysafe.plist", "write tidysafe-ingest.plist",
+		"write tidysafe-pf.plist", "write tidysafe.anchor", "write tidysafe-sshd.conf", "test policy.yaml", "write policy.yaml", "test rules.yaml", "write rules.yaml",
+		"[tty] /usr/bin/sudo -k -S -p '' /bin/bash tidysafe-install/install.sh --settings in-force", "cat token", "rm token"}
 	if got := p.mac.log(); !slices.Equal(got, want) {
 		t.Errorf("commands\n got %q\nwant %q", got, want)
+	}
+	if string(p.mac.files["pc-tunnel.pub"]) != string(pub) || string(p.mac.files["policy.yaml"]) != "kit:policy.example.yaml" || string(p.mac.files["bin/tidysafe"]) != "kit:bin/tidysafe" {
+		t.Errorf("files on the Mac %v", p.mac.files)
+	}
+	if p.mac.logins != 1 || !strings.Contains(p.con.String(), "Mac password for admin: ") {
+		t.Errorf("logins %d", p.mac.logins)
 	}
 	if tok, err := pcapp.LoadToken(fakeDPAPI{}, p.env.Files.Token()); err != nil || tok != p.token {
 		t.Errorf("token %q %v", tok, err)
@@ -336,26 +375,58 @@ func TestSetupFreshPC(t *testing.T) {
 		t.Errorf("output:\n%s", p.con.String())
 	}
 
-	// A second run from the install folder changes nothing and runs no tool.
+	// A second run from the install folder changes nothing and logs in nowhere.
 	before, _ := os.ReadFile(p.env.Files.Config())
-	p.mac.calls = nil
+	p.mac.calls, p.mac.logins = nil, 0
 	p.env.Self = exe
 	if err := p.setup(Options{}); err != nil {
 		t.Fatalf("second run: %v\n%s", err, p.con.String())
 	}
 	after, _ := os.ReadFile(p.env.Files.Config())
-	if len(p.mac.log()) != 0 || !bytes.Equal(before, after) {
+	if len(p.mac.log()) != 0 || p.mac.logins != 0 || !bytes.Equal(before, after) {
 		t.Errorf("second run: commands %v, config changed %v", p.mac.log(), !bytes.Equal(before, after))
 	}
 
-	// --new-token asks the Mac for a new one.
+	// --new-token asks the Mac for a new one; the kit is there in this version.
 	p.mac.calls = nil
 	p.token = "ts_" + strings.Repeat("Q", 30)
-	if err := p.setup(Options{NewToken: true}, "yes"); err != nil {
+	if err := p.setup(Options{NewToken: true}, "pw", "yes"); err != nil {
 		t.Fatalf("--new-token: %v\n%s", err, p.con.String())
 	}
-	if got := strings.Join(p.mac.log(), "\n"); strings.Contains(got, "scp") || !strings.Contains(got, "touch tidysafe-install/pc-wants-token") {
+	if got := strings.Join(p.mac.log(), "\n"); strings.Contains(got, "pc-tunnel.pub") || !strings.Contains(got, "write pc-wants-token") || strings.Contains(got, "write bin/tidysafe") {
 		t.Errorf("--new-token commands %v", p.mac.log())
+	}
+}
+
+// A PC without OpenSSH (C112): setup asks for address and admin name and pins the host key only
+// after the user compared its fingerprint.
+func TestSetupWithoutOpenSSH(t *testing.T) {
+	p := newPC(t)
+	os.RemoveAll(filepath.Join(p.home, ".ssh"))
+	k, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(p.tunnel.hostKey))
+
+	if err := p.setup(Options{}, "10.10.10.10", "Admin", "admin", "no"); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+		t.Fatalf("not confirmed: %v\n%s", err, p.con.String())
+	}
+	out := p.con.String()
+	for _, want := range []string{"Address of the Mac (its IP address or name): ", "Short name of your admin user on the Mac (Terminal: whoami): ",
+		"That is not valid.", ssh.FingerprintSHA256(k), "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub", "Does the Mac show the same? Type yes:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if exists(p.env.Files.Config()) || p.mac.logins != 0 {
+		t.Error("an unconfirmed host key was stored or used")
+	}
+	p.con.Reset()
+	if err := p.setup(Options{}, "10.10.10.10", "admin", "yes", "pw", "yes"); err != nil {
+		t.Fatalf("%v\n%s", err, p.con.String())
+	}
+	if cfg, _ := pcapp.LoadConfig(p.env.Files.Config()); !sameKey(cfg.HostKey, p.tunnel.hostKey) || cfg.AdminUser != "admin" {
+		t.Errorf("config %+v", cfg)
+	}
+	if exists(filepath.Join(p.home, ".ssh")) {
+		t.Error("setup wrote OpenSSH's files")
 	}
 }
 
@@ -367,24 +438,18 @@ func TestSetupRefusalsAndStops(t *testing.T) {
 	}
 
 	p = newPC(t)
-	os.WriteFile(filepath.Join(p.home, ".ssh", "known_hosts"), []byte("10.10.10.9 "+hostKeyLine(t)+"\n"), 0o644)
-	if err := p.setup(Options{}); err == nil || !strings.Contains(err.Error(), "setup-ssh.ps1") {
-		t.Errorf("no host key: %v", err)
-	}
-
-	p = newPC(t)
-	if err := p.setup(Options{}, "no"); !errors.Is(err, ErrStopped) || !strings.Contains(p.con.String(), `ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"`) {
+	if err := p.setup(Options{}, fresh("no")...); !errors.Is(err, ErrStopped) || !strings.Contains(p.con.String(), "Update the Mac…") {
 		t.Errorf("installer declined: %v\n%s", err, p.con.String())
 	}
 	if len(p.sys.started) != 0 || p.sys.run != "" {
 		t.Error("steps after the hand-over ran")
 	}
 	// The next run continues: the key is accepted after the installer ran.
-	if err := p.setup(Options{}, "yes"); err != nil {
+	if err := p.setup(Options{}, "pw", "yes"); err != nil {
 		t.Fatalf("continue: %v\n%s", err, p.con.String())
 	}
 
-	// The pinned host key differs from known_hosts: replaced only after confirmation.
+	// The pinned host key differs from the one the Mac presents: replaced only after confirmation.
 	cfg, _ := pcapp.LoadConfig(p.env.Files.Config())
 	cfg.HostKey = hostKeyLine(t)
 	pcapp.SaveConfig(p.env.Files.Config(), cfg)
@@ -395,14 +460,27 @@ func TestSetupRefusalsAndStops(t *testing.T) {
 		t.Errorf("host key confirmed: %v\n%s", err, p.con.String())
 	}
 
+	// Three wrong passwords end the run.
+	p = newPC(t)
+	if err := p.setup(Options{}, "", "", "a", "b", "c"); err == nil || !errors.Is(err, ErrWrongPassword) || p.mac.logins != 3 {
+		t.Errorf("wrong passwords: %v, %d logins", err, p.mac.logins)
+	}
+
 	// The daemon does not run: the connection test names the cause and nothing after it runs.
 	p = newPC(t)
 	p.tunnel.ui = "127.0.0.1:1"
-	if err := p.setup(Options{}, "yes"); err == nil || !strings.Contains(p.con.String(), "not reachable") && !strings.Contains(p.con.String(), "UI port") {
+	if err := p.setup(Options{}, fresh("yes")...); err == nil || !strings.Contains(p.con.String(), "not reachable") && !strings.Contains(p.con.String(), "UI port") {
 		t.Errorf("connection test: %v\n%s", err, p.con.String())
 	}
 	if p.sys.run != "" {
 		t.Error("integration ran after a failed connection test")
+	}
+
+	// The installer fails: setup says so and stops.
+	p = newPC(t)
+	p.mac.installerOK = false
+	if err := p.setup(Options{}, fresh("yes")...); err == nil || !strings.Contains(err.Error(), "installer") {
+		t.Errorf("installer failed: %v", err)
 	}
 }
 
@@ -416,17 +494,103 @@ func TestSetupPlanChangesNothing(t *testing.T) {
 			t.Errorf("--plan created %s", f)
 		}
 	}
-	if got := p.mac.log(); !slices.Equal(got, []string{"ssh -G tidysafe-admin"}) {
-		t.Errorf("--plan ran %v", got)
+	if p.mac.logins != 0 || len(p.mac.log()) != 0 {
+		t.Errorf("--plan logged in: %v", p.mac.log())
 	}
-	if out := p.con.String(); !strings.Contains(out, "would make a new key") || !strings.Contains(out, "would start") {
+	if out := p.con.String(); !strings.Contains(out, "would ask for the Mac's address") || !strings.Contains(out, "would make a new key") || !strings.Contains(out, "would start") {
 		t.Errorf("plan:\n%s", out)
+	}
+}
+
+// Setup offers the update when the Mac runs another version (§20.3 step 6, C111).
+func TestSetupOffersUpdate(t *testing.T) {
+	p := newPC(t)
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
+		t.Fatal(err)
+	}
+	p.macVersion, p.mac.version = "v-old", "v-old"
+	p.mac.calls = nil
+	p.con.Reset()
+	if err := p.setup(Options{}, "pw", "yes"); err != nil {
+		t.Fatalf("%v\n%s", err, p.con.String())
+	}
+	if out := p.con.String(); !strings.Contains(out, "The Mac runs TidySafe v-old, this app carries v-test.") || !strings.Contains(out, "Install TidySafe v-test on the Mac now? Type yes:") {
+		t.Errorf("output:\n%s", out)
+	}
+	if log := strings.Join(p.mac.log(), "\n"); !strings.Contains(log, "write bin/tidysafe") || !strings.Contains(log, "--settings in-force") {
+		t.Errorf("commands:\n%s", log)
+	}
+	// Declined: setup goes on and ends well; nothing is copied.
+	p.mac.version, p.mac.calls = "v-old", nil
+	if err := p.setup(Options{}, "pw", "no"); err != nil || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
+		t.Errorf("declined: %v %v", err, p.mac.log())
+	}
+}
+
+// Update the Mac… (§20.3.1): the kit and the installer; the user's settings stay.
+func TestMacUpdate(t *testing.T) {
+	p := newPC(t)
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
+		t.Fatal(err)
+	}
+	p.mac.files["policy.yaml"] = []byte("mine")
+	p.mac.calls = nil
+	p.con.Reset()
+	p.con.answers = []string{"pw", "no"}
+	if err := MacUpdate(context.Background(), p.env); !errors.Is(err, ErrStopped) || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
+		t.Errorf("declined: %v %v", err, p.mac.log())
+	}
+	if !strings.Contains(p.con.String(), "the Mac has v-test, like this app; installing it again repairs it") {
+		t.Errorf("output:\n%s", p.con.String())
+	}
+	p.con.answers = []string{"pw", "yes"}
+	if err := MacUpdate(context.Background(), p.env); err != nil {
+		t.Fatalf("%v\n%s", err, p.con.String())
+	}
+	if string(p.mac.files["policy.yaml"]) != "mine" || !slices.Contains(p.mac.log(), "[tty] "+installerCmd("in-force")) {
+		t.Errorf("update: %v %q", p.mac.log(), p.mac.files["policy.yaml"])
+	}
+	// Without a kit (a development build): it says so before it writes anything.
+	p.env.Kit, p.mac.calls = embeddedKit{}, nil
+	p.con.answers = []string{"pw", "yes"}
+	if err := MacUpdate(context.Background(), p.env); !errors.Is(err, ErrNoKit) || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
+		t.Errorf("no kit: %v %v", err, p.mac.log())
+	}
+	// No admin_user: run setup.
+	cfg, _ := pcapp.LoadConfig(p.env.Files.Config())
+	cfg.AdminUser = ""
+	pcapp.SaveConfig(p.env.Files.Config(), cfg)
+	if err := MacUpdate(context.Background(), p.env); err == nil || !strings.Contains(err.Error(), "run setup") {
+		t.Errorf("no admin_user: %v", err)
+	}
+}
+
+// Only the files of the kit can be written, and only below ~/tidysafe-install (§20.3.1).
+func TestWriteCmd(t *testing.T) {
+	for _, bad := range []string{"../x.sh", "a b.yaml", "x.sh; rm -rf ~", "bin/other", "/etc/x.conf", "policy.yaml.tmp", ""} {
+		if _, err := writeCmd(bad); err == nil {
+			t.Errorf("%q allowed", bad)
+		}
+	}
+	c, err := writeCmd("install.sh")
+	if err != nil || c != "umask 077 && /bin/mkdir -p tidysafe-install/bin && /bin/chmod 700 tidysafe-install && /bin/cat > tidysafe-install/install.sh.tmp && /bin/chmod 700 tidysafe-install/install.sh.tmp && /bin/mv -f tidysafe-install/install.sh.tmp tidysafe-install/install.sh" {
+		t.Errorf("%s %v", c, err)
+	}
+	if v := parseVersion("tidysafe v1.2.3 (commit abc, go1.27)\n"); v != "v1.2.3" {
+		t.Error(v)
+	}
+	if got := installerCmd(""); got != "/usr/bin/sudo -k -S -p '' /bin/bash tidysafe-install/install.sh" {
+		t.Error(got)
+	}
+	d := sshConfigHost(filepath.Join(t.TempDir(), "none"), "tidysafe-admin")
+	if d != (sshDefaults{}) {
+		t.Error("a missing file has defaults")
 	}
 }
 
 func TestUninstall(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "yes"); err != nil {
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
 		t.Fatal(err)
 	}
 	pcapp.AppendAnchor(p.env.Files.Anchors(), time.Now(), pcapp.Anchor{Seq: 9, Hash: strings.Repeat("c", 64)})
@@ -475,39 +639,27 @@ func TestFindHostKey(t *testing.T) {
 	}
 }
 
-func TestToolRunnerAllowsOnlyTheTools(t *testing.T) {
-	r := &ToolRunner{WinDir: `C:\Windows`}
-	for _, tool := range []string{"cmd", "powershell", "ssh-keygen", "../ssh"} {
-		if _, err := r.Run(context.Background(), tool, nil, false); err == nil {
-			t.Errorf("%s allowed", tool)
-		}
-	}
-	if p, _ := r.path("ssh"); p != filepath.Join(`C:\Windows`, "System32", "OpenSSH", "ssh.exe") {
-		t.Errorf("ssh path %s", p)
-	}
-}
-
 func TestSetupNewKey(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "yes"); err != nil {
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
 	}
 	// --new-key: a new key, handed over again; the token stays.
 	first, _ := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key())
 	p.mac.calls = nil
-	if err := p.setup(Options{NewKey: true}, "yes"); err != nil {
+	if err := p.setup(Options{NewKey: true}, "pw", "yes"); err != nil {
 		t.Fatalf("--new-key: %v\n%s", err, p.con.String())
 	}
 	second, _ := pcapp.LoadKey(fakeDPAPI{}, p.env.Files.Key())
 	log := strings.Join(p.mac.log(), "\n")
-	if second.Equal(first) || !strings.Contains(log, "scp") || strings.Contains(log, "pc-wants-token") {
+	if second.Equal(first) || !strings.Contains(log, "write pc-tunnel.pub") || strings.Contains(log, "pc-wants-token") {
 		t.Errorf("--new-key: same key %v, commands:\n%s", second.Equal(first), log)
 	}
 }
 
 func TestUninstallFromInstallFolder(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "yes"); err != nil {
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
 		t.Fatal(err)
 	}
 	p.env.Self = p.env.exe()
@@ -524,7 +676,7 @@ func TestUninstallFromInstallFolder(t *testing.T) {
 // (§20.3 step 3, C81).
 func TestSetupChangedHostKey(t *testing.T) {
 	p := newPC(t)
-	if err := p.setup(Options{}, "yes"); err != nil {
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
 		t.Fatalf("first setup: %v\n%s", err, p.con.String())
 	}
 	old := p.tunnel.hostKey
@@ -608,12 +760,12 @@ func TestSetupNeedsChrome(t *testing.T) {
 func TestSetupAsksForYes(t *testing.T) {
 	for _, answer := range []string{"", "y", "Y", "ja", "yes please"} {
 		p := newPC(t)
-		if err := p.setup(Options{}, answer); !errors.Is(err, ErrStopped) {
+		if err := p.setup(Options{}, fresh(answer)...); !errors.Is(err, ErrStopped) {
 			t.Errorf("answer %q: %v", answer, err)
 		}
 	}
 	p := newPC(t)
-	if err := p.setup(Options{}, " YES "); err != nil {
+	if err := p.setup(Options{}, fresh(" YES ")...); err != nil {
 		t.Errorf("YES: %v\n%s", err, p.con.String())
 	}
 }

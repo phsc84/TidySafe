@@ -35,6 +35,7 @@ type Config struct {
 	UIPort                    int    `json:"ui_port"`
 	HostKey                   string `json:"host_key"`
 	AdminHost                 string `json:"admin_host"`
+	AdminUser                 string `json:"admin_user"` // the admin's short name for maintenance runs (C111, C112)
 	PollIntervalSeconds       int    `json:"poll_interval_seconds"`
 	NotifyMinIntervalSeconds  int    `json:"notify_min_interval_seconds"`
 	OfflineNotifyAfterSeconds int    `json:"offline_notify_after_seconds"`
@@ -58,6 +59,8 @@ func (e *ConfigError) Error() string { return "config.json: " + e.Key + ": " + e
 var (
 	hostRe      = regexp.MustCompile(`^[A-Za-z0-9.:-]+$`)
 	adminHostRe = regexp.MustCompile(`^[A-Za-z0-9._@][A-Za-z0-9._@-]*$`)
+	// AdminUserRe is a macOS short name.
+	AdminUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
 )
 
 // ParseConfig decodes config.json strictly onto the defaults and validates it.
@@ -98,6 +101,8 @@ func (c Config) Validate() error {
 		return bad("ui_port", "must be 1024-49151 and equal the port of ui.bind on the Mac")
 	case c.AdminHost == "" || !adminHostRe.MatchString(c.AdminHost):
 		return bad("admin_host", "not a host name of ~/.ssh/config")
+	case c.AdminUser != "" && !AdminUserRe.MatchString(c.AdminUser):
+		return bad("admin_user", "not a short name of a Mac user")
 	case !in(c.PollIntervalSeconds, 90, 3600):
 		return bad("poll_interval_seconds", "must be 90-3600")
 	case !in(c.NotifyMinIntervalSeconds, 0, 86400):

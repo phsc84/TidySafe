@@ -32,6 +32,7 @@ func main() { os.Exit(run(os.Args[1:])) }
 const usage = `usage: tidysafe-pc [command]
   (none)                 setup when not set up or started from outside the install folder, else open
   setup [--new-token] [--new-key] [--plan]
+  mac-update             Update the Mac…: copy TidySafe to the Mac and run its installer
   run [--logon]          the resident app (Run entry)
   open | quit
   status | diag | test-notify [--balloon] | version
@@ -69,6 +70,8 @@ func run(args []string) int {
 		return consoleCommand("TidySafe uninstall", files, fs, args, true, func(_ context.Context, e *pcsetup.Env) error {
 			return pcsetup.Uninstall(e, *removeData)
 		})
+	case "mac-update":
+		return consoleCommand("TidySafe: update the Mac", files, flag.NewFlagSet("mac-update", flag.ContinueOnError), args, true, pcsetup.MacUpdate)
 	case "status":
 		return consoleCommand("", files, flag.NewFlagSet("status", flag.ContinueOnError), args, false, func(_ context.Context, e *pcsetup.Env) error {
 			pcsetup.Status(e)
@@ -186,8 +189,7 @@ func consoleCommand(title string, files pcapp.Files, fs *flag.FlagSet, args []st
 	}
 	progDir, _ := pcapp.ProgramDir()
 	env := &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
-		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}, Con: con,
-		Run: &pcsetup.ToolRunner{WinDir: os.Getenv("WINDIR"), Con: con}}
+		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}, Con: con}
 	err = f(context.Background(), env)
 	code := 0
 	switch {
@@ -340,6 +342,11 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 		Settings: app.Settings,
 		Status:   func() string { return app.View().Status },
 		OpenLog:  func() { win.ShellOpen(files.Log()) },
+		UpdateMac: func() {
+			if err := win.StartProgram(selfPath(), "mac-update"); err != nil {
+				log.Error("update the Mac", "error", err.Error())
+			}
+		},
 		About: func() {
 			mac := app.MacVersion()
 			if mac == "" {

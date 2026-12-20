@@ -38,7 +38,7 @@ func FindHostKey(knownHosts []byte, host string, port int) (string, error) {
 		}
 	}
 	if found == nil {
-		return "", errors.New("no ssh-ed25519 key for " + addr + " in known_hosts")
+		return "", ErrNoKnownHost
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(found))), nil
 }
@@ -77,6 +77,9 @@ func sameKey(a, b string) bool {
 }
 
 // errScanned ends the handshake once the host key is known.
+// ErrNoKnownHost: known_hosts has no ssh-ed25519 key for the Mac (a PC set up after C112).
+var ErrNoKnownHost = errors.New("no ssh-ed25519 key for the Mac in known_hosts")
+
 var errScanned = errors.New("host key read")
 
 // ScanHostKey returns the ssh-ed25519 host key the Mac presents in the SSH handshake, without

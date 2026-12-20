@@ -1,0 +1,329 @@
+package pcsetup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
+)
+
+// Maintenance runs (§20.3.1, C111): the admin login over the embedded SSH client, with the pinned
+// host key and the Mac password typed once per run. Only the fixed commands below are run.
+
+// Mac is the admin login of one maintenance run.
+type Mac interface {
+	// Output runs one fixed command and returns its standard output.
+	Output(ctx context.Context, cmd string, stdin []byte) ([]byte, error)
+	// Interactive runs the installer with a terminal; the console is relayed line by line.
+	Interactive(ctx context.Context, cmd string, password []byte, con Console) error
+	Close() error
+}
+
+// ErrWrongPassword: the Mac refused the password.
+var ErrWrongPassword = errors.New("the Mac refused the password")
+
+// MacLogin logs in as the admin user; tests replace it.
+type MacLogin func(ctx context.Context, cfg pcapp.Config, password []byte) (Mac, error)
+
+// SSHLogin is the admin login over golang.org/x/crypto/ssh.
+func SSHLogin(ctx context.Context, cfg pcapp.Config, password []byte) (Mac, error) {
+	hk, err := cfg.HostPublicKey()
+	if err != nil {
+		return nil, err
+	}
+	answer := func(_, _ string, questions []string, _ []bool) ([]string, error) {
+		out := make([]string, len(questions))
+		for i := range out {
+			out[i] = string(password)
+		}
+		return out, nil
+	}
+	fixed, mismatch := ssh.FixedHostKey(hk), false
+	check := func(host string, remote net.Addr, key ssh.PublicKey) error {
+		err := fixed(host, remote, key)
+		mismatch = err != nil
+		return err
+	}
+	conf := &ssh.ClientConfig{User: cfg.AdminUser, HostKeyCallback: check, HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
+		Auth: []ssh.AuthMethod{ssh.Password(string(password)), ssh.KeyboardInteractive(answer)}, Timeout: 10 * time.Second}
+	d := net.Dialer{Timeout: 10 * time.Second}
+	nc, err := d.DialContext(ctx, "tcp", cfg.SSHAddr())
+	if err != nil {
+		return nil, fmt.Errorf("the Mac is not reachable at %s: %w", cfg.SSHAddr(), err)
+	}
+	c, chans, reqs, err := ssh.NewClientConn(nc, cfg.SSHAddr(), conf)
+	if err != nil {
+		nc.Close()
+		switch {
+		case mismatch:
+			return nil, pcapp.ErrHostKey
+		case strings.Contains(err.Error(), "unable to authenticate"):
+			return nil, ErrWrongPassword
+		}
+		return nil, fmt.Errorf("SSH login to the Mac: %w", err)
+	}
+	return &sshMac{c: ssh.NewClient(c, chans, reqs)}, nil
+}
+
+type sshMac struct{ c *ssh.Client }
+
+func (m *sshMac) Close() error { return m.c.Close() }
+
+func (m *sshMac) Output(ctx context.Context, cmd string, stdin []byte) ([]byte, error) {
+	s, err := m.c.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	if stdin != nil {
+		s.Stdin = bytes.NewReader(stdin)
+	}
+	var out, stderr bytes.Buffer
+	s.Stdout, s.Stderr = &out, &stderr
+	done := make(chan error, 1)
+	go func() { done <- s.Run(cmd) }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		s.Close()
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return out.Bytes(), fmt.Errorf("%w: %s", err, msg)
+		}
+	}
+	return out.Bytes(), err
+}
+
+// Interactive runs cmd with a PTY: the password first (sudo -S), the remote echo off, and then
+// every line typed in the console. Ctrl+C is passed on as ^C.
+func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, con Console) error {
+	s, err := m.c.NewSession()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if err := s.RequestPty("xterm", 40, 120, ssh.TerminalModes{ssh.ECHO: 0, ssh.TTY_OP_ISPEED: 38400, ssh.TTY_OP_OSPEED: 38400}); err != nil {
+		return err
+	}
+	in, err := s.StdinPipe()
+	if err != nil {
+		return err
+	}
+	s.Stdout, s.Stderr = con, con
+	if err := s.Start(cmd); err != nil {
+		return err
+	}
+	in.Write(append(append([]byte{}, password...), '\n'))
+
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	defer signal.Stop(interrupt)
+	done := make(chan error, 1)
+	go func() { done <- s.Wait() }()
+	r := relay(con)
+	for {
+		select {
+		case err := <-done:
+			r.finish(con)
+			return err
+		case <-interrupt:
+			in.Write([]byte{3})
+		case l := <-r.lines:
+			io.WriteString(in, l+"\n")
+		case <-ctx.Done():
+			s.Signal(ssh.SIGTERM)
+		}
+	}
+}
+
+// lineRelay reads the console in the background while the installer runs.
+type lineRelay struct {
+	lines   chan string
+	mu      sync.Mutex
+	waiting bool // a ReadLine is pending
+}
+
+func relay(con Console) *lineRelay {
+	r := &lineRelay{lines: make(chan string)}
+	go func() {
+		for {
+			r.mu.Lock()
+			r.waiting = true
+			r.mu.Unlock()
+			l, err := con.ReadLine()
+			r.mu.Lock()
+			r.waiting = false
+			r.mu.Unlock()
+			if err != nil {
+				close(r.lines)
+				return
+			}
+			r.lines <- l
+		}
+	}()
+	return r
+}
+
+// finish ends the relay. A ReadLine that is still pending would take the next answer, so the
+// user ends it with Enter.
+func (r *lineRelay) finish(con Console) {
+	r.mu.Lock()
+	pending := r.waiting
+	r.mu.Unlock()
+	if pending {
+		fmt.Fprint(con, "\nThe installer has ended. Press Enter to go on.")
+		<-r.lines
+	}
+}
+
+// --- The fixed commands (§20.3.1) ---
+
+const (
+	macVersionCmd = "/usr/local/bin/tidysafe version"
+	macPolicyCmd  = "/bin/cat /usr/local/etc/tidysafe/policy.yaml"
+)
+
+// kitName: the names a maintenance run may write below ~/tidysafe-install.
+var kitNameRE = regexp.MustCompile(`^(bin/tidysafe|[a-z][a-z.-]*\.(sh|plist|anchor|conf|yaml|pub)|pc-wants-token)$`)
+
+func writeCmd(name string) (string, error) {
+	if !kitNameRE.MatchString(name) {
+		return "", fmt.Errorf("not a file of the kit: %q", name)
+	}
+	p := kit + "/" + name
+	mode := "600"
+	if strings.HasSuffix(name, ".sh") || name == "bin/tidysafe" {
+		mode = "700"
+	}
+	return "umask 077 && /bin/mkdir -p " + kit + "/bin && /bin/chmod 700 " + kit + " && /bin/cat > " + p + ".tmp && /bin/chmod " + mode + " " + p + ".tmp && /bin/mv -f " + p + ".tmp " + p, nil
+}
+
+func existsCmd(name string) string { return "/bin/test -e " + kit + "/" + name }
+
+func installerCmd(settings string) string {
+	c := "/usr/bin/sudo -k -S -p '' /bin/bash " + kit + "/install.sh"
+	if settings != "" {
+		c += " --settings " + settings
+	}
+	return c
+}
+
+// macWrite writes one file of the kit on the Mac.
+func macWrite(ctx context.Context, m Mac, name string, data []byte) error {
+	cmd, err := writeCmd(name)
+	if err != nil {
+		return err
+	}
+	if _, err := m.Output(ctx, cmd, data); err != nil {
+		return fmt.Errorf("~/%s/%s could not be written: %w", kit, name, err)
+	}
+	return nil
+}
+
+// macVersion is the version of the installed TidySafe, "" if there is none.
+func macVersion(ctx context.Context, m Mac) string {
+	out, err := m.Output(ctx, macVersionCmd, nil)
+	if err != nil {
+		return ""
+	}
+	return parseVersion(string(out))
+}
+
+// parseVersion takes the version from "tidysafe <version> (commit …)".
+func parseVersion(s string) string {
+	f := strings.Fields(s)
+	if len(f) >= 2 && f[0] == "tidysafe" {
+		return f[1]
+	}
+	return ""
+}
+
+// copyKit writes the kit to ~/tidysafe-install; policy.yaml and rules.yaml only if they are missing.
+func (e *Env) copyKit(ctx context.Context, m Mac) error {
+	k := e.Kit
+	if k == nil {
+		k = EmbeddedKit
+	}
+	e.step("copy TidySafe " + e.Version + " to the Mac (~/" + kit + ")")
+	for _, f := range kitFiles {
+		if f.missing {
+			if _, err := m.Output(ctx, existsCmd(f.name), nil); err == nil {
+				continue // the user's own file
+			}
+		}
+		b, err := k.Read(f.src)
+		if err != nil {
+			return err
+		}
+		if err := macWrite(ctx, m, f.name, b); err != nil {
+			return err
+		}
+		if f.missing {
+			e.done("new " + f.name + " from the example; enter your settings before the first install (INSTALL-MAC A8)")
+		}
+	}
+	e.done("copied")
+	return nil
+}
+
+// login asks for the Mac password and logs in; three wrong answers end the run.
+func (e *Env) login(ctx context.Context, cfg pcapp.Config) (Mac, []byte, error) {
+	if cfg.AdminUser == "" {
+		return nil, nil, errors.New("config.json has no admin_user: run setup")
+	}
+	login := e.Login
+	if login == nil {
+		login = SSHLogin
+	}
+	for try := 1; ; try++ {
+		e.printf("Mac password for %s: ", cfg.AdminUser)
+		pw, err := e.Con.ReadPassword()
+		e.printf("\n")
+		if err != nil {
+			return nil, nil, err
+		}
+		p := []byte(pw)
+		m, err := login(ctx, cfg, p)
+		switch {
+		case err == nil:
+			return m, p, nil
+		case errors.Is(err, ErrWrongPassword) && try < 3:
+			clear(p)
+			e.printf("   The Mac refused the password. Try again.\n")
+			continue
+		case errors.Is(err, pcapp.ErrHostKey):
+			clear(p)
+			return nil, nil, errors.New("the Mac's identity has changed: run setup, which shows the new fingerprint")
+		}
+		clear(p)
+		return nil, nil, err
+	}
+}
+
+// runInstaller runs install.sh on the Mac with the console relayed.
+func (e *Env) runInstaller(ctx context.Context, m Mac, password []byte, settings string) error {
+	e.step("installer on the Mac")
+	e.printf("   It shows what it will do and asks you to type yes.\n\n")
+	if err := m.Interactive(ctx, installerCmd(settings), password, e.Con); err != nil {
+		var ee *ssh.ExitError
+		if errors.As(err, &ee) {
+			return fmt.Errorf("the installer on the Mac stopped (exit %d); its last lines above say why", ee.ExitStatus())
+		}
+		return fmt.Errorf("the installer on the Mac: %w", err)
+	}
+	return nil
+}

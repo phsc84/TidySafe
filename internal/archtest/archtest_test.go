@@ -95,7 +95,9 @@ func TestRules(t *testing.T) {
 		{"pcapp must not run programs", map[string]string{"internal/pcapp/x.go": src("pcapp", "os/exec"), "internal/pcapp/win/tray_windows.go": src("win", "os/exec")}, "", []string{"exec-importer", "exec-importer"}},
 		{"browser launcher may run the browser", map[string]string{"internal/pcapp/win/launch_windows.go": src("win", "os/exec")}, "", nil},
 		{"no ssh session in the pc app", map[string]string{"internal/pcapp/t.go": "package pcapp\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c *ssh.Client) { c.NewSession() }\n",
-			"internal/pcsetup/t.go": "package pcsetup\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c ssh.Conn) { c.OpenChannel(\"session\", nil) }\n"}, "", []string{"pc-ssh-session", "pc-ssh-session"}}}
+			"internal/pcsetup/t.go": "package pcsetup\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c ssh.Conn) { c.OpenChannel(\"session\", nil) }\n"}, "", []string{"pc-ssh-session", "pc-ssh-session"}},
+		{"only the admin login opens sessions", map[string]string{"internal/pcsetup/mac.go": "package pcsetup\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c *ssh.Client) { c.NewSession() }\n",
+			"internal/pcapp/mac.go": "package pcapp\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c *ssh.Client) { c.NewSession() }\n"}, "", []string{"pc-ssh-session"}}}
 	// §4.5 lists no test-only module at present; register one for these cases.
 	AllowedModules[testOnly], testOnlyModules[testOnly] = true, true
 	t.Cleanup(func() { delete(AllowedModules, testOnly); delete(testOnlyModules, testOnly) })
