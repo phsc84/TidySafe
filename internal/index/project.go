@@ -164,7 +164,7 @@ func (p *projector) project() error {
 			return err
 		}
 		return p.exec(`UPDATE files SET status = 'inbox', last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
-	case "undo", "rule_created", "config_rejected", "journal_repaired", "error":
+	case "undo", "rule_created", "rules_edited", "config_rejected", "journal_repaired", "error":
 		p.notable = true
 	case "archive_moved":
 		return p.archiveMoved()

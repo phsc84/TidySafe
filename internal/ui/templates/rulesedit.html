@@ -1,0 +1,17 @@
+{{define "content"}}{{with .Body}}
+<form class="rules-edit" method="post" action="/rules/edit" data-unsaved>
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Version}}">
+  {{if .Problems}}<div class="flash error" role="alert"><p>rules.yaml has {{len .Problems}} problem{{if ne (len .Problems) 1}}s{{end}}:</p><ul class="problems">
+    {{range .Problems}}<li>{{if .Line}}<span class="muted">line {{.Line}}:</span> {{end}}{{.Text}}</li>{{end}}</ul></div>
+  {{else if .Valid}}<p class="flash" role="status">{{.Valid}}</p>{{end}}
+  <div class="bar"><label for="rules-text">rules.yaml</label><span class="info">Next free rule ID: <code>{{.NextID}}</code></span></div>
+  <textarea id="rules-text" name="text" class="code" rows="28" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" data-tab-indent>{{.Text}}</textarea>
+  <div class="bar">
+    <button name="action" value="check">Check</button>
+    <button class="primary" name="action" value="save"{{if .Disabled}} disabled{{end}}>Save</button>
+    <a href="/rules">Cancel</a>
+    {{if .Disabled}}<span class="info">TidySafe is stopped: saving is not possible.</span>{{end}}
+  </div>
+</form>
+{{template "edit" .Edit}}
+{{end}}{{end}}

@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Body}}
 {{with .Refused}}<p class="flash error" role="alert">The changed rules.yaml was refused; the rules below stay in force. <span class="problem">{{.}}</span></p>{{end}}
+<p class="bar"><a class="button primary" href="/rules/edit">Edit rules.yaml</a><span class="info">In the page: check it, save it, and TidySafe records every version.</span></p>
 {{template "edit" .Edit}}
 {{if .Rows}}<div class="table-host auto"><table class="list">
   <thead><tr><th class="w-id">ID</th><th class="w-order">Active</th><th class="w-order num" title="The lower number goes first">Order</th><th class="w-rule">Category</th><th class="w-rule">Sender</th><th>Conditions</th><th class="w-order num" title="Documents this rule decided">Used</th><th class="w-event">Last used</th><th class="w-rule">Origin</th></tr></thead>

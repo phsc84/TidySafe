@@ -75,12 +75,24 @@ func quote(s string) string {
 // Replace writes the extended file: temp file, fsync, rename, fsync of the folder. It refuses if
 // the file is no longer the one it extends, or if next does not begin with it.
 func Replace(path string, old, next []byte) error {
+	if !bytes.HasPrefix(next, old) {
+		return errors.New("rulesrepo: the new rules do not extend the old ones")
+	}
+	return Overwrite(path, old, next)
+}
+
+// ErrChanged: the rules file is no longer the one a change was made from.
+var ErrChanged = errors.New("rulesrepo: the rules file changed meanwhile")
+
+// Overwrite writes a rules file the user edited as a whole (§14.5) the way Replace writes an
+// extended one. It refuses with ErrChanged if the file is no longer old.
+func Overwrite(path string, old, next []byte) error {
 	now, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("rulesrepo: %w", err)
 	}
-	if !bytes.Equal(now, old) || !bytes.HasPrefix(next, old) {
-		return errors.New("rulesrepo: the rules file changed meanwhile")
+	if !bytes.Equal(now, old) {
+		return ErrChanged
 	}
 	fi, err := os.Lstat(path)
 	if err != nil || !fi.Mode().IsRegular() {

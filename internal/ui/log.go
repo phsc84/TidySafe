@@ -418,6 +418,18 @@ func (d eventData) str(k string) string {
 	return ""
 }
 
+// list is a list of texts.
+func (d eventData) list(k string) []string {
+	l, _ := d[k].([]any)
+	var out []string
+	for _, v := range l {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // place is a Loc; the archive is left out, because it is the usual one.
 func (d eventData) place(k string) string {
 	l, _ := d[k].(map[string]any)
@@ -543,6 +555,21 @@ func eventText(event string, data map[string]any) string {
 		return "rule drafted" + paren(d.str("review_id"))
 	case "rule_created":
 		return "rule " + d.str("rule_id") + " created"
+	case "rules_edited":
+		var parts []string
+		for _, k := range [][2]string{{"added", "added"}, {"changed", "changed"}, {"removed", "removed"}} {
+			if ids := d.list(k[0]); len(ids) > 0 {
+				parts = append(parts, strings.Join(ids, ", ")+" "+k[1])
+			}
+		}
+		t := "rules.yaml edited"
+		if len(parts) > 0 {
+			t += ": " + strings.Join(parts, "; ")
+		}
+		if c := d.str("commit"); c != "" {
+			t += " (commit " + c[:min(len(c), 7)] + ")"
+		}
+		return t
 	case "archive_moved":
 		from := d.place("from")
 		if from == "" {

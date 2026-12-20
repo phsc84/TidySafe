@@ -35,6 +35,7 @@ type Backend interface {
 	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)
 	DraftRule(ctx context.Context, reviewID string, in pipeline.RuleInput) (pipeline.RuleDraft, error)
 	CreateRule(ctx context.Context, reviewID string, in pipeline.RuleInput, accept bool, actorID string) (pipeline.RuleDraft, error)
+	SaveRules(ctx context.Context, text []byte, version, actorID string) (pipeline.RulesSaved, error)
 	MarkSeen(ctx context.Context, to int64, actorID string) error
 	// AnchorAt reads the journal; 0 is its last record (§20.5).
 	AnchorAt(seq int64) (number int64, hash, ts string, err error)
@@ -109,6 +110,8 @@ func New(o Options) (*Server, error) {
 	s.get("/documents/{file_id}/preview/{page}", s.preview)
 	s.get("/documents/{file_id}/download", s.download)
 	s.get("/rules", s.rulesPage)
+	s.get("/rules/edit", s.rulesEditPage)
+	s.postLimit("/rules/edit", true, maxRulesFormBytes, s.rulesEdit) // Check stores nothing; Save checks the lock itself
 	s.get("/rules/{id}", s.rulePage)
 	s.get("/settings", s.configPage)
 	s.post("/seen", true, s.markSeen) // it moves no files
@@ -155,12 +158,17 @@ func (s *Server) get(path string, h userHandler) { s.mux.Handle("GET "+path, s.a
 // post registers a form action (§18.3, §18.4): Basic auth, same-origin, CSRF token, and 423
 // while halted or under the kill switch, unless the action moves no files (whileLocked).
 func (s *Server) post(path string, whileLocked bool, h userHandler) {
+	s.postLimit(path, whileLocked, maxFormBytes, h)
+}
+
+// postLimit is post with its own limit of the form body.
+func (s *Server) postLimit(path string, whileLocked bool, limit int64, h userHandler) {
 	s.mux.Handle("POST "+path, s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
 		if f := r.Header.Get("Sec-Fetch-Site"); f != "" && f != "same-origin" && f != "none" {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if err := r.ParseForm(); err != nil {
 			s.message(w, r, user, http.StatusBadRequest, "Form not accepted", "The form could not be read. Nothing was changed.")
 			return
