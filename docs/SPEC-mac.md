@@ -814,7 +814,7 @@ macOS loads `/etc/pf.conf` by itself at boot, maybe after this entry. Apple's ow
 everything else, so enabling pf changes nothing for other programs.
 
 - **Install and update:** the installer writes both files, loads the entry, and checks with
-  `pfctl -a com.apple/tidysafe -s rules` (the three rules, with the UI port) and `pfctl -s info`
+  `pfctl -a com.apple/tidysafe -s rules` (the rules, with the UI port; pfctl shows the block rule as two, for tcp and udp) and `pfctl -s info`
   (`Status: Enabled`). A failing check stops the installer.
 - **Uninstall:** `pfctl -a com.apple/tidysafe -F all`, then both files are removed. pf stays enabled
   until the next restart, with Apple's rules only.

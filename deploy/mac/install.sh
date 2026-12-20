@@ -387,18 +387,21 @@ say "Firewall for TidySafe (pf)"
 # LaunchDaemon at boot and every 5 minutes; /etc/pf.conf is not changed.
 PORT=$(val bind); PORT=${PORT##*:}
 sed "s/port 8484 to/port $PORT to/" tidysafe.anchor >"$PF_ANCHOR.new"; chown root:wheel "$PF_ANCHOR.new"; chmod 0644 "$PF_ANCHOR.new"
-pfctl -q -n -a com.apple/tidysafe -f "$PF_ANCHOR.new" || { rm -f "$PF_ANCHOR.new"; die "the firewall rules are not valid (see above)"; }
+pf_err=$(pfctl -q -n -a com.apple/tidysafe -f "$PF_ANCHOR.new" 2>&1) || { printf '%s\n' "$pf_err"; rm -f "$PF_ANCHOR.new"; die "the firewall rules are not valid (see above)"; }
 mv "$PF_ANCHOR.new" "$PF_ANCHOR"
 stop_service "system/$PF_LABEL"
 install -o root -g wheel -m 0644 tidysafe-pf.plist "/Library/LaunchDaemons/$PF_LABEL.plist"
 start_service system "/Library/LaunchDaemons/$PF_LABEL.plist" || die "macOS does not start the firewall entry"
-pf_ok() {
+pf_ok() { # pfctl shows the block rule as two, one for tcp and one for udp
   r=$(pfctl -a com.apple/tidysafe -s rules 2>/dev/null)
-  [ "$(printf '%s\n' "$r" | grep -c 'user')" = 3 ] && printf '%s\n' "$r" | grep -q "$PORT" && pfctl -s info 2>/dev/null | grep -q 'Status: Enabled'
+  for want in "port = 11434 user" "port = $PORT to 127.0.0.1 user" "block drop out quick proto tcp all user" "block drop out quick proto udp all user"; do
+    printf '%s\n' "$r" | grep -qF "$want" || return 1
+  done
+  pfctl -s info 2>/dev/null | grep -q 'Status: Enabled'
 }
 for _ in $(seq 1 10); do pf_ok && break; sleep 1; done
 pf_ok || die "the firewall rules are not active: sudo pfctl -a com.apple/tidysafe -s rules shows what is loaded"
-echo "  ok: 3 rules loaded, pf enabled"
+echo "  ok: the rules are loaded (4 as pf shows them), pf enabled"
 
 say "Startup checks"
 as_ts "$BIN" doctor || die "a startup check failed (see above); TidySafe was not started"
