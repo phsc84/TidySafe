@@ -26,6 +26,8 @@ var (
 	procDispatchMessageW         = user32.NewProc("DispatchMessageW")
 	procPostMessageW             = user32.NewProc("PostMessageW")
 	procPostQuitMessage          = user32.NewProc("PostQuitMessage")
+	procSetTimer                 = user32.NewProc("SetTimer")
+	procKillTimer                = user32.NewProc("KillTimer")
 	procRegisterWindowMessageW   = user32.NewProc("RegisterWindowMessageW")
 	procFindWindowW              = user32.NewProc("FindWindowW")
 	procCreatePopupMenu          = user32.NewProc("CreatePopupMenu")
@@ -62,6 +64,7 @@ const (
 	wmClose          = 0x0010
 	wmContextMenu    = 0x007B
 	wmCommand        = 0x0111
+	wmTimer          = 0x0113
 	wmPowerBroadcast = 0x0218
 	wmUser           = 0x0400
 	wmApp            = 0x8000
