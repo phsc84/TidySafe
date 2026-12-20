@@ -60,7 +60,7 @@ func TestNewSinceLastVisit(t *testing.T) {
 		"7 Dec 09:01 &lt;i&gt;brief&lt;/i&gt;.pdf Waiting for you",
 		"7 Dec 09:00 alt.pdf Filed",
 		"6 Dec 23:30 scan LI78 •••• 3456.pdf Waiting for you",
-		"1 change to TidySafe in this time", "Events 100 to 106 · abc123", "Dashboard 2 3 "} {
+		"1 change in the Log", "Events 100 to 106 · abc123", "Dashboard 2 3 "} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("Dashboard lacks %q (%d)", want, w.Code)
 		}

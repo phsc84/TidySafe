@@ -100,7 +100,9 @@ func New(o Options) (*Server, error) {
 	}
 	s.get("/waiting/{id}/rule", s.ruleDraftPage)
 	s.post("/waiting/{id}/rule", false, s.createRule)
-	s.get("/history", s.history)
+	s.get("/documents", s.documents)
+	s.get("/documents.csv", s.documentsCSV)
+	s.get("/log", s.logPage)
 	s.get("/documents/{file_id}", s.filePage)
 	s.post("/documents/{file_id}/correct", false, s.correct)
 	s.post("/documents/{file_id}/confirm", false, s.confirm)
@@ -210,12 +212,13 @@ type navItem struct {
 	Current                bool
 }
 
-// navItems is the menu of C103; *History* stands where *Documents* and *Log* come next (C105, C106).
+// navItems is the menu of C103: Dashboard, Documents, Rules, Settings, Log.
 var navItems = []navItem{
 	{Name: "Dashboard", Path: "/", Glyph: "", Key: "1"},
-	{Name: "History", Path: "/history", Glyph: "", Key: "2"},
+	{Name: "Documents", Path: "/documents", Glyph: "\ue8a5", Key: "2"},
 	{Name: "Rules", Path: "/rules", Glyph: "", Key: "3"},
 	{Name: "Settings", Path: "/settings", Glyph: "", Key: "4"},
+	{Name: "Log", Path: "/log", Glyph: "\ue81c", Key: "5"},
 }
 
 // page is the data of the shell; Body belongs to the page's own template.

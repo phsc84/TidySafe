@@ -375,15 +375,13 @@ func TestDashboard(t *testing.T) {
 		"critical The changed configuration is not valid; the previous one stays active (policy) since Mon 7 Dec 10:00 Open warning The language model",
 		"Waiting for you 1 Original name To check Folder File name Please add Age brief.pdf Unknown sender ‹category› ‹category› . category 3 days",
 		"New since your last visit When Original name Result Sender Folder File name 7 Dec 09:02 brief.pdf Filed", "Events 4 to 6",
-		"6.4 s · 1 filed, 1 to review, 1 duplicate",
-		"Language model problem timeout", "Archive not checked yet", "Disk OK 812 GB free", "Journal OK seq 6",
 		"Dashboard 1 1 ",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("dashboard lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"Need your decision", "Filed today", "Recent documents"} { // the tiles of before C103
+	for _, gone := range []string{"Need your decision", "Filed today", "Recent documents", "Last check of the inbox", "Journal OK"} { // the tiles of before C103
 		if strings.Contains(text, gone) {
 			t.Errorf("dashboard still shows %q", gone)
 		}
