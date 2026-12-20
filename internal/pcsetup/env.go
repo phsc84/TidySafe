@@ -1,7 +1,8 @@
 // Package pcsetup is the PC app's setup and uninstall (SPEC §20.3): install or update the program,
 // pair the PC with the Mac over the admin login, store key and token with DPAPI, test the
-// connection and integrate with Windows. It is the only PC package that runs programs: the
-// Windows OpenSSH client, with absolute paths and fixed argv (§5.1). Windows calls go through System (pcapp/win in the program, fakes in tests).
+// connection and integrate with Windows; and the other maintenance runs (Update the Mac, Edit
+// settings, §20.3.1). It is the only PC package that opens SSH session channels, for the admin
+// login with the password typed for the run (C111), and that runs a program: notepad.exe (§5.1). Windows calls go through System (pcapp/win in the program, fakes in tests).
 package pcsetup
 
 import (
@@ -9,7 +10,6 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,8 +24,6 @@ type Console interface {
 	io.Writer
 	ReadLine() (string, error)
 	ReadPassword() (string, error)
-	// Files are the console handles for an interactive child (ssh.exe -t, §20.3 step 6).
-	Files() (in, out *os.File)
 }
 
 // System is what setup needs from Windows.
@@ -54,12 +52,6 @@ type System interface {
 	Start(exe string, args ...string) error
 }
 
-// Runner runs a Windows OpenSSH tool, "ssh" or "scp", with fixed argv.
-// interactive gives the child the console (ssh.exe -t for the installer).
-type Runner interface {
-	Run(ctx context.Context, tool string, args []string, interactive bool) (stdout []byte, err error)
-}
-
 // Env is everything setup works on; tests point it at temp folders and fakes.
 type Env struct {
 	Files      pcapp.Files
@@ -69,12 +61,15 @@ type Env struct {
 	Computer   string // %COMPUTERNAME%
 	Version    string
 	Sys        System
-	Run        Runner
 	Con        Console
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
 	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.
 	Scan func(ctx context.Context, addr string) (ssh.PublicKey, error)
+	// Login is the admin login of maintenance runs; nil means SSHLogin (§20.3.1).
+	Login MacLogin
+	// Kit is the Mac kit; nil means the embedded one.
+	Kit Kit
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration
 }

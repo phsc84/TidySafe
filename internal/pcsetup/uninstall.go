@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -97,7 +96,7 @@ func Diag(ctx context.Context, e *Env) error {
 		return fmt.Errorf("%w: run setup", err)
 	}
 	e.printf("Mac %s, UI port %d\n", cfg.SSHAddr(), cfg.UIPort)
-	seq, err := ConnectionTest(ctx, e.dialer(cfg, key), cfg, token)
+	seq, _, err := ConnectionTest(ctx, e.dialer(cfg, key), cfg, token)
 	if err != nil {
 		return err
 	}
@@ -164,43 +163,4 @@ func lastLogLines(path string, n int) string {
 		return ""
 	}
 	return "  " + strings.Join(lines, "\n  ") + "\n"
-}
-
-// --- Running the Windows tools (§5.1) ---
-
-// ToolRunner runs the Windows OpenSSH client from System32, with absolute paths.
-type ToolRunner struct {
-	WinDir string // %WINDIR%
-	Con    Console
-}
-
-func (r *ToolRunner) path(tool string) (string, error) {
-	switch tool {
-	case "ssh", "scp":
-		return filepath.Join(r.WinDir, "System32", "OpenSSH", tool+".exe"), nil
-	}
-	return "", fmt.Errorf("tool %q is not allowed (§5.1)", tool)
-}
-
-// Run runs the tool. Non-interactive runs get no input; their stderr is part of the error.
-func (r *ToolRunner) Run(ctx context.Context, tool string, args []string, interactive bool) ([]byte, error) {
-	p, err := r.path(tool)
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.CommandContext(ctx, p, args...)
-	if interactive {
-		in, out := r.Con.Files()
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
-		return nil, cmd.Run()
-	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return out, fmt.Errorf("%w: %s", err, msg)
-		}
-	}
-	return out, err
 }

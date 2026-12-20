@@ -42,6 +42,7 @@ const (
 	menuReconnect
 	menuOpenAtLogon
 	menuShowNotifications
+	menuUpdateMac
 	menuOpenLog
 	menuAbout
 	menuQuit
@@ -59,7 +60,9 @@ type Handlers struct {
 	Settings             func() (showNotifications, openAtLogon bool)
 	Status               func() string
 	OpenLog              func()
-	About                func()
+	// UpdateMac starts the maintenance run Update the Mac… in its own console (§20.3.1).
+	UpdateMac func()
+	About     func()
 	// BalloonResult gets Windows' answer to each balloon (nil: accepted), on the tray's thread.
 	BalloonResult func(title string, err error)
 	// IconResult reports a failed icon update (err) and the first success after one (nil), on the
@@ -338,6 +341,7 @@ func (t *Tray) menu() {
 	add(mfString|checked(logon), menuOpenAtLogon, "Open window at logon")
 	add(mfString|checked(show), menuShowNotifications, "Show notifications")
 	add(mfSeparator, 0, "")
+	add(mfString, menuUpdateMac, "Update the Mac…")
 	add(mfString, menuOpenLog, "Open log")
 	add(mfString, menuAbout, "About")
 	add(mfSeparator, 0, "")
@@ -366,6 +370,8 @@ func (t *Tray) menu() {
 		if t.h.SetShowNotifications != nil {
 			go t.h.SetShowNotifications(!show)
 		}
+	case menuUpdateMac:
+		run(t.h.UpdateMac)
 	case menuOpenLog:
 		run(t.h.OpenLog)
 	case menuAbout:
