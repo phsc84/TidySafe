@@ -100,7 +100,7 @@ classification:
     enabled: true
     provider: ollama               # ollama | openai_compat (LM Studio, llama-server, mlx_lm.server, Ollama /v1)
     endpoint: http://127.0.0.1:11434   # MUST be loopback
-    model: "choose-after-tidysafe-eval"   # shortlist: gemma4:12b (primary), qwen3.5:9b (SPEC §23.8)
+    model: "gemma4:12b"            # chosen by measurement (SPEC §23.8, C61)
     model_digest: ""               # pin for backends that do not report a digest (openai_compat)
     disable_thinking: true         # ollama only: send think=false for reasoning models
     max_tokens: 512                # raise to 4096 if the eval winner uses thinking

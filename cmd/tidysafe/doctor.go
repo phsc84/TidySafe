@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -17,7 +20,7 @@ import (
 
 // cmdDoctor runs the startup checks read-only and prints one line per check (§6.7). The checks
 // S6, S8 and S9 are about the daemon user, so run it as: sudo -u tidysafe tidysafe doctor.
-// Run as the admin user it skips S5–S10 and checks S15 (C88, C91).
+// Run as the admin user it skips S5–S10 and S16 and checks S15 (C88, C91).
 // Exit 0 when nothing fails (warnings and skips are fine), 1 otherwise.
 func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
@@ -51,6 +54,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	results = append(results, pipeline.DoctorOnlyChecks(denv)...)
+	sort.SliceStable(results, func(i, j int) bool { return checkNumber(results[i].ID) < checkNumber(results[j].ID) })
 	fails := 0
 	for _, r := range results {
 		printCheck(stdout, r)
@@ -69,6 +73,12 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "all checks passed")
 	return exitOK
+}
+
+// checkNumber is 16 for "S16": doctor prints the checks in their order of §6.7.
+func checkNumber(id string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(id, "S"))
+	return n
 }
 
 func printCheck(w io.Writer, r pipeline.CheckResult) {

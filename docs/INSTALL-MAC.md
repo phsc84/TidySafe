@@ -24,15 +24,15 @@ here, it is not needed.
 
 | Step | What | Where | Password |
 |---|---|---|---|
-| A1 | macOS settings: updates, FileVault, no sleep, restart after a power cut | Screen | yes |
+| A1 | macOS settings: updates, FileVault, stay logged in | Screen | yes |
 | A2 | Remote Login and access from the PC | Screen, PC | yes |
-| A3 | Homebrew and the reading tools | Mac | yes |
-| A4 | Ollama and the language model | Mac | – |
-| A5 | Disk: format, ownership | Mac | yes |
+| A3 | Homebrew (one command) | Mac | yes |
+| A4 | Ollama and the language model: by the installer | – | – |
+| A5 | Disk: APFS, a backup first | Mac | – |
 | A6 | Archive reachable from the PC | Screen | – |
-| A7 | iCloud upload folder | Screen | – |
+| A7 | iCloud Drive on | Screen | – |
 | A8 | Settings: `policy.yaml`, `rules.yaml` | Mac | – |
-| A9 | Certificate for the signature | Screen | yes |
+| A9 | Certificate for the signature: by the installer | – | – |
 | B1–B3 | Build, install, allow the disk | PC, Screen | yes |
 | B4 | Check | PC | – |
 | B5 | With the first stable release: switch to filing with your approval | PC | yes |
@@ -42,23 +42,23 @@ here, it is not needed.
 
 ## Part A — once per Mac
 
+Most of what a Mac needs, the installer (B2) sets up by itself and lists before it asks for `yes`:
+the reading tools, Ollama and the language model, the disk's file ownership, the iCloud folder, the
+energy settings and the signature (C96). What is left here is what macOS allows only at its screen,
+the access from the PC, Homebrew and your settings.
+
 ### A1 macOS settings (Screen)
 
 Requirements: a Mac with Apple silicon, an admin user, a current macOS.
 
 1. **System Settings → General → Software Update:** install what is offered.
 2. **Privacy & Security → FileVault:** on. Keep the recovery key somewhere else than on this Mac.
-3. **Energy** (on a Mac mini): *Prevent automatic sleeping when the display is off* on, *Start up
-   automatically after a power failure* on. Check:
-
-   **Mac**
-   ```sh
-   pmset -g | grep -E " sleep|autorestart "
-   ```
-   must show `autorestart 1` and `sleep 0`.
-4. **The admin user stays logged in** (the screen may be locked). iCloud only syncs, and an
+3. **The admin user stays logged in** (the screen may be locked). iCloud only syncs, and an
    external disk is only connected, while the user is logged in. **After every restart, log in
    once at the Mac**; TidySafe then continues by itself.
+
+On a Mac mini the installer also switches off sleep and lets the Mac start again after a power
+failure (`pmset`).
 
 ### A2 Remote Login and access from the PC
 
@@ -85,35 +85,22 @@ Requirements: a Mac with Apple silicon, an admin user, a current macOS.
    It adds the host `tidysafe-admin` to `~/.ssh/config` and ends with a login test that must pass
    without a prompt.
 
-### A3 Homebrew and the reading tools
+### A3 Homebrew
 
-**Mac** (one line at a time; the first asks for the password and may take a while):
+**Mac** (asks for the password and may take a while; it also installs Apple's Command Line Tools,
+which contain `git`):
 ```sh
-brew --version || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-grep -q 'brew shellenv' ~/.zprofile 2>/dev/null || echo 'eval "$(/opt/homebrew/bin/brew shellenv zsh)"' >> ~/.zprofile
-eval "$(/opt/homebrew/bin/brew shellenv zsh)"
-brew install poppler tesseract tesseract-lang
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 ```
-Homebrew also installs Apple's Command Line Tools, which contain `git`. Check:
-```sh
-xcode-select -p && git --version && pdftotext -v 2>&1 | head -1 && tesseract --list-langs | grep -E "^(deu|eng)$"
-```
-All four must answer; the last one with `deu` and `eng`.
+Skip it if `/opt/homebrew/bin/brew --version` already answers. The installer then installs the
+reading tools (`poppler`, `tesseract`, `tesseract-lang`) and Ollama with Homebrew.
 
 ### A4 Ollama and the language model
 
-**Mac**
-```sh
-brew install ollama
-brew services start ollama
-ollama pull gemma4:12b
-```
-The name must be the one under `classification.llm.model` in `policy.yaml`. Check:
-```sh
-ollama list; lsof -nP -iTCP:11434 -sTCP:LISTEN
-```
-The model is listed, and the address is `127.0.0.1:11434`. Never set `OLLAMA_HOST` to another
-address. If the start over SSH fails, run the second line once in Terminal at the screen.
+Done by the installer: it installs Ollama, starts it and downloads the model named under
+`classification.llm.model` in `policy.yaml` (about 8 GB, once). If it says that Ollama does not
+start, run `brew services start ollama` once in Terminal at the Mac's screen, then B2 again.
+Never set `OLLAMA_HOST` to another address than `127.0.0.1`.
 
 ### A5 The disk
 
@@ -124,12 +111,9 @@ address. If the start over SSH fails, run the second line once in Terminal at th
    diskutil info /Volumes/Data | grep -E "Personality|Owners"
    ```
 2. **External disks** ignore file ownership by default. TidySafe needs it, because it runs as its
-   own user with few rights:
-   ```sh
-   sudo diskutil enableOwnership /Volumes/Data
-   ```
-   Undo: `sudo diskutil disableOwnership /Volumes/Data`. The setting belongs to this Mac, not to
-   the disk: repeat it after moving the disk to another Mac.
+   own user with few rights, so the installer switches it on (`diskutil enableOwnership`). The
+   setting belongs to this Mac, not to the disk: after moving the disk to another Mac, the installer
+   switches it on there. Undo: `sudo diskutil disableOwnership /Volumes/Data`.
 3. Files created before that have **no real owner**; macOS then treats every user as their owner.
    The installer (B2) enters the admin user as the owner of everything on an external disk. Names,
    dates and contents stay as they are. Make a backup first (*Time Machine → Back Up Now*); the
@@ -147,23 +131,17 @@ drive. TidySafe itself does not need this step; it is for working in the archive
 ### A7 iCloud upload folder (Screen)
 
 1. *System Settings → [your name] → iCloud → iCloud Drive*: on.
-2. Finder → *iCloud Drive*: create the folder **`tidysafe-upload`**.
-3. Right-click the folder → **Keep Downloaded**. *Optimize Mac Storage* may stay on.
-4. Before the mode `live`: enable *Advanced Data Protection* for the Apple account (SPEC D21).
+2. The installer creates the folder **`tidysafe-upload`** in iCloud Drive. After the first
+   installation, once: Finder → *iCloud Drive* → right-click the folder → **Keep Downloaded**.
+   *Optimize Mac Storage* may stay on.
+3. Before the mode `live`: enable *Advanced Data Protection* for the Apple account (SPEC D21).
 
 ### A8 Settings
 
 All private settings are in two files in `~/tidysafe-install` on the Mac. They never go into the
-repository. This step is for the first installation; later changes: part C. **Copy them from the backup if you have one** (part D); otherwise create them:
-
-**PC,** in the folder of the repository, after `scripts\mac-kit.ps1` has created the folder (B1):
-```powershell
-scp configs\policy.example.yaml tidysafe-admin:tidysafe-install/policy.yaml
-scp configs\rules.example.yaml tidysafe-admin:tidysafe-install/rules.yaml
-ssh tidysafe-admin "chmod 600 tidysafe-install/policy.yaml tidysafe-install/rules.yaml; uuidgen; id -u"
-```
-The last command prints two values you need: a new ID for the archive and your user number. Edit
-the files:
+repository. This step is for the first installation; later changes: part C. **Copy them from the
+backup if you have one** (part D). Otherwise `scripts\mac-kit.ps1` (B1) copies the two examples there
+as a start, and you edit them:
 ```powershell
 ssh -t tidysafe-admin "LANG=en_US.UTF-8 vim ~/tidysafe-install/policy.yaml"
 ```
@@ -174,9 +152,7 @@ Keep the `LANG=…` part: without it, an editor over SSH can destroy umlauts. (`
 |---|---|
 | `paths.inbox`, `review`, `duplicates` | the three folders in TidySafe's own folder, on the disk of the archive |
 | `paths.archive_root` | the archive folder |
-| `paths.archive_root_id` | the new ID from above |
 | `paths.archive_folders` | the folders TidySafe may read and use, **one per line**: `    - "Name"` |
-| `control.allowed_uids` | `[501]`, or your user number from above |
 | `accounts` | your own IBANs without spaces → a short name (letters, digits, `-`) |
 | `payments` | the payment methods as they stand in your invoice names → `bank` or `card` |
 | `clients` | your client numbers at banks, as printed → a short name |
@@ -184,85 +160,30 @@ Keep the `LANG=…` part: without it, an editor over SSH can destroy umlauts. (`
 | `name_templates` | how files are named |
 | `archive_sync.old_folders` | names of folders for old documents, e.g. `["_old"]` |
 | `categories.<name>.tax_year` | `true` where the folder year is the year a document is about, not that of its date (tax documents) |
-| `classification.llm.model` | the model of A4 |
 | `ui.archive_shown_as` | the archive as you see it on the PC, e.g. `'M:\Archive'` |
 | `ui.api.enabled` | `false`; the installer switches it on with the PC's setup (B6) |
-| `ingest.source` | replace `ADMIN` |
 
-Leave `runtime.mode: dry_run`, `paths.state_dir`, `paths.rules_repo` and `secrets.file` as they
-are. Every key is described in SPEC-mac.md §7.1. Check both files; this changes nothing:
+The installer fills in what the Mac knows, as long as the file still holds the example values:
+`paths.archive_root_id` (a new ID, or that of the archive's marker), `control.allowed_uids` (your
+user number) and `ADMIN` in `ingest.source`. Leave `runtime.mode: dry_run`, `paths.state_dir`,
+`paths.rules_repo` and `secrets.file` as they are. Every key is described in SPEC-mac.md §7.1. Check
+both files; this changes nothing:
 ```powershell
 ssh tidysafe-admin "cd tidysafe-install && bin/tidysafe rules check --policy policy.yaml rules.yaml"
 ```
 
-### A9 Certificate for the signature (Screen)
+### A9 Certificate for the signature
 
-Why: macOS ties the permission for the external disk (B3) to the program's signature. With a
-certificate of your own, every version of TidySafe is the same program for macOS, and the
-permission stays after an update. Without it everything works too, but B3 has to be repeated after
-**every** update. The certificate never leaves the Mac and is trusted on this Mac only, for signing
-programs only.
+Done by the installer (C96). macOS ties the permission for the external disk (B3) to the program's
+signature. The installer makes a certificate for this Mac once, keeps it in a keychain of its own
+that only root can open (`/usr/local/var/tidysafe-signing`), and signs every version with it: for
+macOS every version is then the same program, and the permission stays after an update. Nothing has
+to be done in Keychain Access, and no keychain password is asked for. The folder is in the Time
+Machine backup.
 
-**Create it:**
-
-1. Open **Keychain Access** (Spotlight: `Keychain Access`). If macOS offers to open *Passwords*
-   instead, choose *Open Keychain Access*.
-2. Menu **Keychain Access → Certificate Assistant → Create a Certificate…**
-3. Enter, exactly like this:
-   - Name: **`TidySafe Local Signing`**
-   - Identity Type: **Self-Signed Root**
-   - Certificate Type: **Code Signing**
-   - **Let me override defaults**: ticked
-4. *Continue*, then:
-   - Serial number `1`, **Validity period (days): `7300`** (20 years; the default of 365 would
-     stop working after a year). *Continue*
-   - Personal information: leave as it is. *Continue*
-   - Key size `2048`, algorithm `RSA`. *Continue*
-   - Key Usage and Extended Key Usage: leave as they are (*Signature*, *Code Signing*). *Continue*
-   - Basic Constraints and Subject Alternate Name: leave as they are. *Continue*
-   - Keychain: **login**. *Create*, then *Done*.
-
-**Trust it:**
-
-5. In the list on the left *login*, above *My Certificates*: double-click **TidySafe Local Signing**.
-6. Open **Trust**. Set only **Code Signing** to **Always Trust**; leave the rest. Close the window
-   and enter the Mac password.
-
-Check:
-
-**Mac**
-```sh
-security find-identity -v -p codesigning
-```
-must show one line with `"TidySafe Local Signing"`. If it shows `0 valid identities found`, repeat
-5 and 6.
-
-**Several certificates with this name** (A9 done twice, or a new one made): the installer cleans up
-by itself (C94). It keeps the certificate that signed the installed program, because the disk
-permission (B3) belongs to that one; if none has signed it yet, the one that expires last. It shows
-the others and deletes them, with their keys, after you type `yes`.
-
-**Delete the certificate by hand** — only to remove TidySafe (Part E) or to replace the certificate:
-
-1. **Keychain Access**, on the left *login*, at the top **My Certificates**; in the search field: `TidySafe`.
-2. Select *TidySafe Local Signing*, right-click → **Delete "TidySafe Local Signing"** → *Delete*, and
-   enter the Mac password if asked.
-3. At the top **Keys**: if a key *TidySafe Local Signing* is left, delete it the same way.
-4. Check, which also lists certificates that are not trusted:
-
-   **Mac**
-   ```sh
-   security find-identity -p codesigning
-   ```
-   No line with `"TidySafe Local Signing"` is left.
-
-A new certificate is a new signature for macOS: after replacing it, run B2, then B3 once more.
-
-The names of the menus can differ a little between versions of macOS.
-
-**This step can be done later.** Without the certificate, skip it and go on with part B: the installer
-says `NOT signed`, and you do B3 after each update. When the certificate is there, run B2 again: it
-signs the program, and B3 is needed once more.
+**Replace the certificate** (only if it is lost or damaged): `ssh -t tidysafe-admin "sudo rm -rf
+/usr/local/var/tidysafe-signing"`, then B2, then B3 once more, because a new certificate is a new
+signature for macOS. The uninstaller (Part E) removes it.
 
 ---
 
@@ -291,13 +212,15 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/install.sh"
 |---|---|
 | Mac password (`Password:`) | always, for `sudo` |
 | `yes` | always, after showing what it will do |
-| Mac password for the keychain | with the certificate of A9; the first time twice |
-| `yes` to delete extra certificates | only if there are several named `TidySafe Local Signing` (A9) |
 | which settings or rules to use: Enter = the ones in force, `here` = the ones in `~/tidysafe-install` | only if they differ |
 | password for TidySafe's web page, twice | only the first time; at least 12 characters |
-| Enter after allowing the disk (B3) | the first time, and after updates without the certificate |
+| Enter after allowing the disk (B3) | the first time, and once more when the certificate is new |
 
-What it does, in this order: checks the settings, the disk and the folders; signs the program;
+What it does, in this order: fills in what the Mac knows into new settings (A8); checks the
+settings, the disk and the folders; installs what is missing with Homebrew, starts Ollama and
+downloads the language model (A3, A4); switches on the disk's file ownership (A5), creates the
+iCloud folder (A7) and sets the energy settings of a Mac mini (A1); makes its certificate and signs
+the program (A9);
 creates the hidden user and group `tidysafe`; stops a running version; installs program, settings,
 folders and rules; enters you as the owner of the files; gives TidySafe access to the archive
 folders, **read only** in the mode `dry_run`, with writing in the other modes (B5); checks as the
@@ -313,7 +236,8 @@ reason stands above. No document was changed, and it can be run again.
 Only for an archive on an external disk, and only when the installer waits with `TidySafe cannot
 start yet … operation not permitted`:
 
-1. **System Settings → Privacy & Security → Full Disk Access.**
+1. **System Settings → Privacy & Security → Full Disk Access.** If you are logged in at the Mac,
+   the installer has opened this page there.
 2. If `tidysafe` is in the list: switch it on; if it is on already, off and on again. Then go
    on with step 4.
 3. If it is not in the list: **+**, confirm with the password or Touch ID, press **Cmd+Shift+G**,
@@ -477,7 +401,7 @@ Unknown senders then come to *Review* without a proposal.
 |---|---|
 | `the daemon is not reachable` | Is the user logged in at the Mac, and the disk connected? Then B2. |
 | `operation not permitted` in the installer | B3 |
-| `Signed: no` | A9, then B2. If the keychain has another password than your login: *Keychain Access → Settings → Reset* affects all saved passwords, so rather enter the keychain's own password. |
+| `Signed: no` | B2 again; if it stays, replace the certificate (A9). TidySafe works without it, but B3 is then needed after each update. |
 | *The firewall is not active* (S16) | B2 loads it again. If it comes back after each restart: `ssh -t tidysafe-admin "sudo launchctl print system/local.tidysafe.pf"` shows why. |
 | `ingest agent not running` | Log in at the Mac's screen. If it stays: B2. |
 | `cannot read the upload folder` | A7; and A2, *full disk access for remote users*, for the installation |
@@ -504,7 +428,7 @@ Time Machine covers everything below if none of these folders is excluded:
 | Journal and secrets | `/Users/tidysafe/state` (`audit/`, `sender.key`, `secrets.yaml`) | the history is lost; TidySafe learns again from the archive |
 | Documents on their way | TidySafe's own folder on the disk | lost documents |
 | The archive | the archive folder | – |
-| Certificate | *login* keychain | create a new one (A9), then B3 once |
+| Certificate | `/usr/local/var/tidysafe-signing` | the installer makes a new one; then B3 once |
 
 Time Machine's target must be another disk than the archive disk. **Second copy of the documents
 with RestoreSafe (PC):** add the archive drive (A6, e.g. `T:\`) as a source in RestoreSafe and back it
@@ -515,7 +439,7 @@ Check: `tmutil isexcluded /Users/tidysafe /usr/local/etc/tidysafe /Volumes/Data`
 everywhere. Other volumes are often excluded by default.
 
 **Another Mac, or this one after erasing it:** A1 to A7; instead of A8 copy `policy.yaml` and
-`rules.yaml` from the backup into `~/tidysafe-install`; A9; B1 to B4. To keep the history, restore `/Users/tidysafe/state`
+`rules.yaml` from the backup into `~/tidysafe-install`; B1 to B4. To keep the history, restore `/Users/tidysafe/state`
 before B2; the installer sets its owner's folders, and this sets the files in them after B2 has
 created the user: `sudo chown -R tidysafe:tidysafe /Users/tidysafe`, then B2 again.
 
@@ -527,8 +451,8 @@ ssh -t tidysafe-admin "sudo bash ~/tidysafe-install/uninstall.sh"
 ```
 On each PC first: `tidysafe-pc.exe uninstall --remove-data`.
 
-It stops TidySafe and removes the program, its three start entries, its firewall rules, its rights on
-the archive and its two hidden entries there. pf itself stays on until the next restart, with
+It stops TidySafe and removes the program, its three start entries, its firewall rules, its certificate, its rights
+on the archive and its two hidden entries there. pf itself stays on until the next restart, with
 Apple's rules only. Documents stay where they are. **Look into TidySafe's own folder first:**
 documents in `inbox` and `review` are not in the archive yet.
 
@@ -539,7 +463,6 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | journal, settings, own folder | `sudo rm -r /Users/tidysafe /usr/local/etc/tidysafe /usr/local/var/tidysafe` and TidySafe's own folder in Finder |
 | users and groups | `for n in tidysafe tidysafe-tunnel; do sudo dscl . -delete /Users/$n; sudo dscl . -delete /Groups/$n; done; sudo rm -r /Users/tidysafe-tunnel` |
 | permission | *Privacy & Security → Full Disk Access*: `tidysafe`, **−** |
-| certificate | A9, *Delete the certificate by hand* |
 | tools | `brew services stop ollama; brew uninstall ollama poppler tesseract tesseract-lang` |
 | settings with your IBANs | `rm -r ~/tidysafe-install` |
 

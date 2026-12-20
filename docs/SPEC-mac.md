@@ -95,7 +95,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S13 | `ui.bind` host is exactly `127.0.0.1` with a fixed port | refuse start |
 | S14 (`doctor` only) | Tunnel files, read without running a program: `/Users/tidysafe-tunnel/.ssh/authorized_keys` and `/etc/ssh/sshd_config.d/tidysafe.conf` are regular files of root that group and others cannot write; every key line starts with the restriction prefix of App. H for the port of `ui.bind`, and there is at least one; the `Match User tidysafe-tunnel` block has the values of App. H (first value counts, as in sshd) and a `ClientAliveInterval`; `/etc/ssh/sshd_config` includes `sshd_config.d/*`; no other drop-in has a `Match` block. Skipped while no PC is paired (no `authorized_keys`). The installer's `sshd -T` check (§20.2) stays the authoritative one. | doctor warning |
 | S15 (`doctor` only, run as the admin user) | Ingest: the LaunchAgent file `~/Library/LaunchAgents/local.tidysafe.ingest.plist` exists, `ingest.source` is readable (iCloud Drive access granted), `_ingested/` is writable or creatable, the inbox is writable via group `tidysafe`, and the daemon reports the agent as running with a readable source (`status`). Skipped when ingest is off or the user's home does not hold `ingest.source` (doctor run as the daemon user). A file that cannot be read for lack of permission is never reported as missing: the result is "not checked as uid <n>: run doctor as the admin user" (the admin user's `~/Library` is private, so the daemon user cannot see the LaunchAgent file, C88). | doctor warning |
-| S16 | Egress firewall active (App. G, C93): a TCP connection to `127.0.0.1:1` (no listener) is dropped by pf and times out after 2 s; "connection refused" means the packet got through, so pf or the anchor is not active. Checked at the start and by the health probe; run as the admin user, doctor skips it (C91) | attention `egress_open` |
+| S16 | Egress firewall active (App. G, C93): a TCP connection to `127.0.0.1:1` (no listener) is dropped by pf and times out after 2 s; "connection refused" means the packet got through, so pf or the anchor is not active. Checked by the health probe (component `egress`) and by doctor; run as the admin user, doctor skips it (C91). The attention item is raised after 10 minutes, so that a restart (pf entry every 5 minutes, App. G) raises none | attention `egress_open` |
 
 **How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 and S16 are reported by the health probe and never refuse the start. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Run as the admin user (a uid in `control.allowed_uids`), doctor skips S5–S10 and S16 with "not checked as uid <n>: run doctor as the daemon user": the state directory is private to the daemon user and the checks are about that user (C91). The daemon never skips them. Its only writes are the S5 probe files, which it removes again. Its last line reports the daemon: "daemon: running"; "daemon: not running" if nothing answers on the control socket; and, when the user may not ask it (`control.allowed_uids`, which holds the admin user, not the daemon user), "daemon: status only for the admin user (uid <n> may not ask)" instead of an error (C88). S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 read files and the daemon's `status` and run no program (§25 question 3, decided in M4.7, C71): `sshd -T` needs root and `launchctl` would need `os/exec` outside `extract` and `rulesrepo` (§5.1). So `sudo -u tidysafe tidysafe doctor` checks S14, and `tidysafe doctor` as the admin user checks S15. Doctor exits 1 if any check fails.
 
@@ -623,7 +623,7 @@ classification:
     enabled: true
     provider: ollama               # ollama | openai_compat (LM Studio, llama-server, mlx_lm.server, Ollama /v1)
     endpoint: http://127.0.0.1:11434   # MUST be loopback
-    model: "choose-after-tidysafe-eval"   # shortlist: gemma4:12b (primary), qwen3.5:9b (SPEC §23.8)
+    model: "gemma4:12b"            # chosen by measurement (SPEC §23.8, C61)
     model_digest: ""               # pin for backends that do not report a digest (openai_compat)
     disable_thinking: true         # ollama only: send think=false for reasoning models
     max_tokens: 512                # raise to 4096 if the eval winner uses thinking
@@ -799,21 +799,25 @@ The boot entry loads the anchor there and enables pf (C93).
 # The daemon (user tidysafe) may only talk to Ollama on loopback and answer the UI.
 # pf matches a connection to a listening port against the user who listens, so the daemon's
 # replies to the UI (from the SSH tunnel) are packets of tidysafe too: the second rule lets them out.
+# "flags any no state": a pass rule otherwise matches only SYN packets (pf adds flags S/SA), and a
+# reply carries an ACK, so it would fall through to the block rule.
 
 pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
-pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe
+pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe flags any no state
 block drop out quick proto { tcp udp } from any to any user tidysafe
 ```
 
 ### `/Library/LaunchDaemons/local.tidysafe.pf.plist` (repo: `deploy/launchd/tidysafe-pf.plist`)
 
-Runs once at boot as root: `/sbin/pfctl -E -a com.apple/tidysafe -f /etc/pf.anchors/tidysafe`
-(`RunAtLoad`, no `KeepAlive`). `-E` takes a reference on pf being enabled; Apple's own rules pass
+Runs as root at boot and every 5 minutes (`RunAtLoad`, `StartInterval` 300): it loads the anchor
+(`/sbin/pfctl -a com.apple/tidysafe -f /etc/pf.anchors/tidysafe`) and, if pf is not enabled, enables it
+(`pfctl -E`, which takes a reference on pf being enabled). The repetition covers the boot order:
+macOS loads `/etc/pf.conf` by itself at boot, maybe after this entry. Apple's own rules pass
 everything else, so enabling pf changes nothing for other programs.
 
 - **Install and update:** the installer writes both files, loads the entry, and checks with
-  `pfctl -a com.apple/tidysafe -s rules` (the three rules, with the UI port) and `pfctl -s info`
-  (`Status: Enabled`). A failing check stops the installer.
+  `pfctl -a com.apple/tidysafe -s rules` (the rules, with the UI port; pfctl shows the block rule as two, for tcp and udp) and `pfctl -s info`
+  (`Status: Enabled`), and after the start that the web page answers on the UI port (its replies pass the firewall). A failing check stops the installer.
 - **Uninstall:** `pfctl -a com.apple/tidysafe -F all`, then both files are removed. pf stays enabled
   until the next restart, with Apple's rules only.
 - **Seen by the daemon:** S16 (§6.7).
@@ -854,7 +858,7 @@ restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ss
 
 ## Appendix J.1 — Installation checklist (Mac, then PC)
 
-1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and the three launchd entries (daemon, ingest agent, pf, App. G), signs the program with the user's local certificate (so that Full Disk Access for an external disk survives updates), and checks the result as the user `tidysafe`.
+1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and the three launchd entries (daemon, ingest agent, pf, App. G), sets up what Part A no longer asks for (tools, Ollama and the model, file ownership, iCloud folder, energy settings; C96), signs the program with a certificate of its own in a keychain only root can open (so that Full Disk Access for an external disk survives updates; C96), and checks the result as the user `tidysafe`.
 2. The tunnel user, App. H and the API token are set up by the installer when the PC app has handed over its key (§20.2, §20.3).
 3. PC: run `tidysafe-pc.exe` (§20.3). Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
 4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S14 and S16 are checked for the daemon user; `tidysafe doctor` as the admin user checks S15). PC: a reboot must start the tray app and open the TidySafe window without any prompt, and a test event on the Mac must produce a balloon within 3 minutes.

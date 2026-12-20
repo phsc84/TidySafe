@@ -188,7 +188,7 @@ func TestConstraints(t *testing.T) {
 		{"lookback", "ambiguity_lookback_days: 760", "ambiguity_lookback_days: 30", "ambiguity_lookback_days"},
 		{"llm provider", "    provider: ollama ", "    provider: openai ", "classification.llm.provider"},
 		{"llm endpoint remote", "    endpoint: http://127.0.0.1:11434", "    endpoint: http://10.10.10.10:11434", "classification.llm.endpoint"},
-		{"llm model missing", `    model: "choose-after-tidysafe-eval"`, `    model: ""`, "classification.llm.model"},
+		{"llm model missing", `    model: "gemma4:12b"`, `    model: ""`, "classification.llm.model"},
 		{"llm max tokens", "    max_tokens: 512", "    max_tokens: 32", "classification.llm.max_tokens"},
 		{"llm num ctx", "    num_ctx: 8192", "    num_ctx: 1024", "classification.llm.num_ctx"},
 		{"llm timeout", "    timeout: 120s", "    timeout: 11m", "classification.llm.timeout"},

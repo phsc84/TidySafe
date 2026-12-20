@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"syscall"
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -16,14 +18,23 @@ const (
 	compLLM     = "llm"
 	compArchive = "archive"
 	compDisk    = "disk"
+	compEgress  = "egress"
 )
+
+// egressOpenAfter: S16 raises egress_open only after this long, because the pf entry loads the anchor
+// at boot and every 5 minutes (App. G, C96).
+const egressOpenAfter = 10 * time.Minute
+
+// ErrEgressOpen: a packet of the daemon user got through where pf should drop it (S16).
+var ErrEgressOpen = errors.New("egress firewall not active")
 
 // Prober runs the health probes (§5.2). The default implementation talks to the configured
 // LLM endpoint and checks the archive volume and the free disk space; tests inject fakes.
 type Prober interface {
 	LLM(ctx context.Context) (llm.ModelInfo, error)
-	Archive() error              // marker (S4) and one APFS volume for the roots (S3)
-	DiskFreeMB() (uint64, error) // smallest free space of state_dir and archive_root
+	Archive() error                   // marker (S4) and one APFS volume for the roots (S3)
+	DiskFreeMB() (uint64, error)      // smallest free space of state_dir and archive_root
+	Egress(ctx context.Context) error // S16: nil when pf drops the daemon user's packets, else ErrEgressOpen
 }
 
 type defaultProber struct{ cfg *config.Policy }
@@ -63,6 +74,32 @@ func (p defaultProber) DiskFreeMB() (uint64, error) {
 	return min, nil
 }
 
+// egressProbeAddr has no listener: without pf the kernel refuses the connection at once, with the
+// anchor of App. G pf drops the packet and the dial times out (S16, C93).
+const egressProbeAddr = "127.0.0.1:1"
+
+func (p defaultProber) Egress(ctx context.Context) error {
+	d := net.Dialer{Timeout: 2 * time.Second}
+	c, err := d.DialContext(ctx, "tcp", egressProbeAddr)
+	if c != nil {
+		c.Close()
+	}
+	return egressResult(err)
+}
+
+// egressResult reads the dial of S16: an accepted or refused connection means the packet got
+// through; a timeout, or any other error of the filter, means it was dropped.
+func egressResult(dialErr error) error {
+	switch {
+	case dialErr == nil:
+		return fmt.Errorf("%w: %s accepted the connection", ErrEgressOpen, egressProbeAddr)
+	case errors.Is(dialErr, syscall.ECONNREFUSED):
+		return fmt.Errorf("%w: %s refused the connection instead of dropping it", ErrEgressOpen, egressProbeAddr)
+	default:
+		return nil
+	}
+}
+
 // probeResult is one round of probes, taken outside the worker and applied inside it.
 type probeResult struct {
 	llmInfo    llm.ModelInfo
@@ -70,6 +107,7 @@ type probeResult struct {
 	archiveErr error
 	freeMB     uint64
 	diskErr    error
+	egressErr  error
 }
 
 func runProbes(ctx context.Context, p Prober) probeResult {
@@ -79,6 +117,9 @@ func runProbes(ctx context.Context, p Prober) probeResult {
 	cancel()
 	r.archiveErr = p.Archive()
 	r.freeMB, r.diskErr = p.DiskFreeMB()
+	ectx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	r.egressErr = p.Egress(ectx)
+	cancel()
 	return r
 }
 
@@ -98,6 +139,8 @@ func healthCode(err error) string {
 		return ""
 	case errors.Is(err, llm.ErrUnavailable):
 		return "unreachable"
+	case errors.Is(err, ErrEgressOpen):
+		return "open"
 	case errors.Is(err, fsx.ErrMarker):
 		return "marker_mismatch"
 	case errors.Is(err, fsx.ErrVolume):
@@ -131,6 +174,7 @@ func (d *Daemon) applyHealth(r probeResult) {
 	d.updateComponent(compLLM, llmOK, healthCode(r.llmErr), now, "llm_unavailable", a.LLMUnavailableAfter.D())
 	d.updateComponent(compArchive, r.archiveErr == nil, healthCode(r.archiveErr), now, "archive_unavailable", a.ArchiveUnavailableAfter.D())
 	d.updateComponent(compDisk, freeOK, diskDetail, now, "disk_low", 0)
+	d.updateComponent(compEgress, r.egressErr == nil, healthCode(r.egressErr), now, "egress_open", egressOpenAfter)
 }
 
 func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.Time, kind string, after time.Duration) {
