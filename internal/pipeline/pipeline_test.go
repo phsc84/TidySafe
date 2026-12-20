@@ -36,6 +36,7 @@ type fakeProber struct {
 	llmErr     error
 	archiveErr error
 	freeMB     uint64
+	diskErr    error
 	egressErr  error
 }
 
@@ -52,7 +53,7 @@ func (f *fakeProber) Archive() error {
 func (f *fakeProber) DiskFreeMB() (uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.freeMB, nil
+	return f.freeMB, f.diskErr
 }
 func (f *fakeProber) Egress(context.Context) error {
 	f.mu.Lock()

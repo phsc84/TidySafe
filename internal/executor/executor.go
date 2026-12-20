@@ -359,10 +359,12 @@ func (x *Executor) Precheck(op, mode string) string {
 	if rateLimited[op] && mode != "dry_run" && !x.Rate.Allow(x.Clock.Now()) {
 		return ReasonRateLimited
 	}
-	if free, err := x.FreeMB(); err != nil || free < x.MinFreeMB {
+	free, ferr := x.FreeMB()
+	if ferr == nil && free < x.MinFreeMB {
 		return ReasonDiskLow
 	}
-	if err := x.CheckVolume(); err != nil {
+	// free space that cannot be read means a missing volume, not a full disk (C101)
+	if err := x.CheckVolume(); err != nil || ferr != nil {
 		return ReasonArchiveUnavailable
 	}
 	return ""

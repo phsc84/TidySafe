@@ -155,6 +155,8 @@ func TestPreconditionsWriteNothing(t *testing.T) {
 	e.gate = ""
 	e.x.FreeMB = func() (uint64, error) { return 0, nil }
 	check("disk", ReasonDiskLow)
+	e.x.FreeMB = func() (uint64, error) { return 0, errors.New("statfs: no such file or directory") }
+	check("free space unreadable: a missing volume, not a full disk (C101)", ReasonArchiveUnavailable)
 	e.x.FreeMB = func() (uint64, error) { return 100000, nil }
 	os.WriteFile(filepath.Join(e.roots[RootArchive], fsx.MarkerName), []byte("other"), 0o640)
 	check("marker", ReasonArchiveUnavailable)
