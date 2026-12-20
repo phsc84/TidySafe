@@ -12,6 +12,7 @@ import (
 
 type docRow struct {
 	FileID, Time, Name, Result, Sender string
+	Category, Date, Decided            string // Documents only (C105)
 	Dir, File                          string // place now, or the target as far as it is known
 	Folder                             string // the folder to copy, only for a filed document (C104)
 	Link                               string // the review item while it waits for the user, else the file page
@@ -28,8 +29,10 @@ type docState struct {
 	deferred  bool   // waiting since the last decision
 }
 
-const fileColumns = `SELECT f.file_id, f.original_name, COALESCE(f.type, ''), f.status, COALESCE(f.root, ''), COALESCE(f.rel_path, ''),
-	COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.method, ''), f.last_seq FROM files f `
+const fileFields = `f.file_id, f.original_name, COALESCE(f.type, ''), f.status, COALESCE(f.root, ''), COALESCE(f.rel_path, ''),
+	COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.method, ''), f.last_seq`
+
+const fileColumns = "SELECT " + fileFields + " FROM files f "
 
 func scanFile(scan func(...any) error) (fileRow, error) {
 	var f fileRow
@@ -91,7 +94,8 @@ func (d docState) result() string {
 // outside of a read of the index.
 func (s *Server) docRow(p *config.Policy, show func(string) string, d docState, when string) docRow {
 	f := d.f
-	row := docRow{FileID: f.id, Time: when, Name: show(f.name), Result: d.result(), Sender: show(f.issuer), Link: "/documents/" + f.id}
+	row := docRow{FileID: f.id, Time: when, Name: show(f.name), Result: d.result(), Sender: show(f.issuer), Category: f.category, Date: f.date,
+		Link: "/documents/" + f.id}
 	if d.reviewID != "" {
 		row.Link, row.Waiting = "/waiting/"+d.reviewID, true
 	}

@@ -26,8 +26,6 @@ type dashboardBody struct {
 	Attention []attentionRow
 	Waiting   waitingBody
 	New       newBody
-	LastRun   *lastRun
-	Health    []healthRow
 }
 
 // waitingBody lists every open review item, oldest first (C103).
@@ -97,8 +95,7 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user st
 		if docs, times, err = loadNew(db, v, dry, to, &b.New); err != nil {
 			return err
 		}
-		b.LastRun, err = loadLastRun(db, v.Policy.Location)
-		return err
+		return nil
 	}); err != nil {
 		s.unavailable(w, r, user, "Dashboard", err)
 		return
@@ -119,7 +116,6 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user st
 	for i, d := range docs {
 		b.New.Rows = append(b.New.Rows, s.docRow(v.Policy, show, d, times[i]))
 	}
-	b.Health = s.health(v)
 	links(&b.Waiting.Page, b.Waiting.Pages, &b.Waiting.Prev, &b.Waiting.Next, func(n int) string { return dashboardURL(n, b.New.Page, b.New.To) })
 	links(&b.New.Page, b.New.Pages, &b.New.Prev, &b.New.Next, func(n int) string { return dashboardURL(b.Waiting.Page, n, b.New.To) })
 
@@ -333,12 +329,12 @@ var attentionTexts = map[string][2]string{
 	"disk_low":              {"The disk is almost full", ""},
 	"llm_unavailable":       {"The language model is not available", ""},
 	"egress_open":           {"The firewall for TidySafe is not active; run the installer on the Mac again", ""},
-	"file_blocked":          {"Files are blocked after repeated errors", "/history?event=action_result"},
+	"file_blocked":          {"Files are blocked after repeated errors", "/documents?result=blocked"},
 	"review_open":           {"Documents are waiting for your review", "/"},
-	"deferred":              {"Documents have been waiting for more than an hour", "/history?event=file_deferred"},
+	"deferred":              {"Documents have been waiting for more than an hour", "/documents?result=postponed"},
 	"ingest_stale":          {"The upload agent does not answer; is somebody logged in at the Mac?", ""},
-	"icloud_not_downloaded": {"Uploads are not downloaded by iCloud yet", "/history?event=ingest_deferred"},
-	"ingest_failed":         {"Uploads could not be taken over", "/history?event=ingest_result"},
+	"icloud_not_downloaded": {"Uploads are not downloaded by iCloud yet", "/log?view=technical&event=ingest_deferred"},
+	"ingest_failed":         {"Uploads could not be taken over", "/log?view=technical&event=ingest_result"},
 	"rules_commit_failed":   {"A new rule is in force, but git did not record it; see the log on the Mac", "/rules"},
 	"rules_repo_has_remote": {"The rules repository has a remote; new rules are not recorded, because they could leave the Mac", "/rules"},
 }

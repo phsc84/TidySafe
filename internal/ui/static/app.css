@@ -315,3 +315,12 @@ table.list.narrow { min-width: 0; }
 .copyable .path { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.copy:not(.nav-item):not(.link) { height: 22px; padding: 0 8px; font-size: 12px; }
 h2 .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 18px; text-align: center; vertical-align: 1px; }
+/* Documents and Log (C105, C106) */
+th a.sort { color: inherit; text-decoration: none; display: block; }
+th a.sort:hover { text-decoration: underline; }
+.w-cat { width: 110px; }
+.w-date { width: 92px; }
+.w-decided { width: 110px; }
+.filters a.csv { margin-left: auto; }
+td.place .file { display: block; color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+table.documents td.place { white-space: normal; }

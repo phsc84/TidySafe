@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -10,111 +9,6 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/rules"
 )
-
-func TestHistory(t *testing.T) {
-	u := newFileUI(t)
-	u.event(40, "2026-12-05T22:59:59.000Z", "run_started", "", `{"trigger":"timer"}`) // 23:59:59 on the 5th in Zurich
-	u.event(41, "2026-12-05T23:00:00.000Z", "action_result", fileC, `{"op":"resolve","status":"ok","dst":{"root":"archive_root","path":"Privat/LI78 9999 9000 0001 2345 6.pdf"}}`)
-	u.event(42, "2026-12-06T22:59:59.000Z", "action_result", fileB, `{"op":"to_review","status":"failed","error":{"code":"blocked"}}`)
-	u.event(43, "2026-12-06T23:00:00.000Z", "mode_changed", "", `{"from":"dry_run","to":"live"}`)
-	rows := func(path string) string { // the seqs shown
-		t.Helper()
-		w := u.page(path)
-		if w.Code != 200 {
-			t.Errorf("%s: %d", path, w.Code)
-		}
-		var out []string
-		for _, m := range regexp.MustCompile(`<td class="num muted">(\d+)</td>`).FindAllStringSubmatch(w.Body.String(), -1) {
-			out = append(out, m[1])
-		}
-		return strings.Join(out, " ")
-	}
-	for path, want := range map[string]string{
-		"/history?event=all": "43 42 41 40 31 2 1",
-		"/history?event=all&from=2026-12-06&to=2026-12-06": "42 41",
-		"/history?event=all&to=2026-12-05":                 "40",
-		"/history?event=action_result":                     "42 41",
-		"/history?event=file_deferred":                     "",
-		"/history?event=all&method=user":                   "41",
-		"/history?method=archive&event=action_result":      "42",
-		"/history?event=all&file=" + fileE:                 "31",
-		"/history?event=all&file=CCCCCCCC":                 "41",
-		"/history?event=all&file=anna_":                    "41", // a part of name or folder; _ is no wildcard
-		"/history?event=all&file=n_a":                      "",
-		"/history?event=all&page=99":                       "43 42 41 40 31 2 1",
-		"/history?event=x%27+OR+1&unknown=1&page=-1&to=":   "422",
-	} {
-		if want == "422" {
-			if w := u.page(path); w.Code != 422 {
-				t.Errorf("%s: %d", path, w.Code)
-			}
-			continue
-		}
-		if got := rows(path); got != want {
-			t.Errorf("%s: %s, want %s", path, got, want)
-		}
-	}
-	u.exec(`UPDATE files SET method = 'llm_auto' WHERE file_id = ?`, fileC)
-	if got := rows("/history?event=all&method=llm"); got != "41" {
-		t.Errorf("llm: %s", got)
-	}
-	for _, bad := range []string{"from=6.12.2026", "to=2026-13-01", "method=x"} {
-		w := u.page("/history?" + bad)
-		if b := w.Body.String(); w.Code != 422 || !strings.Contains(b, `role="alert"`) || strings.Contains(b, "<tbody>") {
-			t.Errorf("%s: %d", bad, w.Code)
-		}
-	}
-
-	w := u.page("/history?event=action_result")
-	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"41 2026-12-06 00:00:00 action_result daemon alt.pdf filed → Privat/LI78 •••• 3456.pdf", "not moved: failed (blocked)", "&lt;i&gt;brief&lt;/i&gt;.pdf", "2 events"} {
-		if !strings.Contains(plain, want) {
-			t.Errorf("history lacks %q", want)
-		}
-	}
-	for _, want := range []string{`<a href="/documents/` + fileC + `">`, `<option value="action_result" selected>`, `data-shortcut="/"`, "/static/app."} {
-		if !strings.Contains(body, want) {
-			t.Errorf("history lacks %s", want)
-		}
-	}
-	if strings.Contains(body, "9000 0001") || strings.Contains(body, "<i>") || strings.Contains(body, "style=") {
-		t.Error("IBAN, markup or inline style")
-	}
-	if t.Failed() {
-		t.Log(plain)
-	}
-
-	// For people: without technical events, the first reading of the archive, and internal words.
-	u.event(44, "2026-12-06T23:01:00.000Z", "archive_added", fileD, `{"trigger":"index_archive","to":{"root":"archive_root","path":"Bank/neu.pdf"}}`)
-	plain = text(u.page("/history"))
-	for _, want := range []string{"7 Dec 2026, 00:00 mode dry_run → live TidySafe", "6 Dec 2026, 00:00 alt.pdf filed → Privat/LI78 •••• 3456.pdf TidySafe",
-		"x.pdf you added Rechnungen/2025/Strom", "4 events"} {
-		if !strings.Contains(plain, want) {
-			t.Errorf("history for people lacks %q: %s", want, plain)
-		}
-	}
-	for _, no := range []string{"run started", "Bank/neu.pdf", "action_result"} {
-		if strings.Contains(plain, no) {
-			t.Errorf("history for people shows %q", no)
-		}
-	}
-	if s := text(u.page("/history?file=NEU.pd")); !strings.Contains(s, "found in the archive: Bank/neu.pdf") || !strings.Contains(s, "Bank/neu.pdf TidySafe Page 1/1 · 1 event") {
-		t.Errorf("a search finds every document: %s", s)
-	}
-
-	for i := 100; i < 200; i++ {
-		u.event(i, "2026-12-07T08:00:00.000Z", "health", "", `{"component":"llm","ok":true}`)
-	}
-	first, last := u.page("/history?event=health&from=2026-12-01").Body.String(), u.page("/history?event=health&page=2").Body.String()
-	if !strings.Contains(first, `href="/history?event=health&amp;from=2026-12-01&amp;page=2"`) || !strings.Contains(first, "Page 1/2 · 100 events") ||
-		!strings.Contains(last, `href="/history?event=health">‹ Prev`) || strings.Contains(last, "Next ›") {
-		t.Error("pager")
-	}
-	u.backend.db = nil
-	if w := u.page("/history"); w.Code != 503 {
-		t.Errorf("without an index: %d", w.Code)
-	}
-}
 
 // Every event of the catalog has a text, and incomplete data does no harm.
 func TestEventText(t *testing.T) {

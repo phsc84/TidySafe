@@ -12,16 +12,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/pipeline"
-	"golang.org/x/text/unicode/norm"
 )
 
-// History: the journal's events with filters (§18.2, §18.5), and how events are shown.
-
-const historyPageSize = 50
+// Log (§18.5 UI rework, C106): what is not about one document, by category, with the health now
+// and the last check of the inbox on top. Technical lists every event, as the history did.
 
 var (
 	eventNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{1,40}$`)
@@ -29,22 +29,44 @@ var (
 	fileIDRE    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// methodFilters are the choices of the method filter: how the file of an event is filed now.
-var methodFilters = []struct{ id, label, methods string }{
-	{"rule", "Rule", "rule"}, {"archive", "Like the last one", "archive"}, {"llm", "Language model", "llm,llm_auto"},
-	{"user", "You", "user"}, {"imported", "Imported", "imported"},
-}
-
-// everything is the choice of the event filter that also shows the technical events.
+// everything is the choice of the event filter that shows every event.
 const everything = "all"
 
-// essential are the events a user cares about: what became of documents, what the user did, and
-// what stopped or changed TidySafe. Files found by the first reading of the archive are left out.
-const essential = `(e.event IN ('action_result', 'review_resolved', 'undo', 'archive_moved', 'archive_removed', 'archive_added', 'rule_created', 'mode_changed',
-	'config_rejected', 'kill_switch', 'halted', 'resumed', 'journal_repaired', 'error'))`
-const notFirstReading = `NOT (e.event = 'archive_added' AND COALESCE(json_extract(e.data, '$.trigger'), '') = '` + pipeline.TriggerIndexArchive + `')`
+// logCategories are the categories of the Log and their events.
+var logCategories = []struct {
+	id, label string
+	events    []string
+}{
+	{"settings", "Settings", []string{"config_loaded", "config_rejected", "mode_changed"}},
+	{"rules", "Rules", []string{"rule_created", "rules_edited"}},
+	{"safety", "Safety", []string{"halted", "resumed", "kill_switch", "journal_repaired"}},
+	{"health", "Health", []string{"health", "attention_changed"}},
+	{"uploads", "Uploads", []string{"ingest_started", "ingest_stopped"}},
+	{"system", "System", []string{"daemon_started", "daemon_stopped", "error"}},
+}
 
-// eventNames are the choices of the filter in plain words; the others keep their name of §15.5.
+// configKey identifies what a config_loaded loaded; the Log lists a load only if it changed.
+const configKey = `COALESCE(%[1]s.data->>'policy_sha256', '') || '/' || COALESCE(%[1]s.data->>'rules_sha256', '')`
+
+// logEvents is the condition of the overview: the events of the categories, errors without a
+// file, and loads of the configuration that changed something.
+var logEvents, logCategoryOf = func() (string, map[string]string) {
+	var names []string
+	of := map[string]string{}
+	for _, c := range logCategories {
+		for _, e := range c.events {
+			names = append(names, "'"+e+"'")
+			of[e] = c.label
+		}
+	}
+	return `e.event IN (` + strings.Join(names, ", ") + `) AND (e.event <> 'error' OR COALESCE(e.file_id, '') = '')
+		AND (e.event <> 'config_loaded' OR ` + fmt.Sprintf(configKey, "e") + ` IS NOT (SELECT ` + fmt.Sprintf(configKey, "p") + `
+			FROM events p WHERE p.event = 'config_loaded' AND p.seq < e.seq ORDER BY p.seq DESC LIMIT 1))`, of
+}()
+
+var logColumns = []column{{"time", "Time", "w-time", "desc"}, {"category", "Category", "w-cat", "asc"}}
+
+// eventNames are the choices of the event filter in plain words; the others keep their name of §15.5.
 var eventNames = map[string]string{
 	"action_result": "Filed or sent to review", "review_resolved": "Decided by you", "undo": "Taken back", "archive_moved": "Moved by you",
 	"archive_removed": "Deleted by you", "archive_added": "Found in the archive", "file_detected": "New in the inbox", "file_deferred": "Postponed",
@@ -52,28 +74,32 @@ var eventNames = map[string]string{
 	"ingest_result": "Uploaded", "error": "Errors", "run_finished": "Checks of the inbox",
 }
 
-type historyBody struct {
-	From, To, File  string
-	Events, Methods []option
-	Rows            []eventRow
-	Error           string
-	Filtered        bool
-	Technical       bool // with number and event name
-	Total           int
-	Page, Pages     int
-	Prev, Next      string
+type logBody struct {
+	Technical              bool
+	Overview, TechnicalURL string
+	From, To, Q, File      string
+	Categories, Events     []option
+	Headers                []sortHeader
+	Rows                   []eventRow
+	Error                  string
+	Filtered               bool
+	Total, Page, Pages     int
+	Prev, Next, Clear      string
+	Health                 []healthRow
+	LastRun                *lastRun
 }
 
-// eventRow is one event in the history and in the timeline of a file.
+// eventRow is one event in the Log and in the timeline of a file.
 type eventRow struct {
 	Seq                int64
 	When, Event, Actor string
 	FileID, Name, Text string
 	Data               string // masked JSON (timeline)
 	Short, By          string // time and actor for people
+	Category           string // Log
 }
 
-// eventFilter collects the conditions of a history page.
+// eventFilter collects the conditions of a list of events.
 type eventFilter struct {
 	where []string
 	args  []any
@@ -91,29 +117,118 @@ func (f *eventFilter) from() string {
 	return q
 }
 
-func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
+func (s *Server) logPage(w http.ResponseWriter, r *http.Request, user string) {
+	q := r.URL.Query()
+	if q.Get("view") == "technical" {
+		s.technicalLog(w, r, user)
+		return
+	}
+	v := s.b.View()
+	show := masker(v.Policy, r)
+	loc := v.Policy.Location
+	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
+	category := get("category")
+	b := logBody{From: get("from"), To: get("to"), Q: get("q"), Overview: "/log", TechnicalURL: "/log?view=technical", Clear: "/log"}
+	l := newList("/log", q, logColumns, "time")
+	for _, f := range [][2]string{{"from", b.From}, {"to", b.To}, {"category", category}, {"q", b.Q}} {
+		l.keep(f[0], f[1])
+	}
+	b.Error = l.errorMessage
+
+	var f eventFilter
+	f.add(logEvents)
+	lo, hi, msg := period(b.From, b.To, loc)
+	if msg != "" {
+		b.Error = msg
+	}
+	if lo != "" {
+		f.add("e.ts >= ?", lo)
+	}
+	if hi != "" {
+		f.add("e.ts < ?", hi)
+	}
+	known := category == ""
+	b.Categories = []option{{Label: "Every category", Selected: known}}
+	for _, c := range logCategories {
+		b.Categories = append(b.Categories, option{ID: c.id, Label: c.label, Selected: c.id == category})
+		if c.id == category {
+			known = true
+			f.add(`e.event IN ('` + strings.Join(c.events, "', '") + `')`)
+		}
+	}
+	if !known {
+		b.Error = "This category does not exist."
+	}
+	b.Filtered = b.From != "" || b.To != "" || category != "" || b.Q != ""
+
+	var rows []eventRow
+	err := s.b.Read(func(db *sql.DB) error {
+		var err error
+		if b.LastRun, err = loadLastRun(db, loc); err != nil || b.Error != "" {
+			return err
+		}
+		needle := sortText(b.Q)
+		return each(db, eventColumns+f.from()+` ORDER BY e.seq DESC`, func(r *sql.Rows) error {
+			row, err := scanEvent(r, show, loc)
+			row.Text = upperFirst(row.Text)
+			row.Category = logCategoryOf[row.Event]
+			if needle == "" || strings.Contains(sortText(row.Text), needle) {
+				rows = append(rows, row)
+			}
+			return err
+		}, f.args...)
+	})
+	if err != nil {
+		s.unavailable(w, r, user, "Log", err)
+		return
+	}
+	b.Health = s.health(v)
+	if l.key == "category" {
+		sort.SliceStable(rows, func(i, j int) bool { return l.less(rows[i].Category, rows[j].Category, rows[i].Seq > rows[j].Seq) })
+	} else if l.keyDir == "asc" {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].Seq < rows[j].Seq })
+	}
+	var from, to int
+	b.Total = len(rows)
+	from, to, b.Pages, b.Prev, b.Next = l.pages(len(rows))
+	b.Page, b.Rows, b.Headers = l.page, rows[from:to], l.headers()
+	code := http.StatusOK
+	if b.Error != "" {
+		code, b.Rows = http.StatusUnprocessableEntity, nil
+	}
+	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
+		Desc: "What happened to TidySafe itself: settings, rules, safety, health, uploads.", Script: true, Body: b})
+}
+
+// upperFirst starts a text with a capital letter.
+func upperFirst(s string) string {
+	c, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(c)) + s[n:]
+}
+
+// technicalLog lists every event with its number and name (view=technical).
+func (s *Server) technicalLog(w http.ResponseWriter, r *http.Request, user string) {
 	v := s.b.View()
 	show := masker(v.Policy, r)
 	loc := v.Policy.Location
 	q := r.URL.Query()
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
-	event, method := get("event"), get("method")
-	b := historyBody{From: get("from"), To: get("to"), File: get("file"), Page: 1, Technical: event != ""}
+	event := get("event")
+	b := logBody{Technical: true, From: get("from"), To: get("to"), File: get("file"), Page: 1, Overview: "/log", TechnicalURL: "/log?view=technical",
+		Clear: "/log?view=technical"}
 
 	var f eventFilter
-	day := func(name, value, cond string, plus int) {
-		if value == "" {
-			return
-		}
-		t, err := time.ParseInLocation(time.DateOnly, value, loc)
-		if err != nil {
-			b.Error = "“" + name + "” is not a date (YYYY-MM-DD)."
-			return
-		}
-		f.add(cond, t.AddDate(0, 0, plus).UTC().Format(journal.TimeLayout))
+	lo, hi, msg := period(b.From, b.To, loc)
+	b.Error = msg
+	if lo != "" {
+		f.add("e.ts >= ?", lo)
 	}
-	day("From", b.From, "e.ts >= ?", 0)
-	day("To", b.To, "e.ts < ?", 1) // the whole day
+	if hi != "" {
+		f.add("e.ts < ?", hi)
+	}
 	if event != "" && event != everything {
 		if eventNameRE.MatchString(event) {
 			f.add("e.event = ?", event)
@@ -121,20 +236,8 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 			b.Error, event = "This event does not exist.", ""
 		}
 	}
-	known := method == ""
-	b.Methods = []option{{Label: "Any method", Selected: known}}
-	for _, m := range methodFilters {
-		b.Methods = append(b.Methods, option{ID: m.id, Label: m.label, Selected: m.id == method})
-		if m.id == method {
-			known = true
-			f.add("instr(',' || ? || ',', ',' || f.method || ',') > 0", m.methods)
-		}
-	}
-	if !known {
-		b.Error = "This method does not exist."
-	}
 	if b.File != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(norm.NFC.String(b.File)) + "%"
+		like := likeArg(b.File)
 		cond, args := `f.original_name LIKE ? ESCAPE '\' OR f.rel_path LIKE ? ESCAPE '\'`, []any{like, like}
 		if filePartRE.MatchString(b.File) {
 			id := strings.ToLower(b.File)
@@ -142,16 +245,8 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 		}
 		f.add("("+cond+")", args...)
 	}
-	b.Filtered = len(f.where) > 0 || event == everything
-	if event == "" {
-		f.add(essential)
-		if b.File == "" { // a search finds every document
-			f.add(notFirstReading)
-		}
-	}
-	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 1 {
-		b.Page = n
-	}
+	b.Filtered = len(f.where) > 0
+	b.Page = pageParam(q, "page")
 
 	err := s.b.Read(func(db *sql.DB) error {
 		var names []string
@@ -170,21 +265,21 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 		if err := db.QueryRow(`SELECT COUNT(*) `+f.from(), f.args...).Scan(&b.Total); err != nil {
 			return err
 		}
-		b.Pages = max((b.Total+historyPageSize-1)/historyPageSize, 1)
+		b.Pages = max((b.Total+listPageSize-1)/listPageSize, 1)
 		b.Page = min(b.Page, b.Pages)
 		return each(db, eventColumns+f.from()+` ORDER BY e.seq DESC LIMIT ? OFFSET ?`, func(rows *sql.Rows) error {
 			row, err := scanEvent(rows, show, loc)
 			b.Rows = append(b.Rows, row)
 			return err
-		}, append(f.args, historyPageSize, (b.Page-1)*historyPageSize)...)
+		}, append(f.args, listPageSize, (b.Page-1)*listPageSize)...)
 	})
 	if err != nil {
-		s.unavailable(w, r, user, "History", err)
+		s.unavailable(w, r, user, "Log", err)
 		return
 	}
 	link := func(page int) string {
-		u := url.Values{}
-		for k, val := range map[string]string{"from": b.From, "to": b.To, "event": event, "method": method, "file": b.File} {
+		u := url.Values{"view": {"technical"}}
+		for k, val := range map[string]string{"from": b.From, "to": b.To, "event": event, "file": b.File} {
 			if val != "" {
 				u.Set(k, val)
 			}
@@ -192,23 +287,15 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, user string) {
 		if page > 1 {
 			u.Set("page", strconv.Itoa(page))
 		}
-		if len(u) == 0 {
-			return "/history"
-		}
-		return "/history?" + u.Encode()
+		return "/log?" + u.Encode()
 	}
-	if b.Page > 1 {
-		b.Prev = link(b.Page - 1)
-	}
-	if b.Page < b.Pages {
-		b.Next = link(b.Page + 1)
-	}
+	links(&b.Page, b.Pages, &b.Prev, &b.Next, link)
 	code := http.StatusOK
 	if b.Error != "" {
 		code = http.StatusUnprocessableEntity
 	}
-	s.render(w, r, code, "history", "/history", user, page{Title: "History", Crumb: "History",
-		Desc: "What became of your documents, newest first.", Script: true, Body: b})
+	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
+		Desc: "Every event of the journal, newest first, with its number.", Script: true, Body: b})
 }
 
 // eventOptions are the recorded events, and the selected one even if there is none of it yet.
@@ -224,7 +311,7 @@ func eventOptions(names []string, selected string) []option {
 		_, b := eventNames[names[j]]
 		return a && !b || a == b && label(names[i]) < label(names[j])
 	})
-	out := []option{{Label: "What matters", Selected: selected == ""}, {ID: everything, Label: "Everything (technical)", Selected: selected == everything}}
+	out := []option{{ID: everything, Label: "Every event", Selected: selected == "" || selected == everything}}
 	listed := selected == "" || selected == everything
 	for _, n := range names {
 		out = append(out, option{ID: n, Label: label(n), Selected: n == selected})

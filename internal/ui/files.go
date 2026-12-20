@@ -181,7 +181,7 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 		b.Confirm = &confirmForm{Categories: categoryChoices(p, values.Category), Issuer: values.Issuer, Date: values.Date,
 			Learn: values.LearnScheme, Errors: errs, CSRF: s.csrfToken(user, base+"/confirm", now)}
 	}
-	s.render(w, r, code, "file", "/history", user, page{Title: show(title), Crumb: "Document", Parent: &navItem{Name: "History", Path: "/history"},
+	s.render(w, r, code, "file", "/documents", user, page{Title: show(title), Crumb: "Document", Parent: &navItem{Name: "Documents", Path: "/documents"},
 		Desc: "One document and everything that happened to it.", Flash: fl, Body: b})
 }
 

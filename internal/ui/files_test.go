@@ -38,7 +38,7 @@ func TestFilePage(t *testing.T) {
 		`{"review_id":"rv-000003","action":"file","values":{"category":"steuern","issuer":"<i>Anna</i>","date":"2026-10-01"},"note":"an LI78 9999 9000 0001 2345 6","hash":"`+fileA+`"}`)
 	w := u.page("/documents/" + fileC)
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"History › Document", "2026-10-01_Anna_Brief.pdf", "Original name alt.pdf", "Filed as /Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf",
+	for _, want := range []string{"Documents › Document", "2026-10-01_Anna_Brief.pdf", "Original name alt.pdf", "Filed as /Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf",
 		"IBAN CH12 •••• 4321", "Recognized By you", "File ID " + fileC, "2026-12-07 09:01:00 review_resolved filed by you: steuern · &lt;i&gt;Anna&lt;/i&gt; · 2026-10-01 (rv-000003)",
 		"an LI78 •••• 3456", fileA} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
