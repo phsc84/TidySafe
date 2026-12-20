@@ -324,3 +324,9 @@ th a.sort:hover { text-decoration: underline; }
 .filters a.csv { margin-left: auto; }
 td.place .file { display: block; color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 table.documents td.place { white-space: normal; }
+/* Rules editor (C107) */
+.rules-edit { display: grid; gap: 8px; }
+textarea.code { width: 100%; min-height: 360px; padding: 8px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); color: var(--text); font: 13px/1.45 Consolas, "Cascadia Mono", monospace; tab-size: 2; resize: vertical; }
+.problems { margin: 4px 0 0; padding-left: 18px; }
+a.button { display: inline-flex; align-items: center; height: var(--btn-h); padding: 0 12px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap; }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

@@ -14,7 +14,7 @@ import (
 func TestEventText(t *testing.T) {
 	for _, e := range strings.Fields(`daemon_started daemon_stopped config_loaded config_rejected mode_changed run_started run_finished file_detected file_skipped
 		file_deferred extraction_done classification decision mkdir action_intent action_result review_created review_resolved rule_proposed rule_created undo
-		archive_moved archive_removed archive_added archive_sync_done retry health attention_changed seen ingest_started ingest_stopped ingest_intent
+		rules_edited archive_moved archive_removed archive_added archive_sync_done retry health attention_changed seen ingest_started ingest_stopped ingest_intent
 		ingest_result ingest_deferred kill_switch halted resumed journal_repaired error`) {
 		if eventText(e, map[string]any{"method": "rule", "status": "failed", "action": "unfile"}) == "" || len(eventText(e, nil)) > 200 {
 			t.Errorf("%s: no text", e)
