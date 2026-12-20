@@ -244,6 +244,7 @@ func TestLauncher(t *testing.T) {
 			front:   func(h windows.HWND) { r.fronted = h },
 			brand:   func(h windows.HWND) { r.branded <- h },
 			wait:    time.Second, every: time.Millisecond,
+			grace: 200 * time.Millisecond, now: time.Now, started: &startTime{},
 		}
 	}
 	others := []appWindow{
@@ -373,5 +374,50 @@ func TestTrayIconComesBack(t *testing.T) {
 	}
 	if tr.failures != 0 {
 		t.Errorf("failures = %d after the recovery, want 0", tr.failures)
+	}
+}
+
+// TestLauncherWhileLoading: a window still loading its page is the TidySafe window, and clicks
+// right after a start wait for the new window instead of opening another one (C99).
+func TestLauncherWhileLoading(t *testing.T) {
+	const chrome = `C:\Program Files\Google\Chrome\Application\chrome.exe`
+	loading := appWindow{hwnd: 5, title: "127.0.0.1_/since", exe: chrome, visible: true}
+	if h, ok := pickWindow([]appWindow{{hwnd: 6, title: "127.0.0.1_/since", exe: `C:\x\notepad.exe`, visible: true}, loading}); !ok || h != 5 {
+		t.Errorf("loading window: %v %v, want 5", h, ok)
+	}
+
+	var mu sync.Mutex
+	var shown []appWindow
+	starts, fronted := 0, windows.HWND(0)
+	clock := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	l := launcher{
+		find:    func(string) string { return chrome },
+		start:   func(string, []string) error { mu.Lock(); starts++; mu.Unlock(); return nil },
+		windows: func() []appWindow { mu.Lock(); defer mu.Unlock(); return slices.Clone(shown) },
+		front:   func(h windows.HWND) { mu.Lock(); fronted = h; mu.Unlock() },
+		brand:   func(windows.HWND) {},
+		wait:    50 * time.Millisecond, every: time.Millisecond,
+		grace: 10 * time.Second, now: func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }, started: &startTime{},
+	}
+	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || starts != 1 {
+		t.Fatalf("first click: %v, starts %d", err, starts)
+	}
+	go func() { // the window appears while the second click waits
+		time.Sleep(20 * time.Millisecond)
+		mu.Lock()
+		shown = []appWindow{loading}
+		mu.Unlock()
+	}()
+	mu.Lock()
+	clock = clock.Add(2 * time.Second)
+	mu.Unlock()
+	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || starts != 1 || fronted != 5 {
+		t.Errorf("second click 2 s later: %v, starts %d, fronted %v; want no new start, window 5 in front", err, starts, fronted)
+	}
+	mu.Lock()
+	shown, clock = nil, clock.Add(20*time.Second) // the window was closed; much later
+	mu.Unlock()
+	if err := l.open("http://127.0.0.1:8484/since", `C:\data`); err != nil || starts != 2 {
+		t.Errorf("click after the grace period: %v, starts %d, want a new start", err, starts)
 	}
 }

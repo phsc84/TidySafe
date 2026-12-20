@@ -110,6 +110,19 @@ func TestLocalPortBridgeAndOfflinePage(t *testing.T) {
 		t.Errorf("daemon down: %q (refused %d)", body, refused)
 	}
 
+	// Up, the daemon does not answer at all (its replies dropped): after uiDialTimeout the
+	// daemon-down page, not sshd's own timeout (C99).
+	defer func(d time.Duration) { uiDialTimeout = d }(uiDialTimeout)
+	uiDialTimeout = 100 * time.Millisecond
+	silent := newFakeConn()
+	silent.dialUI = func(ctx context.Context) (net.Conn, error) { <-ctx.Done(); return nil, ctx.Err() }
+	setTunnel(silent)
+	start := time.Now()
+	_, body, _ = request(t, addr, "GET", "")
+	if !strings.Contains(body, "TidySafe is not running on the Mac") || refused != 2 || time.Since(start) > 3*time.Second {
+		t.Errorf("daemon silent: %q (refused %d, after %v)", body, refused, time.Since(start))
+	}
+
 	// Up: bytes are bridged unchanged; the browser's own credentials pass, nothing is added.
 	upConn := newFakeConn()
 	upConn.dialUI = func(ctx context.Context) (net.Conn, error) { return net.Dial("tcp", ui.Listener.Addr().String()) }

@@ -4,7 +4,7 @@
 // made to the other. Differences: no saved window place (the window is always 1000 × 720, §18.7),
 // the arguments are built by appArgs so they can be tested, and an open TidySafe window is
 // brought to the front instead of opening another one (§20.4.6, C89: one resident app opens the
-// window from many places).
+// window from many places), also while its page is still loading and right after a start (C99).
 
 package win
 
@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -34,6 +35,11 @@ const width, height = 1000, 720
 // windowSuffix ends the title of every TidySafe page in the app window ("<page> – TidySafe",
 // §18.5, §20.4.5); a normal Chrome window ends with "– Google Chrome".
 const windowSuffix = " – TidySafe"
+
+// loadingPrefix begins the title of an app window whose page has no title yet: Chrome names it
+// after the URL, host and path joined by "_" ("127.0.0.1_/since"; the UI is always at 127.0.0.1,
+// D2). While the tunnel is slow this lasts seconds, and the window must still be found (C99).
+const loadingPrefix = "127.0.0.1_/"
 
 // appArgs are the arguments of the app window (§20.7.1).
 func appArgs(url, dataDir, profile string) []string {
@@ -60,10 +66,22 @@ type launcher struct {
 	brand func(hwnd windows.HWND)
 	// wait and every bound the search for a window Chrome is still opening.
 	wait, every time.Duration
+	// grace: after a start, Open waits this long for the new window instead of starting Chrome
+	// again (C99); started holds the time of the last start.
+	grace   time.Duration
+	now     func() time.Time
+	started *startTime
+}
+
+// startTime is when Chrome was last started for the window.
+type startTime struct {
+	mu sync.Mutex
+	at time.Time
 }
 
 var system = launcher{find: appPath, start: startReaped, windows: topWindows, front: frontWindow, brand: brandWindow,
-	wait: 2 * time.Minute, every: 250 * time.Millisecond} // the title comes after the first login
+	wait: 2 * time.Minute, every: 250 * time.Millisecond, // the title comes after the first login
+	grace: 10 * time.Second, now: time.Now, started: &startTime{}}
 
 // ChromeInstalled reports whether Chrome is found through App Paths (setup, §20.3, C85).
 func ChromeInstalled() bool { return system.find(chromeExe) != "" }
@@ -86,7 +104,30 @@ func (l launcher) open(url, dataDir string) error {
 	if p == "" {
 		return pcapp.ErrNoChrome
 	}
+	// Chrome was started a moment ago and its window is not there yet: another click waits for it
+	// instead of opening a second window (C99).
+	l.started.mu.Lock()
+	since := l.now().Sub(l.started.at)
+	recent := !l.started.at.IsZero() && since < l.grace
+	if !recent {
+		l.started.at = l.now()
+	}
+	l.started.mu.Unlock()
+	if recent {
+		for waited := since; waited < l.grace; waited += l.every {
+			if w, ok := pickWindow(l.windows()); ok {
+				l.brand(w)
+				l.front(w)
+				return nil
+			}
+			time.Sleep(l.every)
+		}
+		return nil // the start before has not shown a window; the next click starts again
+	}
 	if err := l.start(p, appArgs(url, dataDir, chromeProfile)); err != nil {
+		l.started.mu.Lock()
+		l.started.at = time.Time{}
+		l.started.mu.Unlock()
 		return err
 	}
 	go l.brandWhenShown()
@@ -105,10 +146,12 @@ func (l launcher) brandWhenShown() {
 	}
 }
 
-// pickWindow finds the TidySafe window: visible, of chrome.exe, titled "… – TidySafe".
+// pickWindow finds the TidySafe window: visible, of chrome.exe, titled "… – TidySafe", or still
+// loading its page ("127.0.0.1_/…", C99).
 func pickWindow(ws []appWindow) (windows.HWND, bool) {
 	for _, w := range ws {
-		if w.visible && strings.EqualFold(filepath.Base(w.exe), chromeExe) && strings.HasSuffix(w.title, windowSuffix) {
+		if w.visible && strings.EqualFold(filepath.Base(w.exe), chromeExe) &&
+			(strings.HasSuffix(w.title, windowSuffix) || strings.HasPrefix(w.title, loadingPrefix)) {
 			return w.hwnd, true
 		}
 	}
