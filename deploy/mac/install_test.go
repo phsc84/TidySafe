@@ -13,6 +13,12 @@ import (
 //go:embed install.sh
 var installSh string
 
+//go:embed uninstall.sh
+var uninstallSh string
+
+//go:embed golive-check.sh
+var goliveSh string
+
 const opts = `restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false"`
 
 // block cuts the function between "# --- NAME begin" and "# --- NAME end ---" out of the installer.
@@ -138,5 +144,24 @@ func TestFillSettings(t *testing.T) {
 		"[501]", "[501, 503]", "/Users/ADMIN/", "/Users/bob/").Replace(example)
 	if got, said = run(entered, "502"); got != entered || said != "" {
 		t.Errorf("entered values changed:\n%s\nsaid %q", got, said)
+	}
+}
+
+// TestScriptsParse: the Mac scripts are valid bash (bash -n), so a typo cannot stop them half-way
+// on the Mac.
+func TestScriptsParse(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		if runtime.GOOS == "darwin" {
+			t.Fatal("no bash on the Mac")
+		}
+		t.Skip("no bash on this PC; runs on the Mac")
+	}
+	for name, src := range map[string]string{"install.sh": installSh, "uninstall.sh": uninstallSh, "golive-check.sh": goliveSh} {
+		cmd := exec.Command(bash, "-n")
+		cmd.Stdin = strings.NewReader(strings.ReplaceAll(src, "\r\n", "\n"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s: %v: %s", name, err, out)
+		}
 	}
 }
