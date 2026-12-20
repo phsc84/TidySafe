@@ -4,7 +4,7 @@
   {{template "attention" .Attention}}
 </section>{{end}}
 {{with .Waiting}}<section class="card panel" aria-labelledby="h-waiting">
-  <h2 id="h-waiting">Waiting for you{{if .Total}} <span class="count">{{.Total}}</span>{{end}}</h2>
+  <h2 id="h-waiting">Waiting for you{{if .Total}}<span class="count" title="Documents waiting for you">{{.Total}}</span>{{end}}</h2>
   {{if .Rows}}<form class="queue" method="post" action="/waiting/approve-selected">
     {{if .Bulk}}<div class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}">
       {{if .Approvable}}<button class="primary"{{if .Disabled}} disabled{{end}} data-approve>Approve selected</button>
