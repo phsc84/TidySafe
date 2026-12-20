@@ -204,8 +204,8 @@ settings edited from the PC app, no shell commands). SPEC-webui §18.5 *UI rewor
 | 5b.2 | Folder to copy (`ui.archive_shown_as`) and **Copy** buttons for folders and commands | C104, C108 | done with 5b.1 (PR #64); folder also on Documents |
 | 5b.3 | *Documents*: one row per inbox document, filters, sorting, CSV | C105 | done (PR #65) |
 | 5b.4 | *Log*: categories, health now, last inbox check, *Technical* view | C106 | done (PR #65) |
-| 5b.5 | Rules editor with Check and Save, `rules_edited`, commit | C107, §14.5 | coded (PR: rules editor) |
-| 5b.6 | *Settings*: *Mode* section with the steps, lists one per line, wide sections | C108, C109 | open |
+| 5b.5 | Rules editor with Check and Save, `rules_edited`, commit | C107, §14.5 | done (PR #66) |
+| 5b.6 | *Settings*: *Mode* section with the steps, lists one per line, wide sections | C108, C109 | coded (PR: Settings; the steps name the tray item of 5b.9) |
 | 5b.7 | PC app: Mac kit embedded (`build.ps1`), maintenance runs with the embedded client and the password once per run, *Update the Mac…*, version check in setup | C111, §20.3.1 | open |
 | 5b.8 | PC app setup: Mac address, admin name, host key fingerprint to compare; no `setup-ssh.ps1` for users | C112, §20.3 | open |
 | 5b.9 | *Edit settings…* (Notepad, installer `--settings new`) and *Settings → Mode* steps | C113 | open |

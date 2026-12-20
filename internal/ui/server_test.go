@@ -293,7 +293,7 @@ func TestShell(t *testing.T) {
 	u := newTestUI(t)
 	body := u.page("/").Body.String()
 	for _, want := range []string{`<a class="nav-item" href="/" accesskey="1" title="Alt+1" aria-current="page">`, `accesskey="2"`, `accesskey="4"`,
-		`class="badge live" title="Clear documents`, ">LIVE<", "admin", "v-test", `http-equiv="refresh" content="60"`,
+		`class="badge live" href="/settings#mode" title="Clear documents`, ">LIVE<", "admin", "v-test", `http-equiv="refresh" content="60"`,
 		`<html lang="en" translate="no">`, `<meta name="google" content="notranslate">`} { // C75
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)

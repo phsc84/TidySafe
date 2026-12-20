@@ -161,6 +161,9 @@ type configSection struct {
 	Rows      []fact
 }
 
+// Wide: sections with long lists take the full width (C109).
+func (c configSection) Wide() bool { return c.ID == "reading" || c.ID == "paths" }
+
 type categoryRow struct {
 	ID, Label, Dir, Name, Signals string
 	Precedence                    int
@@ -192,7 +195,9 @@ func newEditHint(p *config.Policy, file, user, note string) editHint {
 const appliesText = "A saved change applies by itself within about a minute. If something in it is wrong, this page says so and the old version stays in force. "
 
 type configBody struct {
-	Edit       editHint
+	Mode       string // in force
+	Modes      []modeRow
+	PolicyPath string
 	Refused    string
 	Sections   []configSection
 	Categories []categoryRow
@@ -233,10 +238,10 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		b.Refused, err = lastRefusal(db, p, show, refusedPolicy)
 		return err
 	}); err != nil {
-		s.unavailable(w, r, user, "Config", err)
+		s.unavailable(w, r, user, "Settings", err)
 		return
 	}
-	b.Edit = newEditHint(p, s.policy, "", "Changes to mode, paths, control, secrets and ui.bind need the installer afterwards (docs/INSTALL-MAC.md, B2 and B5).")
+	b.Mode, b.Modes, b.PolicyPath = p.Runtime.Mode, modeRows(p.Runtime.Mode), s.policy
 	b.Sections = configSections(p, v.Fingerprint, v.FingerprintOf, show)
 	for id, c := range p.Categories {
 		dir := c.Dir
@@ -244,14 +249,14 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 			dir = "one folder per " + c.SeparateBy
 		}
 		b.Categories = append(b.Categories, categoryRow{ID: id, Label: c.Label, Dir: dir, Name: p.NameTemplates[c.Template],
-			Precedence: c.Precedence, Signals: orDash(strings.Join(c.SignalTerms, ", "))})
+			Precedence: c.Precedence, Signals: orDash(strings.Join(c.SignalTerms, "\n"))})
 	}
 	sort.Slice(b.Categories, func(i, j int) bool {
 		x, y := b.Categories[i], b.Categories[j]
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
-	s.render(w, r, http.StatusOK, "config", "/settings", user, page{Title: "Config", Crumb: "Config",
-		Desc: "The settings in force.", Script: true, Body: b})
+	s.render(w, r, http.StatusOK, "config", "/settings", user, page{Title: "Settings", Crumb: "Settings",
+		Desc: "The settings in force. This page changes nothing; the steps to change them are below the mode.", Script: true, Body: b})
 }
 
 // configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only
@@ -260,7 +265,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 	rt, ex, am, l := p.Runtime, p.Extraction, p.Classification.ArchiveMatch, p.Classification.LLM
 	ing, as, at := p.Ingest, p.ArchiveSync, p.Attention
 	num := strconv.Itoa
-	list := func(s []string) string { return orDash(strings.Join(s, ", ")) }
+	list := func(s []string) string { return orDash(strings.Join(s, "\n")) } // one entry per line (C109)
 
 	var accounts []string
 	for iban, label := range p.Accounts {
@@ -287,7 +292,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 	}
 	folders := "all"
 	if len(p.Paths.ArchiveFolders) > 0 {
-		folders = show(strings.Join(p.Paths.ArchiveFolders, ", "))
+		folders = show(strings.Join(p.Paths.ArchiveFolders, "\n"))
 	}
 	ingest := []fact{{"Enabled", yesNo(ing.Enabled)}}
 	if ing.Enabled {
@@ -296,8 +301,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			fact{"Agent missing after", dur(ing.StaleAfter)})
 	}
 	return []configSection{
-		{"runtime", "Mode and limits", []fact{{"Mode", rt.Mode}, {"", modeBadges[rt.Mode][2]},
-			{"Scan", "every " + dur(rt.ScanInterval) + ", files unchanged for " + dur(rt.StableAfter)},
+		{"runtime", "Limits", []fact{{"Scan", "every " + dur(rt.ScanInterval) + ", files unchanged for " + dur(rt.StableAfter)},
 			{"Files per run", num(rt.MaxFilesPerRun)}, {"Moves per hour", num(rt.MaxMovesPerHour)}, {"Largest file", num(rt.MaxFileSizeMB) + " MB"},
 			{"Stops after", num(rt.CircuitBreaker.ConsecutiveErrors) + " errors in a row"}, {"Free disk", "at least " + num(rt.MinFreeDiskMB) + " MB"},
 			{"File types", list(p.FileTypes)}}},
@@ -314,8 +318,8 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			{"Thinking", map[bool]string{true: "off", false: "as the model does"}[l.DisableThinking]}, {"Files on its own", auto}}},
 		{"reading", "Reading documents", []fact{{"OCR", yesNo(ex.OCR.Enabled)}, {"OCR languages", list(ex.OCR.Languages)}, {"OCR pages", num(ex.OCR.MaxPages)},
 			{"Dates", fmt.Sprintf("%d years back, %d days ahead", ex.DateWindow.PastYears, ex.DateWindow.FutureDays)},
-			{"Own accounts", orDash(strings.Join(accounts, "; "))}, {"Own client numbers", orDash(strings.Join(clients, "; "))},
-			{"Payment methods", orDash(strings.Join(payments, "; "))}}},
+			{"Own accounts", list(accounts)}, {"Own client numbers", list(clients)},
+			{"Payment methods", list(payments)}}},
 		{"attention", "Attention", []fact{{"Archive not available", "after " + dur(at.ArchiveUnavailableAfter)},
 			{"Language model not available", "after " + dur(at.LLMUnavailableAfter)}, {"Review items", "older than " + dur(at.ReviewOlderThan)}}},
 		{"ingest", "Uploads", ingest},
@@ -325,4 +329,22 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},
 			{"Model digest", orDash(in.ModelDigest)}, {"Prompt", orDash(in.PromptSHA256)}, {"TidySafe", orDash(in.TidysafeVersion)}}},
 	}
+}
+
+// modeRow is one mode as INSTALL-MAC B5 explains it (C108).
+type modeRow struct {
+	Name, What, Access string
+	Current            bool
+}
+
+func modeRows(current string) []modeRow {
+	rows := []modeRow{
+		{Name: config.ModeDryRun, What: "Nothing is moved or renamed; TidySafe shows what it would do.", Access: "read only"},
+		{Name: config.ModeSupervised, What: "Every document waits for you with its proposed folder and name; it is filed only after you approve it.", Access: "write"},
+		{Name: config.ModeLive, What: "Clear documents are filed at once; the others wait for you.", Access: "write"},
+	}
+	for i := range rows {
+		rows[i].Current = rows[i].Name == current
+	}
+	return rows
 }

@@ -108,12 +108,15 @@ func TestConfigPage(t *testing.T) {
 	u.stored.APITokenBcrypt = "secret-hash"
 	w := u.page("/settings")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{strings.Repeat("f", 64), l.SHA256, "Mode dry_run", "Archive /Volumes/Data/Archive", "Own accounts Privat: LI78 •••• 3456",
+	for _, want := range []string{strings.Repeat("f", 64), l.SHA256, "dry_run (in force) Nothing is moved", "Own accounts Privat: LI78 •••• 3456 Own client numbers", "File types pdf jpeg", "Archive /Volumes/Data/Archive", "Own accounts Privat: LI78 •••• 3456",
 		"10 steuern Steuerdokument Steuern/{year} {date}_{issuer}_{label} Steuerauszug", "ollama at http://127.0.0.1:11434", "Files on its own never",
 		"Review items older than 168h Uploads", "Uploads Enabled yes", "every 15m Learns"} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("config lacks %q (%d)", want, w.Code)
 		}
+	}
+	if !strings.Contains(body, "<dd>pdf\njpeg\npng") || !strings.Contains(body, `section class="card panel wide" aria-labelledby="h-reading"`) || !strings.Contains(body, `id="mode"`) {
+		t.Error("lists one per line, wide sections, mode section (C108, C109)")
 	}
 	for _, secret := range []string{"LI7899999", "secret-hash", u.stored.UIPasswordBcrypt, "style=", "refused"} {
 		if strings.Contains(body, secret) {
@@ -137,14 +140,14 @@ func TestConfigPage(t *testing.T) {
 	}
 }
 
-// Rules and Config say where their file is and how to edit it (C49); the pages change nothing.
+// Rules and Settings say where their file is and how to edit it (C49, C108); the pages change nothing.
 func TestEditHints(t *testing.T) {
 	u := newReviewUI(t)
 	p := u.backend.view.Policy
 	p.Paths.RulesRepo = "/Users/tidysafe/rules"
 	p.UI.SSHHost = "tidysafe-admin"
 	for page, want := range map[string][]string{
-		"/settings": {"/usr/local/etc/tidysafe/policy.yaml", `ssh -t tidysafe-admin &#34;LANG=en_US.UTF-8 vim /usr/local/etc/tidysafe/policy.yaml&#34;`},
+		"/settings": {"/usr/local/etc/tidysafe/policy.yaml", "Edit settings…"}, // the tray, not vim (C113)
 		"/rules":    {"/Users/tidysafe/rules/rules.yaml", `ssh -t tidysafe-admin &#34;cd / &amp;&amp; sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml&#34;`},
 	} {
 		b := u.page(page).Body.String()
@@ -155,6 +158,9 @@ func TestEditHints(t *testing.T) {
 		}
 		if strings.Contains(b, "<form") {
 			t.Errorf("%s has a form", page)
+		}
+		if page == "/settings" && strings.Contains(b, "vim ") {
+			t.Error("/settings still names vim")
 		}
 	}
 	p.UI.SSHHost = ""
