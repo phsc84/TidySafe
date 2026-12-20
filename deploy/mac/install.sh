@@ -400,7 +400,17 @@ pf_ok() { # pfctl shows the block rule as two, one for tcp and one for udp
   pfctl -s info 2>/dev/null | grep -q 'Status: Enabled'
 }
 for _ in $(seq 1 10); do pf_ok && break; sleep 1; done
-pf_ok || die "the firewall rules are not active: sudo pfctl -a com.apple/tidysafe -s rules shows what is loaded"
+if ! pf_ok; then # C102: load them directly, with the entry's commands, then check again
+  echo "  the rules are not active yet; loading them directly"
+  pfctl -q -a com.apple/tidysafe -f "$PF_ANCHOR" 2>/dev/null || true
+  pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || pfctl -q -E 2>/dev/null || true
+  for _ in $(seq 1 20); do pf_ok && break; sleep 1; done
+fi
+if ! pf_ok; then
+  echo "  loaded in com.apple/tidysafe:"; pfctl -a com.apple/tidysafe -s rules 2>/dev/null | sed 's/^/    /'
+  echo "  pf: $(pfctl -s info 2>/dev/null | grep -m1 'Status:')"
+  die "the firewall rules are not active (see above); run this script again, and if it stops here again, restart the Mac first"
+fi
 echo "  ok: the rules are loaded (4 as pf shows them), pf enabled"
 
 say "Startup checks"
