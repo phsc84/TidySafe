@@ -95,6 +95,7 @@ type fakeMac struct {
 	installerOK bool
 	password    string
 	logins      int
+	inForce     []byte // /usr/local/etc/tidysafe/policy.yaml, nil if not installed
 }
 
 func (m *fakeMac) login(_ context.Context, cfg pcapp.Config, pw []byte) (Mac, error) {
@@ -135,6 +136,15 @@ func (m *fakeMac) Output(_ context.Context, cmd string, stdin []byte) ([]byte, e
 		m.calls = append(m.calls, "write "+name)
 		m.files[name] = slices.Clone(stdin)
 		return nil, nil
+	case cmd == macPolicyHereCmd:
+		m.calls = append(m.calls, "cat policy.yaml")
+		return slices.Clone(m.files["policy.yaml"]), nil
+	case cmd == macPolicyCmd:
+		m.calls = append(m.calls, "cat policy in force")
+		if m.inForce == nil {
+			return nil, errors.New("exit status 1")
+		}
+		return slices.Clone(m.inForce), nil
 	case cmd == "/bin/cat "+kitToken:
 		m.calls = append(m.calls, "cat token")
 		return []byte(m.token + "\n"), nil
@@ -161,10 +171,27 @@ func (m *fakeMac) Interactive(_ context.Context, cmd string, pw []byte, con Cons
 		delete(m.files, "pc-wants-token")
 	}
 	m.version = "v-test"
+	if b, ok := m.files["policy.yaml"]; ok && strings.Contains(cmd, "--settings new") || m.inForce == nil {
+		m.inForce = slices.Clone(b)
+	}
 	return nil
 }
 
 func (m *fakeMac) log() []string { m.mu.Lock(); defer m.mu.Unlock(); return slices.Clone(m.calls) }
+
+// fakeEditor stands for Notepad: edit changes the file as the user would.
+type fakeEditor struct {
+	opened []string
+	edit   func(path string)
+}
+
+func (f *fakeEditor) Open(path string) error {
+	f.opened = append(f.opened, path)
+	if f.edit != nil {
+		f.edit(path)
+	}
+	return nil
+}
 
 // fakeKit is the Mac kit of a build.
 type fakeKit struct{}
@@ -251,6 +278,7 @@ type pc struct {
 	env        *Env
 	sys        *fakeSys
 	mac        *fakeMac
+	editor     *fakeEditor
 	con        *fakeConsole
 	tunnel     *fakeTunnel
 	home       string
@@ -305,13 +333,14 @@ func newPC(t *testing.T) *pc {
 	p.sys = &fakeSys{desktop: filepath.Join(home, "Desktop"), programs: filepath.Join(home, "Programs")}
 	p.mac = &fakeMac{installerOK: true, password: "pw", files: map[string][]byte{}}
 	p.con = &fakeConsole{}
+	p.editor = &fakeEditor{}
 	files := pcapp.Files{Dir: filepath.Join(local, "TidySafe")}
 	p.mac.authorize = func() {
 		b, _ := os.ReadFile(files.PubKey())
 		p.tunnel.authorize(strings.TrimSpace(string(b)))
 	}
 	p.env = &Env{Files: files, ProgramDir: filepath.Join(local, "Programs", "TidySafe"), Self: self, Home: home,
-		Computer: "PC1", Version: "v-test", Sys: p.sys, Con: p.con, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond}
+		Computer: "PC1", Version: "v-test", Sys: p.sys, Con: p.con, Login: p.mac.login, Kit: fakeKit{}, Editor: p.editor, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond}
 	return p
 }
 
@@ -321,8 +350,9 @@ func (p *pc) setup(o Options, answers ...string) error {
 }
 
 // fresh are the answers of a first setup on a PC set up with setup-ssh.ps1: address and admin name
-// from ~/.ssh/config (Enter), the Mac password, then the installer question.
-func fresh(installer string) []string { return []string{"", "", "pw", installer} }
+// from ~/.ssh/config (Enter), the Mac password, Enter after Notepad showed the new policy.yaml, then
+// the installer question.
+func fresh(installer string) []string { return []string{"", "", "pw", "", installer} }
 
 func TestSetupFreshPC(t *testing.T) {
 	p := newPC(t)
@@ -346,7 +376,7 @@ func TestSetupFreshPC(t *testing.T) {
 	}
 	want := []string{"write pc-tunnel.pub", "write pc-wants-token", "version", "test install.sh",
 		"write bin/tidysafe", "write install.sh", "write uninstall.sh", "write golive-check.sh", "write tidysafe.plist", "write tidysafe-ingest.plist",
-		"write tidysafe-pf.plist", "write tidysafe.anchor", "write tidysafe-sshd.conf", "test policy.yaml", "write policy.yaml", "test rules.yaml", "write rules.yaml",
+		"write tidysafe-pf.plist", "write tidysafe.anchor", "write tidysafe-sshd.conf", "test policy.yaml", "write policy.yaml", "test rules.yaml", "write rules.yaml", "cat policy.yaml",
 		"[tty] /usr/bin/sudo -k -S -p '' /bin/bash tidysafe-install/install.sh --settings in-force", "cat token", "rm token"}
 	if got := p.mac.log(); !slices.Equal(got, want) {
 		t.Errorf("commands\n got %q\nwant %q", got, want)
@@ -419,7 +449,7 @@ func TestSetupWithoutOpenSSH(t *testing.T) {
 		t.Error("an unconfirmed host key was stored or used")
 	}
 	p.con.Reset()
-	if err := p.setup(Options{}, "10.10.10.10", "admin", "yes", "pw", "yes"); err != nil {
+	if err := p.setup(Options{}, "10.10.10.10", "admin", "yes", "pw", "", "yes"); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
 	}
 	if cfg, _ := pcapp.LoadConfig(p.env.Files.Config()); !sameKey(cfg.HostKey, p.tunnel.hostKey) || cfg.AdminUser != "admin" {
@@ -767,5 +797,89 @@ func TestSetupAsksForYes(t *testing.T) {
 	p := newPC(t)
 	if err := p.setup(Options{}, fresh(" YES ")...); err != nil {
 		t.Errorf("YES: %v\n%s", err, p.con.String())
+	}
+}
+
+// Edit settings… (§20.3.1, C113): the settings in force in Notepad; unchanged → nothing; changed →
+// the installer with --settings new; refused → edit again with the edited text. The copy is gone.
+func TestEditSettings(t *testing.T) {
+	p := newPC(t)
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
+		t.Fatal(err)
+	}
+	p.mac.inForce = []byte("version: 1\nruntime:\n  mode: dry_run\n")
+	edit := func(ctx context.Context, answers ...string) error {
+		p.con.Reset()
+		p.mac.calls = nil
+		p.con.answers = answers
+		return EditSettings(ctx, p.env)
+	}
+	ctx := context.Background()
+	copyDir := filepath.Join(p.env.Files.Dir, "edit")
+
+	if err := edit(ctx, "pw", ""); err != nil || !strings.Contains(p.con.String(), "Nothing changed.") || slices.Contains(p.mac.log(), "write policy.yaml") {
+		t.Errorf("unchanged: %v %v\n%s", err, p.mac.log(), p.con.String())
+	}
+	if exists(copyDir) || len(p.editor.opened) == 0 || filepath.Dir(p.editor.opened[len(p.editor.opened)-1]) != copyDir {
+		t.Errorf("copy: opened %v, left %v", p.editor.opened, exists(copyDir))
+	}
+
+	// Notepad saves with a BOM and \r\n: the Mac gets the file with \n.
+	p.editor.edit = func(path string) {
+		b, _ := os.ReadFile(path)
+		os.WriteFile(path, append([]byte("\ufeff"), bytes.ReplaceAll(bytes.Replace(b, []byte("dry_run"), []byte("supervised"), 1), []byte("\n"), []byte("\r\n"))...), 0o600)
+	}
+	if err := edit(ctx, "pw", ""); err != nil {
+		t.Fatalf("changed: %v\n%s", err, p.con.String())
+	}
+	if got := string(p.mac.files["policy.yaml"]); got != "version: 1\nruntime:\n  mode: supervised\n" {
+		t.Errorf("written %q", got)
+	}
+	if !slices.Contains(p.mac.log(), "[tty] "+installerCmd("new")) || !strings.Contains(p.con.String(), "The new settings are in force.") || exists(copyDir) {
+		t.Errorf("changed: %v\n%s", p.mac.log(), p.con.String())
+	}
+
+	// The installer refuses the file: edit again starts from the edited text.
+	p.mac.inForce = []byte("version: 1\nruntime:\n  mode: dry_run\n")
+	p.mac.installerOK = false
+	var seen []string
+	p.editor.edit = func(path string) {
+		b, _ := os.ReadFile(path)
+		seen = append(seen, string(b))
+		os.WriteFile(path, append(b, "# again\n"...), 0o600)
+	}
+	if err := edit(ctx, "pw", "", "yes", "", "no"); !errors.Is(err, ErrStopped) {
+		t.Errorf("refused: %v\n%s", err, p.con.String())
+	}
+	if len(seen) != 2 || !strings.HasSuffix(seen[1], "# again\n") || !strings.Contains(p.con.String(), "Edit again? Type yes:") || exists(copyDir) {
+		t.Errorf("edit again: %q\n%s", seen, p.con.String())
+	}
+
+	// Nothing in force: setup first.
+	p.mac.inForce = nil
+	if err := edit(ctx, "pw"); err == nil || !strings.Contains(err.Error(), "no settings in force") {
+		t.Errorf("not installed: %v", err)
+	}
+}
+
+// A first install opens the policy.yaml of the example in Notepad before the installer runs.
+func TestSetupEditsNewPolicy(t *testing.T) {
+	p := newPC(t)
+	p.editor.edit = func(path string) {
+		b, _ := os.ReadFile(path)
+		os.WriteFile(path, append(b, "\n# mine\n"...), 0o600)
+	}
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
+		t.Fatalf("%v\n%s", err, p.con.String())
+	}
+	if got := string(p.mac.files["policy.yaml"]); got != "kit:policy.example.yaml\n# mine\n" {
+		t.Errorf("policy.yaml %q", got)
+	}
+	log := p.mac.log()
+	if i, j := slices.Index(log, "cat policy.yaml"), slices.Index(log, "[tty] "+installerCmd("in-force")); i < 0 || j < i {
+		t.Errorf("edited after the installer: %v", log)
+	}
+	if !strings.Contains(p.con.String(), "policy.yaml on the Mac is the example") {
+		t.Error(p.con.String())
 	}
 }

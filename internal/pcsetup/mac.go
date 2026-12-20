@@ -253,7 +253,7 @@ func parseVersion(s string) string {
 }
 
 // copyKit writes the kit to ~/tidysafe-install; policy.yaml and rules.yaml only if they are missing.
-func (e *Env) copyKit(ctx context.Context, m Mac) error {
+func (e *Env) copyKit(ctx context.Context, m Mac) (newPolicy bool, err error) {
 	k := e.Kit
 	if k == nil {
 		k = EmbeddedKit
@@ -267,17 +267,18 @@ func (e *Env) copyKit(ctx context.Context, m Mac) error {
 		}
 		b, err := k.Read(f.src)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := macWrite(ctx, m, f.name, b); err != nil {
-			return err
+			return false, err
 		}
 		if f.missing {
-			e.done("new " + f.name + " from the example; enter your settings before the first install (INSTALL-MAC A8)")
+			e.done("new " + f.name + " from the example")
+			newPolicy = newPolicy || f.name == "policy.yaml"
 		}
 	}
 	e.done("copied")
-	return nil
+	return newPolicy, nil
 }
 
 // login asks for the Mac password and logs in; three wrong answers end the run.

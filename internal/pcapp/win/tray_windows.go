@@ -42,6 +42,7 @@ const (
 	menuReconnect
 	menuOpenAtLogon
 	menuShowNotifications
+	menuEditSettings
 	menuUpdateMac
 	menuOpenLog
 	menuAbout
@@ -60,6 +61,8 @@ type Handlers struct {
 	Settings             func() (showNotifications, openAtLogon bool)
 	Status               func() string
 	OpenLog              func()
+	// EditSettings starts the maintenance run Edit settings… in its own console (§20.3.1, C113).
+	EditSettings func()
 	// UpdateMac starts the maintenance run Update the Mac… in its own console (§20.3.1).
 	UpdateMac func()
 	About     func()
@@ -341,6 +344,7 @@ func (t *Tray) menu() {
 	add(mfString|checked(logon), menuOpenAtLogon, "Open window at logon")
 	add(mfString|checked(show), menuShowNotifications, "Show notifications")
 	add(mfSeparator, 0, "")
+	add(mfString, menuEditSettings, "Edit settings…")
 	add(mfString, menuUpdateMac, "Update the Mac…")
 	add(mfString, menuOpenLog, "Open log")
 	add(mfString, menuAbout, "About")
@@ -370,6 +374,8 @@ func (t *Tray) menu() {
 		if t.h.SetShowNotifications != nil {
 			go t.h.SetShowNotifications(!show)
 		}
+	case menuEditSettings:
+		run(t.h.EditSettings)
 	case menuUpdateMac:
 		run(t.h.UpdateMac)
 	case menuOpenLog:
