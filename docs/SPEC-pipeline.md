@@ -529,7 +529,7 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 
 ### 12.3 Move sequence
 
-1. **Preconditions:** not halted, no kill switch, rate limit (if applicable), disk ≥ `min_free_disk_mb`, and the volume `st_dev` plus `.tidysafe-root` are OK. Otherwise the move is `Deferred` and no intent is written.
+1. **Preconditions:** not halted, no kill switch, rate limit (if applicable), disk ≥ `min_free_disk_mb`, and the volume `st_dev` plus `.tidysafe-root` are OK. Otherwise the move is `Deferred` and no intent is written. Free space that cannot be read defers as `archive_unavailable`, not `disk_low` (C101).
 2. **Source check:** `Lstat(src)` is regular, `nlink == 1` and its identity equals `Expect`. Otherwise `content_changed` (inbox sources) or `action_failed` (user ops).
 3. **Mkdir:** create the destination dir; each new dir is logged as `mkdir`.
 4. **Name:** choose a collision-free name (§11).
@@ -787,7 +787,7 @@ Append(ev):
 | `archive_added` | daemon | `to` (Loc), `ino`, `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for, `archive_sync` for a file found by reconciliation) |
 | `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable; only after a pass that recorded something) |
 | `retry` | user | — |
-| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `marker_mismatch`, `volume_mismatch`, `low`, `open`, `error`) |
+| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
 | `seen` | user | `from_seq`, `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |

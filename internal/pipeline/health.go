@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
+	"os"
 	"syscall"
 	"time"
 
@@ -27,6 +29,9 @@ const egressOpenAfter = 10 * time.Minute
 
 // ErrEgressOpen: a packet of the daemon user got through where pf should drop it (S16).
 var ErrEgressOpen = errors.New("egress firewall not active")
+
+// ErrArchiveMissing: archive_root is not there, e.g. its disk is unmounted (health code "missing", C101).
+var ErrArchiveMissing = errors.New("archive root missing")
 
 // Prober runs the health probes (§5.2). The default implementation talks to the configured
 // LLM endpoint and checks the archive volume and the free disk space; tests inject fakes.
@@ -54,6 +59,9 @@ func (p defaultProber) LLM(ctx context.Context) (llm.ModelInfo, error) {
 
 func (p defaultProber) Archive() error {
 	ps := p.cfg.Paths
+	if _, err := os.Lstat(ps.ArchiveRoot); errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %v", ErrArchiveMissing, err)
+	}
 	if err := fsx.CheckMarker(ps.ArchiveRoot, ps.ArchiveRootID); err != nil {
 		return err
 	}
@@ -141,6 +149,8 @@ func healthCode(err error) string {
 		return "unreachable"
 	case errors.Is(err, ErrEgressOpen):
 		return "open"
+	case errors.Is(err, ErrArchiveMissing):
+		return "missing"
 	case errors.Is(err, fsx.ErrMarker):
 		return "marker_mismatch"
 	case errors.Is(err, fsx.ErrVolume):
@@ -171,13 +181,17 @@ func (d *Daemon) applyHealth(r probeResult) {
 	if r.diskErr == nil && !freeOK {
 		diskDetail = "low"
 	}
-	d.updateComponent(compLLM, llmOK, healthCode(r.llmErr), now, "llm_unavailable", a.LLMUnavailableAfter.D())
-	d.updateComponent(compArchive, r.archiveErr == nil, healthCode(r.archiveErr), now, "archive_unavailable", a.ArchiveUnavailableAfter.D())
-	d.updateComponent(compDisk, freeOK, diskDetail, now, "disk_low", 0)
-	d.updateComponent(compEgress, r.egressErr == nil, healthCode(r.egressErr), now, "egress_open", egressOpenAfter)
+	d.updateComponent(compLLM, llmOK, healthCode(r.llmErr), now, "llm_unavailable", a.LLMUnavailableAfter.D(), true)
+	d.updateComponent(compArchive, r.archiveErr == nil, healthCode(r.archiveErr), now, "archive_unavailable", a.ArchiveUnavailableAfter.D(), true)
+	// disk_low only for space measured low: unreadable free space (a missing volume) is the archive's
+	// attention item, not a full disk (C101)
+	d.updateComponent(compDisk, freeOK, diskDetail, now, "disk_low", 0, r.diskErr == nil)
+	d.updateComponent(compEgress, r.egressErr == nil, healthCode(r.egressErr), now, "egress_open", egressOpenAfter, true)
 }
 
-func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.Time, kind string, after time.Duration) {
+// updateComponent logs a change of comp and raises kind once comp has been down for after; raise false
+// keeps a new attention item from being raised (an item already raised stays until comp is ok).
+func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.Time, kind string, after time.Duration, raise bool) {
 	st := d.health[comp]
 	if !st.known || st.ok != ok {
 		d.appendEvent("health", "", map[string]any{"component": comp, "ok": ok, "detail": detail})
@@ -190,7 +204,7 @@ func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.T
 	case ok && st.attention:
 		d.setAttention(kind, false, "warning", "")
 		st.attention = false
-	case !ok && !st.attention && now.Sub(st.downSince) >= after:
+	case !ok && raise && !st.attention && now.Sub(st.downSince) >= after:
 		d.setAttention(kind, true, "warning", detail)
 		st.attention = true
 	}
