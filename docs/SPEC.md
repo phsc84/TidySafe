@@ -83,7 +83,7 @@ The following are out of scope for v1:
 | D8 | Minimal dependencies (§4.5). | Smaller supply-chain surface |
 | D9 | The LLM is the **best-suited open-weight model** for the hardware, served by any supported local model server (§10.2). It is selected at the end of M3/M4 using the procedure in §23.8; until then, any small instruct model serves for development. | Measured, not guessed; open source as required |
 | D10 | Rule history lives in a local git repo **without a remote**, enforced by the daemon. | Rules contain private data |
-| D11 | The daemon sends no e-mail or push notifications. Reporting is pull-based: `/since` (§19) and, on the PC, the PC app, which polls `/api/summary` through the tunnel and shows tray balloons (§20.7, D32). | No egress from the daemon, no data leaves home |
+| D11 | The daemon sends no e-mail or push notifications. Reporting is pull-based: the Dashboard (§19, C103) and, on the PC, the PC app, which polls `/api/summary` through the tunnel and shows tray balloons (§20.7, D32). | No egress from the daemon, no data leaves home |
 | D12 | **Superseded by D30** (v0.12). Was: the tunnel key has a passphrase and is held by the Windows OpenSSH agent. | — |
 | D13 | The PC is unmanaged. The PC app is installed per user without administrator rights and starts at logon through its `HKCU` Run entry (D29). | Confirmed by the user |
 | D14 | Initial categories: `rechnung` (invoices), `kontoauszug` (bank account statements), `versicherung` (insurance documents), `steuern` (tax statements and all tax-relevant documents), `kreditauszug` (bank credit statements). Further categories are added by editing `policy.yaml` (§7.5). | Confirmed by the user |
@@ -116,7 +116,7 @@ Each invariant MUST be covered by automated tests (§23.4).
 
 | ID | Invariant |
 |---|---|
-| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml` and commit it. No model- or document-derived string is ever executed. |
+| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml`, or save that file after a checked edit of the user (C107), and commit it. No model- or document-derived string is ever executed. |
 | I2 | **No delete, no overwrite, no content modification** of user documents. Moves use a no-replace rename, and extraction works on copies in `state_dir/tmp`. |
 | I3 | **Path confinement.** Every source and destination resolves inside its root. Symlinks, hard links (`st_nlink > 1`), subdirectories and non-regular files in the inbox are skipped, never followed. The archive volume identity is checked before every move. |
 | I4 | **The LLM has no tools and no side effects.** Its output is strictly decoded, validated and grounded data (§10.5). |
@@ -148,7 +148,7 @@ Each invariant MUST be covered by automated tests (§23.4).
  │ tidysafe-pc.exe (tray app)    │        │ scan → extract → classify (rules | archive | LLM)       │
  │  ├ embedded SSH, key in DPAPI │  SSH   │      → decide → executor (only mover)                   │
  │  ├ 127.0.0.1:8484 ────────────┼───────►│ sshd (tidysafe-tunnel) → 127.0.0.1:8484                 │
- │  ├ anchor check, poller       │        │   ui: /since, /review, /history, …   api: /api/summary  │
+ │  ├ anchor check, poller       │        │   ui: /, /documents, /log, …      api: /api/summary  │
  │  ├ tray icon + toasts         │        │ journal (JSONL, hash chain) → index (SQLite)            │
  │  └ Chrome app window          │        │ control socket ◄── tidysafe CLI (admin user)            │
  │    (own profile)              │        └─────────────────────────────────────────────────────────┘

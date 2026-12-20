@@ -31,7 +31,8 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | **M3 language model, rules from review** | **done (2026-12-14)** |
 | M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done; QR-bill dropped for v1 (C95) |
 | **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
-| M5 hardening and go-live | in progress: pf, egress check S16, own certificate, shorter "once per Mac" done (C93–C97); go-live checks (5.4, C100, C101) passed on the target; next release 1.0 and `supervised` (5.6) |
+| M5 hardening and go-live | in progress: pf, egress check S16, own certificate, shorter "once per Mac" done (C93–C97); go-live checks (5.4, C100, C101) passed on the target; then M5b, then release 1.0 and `supervised` (5.6) |
+| M5b UI usability | spec written (C103–C109): Dashboard as the start page, Documents, Log, rules editor, settings; code next |
 
 ## Getting started
 

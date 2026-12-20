@@ -189,8 +189,23 @@ before M5. The user stays in `dry_run` until the first stable release (5.6), the
 | 5.3b | ✅ Shorter "once per Mac" (C96): the installer installs tools, Ollama and the model, switches on file ownership, creates the iCloud folder, sets the energy settings, fills in the archive ID, the user number and `ADMIN`, opens *Full Disk Access* on the screen; `mac-kit.ps1` copies the examples; INSTALL-MAC part A rewritten | C96 | done (2026-12-20, PR #58): installer run on the target; the steps for a fresh Mac (tools, Ollama, ownership, iCloud folder) were already done there and are tested by the next fresh install |
 | 5.4 | ✅ On the target: install checklist App. J.1 and the go-live checks of §23.7: crash, kill switch, halted, unmounted volume, pf (§21.3: `curl` as `tidysafe` fails, UI through the tunnel works), tunnel; `doctor` green as both users | App. J.1, §21.3, §23.7 | coded (C100): `golive-check.sh`; `mac-test.ps1 -Tags integration,faultinject` green 2026-12-20; pf and S16 checked with 5.1, 5.2; first run 2026-12-20: 16/16, but check 4 passed "back" too early (fixed in the script) and showed `disk_low` for the missing disk (C101); second run with C101 installed, 2026-12-20: 16 passed, 0 failed, 0 skipped, no attention afterwards; done |
 | 5.5 | Backups (§22.3): Time Machine to the NAS, everything included, last backup 2026-12-19 (checked by Claude); RestoreSafe backs up the archive drive (the user) | §22.3 | done (2026-12-19) |
-| 5.6 | Release 1.0; then `supervised` (INSTALL-MAC B5, write access of §22.5) for at least 2 weeks | §23.7 | open |
+| 5.6 | Release 1.0 (after M5b, decided by the user 2026-12-20); then `supervised` (INSTALL-MAC B5, write access of §22.5) for at least 2 weeks | §23.7 | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | §23.7 | open |
+
+## M5b — UI usability (before 1.0)
+
+Spec: C103–C109, from the user's UI review of 2026-12-20 (mode: no switch in the page; rules
+edited in the page, which widens I1 (f); settings and folders by copying). SPEC-webui §18.5 *UI rework*.
+
+| # | Task | Spec | Status |
+|---|---|---|---|
+| 5b.1 | Dashboard as the start page: attention, *Waiting for you*, *New since your last visit*, *Mark as seen*; *File now*; menu Dashboard · Documents · Rules · Settings · Log; `/since` and `/review` redirect; PC app and manifest open `/` | C103, §18.5, §19.4, §20.4, §20.7 | open |
+| 5b.2 | Folder to copy (`ui.archive_shown_as`) and **Copy** buttons for folders and commands | C104, C108 | open |
+| 5b.3 | *Documents*: one row per inbox document, filters, sorting, CSV | C105 | open |
+| 5b.4 | *Log*: categories, health now, last inbox check, *Technical* view; `/history` redirects | C106 | open |
+| 5b.5 | Rules editor with Check and Save, `rules_edited`, commit | C107, §14.5 | open |
+| 5b.6 | *Settings*: *Mode* section with the steps, lists one per line, wide sections | C108, C109 | open |
+| 5b.7 | INSTALL-MAC and README follow the new pages (B4, B5, *Review* → *Waiting for you*); the user tests in Chrome on the PC | — | open |
 
 ## Open inputs from the user
 
