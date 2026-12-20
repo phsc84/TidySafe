@@ -536,7 +536,11 @@ func (e *Env) kitIfNeeded(ctx context.Context, m Mac) error {
 		e.done("the Mac has " + v + ", like this app")
 		return nil
 	}
-	return e.copyKit(ctx, m)
+	newPolicy, err := e.copyKit(ctx, m)
+	if err != nil || !newPolicy {
+		return err
+	}
+	return e.editNewPolicy(ctx, m)
 }
 
 func (e *Env) fetchToken(ctx context.Context, m Mac) (string, error) {
@@ -586,8 +590,14 @@ func (e *Env) macUpdate(ctx context.Context, cfg pcapp.Config) error {
 	if !e.ask("Install TidySafe " + e.Version + " on the Mac now?") {
 		return ErrStopped
 	}
-	if err := e.copyKit(ctx, m); err != nil {
+	newPolicy, err := e.copyKit(ctx, m)
+	if err != nil {
 		return err
+	}
+	if newPolicy {
+		if err := e.editNewPolicy(ctx, m); err != nil {
+			return err
+		}
 	}
 	return e.runInstaller(ctx, m, pw, "in-force")
 }

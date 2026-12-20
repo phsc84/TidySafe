@@ -70,6 +70,8 @@ type Env struct {
 	Login MacLogin
 	// Kit is the Mac kit; nil means the embedded one.
 	Kit Kit
+	// Editor opens the copy of policy.yaml (Notepad, C113).
+	Editor Editor
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration
 }
