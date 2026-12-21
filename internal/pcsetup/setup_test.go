@@ -377,7 +377,7 @@ func TestSetupFreshPC(t *testing.T) {
 	want := []string{"write pc-tunnel.pub", "write pc-wants-token", "version", "test install.sh",
 		"write bin/tidysafe", "write install.sh", "write uninstall.sh", "write golive-check.sh", "write tidysafe.plist", "write tidysafe-ingest.plist",
 		"write tidysafe-pf.plist", "write tidysafe.anchor", "write tidysafe-sshd.conf", "test policy.yaml", "write policy.yaml", "test rules.yaml", "write rules.yaml", "cat policy.yaml",
-		"[tty] /usr/bin/sudo -k -S -p '' /bin/bash tidysafe-install/install.sh --settings in-force", "cat token", "rm token"}
+		"[tty] /usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash tidysafe-install/install.sh --settings in-force", "cat token", "rm token"}
 	if got := p.mac.log(); !slices.Equal(got, want) {
 		t.Errorf("commands\n got %q\nwant %q", got, want)
 	}
@@ -609,7 +609,7 @@ func TestWriteCmd(t *testing.T) {
 	if v := parseVersion("tidysafe v1.2.3 (commit abc, go1.27)\n"); v != "v1.2.3" {
 		t.Error(v)
 	}
-	if got := installerCmd(""); got != "/usr/bin/sudo -k -S -p '' /bin/bash tidysafe-install/install.sh" {
+	if got := installerCmd(""); got != "/usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash tidysafe-install/install.sh" {
 		t.Error(got)
 	}
 	d := sshConfigHost(filepath.Join(t.TempDir(), "none"), "tidysafe-admin")

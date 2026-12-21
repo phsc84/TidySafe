@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -26,6 +27,7 @@ type testMac struct {
 	ln       net.Listener
 	hostKey  ssh.Signer
 	password string
+	sudo     string // "": asks; nopasswd, refuse, silent
 	mu       sync.Mutex
 	cmds     []string
 	stdin    map[string]string
@@ -125,14 +127,44 @@ func (m *testMac) run(cmd string, ch ssh.Channel) uint32 {
 		m.stdin[cmd] = string(b)
 		m.mu.Unlock()
 	case strings.HasPrefix(cmd, "/usr/bin/sudo -k -S"):
-		r := bufio.NewReader(ch)
-		pw, _ := r.ReadString('\n')
-		io.WriteString(ch, "Continue? Type yes: ")
-		a, _ := r.ReadString('\n')
+		// Like sudo on a terminal: it discards what arrived before it asks.
+		lines := make(chan string, 8)
+		go func() {
+			r := bufio.NewReader(ch)
+			for {
+				l, err := r.ReadString('\n')
+				if err != nil {
+					close(lines)
+					return
+				}
+				lines <- strings.TrimSpace(l)
+			}
+		}()
+		if m.sudo == "silent" {
+			<-lines
+			return 1
+		}
+		pw := ""
+		if m.sudo != "nopasswd" {
+			time.Sleep(100 * time.Millisecond)
+			for len(lines) > 0 {
+				<-lines
+			}
+			io.WriteString(ch, "[tidysafe")
+			io.WriteString(ch, "-sudo]")
+			pw = <-lines
+			if m.sudo == "refuse" {
+				io.WriteString(ch, "\nSorry, try again.\n[tidysafe-sudo]")
+				<-lines
+				return 1
+			}
+		}
+		io.WriteString(ch, "[summary] Continue? Type yes: ")
+		a := <-lines
 		m.mu.Lock()
-		m.sudoPW, m.answered = append(m.sudoPW, strings.TrimSpace(pw)), append(m.answered, strings.TrimSpace(a))
+		m.sudoPW, m.answered = append(m.sudoPW, pw), append(m.answered, a)
 		m.mu.Unlock()
-		if strings.TrimSpace(a) != "yes" {
+		if a != "yes" {
 			io.WriteString(ch, "\nSTOPPED: not confirmed\n")
 			return 1
 		}
@@ -225,5 +257,35 @@ func TestSSHLogin(t *testing.T) {
 		if strings.Contains(c, "secret") {
 			t.Errorf("the password is in a command: %q", c)
 		}
+	}
+}
+
+// The password goes out only when sudo asks, and only to sudo; its prompt is not shown.
+func TestInstallerSudo(t *testing.T) {
+	old := sudoTimeout
+	defer func() { sudoTimeout = old }()
+	run := func(sudo string) (*testMac, *lockedConsole, error) {
+		mac := newTestMac(t, "secret")
+		mac.sudo = sudo
+		m, err := SSHLogin(context.Background(), mac.cfg("admin"), []byte("secret"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer m.Close()
+		con := &lockedConsole{answers: []string{"yes"}}
+		return mac, con, m.Interactive(context.Background(), installerCmd("in-force"), []byte("secret"), con)
+	}
+	if _, con, err := run(""); err != nil || strings.Contains(con.String(), "tidysafe-sudo") || !strings.Contains(con.String(), "[summary] Continue?") {
+		t.Errorf("asked: %v\n%s", err, con.String())
+	}
+	if mac, _, err := run("nopasswd"); err != nil || strings.Join(mac.sudoPW, "") != "" || strings.Join(mac.answered, ",") != "yes" {
+		t.Errorf("no password needed: %v %q %q", err, mac.sudoPW, mac.answered)
+	}
+	if _, _, err := run("refuse"); err == nil || !strings.Contains(err.Error(), "refused the password") {
+		t.Errorf("refused: %v", err)
+	}
+	sudoTimeout = 200 * time.Millisecond
+	if _, _, err := run("silent"); err == nil || !strings.Contains(err.Error(), "did not ask") {
+		t.Errorf("silent: %v", err)
 	}
 }

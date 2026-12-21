@@ -108,8 +108,10 @@ func (m *sshMac) Output(ctx context.Context, cmd string, stdin []byte) ([]byte, 
 	return out.Bytes(), err
 }
 
-// Interactive runs cmd with a PTY: the password first (sudo -S), the remote echo off, and then
-// every line typed in the console. Ctrl+C is passed on as ^C.
+// Interactive runs cmd with a PTY and the remote echo off. The password goes out only when sudo
+// asks for it with sudoMarker: sudo discards what arrived on the terminal before that, so a
+// password sent at once is lost and sudo waits without a word. Then every line typed in the
+// console is passed on, and Ctrl+C as ^C.
 func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, con Console) error {
 	s, err := m.c.NewSession()
 	if err != nil {
@@ -123,31 +125,120 @@ func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, c
 	if err != nil {
 		return err
 	}
-	s.Stdout, s.Stderr = con, con
+	out := &sudoOutput{w: con, asked: make(chan struct{}, 1), started: make(chan struct{})}
+	s.Stdout, s.Stderr = out, out
 	if err := s.Start(cmd); err != nil {
 		return err
 	}
-	in.Write(append(append([]byte{}, password...), '\n'))
+	done := make(chan error, 1)
+	go func() { done <- s.Wait() }()
+
+	silent := time.NewTimer(sudoTimeout)
+	defer silent.Stop()
+	select {
+	case <-out.asked:
+		if _, err := in.Write(append(append([]byte{}, password...), '\n')); err != nil {
+			return err
+		}
+	case <-out.started: // sudo needs no password: nothing is sent
+	case err := <-done:
+		out.flush()
+		return err
+	case <-silent.C:
+		return errors.New("sudo on the Mac did not ask for the password; nothing was installed")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 
 	interrupt := make(chan os.Signal, 1)
 	signal.Notify(interrupt, os.Interrupt)
 	defer signal.Stop(interrupt)
-	done := make(chan error, 1)
-	go func() { done <- s.Wait() }()
 	r := relay(con)
+	lines := r.lines
 	for {
 		select {
 		case err := <-done:
+			out.flush()
 			r.finish(con)
 			return err
+		case <-out.asked:
+			return errors.New("sudo on the Mac refused the password; is this user an administrator there? Nothing was installed")
 		case <-interrupt:
 			in.Write([]byte{3})
-		case l := <-r.lines:
+		case l, ok := <-lines:
+			if !ok { // the console has ended
+				lines = nil
+				continue
+			}
 			io.WriteString(in, l+"\n")
 		case <-ctx.Done():
-			s.Signal(ssh.SIGTERM)
+			return ctx.Err()
 		}
 	}
+}
+
+// sudoMarker is the prompt sudo is told to use (-p); the user never sees it.
+const sudoMarker = "[tidysafe-sudo]"
+
+// sudoTimeout is how long sudo may stay silent at the start; tests shorten it.
+var sudoTimeout = 30 * time.Second
+
+// sudoOutput passes the output on to the console without sudoMarker and reports each marker.
+type sudoOutput struct {
+	w       io.Writer
+	asked   chan struct{} // sudo waits for the password
+	started chan struct{} // closed at the first output that is not the marker
+
+	mu   sync.Mutex
+	buf  []byte // the end of the output that may be the start of a marker
+	seen bool
+}
+
+func (o *sudoOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.buf = append(o.buf, p...)
+	for {
+		i := bytes.Index(o.buf, []byte(sudoMarker))
+		if i < 0 {
+			break
+		}
+		if err := o.pass(i); err != nil {
+			return 0, err
+		}
+		o.buf = o.buf[len(sudoMarker):]
+		select {
+		case o.asked <- struct{}{}:
+		default:
+		}
+	}
+	keep := min(len(o.buf), len(sudoMarker)-1)
+	for ; keep > 0 && !strings.HasPrefix(sudoMarker, string(o.buf[len(o.buf)-keep:])); keep-- {
+	}
+	if err := o.pass(len(o.buf) - keep); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// pass writes the first n bytes of buf to the console.
+func (o *sudoOutput) pass(n int) error {
+	if n == 0 {
+		return nil
+	}
+	if !o.seen && len(bytes.TrimSpace(o.buf[:n])) > 0 {
+		o.seen = true
+		close(o.started)
+	}
+	_, err := o.w.Write(o.buf[:n])
+	o.buf = o.buf[n:]
+	return err
+}
+
+func (o *sudoOutput) flush() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.pass(len(o.buf))
 }
 
 // lineRelay reads the console in the background while the installer runs.
@@ -215,7 +306,7 @@ func writeCmd(name string) (string, error) {
 func existsCmd(name string) string { return "/bin/test -e " + kit + "/" + name }
 
 func installerCmd(settings string) string {
-	c := "/usr/bin/sudo -k -S -p '' /bin/bash " + kit + "/install.sh"
+	c := "/usr/bin/sudo -k -S -p '" + sudoMarker + "' /bin/bash " + kit + "/install.sh"
 	if settings != "" {
 		c += " --settings " + settings
 	}
