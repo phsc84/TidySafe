@@ -76,7 +76,7 @@ type fileBody struct {
 }
 
 var fileStatuses = map[string]string{"inbox": "In the inbox", "review": "In review", "archived": "In the archive", "duplicate": "Duplicate",
-	"blocked": "blocked", "gone": "no longer there"}
+	"blocked": "Blocked", "gone": "No longer there"}
 
 func (s *Server) filePage(w http.ResponseWriter, r *http.Request, user string) {
 	s.renderFile(w, r, user, http.StatusOK, nil, nil, nil)

@@ -211,6 +211,21 @@ settings edited from the PC app, no shell commands). SPEC-webui §18.5 *UI rewor
 | 5b.9 | *Edit settings…* (Notepad, installer `--settings new`) and *Settings → Mode* steps | C113 | done (PR #69) |
 | 5b.10 | INSTALL-MAC and README follow (no shell commands left for the user except Homebrew and the fingerprint at the Mac; *Review* → *Waiting for you*); the user tests in Chrome on the PC | — | done (PR: guides); the user tests all of M5b |
 
+## M5c — Review of 2026-12-22 (before `supervised`)
+
+Architecture, security, recognition and UI were reviewed on 2026-12-22 (based on PR #71).
+
+| # | Task | Spec | Status |
+|---|---|---|---|
+| 5c.1 | Bugs: folders follow the year, rules use the learned folder, unknown and corrected senders, model checked before each document, recovery after a remount, SSH algorithms, dates with spaces | C115–C122 | coded; the user tests with M5b |
+| 5c.2 | UI: column widths and scrolling, one look, words and paths, window 1000 × 900 | C128–C131 | coded; the user tests with M5b |
+| 5c.3 | Model server as its own user `tidysafe-llm`; first the check whether it gets the GPU | proposal C123 | open: the user decides; recommended before `live` |
+| 5c.4 | Reading tools (Poppler, Tesseract, `sips`) in a file sandbox | proposal C124 | open: the user decides |
+| 5c.5 | Self-test on the archive, then precedents, measured confidence | proposals C127, C125, C126 | open: the user decides; C127 recommended before `live` |
+| 5c.6 | Smaller findings: doctor checks that the archive volume is encrypted (§21.1); delete cached text and page images of removed documents; the PC app warns if no anchor check succeeded for 24 h; the installer copied again before every maintenance run; counts for the next notification lost when the PC app is closed | — | open: each needs a spec change first |
+
+The proposals are in [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md); they are not part of the specification.
+
 ## Open inputs from the user
 
-- None. SPEC §25 has no open question (checked at the start of M5).
+- Decisions on the proposals C123–C127 (M5c). SPEC §25 has no open question (checked at the start of M5).

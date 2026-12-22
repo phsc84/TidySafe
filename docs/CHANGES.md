@@ -137,6 +137,8 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C130 | **Words and paths** (user's UI review 2026-12-22): the *Halted* banner and mistakes in `rules.yaml` are explained in words instead of internal names; folders have the same separator as the full path; message boxes have a border (the page of the PC app, too); the note of dry run stands once; "—" for events without a document. SPEC-webui §18.5. |
 | C131 | **Window 1000 × 900** (user's UI review 2026-12-22; was 1000 × 720), lower on a screen with less room. SPEC-pc §20.7.1, SPEC-webui §18.7, D24. |
 
+C123–C127 are reserved for proposals that are not decided: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md).
+
 ## Before v0.10
 
 v0.9 — aligned with DeskSafe (127.0.0.1 only, browser rule, look and shell, request guard, GPL-3.0, Go 1.27), spec split by area. v0.8 — name TidySafe, Chrome app window and web app manifest, PC notifier with `/api/summary` and API token, PC installer, auto-refresh, model shortlist (Gemma 4 12B, Qwen 3.5 9B). v0.7 — LLM-agnostic provider interface (`ollama`, `openai_compat`), model digest pin, starting setup for the Mac mini M4, `llm-check`, public GitHub repo. v0.6 — credit card statements are invoices, iCloud ingest agent, provisional categories, `local.tidysafe.*` labels. v0.5 — no GitHub, local `make` checks, categories with precedence, model-selection procedure, fixed IP `10.10.10.10`. v0.4 — no e-mail, "Since your last visit", SSH tunnel with a passphrase key in the Windows agent, PC journal anchors, loopback-only egress, everything in appendices.

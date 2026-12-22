@@ -253,7 +253,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 | Part | Both programs | DeskSafe | TidySafe |
 |---|---|---|---|
-| Browser app window | Chrome via App Paths (`HKLM` then `HKCU`); `--app=<url> --user-data-dir=<data>\Chrome --no-first-run --no-default-browser-check`; 1000 × 900; without Chrome a message (DeskSafe: at start, TidySafe: at setup and *Open*) | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
+| Browser app window | Chrome via App Paths (`HKLM` then `HKCU`); `--app=<url> --user-data-dir=<data>\Chrome --no-first-run --no-default-browser-check`; default size TidySafe 1000 × 900 (C131), DeskSafe 1000 × 720; without Chrome a message (DeskSafe: at start, TidySafe: at setup and *Open*) | AR-2, `internal/launch` | §20.7.1, copy in `pcapp/win` |
 | Address | `http://127.0.0.1:<port>`, never `localhost`; listener on `127.0.0.1` only | SEC-1 | D2, §20.4.3 |
 | Data folder | `%LOCALAPPDATA%\<Name>` (local, not roaming); JSON files written atomically (temp file in the same folder, then rename); the browser profiles beside them | AR-7, `settings.json` | App. I, `config.json`, `state.json` |
 | Process | GUI subsystem (`-H=windowsgui`), no console; start errors in a native message box | AR-6 | §20.4.1 |
