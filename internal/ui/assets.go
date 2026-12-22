@@ -68,6 +68,8 @@ func loadTemplates(urls map[string]string) (map[string]*template.Template, error
 	layout, err := template.New("layout.html").Funcs(template.FuncMap{
 		"repeats": repeatText,
 		"marked":  markedParts,
+		"day":     dayField,
+		"month":   monthOnly,
 		"asset":   func(name string) string { return urls[name] },
 	}).ParseFS(files, "templates/layout.html", "templates/parts.html")
 	if err != nil {

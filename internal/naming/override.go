@@ -130,9 +130,10 @@ func yearPattern(seg string, year int) string {
 
 // datePattern replaces the document date in a name: YYYY-MM-DD becomes {date}; without one,
 // YYYY-MM becomes {year}-{month}, and without that, YYYY alone {year}. Each stands by itself, so
-// that the year in another month ("2026-12") or a longer number stays as it is.
+// that the year in another month ("2026-12") or a longer number stays as it is. A date without a day
+// is always {year}-{month} (C133).
 func datePattern(name string, d dates.Date) string {
-	if s := d.String(); strings.Contains(name, s) {
+	if s := d.String(); !d.MonthOnly() && strings.Contains(name, s) {
 		return strings.Replace(name, s, "{date}", 1)
 	}
 	digit := func(b byte) bool { return b >= '0' && b <= '9' }

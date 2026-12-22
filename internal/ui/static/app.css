@@ -232,6 +232,8 @@ th.check, td.check { width: 34px; text-align: center; }
 .fields .wide { grid-column: 1 / -1; }
 .fields label:not(.wide), .fields .label { color: var(--text-2); }
 .fields input:not([type="checkbox"]), .fields select { width: 100%; height: var(--btn-h); padding: 0 8px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); }
+.fields .month-only { display: block; margin-top: 4px; }
+.fields .month-only[hidden] { display: none; }
 .fields input[type="checkbox"] { margin: 0 4px 0 0; vertical-align: middle; accent-color: var(--accent); }
 .with-ext { display: flex; gap: 4px; align-items: baseline; }
 .field-error:empty, #taken:empty { display: none; }

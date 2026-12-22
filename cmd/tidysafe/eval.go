@@ -199,8 +199,8 @@ func readLabels(dir string, p *config.Policy) ([]evalLabel, error) {
 			return nil, fmt.Errorf("labels.yaml, entry %d: no category %q in the policy", i+1, e.Category)
 		}
 		if e.Date != "" {
-			if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
-				return nil, fmt.Errorf("labels.yaml, entry %d: date %q is not YYYY-MM-DD", i+1, e.Date)
+			if _, err := dates.Parse(e.Date); err != nil {
+				return nil, fmt.Errorf("labels.yaml, entry %d: date %q is not YYYY-MM-DD or YYYY-MM", i+1, e.Date)
 			}
 		}
 		if !filepath.IsAbs(e.File) {

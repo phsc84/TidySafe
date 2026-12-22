@@ -215,10 +215,11 @@ operator := contains | contains_any | equals | regex
 - Absent `qr_*` fields never match; `not` on them is true.
 - Limits: ≤ 1000 rules; ≤ 32 nodes per rule; depth ≤ 4; regex ≤ 512 bytes; `contains_any` ≤ 50 items of ≤ 200 chars.
 - Details (M1.5): `enabled` and `priority` are required (a missing `enabled` does not silently disable a rule); an empty node (e.g. `all: [ - ]`) is invalid; values of `contains`, `contains_any` and `equals` are whitespace-collapsed, NFC and case-folded like the field; IBAN values are compared without spaces in uppercase. A date `format` is also tried in its zero-padded or unpadded variant (`02.01.2006` ↔ `2.1.2006`); the rule engine returns the distinct dates and the caller applies the date window before counting them (§10.1, §10.4).
+- **Months** (C133): a `format` without a day gives a date without a day (§10.4). A name of a month in the capture is read in German or English (the names of §10.4) where the format has `January` or `Jan`. Example for a payslip: `date: { regex: '(?i)abrechnungsmonat:\D{0,80}?(\p{L}+ \d{4})', format: "January 2006" }`.
 
 ### 7.3 Rule validation
 
-1. Schema and limits hold; IDs unique; category exists; regexes compile. The date regex has exactly one capture group, and `format` must round-trip `2.1.2006`.
+1. Schema and limits hold; IDs unique; category exists; regexes compile. The date regex has exactly one capture group, and `format` must round-trip `2.1.2006`, or `January 2006` if it has no day (C133).
 2. `issuer` matches `^[\p{L}\p{N} ._&-]{1,40}$`.
 3. New rules: origin check and impact analysis (§14.3).
 4. Appends: the byte-prefix check (§14.4).

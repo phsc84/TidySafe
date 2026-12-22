@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/pipeline"
@@ -309,7 +310,7 @@ func refName(db *sql.DB, show func(string) string, fileID string) (string, error
 	return name, nil
 }
 
-var dateInNameRE = regexp.MustCompile(`(?:^|[^0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[^0-9]|$)`)
+var dateInNameRE = regexp.MustCompile(`(?:^|[^0-9])((?:19|20)[0-9]{2}-[0-9]{2}(?:-[0-9]{2})?)(?:[^0-9]|$)`)
 
 // proposedConfirm pre-fills the form from the place of the file: the category if the folder
 // belongs to exactly one, the date if the name contains one.
@@ -326,7 +327,9 @@ func proposedConfirm(p *config.Policy, rel string) pipeline.ConfirmValues {
 		v.Category = ""
 	}
 	if m := dateInNameRE.FindStringSubmatch(path.Base(rel)); m != nil {
-		v.Date = m[1]
+		if _, err := dates.Parse(m[1]); err == nil {
+			v.Date = m[1]
+		}
 	}
 	return v
 }
@@ -361,7 +364,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, user string) {
 	}
 	field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 	version, _ := strconv.ParseInt(field("version"), 10, 64)
-	v := pipeline.ConfirmValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"), LearnScheme: field("learn_scheme") != ""}
+	v := pipeline.ConfirmValues{Category: field("category"), Issuer: field("issuer"), Date: formDate(s.b.View().Policy, field("category"), field("date"), field("month_only")), LearnScheme: field("learn_scheme") != ""}
 	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 	defer cancel()
 	res, err := s.b.ConfirmFile(ctx, f.id, version, v, "ui:"+user)

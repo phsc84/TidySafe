@@ -148,7 +148,7 @@ func (d *Daemon) evalDir(pr *decide.Proposal, text string, ibans []string, date 
 	if pr == nil || pr.Category == "" || p.Categories[pr.Category].SeparateBy != "" && pr.DirPattern == "" {
 		return ""
 	}
-	if got, err := parseDate(pr.Date); err == nil {
+	if got, err := dates.Parse(pr.Date); err == nil {
 		date = got
 	}
 	or := func(s, other string) string {
@@ -208,8 +208,8 @@ var nameDateRE = regexp.MustCompile(`(?:^|\D)((?:19|20)\d\d)(?:[-_.](0[1-9]|1[0-
 // archivedDate is the date of an archived document: that of the index, else the one its name or its
 // folder shows. Without a day it is the last one of the month or year; the zero date if there is none.
 func archivedDate(rel, indexed string) dates.Date {
-	if date, err := parseDate(indexed); err == nil {
-		return date
+	if date, err := dates.Parse(indexed); err == nil {
+		return date.Last()
 	}
 	best, parts := dates.Date{}, 0
 	for _, s := range []string{path.Base(rel), path.Dir(rel)} {

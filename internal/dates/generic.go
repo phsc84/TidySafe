@@ -69,6 +69,9 @@ var (
 	periodSep = map[string]bool{"bis": true, "to": true, "-": true, "–": true}
 )
 
+// Month is the number of a month by its German or English name, also shortened; 0 if it is none.
+func Month(name string) int { return months[strings.ToLower(name)] }
+
 func monthAlternatives() string {
 	names := make([]string, 0, len(months))
 	for m := range months {

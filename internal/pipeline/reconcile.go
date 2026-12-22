@@ -425,7 +425,7 @@ func (d *Daemon) learnFromMove(m syncMove) (any, error) {
 		Scan(&cat, &issuer, &docDate, &dirPattern, &namePattern); err != nil {
 		return nil, err
 	}
-	date, err := parseDate(docDate)
+	date, err := dates.Parse(docDate)
 	if err != nil || cat == "" || issuer == "" {
 		return nil, nil
 	}

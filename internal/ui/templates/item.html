@@ -31,7 +31,7 @@
           {{range .Usual}}<data class="usual" value="{{.Name}}" hidden>{{.Label}}</data>{{end}}
           <datalist id="senders">{{range .Senders}}<option value="{{.}}"></option>{{end}}{{range .Known}}<option value="{{.}}"></option>{{end}}</datalist></div>
         <label for="date" id="date-label">Date</label>
-        <div><input id="date" name="date" type="date" value="{{.Values.Date}}" required>{{template "field-error" index .Errors "date"}}{{if .Payments}}<span class="hint-line" data-paid-only>For invoices: the day it was paid.</span>{{end}}{{with .Printed}}<span class="hint-line">{{.}}</span>{{end}}</div>
+        <div><input id="date" name="date" type="date" value="{{day .Values.Date}}" required>{{template "field-error" index .Errors "date"}}<label class="month-only" data-unpaid-only><input id="month_only" name="month_only" type="checkbox" value="1"{{if month .Values.Date}} checked{{end}}> Only month and year</label>{{if .Payments}}<span class="hint-line" data-paid-only>For invoices: the day it was paid.</span>{{end}}{{with .Printed}}<span class="hint-line">{{.}}</span>{{end}}</div>
         {{if .Payments}}<label for="payment" data-paid-only>Paid with</label>
         <div data-paid-only><select id="payment" name="payment">
           <option value="">Choose…</option>

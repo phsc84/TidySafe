@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"path"
@@ -247,8 +248,8 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 // similarFolders are the other folders of similar documents (§10.9), for the date of this one.
 func similarFolders(pr *decide.Proposal) []string {
 	year, month := "‹year›", "‹month›"
-	if date, err := time.Parse(time.DateOnly, pr.Date); err == nil {
-		year, month = date.Format("2006"), date.Format("01")
+	if date, err := dates.Parse(pr.Date); err == nil {
+		year, month = fmt.Sprintf("%04d", date.Y), fmt.Sprintf("%02d", date.M)
 	}
 	var out []string
 	for _, dir := range pr.Dirs {

@@ -329,7 +329,7 @@ type RootName string                   // "inbox","review","duplicates","archive
 type Loc struct{ Root RootName; Path string }           // Path relative, slash-separated, NFC
 type Identity struct{ Dev, Ino uint64; Size int64; MTimeNs int64 }
 type FileType string                   // "pdf","jpeg","png","tiff","heic"
-type Date struct{ Y, M, D int }        // String() = "YYYY-MM-DD"
+type Date struct{ Y, M, D int }        // String() = "YYYY-MM-DD"; D = 0: only the month is known, "YYYY-MM" (C133)
 
 type Facts struct {
     Type      FileType

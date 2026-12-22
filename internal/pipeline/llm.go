@@ -207,7 +207,7 @@ func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*de
 		pr.Issuers = []string{o.Issuer}
 	}
 	if o.DocumentDate != "" {
-		date, err := parseDate(o.DocumentDate)
+		date, err := dates.Parse(o.DocumentDate)
 		ok := err == nil && w.Contains(date) && grounding.Date(text, date, w)
 		if checks["date"] = ok; ok {
 			out.Date = &date

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -148,20 +149,30 @@ func (c *Compiled) Evaluate(d Doc) Result {
 	return res
 }
 
+// MonthOnly reports whether the rule reads dates without a day (C133). The other dates in such a
+// document are not its date, so the generic extractor is not asked.
+func (r *Rule) MonthOnly() bool { return r.Date != nil && r.Date.monthOnly() }
+
 // Dates applies the winner's date spec to the normalized text (§10.1): every capture is parsed
 // with the format or its zero-padded / unpadded variant. It returns the distinct valid dates,
 // sorted; the caller applies the date window, then 0 → generic extractor, 1 → the date,
-// more → date_ambiguous.
+// more → date_ambiguous. A format without a day gives dates without a day (C133).
 func (r *Rule) Dates(text string) []dates.Date {
 	if r.Date == nil || r.Date.re == nil {
 		return nil
 	}
 	layouts := []string{r.Date.Format, variant(r.Date.Format)}
 	seen := map[dates.Date]bool{}
+	monthOnly := r.Date.monthOnly()
 	for _, m := range r.Date.re.FindAllStringSubmatch(text, -1) {
+		value := englishMonth(strings.TrimSpace(m[1]), r.Date.Format)
 		for _, l := range layouts {
-			if t, err := time.Parse(l, strings.TrimSpace(m[1])); err == nil {
-				seen[dates.FromTime(t)] = true
+			if t, err := time.Parse(l, value); err == nil {
+				d := dates.FromTime(t)
+				if monthOnly {
+					d.D = 0
+				}
+				seen[d] = true
 				break
 			}
 		}
@@ -172,6 +183,27 @@ func (r *Rule) Dates(text string) []dates.Date {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out
+}
+
+var wordRE = regexp.MustCompile(`\p{L}+`)
+
+// englishMonth writes the German or English name of a month as the format expects it (C133): time.Parse
+// knows English names only.
+func englishMonth(s, format string) string {
+	if !strings.Contains(format, "Jan") {
+		return s
+	}
+	return wordRE.ReplaceAllStringFunc(s, func(w string) string {
+		n := dates.Month(w)
+		if n == 0 {
+			return w
+		}
+		name := time.Month(n).String()
+		if !strings.Contains(format, "January") {
+			name = name[:3]
+		}
+		return name
+	})
 }
 
 // variant swaps zero-padded and unpadded day/month in a layout ("02.01.2006" ↔ "2.1.2006").

@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
@@ -62,7 +61,7 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 	if paid {
 		day = "paid on"
 	}
-	date, err := time.Parse(time.DateOnly, v.Date)
+	date, err := dates.Parse(v.Date)
 	if hasDate := err == nil; hasDate && v.Issuer != "" && (v.Payment != "" || !paid) {
 		if dir, name, ok := it.computed(p, v, text); ok { // everything is known: the real thing
 			r.Dir, r.File = dir, name
@@ -81,7 +80,7 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 	fill := func(tpl string) string {
 		values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.IBANs, p.Accounts)}
 		if err == nil {
-			values["{date}"], values["{year}"], values["{month}"] = v.Date, date.Format("2006"), date.Format("01")
+			values["{date}"], values["{year}"], values["{month}"] = v.Date, fmt.Sprintf("%04d", date.Y), fmt.Sprintf("%02d", date.M)
 		}
 		if v.Issuer != "" {
 			values["{sender}"] = v.Issuer
@@ -282,7 +281,7 @@ func tryValues(p *config.Policy, r *http.Request) (v pipeline.ResolveValues, ok 
 		return v, false
 	}
 	field := func(name string) string { return strings.TrimSpace(q.Get(name)) }
-	return pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"), Dir: formDir(p, field("dir")), Name: field("name"),
+	return pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: formDate(p, field("category"), field("date"), field("month_only")), Dir: formDir(p, field("dir")), Name: field("name"),
 		Payment: field("payment"), Suffix: field("suffix")}, true
 }
 

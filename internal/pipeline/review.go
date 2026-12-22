@@ -205,13 +205,15 @@ func CheckValues(p *config.Policy, v ResolveValues, known bool, now time.Time) (
 		errs["category"] = "unknown category"
 	}
 	checkIssuer(v.Issuer, errs)
-	date, err := parseDate(v.Date)
+	date, err := dates.Parse(v.Date)
 	w := dates.Window{Today: dates.FromTime(now.In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears,
 		FutureDays: p.Extraction.DateWindow.FutureDays}
 	if err != nil {
-		errs["date"] = "use YYYY-MM-DD"
+		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
 	} else if !w.Contains(date) {
 		errs["date"] = "outside the date window"
+	} else if date.MonthOnly() && p.HasPayment(v.Category) {
+		errs["date"] = "enter the day it was paid" // C44, C133
 	}
 	if v.Dir != "" {
 		dir, err := naming.CheckDirOverride(v.Dir)
