@@ -326,6 +326,11 @@ a.badge { text-decoration: none; }
 /* Tables: column widths, scrolling (C128). The table scrolls in its own frame, so the header and the
    horizontal scroll bar stay in sight. */
 .table-host { flex: none; max-height: max(280px, calc(100vh - 262px)); }
+/* The bars of a table are always drawn, also where the system shows them only while scrolling. */
+.table-host::-webkit-scrollbar { width: 12px; height: 12px; }
+.table-host::-webkit-scrollbar-track, .table-host::-webkit-scrollbar-corner { background: var(--surface-alt); }
+.table-host::-webkit-scrollbar-thumb { background: var(--text-2); border: 3px solid var(--surface-alt); border-radius: 6px; }
+.table-host::-webkit-scrollbar-thumb:hover { background: var(--text); }
 table { border-collapse: separate; border-spacing: 0; } /* a collapsed border does not stick with the header */
 td { user-select: text; }
 tbody tr:hover td, tbody tr:hover th { background: var(--surface-alt); }
@@ -334,11 +339,12 @@ thead th { z-index: 1; overflow: hidden; text-overflow: ellipsis; }
 table.top td, table.top tbody th { vertical-align: top; padding: 5px 8px; }
 table.documents { min-width: 980px; } /* in the usual window everything up to Result fits */
 .documents .w-time { width: 128px; }
-.documents .w-name { width: 13.5%; }
-.documents .w-sender { width: 11.5%; }
-.documents .w-cat { width: 96px; }
+.documents .w-name { width: 11.3%; }
+.documents .w-sender { width: 10.7%; }
+@media (min-width: 1200px) { .documents .w-name { width: 14%; } .documents .w-sender { width: 12%; } }
+.documents .w-cat { width: 90px; }
 .documents .w-date { width: 88px; }
-.documents .w-decided { width: 94px; }
+.documents .w-decided { width: 92px; }
 .documents .w-reason { width: 114px; }
 table.rules { min-width: 960px; }
 td .copyable { display: flex; }
@@ -355,7 +361,7 @@ table.fit * { white-space: nowrap; }
 table.fit td * { max-width: none !important; overflow: visible !important; }
 table.fit td .path { flex: none; direction: ltr; }
 .reset-columns { justify-self: start; align-self: flex-start; font-size: 12px; }
-@media (forced-colors: active) { .grip::after { background: CanvasText; } .grip:hover::after, .grip:focus-visible::after { background: Highlight; } }
+@media (forced-colors: active) { .table-host::-webkit-scrollbar-thumb { background: CanvasText; border-color: Canvas; } .grip::after { background: CanvasText; } .grip:hover::after, .grip:focus-visible::after { background: Highlight; } }
 
 /* One rhythm for all pages (C129): 12 px between cards, 8 px inside a card, 12 px before what stands
    for itself (form, result, buttons after text). */
