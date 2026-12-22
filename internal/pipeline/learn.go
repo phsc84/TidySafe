@@ -85,8 +85,8 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	}
 	var out decide.Payment
 	out.Due, out.Invoice = dates.Printed(text, w)
-	rows, err := d.ix.DB().Query(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+`
-		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, category, issuer)
+	rows, err := d.ix.DB().Query(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+olderWhere+`
+		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, category, issuer, d.before(), d.before())
 	if err != nil {
 		return &out
 	}

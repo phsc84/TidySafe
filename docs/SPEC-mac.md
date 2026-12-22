@@ -1,3 +1,4 @@
+| `eval_archive` | `from?` (year), `after?` (file_id) | documents, not_readable, no_date, outcomes, by_known, by_category, `next` (§23.7, C127) |
 # TidySafe — Specification: Deployment, configuration, operations and CLI on the Mac
 
 Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
@@ -326,6 +327,7 @@ tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [
 tidysafe rules check [FILE]
 tidysafe secrets set ui-password | api-token [--policy PATH]
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]
+tidysafe eval --archive [--from YEAR] [--json OUT]   # self-test on the archive (§23.7, C127)
 tidysafe llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]   # development helper; settings from the policy (default: the example policy), flags override
 tidysafe ingest [--policy PATH]   # ingest agent, runs as the admin user (LaunchAgent, §22.4)
 tidysafe version

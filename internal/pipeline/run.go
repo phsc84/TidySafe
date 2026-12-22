@@ -50,6 +50,7 @@ type runner struct {
 	profiles   map[string]textProfile // texts of the references (features.go)
 	checked    map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
 	trial      bool                   // runEvent journals nothing
+	asOf       *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
 	noPreview  map[string]bool        // documents the tools cannot render (§18.5)
 	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
 	answersFor string                 // policy, model and prompt they belong to
@@ -589,7 +590,7 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 	p := d.cfg.Policy
 	res := d.run.rules.Evaluate(rules.Doc{Text: f.Text, TextHead: f.TextHead, Filename: name, IBANs: f.IBANs})
 	in.Rules = &res
-	w := dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: p.Extraction.DateWindow.PastYears,
+	w := dates.Window{Today: d.today(), PastYears: p.Extraction.DateWindow.PastYears,
 		FutureDays: p.Extraction.DateWindow.FutureDays}
 	statement := false
 	if res.Winner != nil {
@@ -613,7 +614,7 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		var hint *senderHint
 		in.Archive, hint = d.archiveMatch(fileID, name, f)
 		pr := in.Archive
-		if pr == nil && llmEnabled(p) {
+		if pr == nil && llmEnabled(p) && d.run.asOf == nil {
 			in.LLM = d.classifyLLM(fileID, name, f, hint, w)
 			pr = &in.LLM.Proposal
 		}
@@ -653,7 +654,7 @@ func (d *Daemon) senderScheme(category, issuer, fileID string) Scheme {
 // ownScheme is the scheme of the document's account or client in a category with separate_by;
 // empty if there is none. The keys of the document are in the index since extraction_done.
 func (d *Daemon) ownScheme(category, fileID string) Scheme {
-	own, err := OwnSchemes(d.ix.DB(), d.cfg.Policy, fileID)
+	own, err := ownSchemes(d.ix.DB(), d.cfg.Policy, fileID, d.before())
 	if err != nil {
 		d.log.Warn("own folder not looked up", "file_id", fileID, "error", errorCode(err))
 	}

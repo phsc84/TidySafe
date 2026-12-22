@@ -67,6 +67,12 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			args = *a
 		}
 		fn = func() (any, error) { return d.indexArchive(ctx, args) }
+	case "eval_archive":
+		var args control.EvalArchiveArgs
+		if a, _ := c.Args.(*control.EvalArchiveArgs); a != nil {
+			args = *a
+		}
+		fn = func() (any, error) { return d.evalArchive(ctx, args) }
 	case "run_once":
 		dry := false
 		if a, ok := c.Args.(*control.RunOnceArgs); ok {

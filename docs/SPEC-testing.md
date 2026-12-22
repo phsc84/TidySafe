@@ -159,10 +159,18 @@ A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (al
   - p50/p95 latency;
   - the fingerprint.
 
+**`tidysafe eval --archive [--from YEAR] [--json OUT]`** (C127)
+
+- The self-test measures the goal "filed like before" on the user's own archive. The daemon (command `eval_archive`, in slices like `index_archive`) decides every archived document again as if it had just arrived on its own date in `live`, with the **older** documents as the only references, and compares the folder with the one the document is in. The year may differ. The date is that of the index, else the one the file name or its folder shows (without a day the end of the month or year), else the one in the text.
+- It uses the code of the pipeline in its trial mode: nothing is moved or journaled. Documents that were only hashed are read, and their text is kept in the text cache. The language model is not asked.
+- Outcomes: filed in the same folder; filed in another folder; asks, with the right, another or no folder proposed. In total, by the number of older documents of the sender, and by category. Numbers only, no names.
+- Limits: rules that match the original file name see the name in the archive if TidySafe did not file the document itself.
+
 **Go-live criteria**
 
 - ≥ 1 week of `dry_run` and ≥ 2 weeks of `supervised`.
 - 0 critical silent errors on the eval set.
+- Before `live`: `eval --archive` files no document in another folder; each one that remains is looked at and explained (C127).
 - 0 category/date corrections on would-be-auto-filed items.
 - Crash, kill-switch, halted, unmounted-volume, pf and tunnel checks pass on the target. `deploy/mac/golive-check.sh` (C100, run with `sudo` on the Mac, INSTALL-MAC B7) runs them on the real installation and puts everything back:
   1. **Crash:** `SIGKILL` to the daemon; launchd restarts it within 2 minutes, and `verify-log` passes.

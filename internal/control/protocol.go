@@ -92,6 +92,10 @@ type (
 		Rekey bool   `json:"rekey,omitempty"` // recompute IBAN sender keys
 		After string `json:"after,omitempty"` // continue after this path (next of the last answer)
 	}
+	EvalArchiveArgs struct {
+		From  int    `json:"from,omitempty"`  // only documents dated in this year or later
+		After string `json:"after,omitempty"` // continue after this file_id (next of the last answer)
+	}
 	ResolveArgs struct {
 		ReviewID string          `json:"review_id"`
 		Action   string          `json:"action"`
@@ -221,6 +225,12 @@ var commands = map[string]commandSpec{
 	"index_archive": {newArgs: func() any { return &IndexArchiveArgs{} }, validate: func(a any) error {
 		if a.(*IndexArchiveArgs).Limit < 0 {
 			return errors.New("limit must not be negative")
+		}
+		return nil
+	}},
+	"eval_archive": {newArgs: func() any { return &EvalArchiveArgs{} }, validate: func(a any) error {
+		if e := a.(*EvalArchiveArgs); e.From < 0 || e.After != "" && !fileIDRE.MatchString(e.After) {
+			return errors.New("from must be a year and after a file_id")
 		}
 		return nil
 	}},
