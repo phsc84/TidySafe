@@ -14,7 +14,11 @@ const (
 )
 
 // DateFromLLM: no other source has a date, and the model's stands in the document.
-const DateFromLLM = "llm"
+// DateFromLetterhead: "Place, date" at the beginning, only as a hint (C126).
+const (
+	DateFromLLM        = "llm"
+	DateFromLetterhead = "letterhead"
+)
 
 // LLM is what the language model says about a document, after grounding (§10.5).
 type LLM struct {
@@ -57,6 +61,7 @@ func decideLLM(in Input) Decision {
 	case l.Date != nil && !in.Generic.Ambiguous:
 		p.Date, p.DateSource = l.Date.String(), DateFromLLM
 	default:
+		hintDate(in, &p)
 		open = append(open, "date")
 	}
 	review := func(reason string, fields []string) Decision {
@@ -67,9 +72,9 @@ func decideLLM(in Input) Decision {
 		return review(ReasonUnknownCategory, append([]string{"category"}, open...))
 	case p.Issuer == "": // 23
 		return review(ReasonLLMUngrounded, open)
-	case in.Payment == nil && p.Date == "" && in.Generic.Ambiguous: // 25
+	case in.Payment == nil && in.Generic.Ambiguous && p.DateSource != DateFromLLM: // 25
 		return review(ReasonDateAmbiguous, open)
-	case in.Payment == nil && p.Date == "": // 24
+	case in.Payment == nil && (p.Date == "" || p.DateSource == DateFromLetterhead): // 24
 		return review(ReasonNoDate, open)
 	case in.NewAccount: // the folder of this account or client is not known (§10.8)
 		return review(ReasonNewAccount, append(open, "dir"))
@@ -116,6 +121,7 @@ func decidePrecedent(in Input) Decision {
 	case in.LLM != nil && in.LLM.Fail == "" && in.LLM.Date != nil && !in.Generic.Ambiguous:
 		p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM
 	default:
+		hintDate(in, &p)
 		open = append(open, "date")
 	}
 	if in.NewAccount {

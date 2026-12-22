@@ -39,3 +39,24 @@ func TestPrecedentRow(t *testing.T) {
 		}
 	}
 }
+
+// A date hint is pre-filled in review and never files (§10.4, C126).
+func TestDateHint(t *testing.T) {
+	day := dates.Date{Y: 2026, M: 11, D: 3}
+	p := Proposal{Category: "rechnung", Issuer: "Muster"}
+	for name, in := range map[string]Input{
+		"archive match": {Archive: &p},
+		"precedent":     {Precedent: &p},
+		"model":         {LLM: &LLM{Proposal: p, Auto: true}},
+	} {
+		in.Stable, in.TypeOK, in.Mode, in.DateHint, in.DateHintSource = true, true, "live", &day, DateFromLetterhead
+		got := Decide(in)
+		if got.Kind != Review || got.Proposal.Date != "2026-11-03" || got.Proposal.DateSource != DateFromLetterhead || !slices.Contains(got.Fields, "date") {
+			t.Errorf("%s: %s %s %+v %v", name, got.Kind, got.Reason, got.Proposal, got.Fields)
+		}
+	}
+	in := Input{Stable: true, TypeOK: true, Mode: "live", Archive: &p, Generic: dates.Result{Ambiguous: true}, DateHint: &day, DateHintSource: DateFromLLM}
+	if got := Decide(in); got.Reason != ReasonDateAmbiguous || got.Proposal.Date != "" {
+		t.Errorf("ambiguous: %s %q", got.Reason, got.Proposal.Date)
+	}
+}

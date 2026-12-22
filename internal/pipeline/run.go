@@ -28,6 +28,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/llm"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/scan"
@@ -643,6 +644,30 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		in.Payment = d.payment(in.Precedent.Category, in.Precedent.Issuer, f.Text, w)
 	case in.LLM != nil && in.LLM.Fail == "":
 		in.Payment = d.payment(in.LLM.Proposal.Category, in.LLM.Proposal.Issuer, f.Text, w)
+	}
+	d.hintDate(in, fileID, f, w)
+}
+
+// hintDate looks for a date to pre-fill in review if no other source has one (§10.4, C126): that of the
+// letterhead, else the one the model reads, if a rule or the archive has decided the rest and the model
+// was not asked yet.
+func (d *Daemon) hintDate(in *decide.Input, fileID string, f extract.Facts, w dates.Window) {
+	if in.Rules.Conflict || in.Payment != nil || in.Generic.Found || in.Generic.Ambiguous || len(in.RuleDates) > 0 {
+		return
+	}
+	if r := dates.Letterhead(f.TextHead, w); r.Found {
+		in.DateHint, in.DateHintSource = &r.Date, decide.DateFromLetterhead
+		return
+	}
+	if in.LLM != nil || in.Archive == nil && in.Rules.Winner == nil || !llmEnabled(d.cfg.Policy) || d.run.asOf != nil {
+		return
+	}
+	res, err := d.askLLM(fileID, llm.Input{Today: w.Today.String(), Text: f.Text, Categories: LLMCategories(d.cfg.Policy)})
+	if err != nil {
+		return // the document goes to review anyway, without a date
+	}
+	if out, _, _ := GroundLLM(d.cfg.Policy, f.Text, res.Output, w); out.Date != nil {
+		in.DateHint, in.DateHintSource = out.Date, decide.DateFromLLM
 	}
 }
 

@@ -64,9 +64,11 @@ type evalReport struct {
 	WouldAutoFile int                       `json:"would_auto_file"` // confidence and grounding as in §10.7
 	Critical      int                       `json:"critical_silent_errors"`
 	Minor         int                       `json:"minor_silent_errors"`
-	P50MS         int64                     `json:"p50_ms"`
-	P95MS         int64                     `json:"p95_ms"`
-	wrong         []string                  // only printed with --list
+	// Margins: right and wrong categories by measured confidence (C126), in the ranges of marginRanges.
+	Margins [][2]int `json:"margins"`
+	P50MS   int64    `json:"p50_ms"`
+	P95MS   int64    `json:"p95_ms"`
+	wrong   []string // only printed with --list
 }
 
 // cmdEval measures the rules and the language model on labeled documents (§23.7, §23.8). It reads
@@ -329,6 +331,9 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 		}
 		r.Confusion[l.Category][got]++
 		right := got == l.Category
+		if err == nil && ans.MarginPM >= 0 {
+			r.addMargin(ans.MarginPM, right)
+		}
 		if right {
 			r.CategoryRight++
 		} else {
@@ -384,6 +389,24 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 	return nil
 }
 
+// marginRanges are the lower ends in per mille.
+var marginRanges = []int{0, 250, 500, 750, 900, 990, 999}
+
+func (r *evalReport) addMargin(pm int, right bool) {
+	if r.Margins == nil {
+		r.Margins = make([][2]int, len(marginRanges))
+	}
+	i := len(marginRanges) - 1
+	for i > 0 && pm < marginRanges[i] {
+		i--
+	}
+	if right {
+		r.Margins[i][0]++
+	} else {
+		r.Margins[i][1]++
+	}
+}
+
 func (r *evalReport) print(w io.Writer) {
 	rate := func(n, of int) string {
 		if of == 0 {
@@ -400,6 +423,16 @@ func (r *evalReport) print(w io.Writer) {
 		rate(r.Valid, r.Asked), r.Timeouts, rate(r.CategoryRight, r.Asked), rate(r.UnknownRight, r.UnknownTotal), rate(r.IssuerRight, r.IssuerTotal), rate(r.IssuerPrinted, r.Valid), rate(r.DateRight, r.DateTotal))
 	fmt.Fprintf(w, "auto-file     %d would pass the gate, critical errors %d, minor %d\ntime          median %.1f s, p95 %.1f s\n",
 		r.WouldAutoFile, r.Critical, r.Minor, float64(r.P50MS)/1000, float64(r.P95MS)/1000)
+	for i, n := range r.Margins {
+		if i == 0 {
+			fmt.Fprintln(w, "margin        right  wrong")
+		}
+		from, to := marginRanges[i], 1000
+		if i+1 < len(marginRanges) {
+			to = marginRanges[i+1] - 1
+		}
+		fmt.Fprintf(w, "  %4d–%-4d   %5d  %5d\n", from, to, n[0], n[1])
+	}
 	var cats []string
 	for c := range r.Confusion {
 		cats = append(cats, c)

@@ -120,10 +120,13 @@ type Input struct {
 	Rules     *rules.Result // rows 9–13; nil if rules were not evaluated
 	RuleDates []dates.Date  // the winner's dates inside the window (§10.1)
 	Generic   dates.Result  // the generic extractor (§10.4)
-	Archive   *Proposal     // archive match (§10.8): category, issuer, patterns; nil = none
-	LLM       *LLM          // the language model's answer; nil = disabled or not asked
-	Precedent *Proposal     // similar archived documents (§10.9): the folder, and what is known of the rest; nil = none
-	Mode      string        // runtime.mode
+	// DateHint pre-fills the review form if no source has a date (§10.4, C126); it never files.
+	DateHint       *dates.Date
+	DateHintSource string    // DateFromLLM or DateFromLetterhead
+	Archive        *Proposal // archive match (§10.8): category, issuer, patterns; nil = none
+	LLM            *LLM      // the language model's answer; nil = disabled or not asked
+	Precedent      *Proposal // similar archived documents (§10.9): the folder, and what is known of the rest; nil = none
+	Mode           string    // runtime.mode
 
 	// Payment is set if the category of the proposal is named by payment date and method.
 	Payment *Payment
@@ -132,6 +135,13 @@ type Input struct {
 	// (§10.8). NewAccount: no folder is known for the account or client of the proposal.
 	DirPattern, NamePattern string
 	NewAccount              bool
+}
+
+// hintDate pre-fills an open date; it stays among the fields to check.
+func hintDate(in Input, p *Proposal) {
+	if in.DateHint != nil {
+		p.Date, p.DateSource = in.DateHint.String(), in.DateHintSource
+	}
 }
 
 // Decide applies §10.6; the first matching row wins.
@@ -188,6 +198,7 @@ func Decide(in Input) Decision {
 		case in.Generic.Ambiguous: // 15
 			return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: &p, Fields: []string{"date"}}
 		case !in.Generic.Found: // 16
+			hintDate(in, &p)
 			return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: &p, Fields: []string{"date"}}
 		}
 		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
@@ -213,6 +224,7 @@ func Decide(in Input) Decision {
 	} else if ambiguous { // 10
 		return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: p, Fields: []string{"date"}}
 	} else if src == "" { // 11
+		hintDate(in, p)
 		return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: p, Fields: []string{"date"}}
 	} else {
 		p.Date, p.DateSource = date.String(), src

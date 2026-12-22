@@ -85,6 +85,7 @@ func (o *ollama) Complete(ctx context.Context, req Request) (Response, error) {
 		"keep_alive": "10m",
 		"format":     req.Schema,
 		"options":    options,
+		"logprobs":   true, "top_logprobs": 20, // the measured confidence (C126)
 		"messages": []map[string]string{
 			{"role": "system", "content": req.System},
 			{"role": "user", "content": req.User},
@@ -100,12 +101,27 @@ func (o *ollama) Complete(ctx context.Context, req Request) (Response, error) {
 		Done            bool   `json:"done"`
 		DoneReason      string `json:"done_reason"`
 		PromptEvalCount int    `json:"prompt_eval_count"`
+		Logprobs        []struct {
+			Token string `json:"token"`
+			Top   []struct {
+				Token   string  `json:"token"`
+				Logprob float64 `json:"logprob"`
+			} `json:"top_logprobs"`
+		} `json:"logprobs"`
 	}
 	if err := doJSON(ctx, o.hc, http.MethodPost, o.base+"/api/chat", body, &out); err != nil {
 		return Response{}, err
 	}
 	complete := out.Done && (out.DoneReason == "" || out.DoneReason == "stop")
-	return Response{Content: out.Message.Content, PromptTokens: out.PromptEvalCount, Complete: complete}, nil
+	res := Response{Content: out.Message.Content, PromptTokens: out.PromptEvalCount, Complete: complete}
+	for _, l := range out.Logprobs {
+		t := Token{Text: l.Token}
+		for _, a := range l.Top {
+			t.Top = append(t.Top, TokenProb{Text: a.Token, LogProb: a.Logprob})
+		}
+		res.Tokens = append(res.Tokens, t)
+	}
+	return res, nil
 }
 
 // ---------------------------------------------------------------------------

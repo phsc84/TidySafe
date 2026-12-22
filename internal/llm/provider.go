@@ -67,8 +67,9 @@ type Request struct {
 // Response is the raw model answer.
 type Response struct {
 	Content      string
-	PromptTokens int  // 0 if unknown
-	Complete     bool // false if generation was cut off (length limit etc.)
+	PromptTokens int     // 0 if unknown
+	Complete     bool    // false if generation was cut off (length limit etc.)
+	Tokens       []Token // with their alternatives; nil if the server does not report them (C126)
 }
 
 // Provider is a model server.
