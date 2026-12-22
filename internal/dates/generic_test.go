@@ -102,3 +102,20 @@ func TestPrinted(t *testing.T) {
 		t.Errorf("a period is not a due date: %+v", due)
 	}
 }
+
+// Dates with a space after the dots, as many letters and OCR write them (§10.4, C122).
+func TestSpacedDates(t *testing.T) {
+	w := Window{Today: Date{2026, 12, 7}, PastYears: 20, FutureDays: 31}
+	for text, want := range map[string]string{
+		"Rechnungsdatum: 03. 11. 2026": "2026-11-03", "Datum 3. 11.2026": "2026-11-03", "Datum 3.11. 2026 Nr. 5": "2026-11-03",
+		"Datum 03.11.2026": "2026-11-03", "Datum 03.11.26": "2026-11-03", "Datum: 1. 2. 26 Stück": "", "Datum 32. 11. 2026": "",
+	} {
+		got := ""
+		if r := Generic(text, w, false); r.Found {
+			got = r.Date.String()
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}

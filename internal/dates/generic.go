@@ -61,7 +61,9 @@ var months = map[string]int{
 }
 
 var (
-	numericRE = regexp.MustCompile(`\b(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})\b`)
+	// "3.11.2026", "03.11.26", and with a space after the dots only with the full year ("3. 11. 2026"),
+	// because "1. 2. 30" may be a list (C122).
+	numericRE = regexp.MustCompile(`\b(\d{1,2})\.(?:(\d{1,2})\.(\d{4}|\d{2})|\s?(\d{1,2})\.\s?(\d{4}))\b`)
 	isoRE     = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
 	monthRE   = regexp.MustCompile(`(?i)\b(\d{1,2})\.?\s+(` + monthAlternatives() + `)\.?\s+(\d{4})\b`)
 	periodSep = map[string]bool{"bis": true, "to": true, "-": true, "–": true}
@@ -128,6 +130,9 @@ func candidates(text string, w Window, periodScore int, keywords []keyword) []Ca
 		cs = append(cs, c)
 	}
 	for _, m := range numericRE.FindAllStringSubmatchIndex(text, -1) {
+		if m[4] < 0 { // the form with spaces
+			m = append(m[:4:4], m[8:12]...)
+		}
 		d, _ := strconv.Atoi(text[m[2]:m[3]])
 		mo, _ := strconv.Atoi(text[m[4]:m[5]])
 		y, _ := strconv.Atoi(text[m[6]:m[7]])

@@ -154,7 +154,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `classification.llm.model_digest` | string | "" | optional pin (required in practice for `openai_compat`, which reports none) |
 | `classification.llm.disable_thinking` | bool | `true` | `ollama` only: sends `think: false` to reasoning models |
 | `classification.llm.max_tokens` | int | 512 | 64–4096 |
-| `classification.llm.model` | string | — | required while `classification.llm.enabled` |
+| `classification.llm.model` | string | — | required while `classification.llm.enabled`; no cloud model (`…:cloud`, `…-cloud`; C119) |
 | `classification.llm.{temperature,seed,num_ctx}` | | `0, 42, 8192` | temperature ≥ 0; num_ctx 2048–131072 |
 | `classification.llm.timeout` | duration | `120s` | 10s–10m |
 | `classification.llm.max_input_chars` | int | 6000 | 500–50000 |

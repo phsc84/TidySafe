@@ -206,7 +206,7 @@ type ModelInfo struct{ Provider, Model, Digest string }
 **Common rules**
 
 - The endpoint host MUST be loopback (`127.0.0.0/8`, `::1` or `localhost`). The HTTP client ignores proxy environment variables, does not follow redirects and caps responses at 4 MiB (I11).
-- **Model info** at start, at reload and every 10 min. A missing model or a pin that disagrees with a reported digest means the LLM is unavailable.
+- **Model info** at start, at reload and every 10 min. A missing model or a pin that disagrees with a reported digest means the LLM is unavailable. `ollama` checks this again directly before each document is sent. Cloud models (name ending in `:cloud` or `-cloud`, or `remote_host`/`remote_model` in `/api/tags`) are refused: the local server would pass the document on. A changed digest logs `config_loaded` with trigger `model_change` (C119).
 - **User message** (the nonce is 16 random hex chars per request):
 
   ```
@@ -258,6 +258,7 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 
 - Patterns on `N(text)`:
   - `\b(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})\b`
+  - the same with a space after the dots, only with a four-digit year (`3. 11. 2026`; C122)
   - `\b(\d{4})-(\d{2})-(\d{2})\b`
   - `\b(\d{1,2})\.?\s+(<month>)\.?\s+(\d{4})\b`, where `<month>` covers de/en full and 3-letter names plus `Jänner`, `März`/`Maerz`, `Sept`
 - Two-digit year: `yy ≤ current yy + 1` → 2000+yy, else 1900+yy.
@@ -387,6 +388,8 @@ IBAN keys are `hex(HMAC-SHA256(sender_key, "iban:" + IBAN))`, so IBANs never ent
 5. **Signal terms:** if `text_head` contains a `signal_terms` entry (§7.5) of another category and none of the reference's category → no archive match (`archive_signal_conflict`), continue with the LLM. Example: the first tax statement from a bank that so far only sent account statements.
 6. Otherwise the **reference** is the latest document in G (highest `doc_date`, then highest archive `seq`). The proposal takes its category and issuer label (`files.issuer`), and its `dir_pattern`/`name_pattern` if set (§11.1); the date comes from §10.4; placeholders are rendered for the new document (§11). A pattern that no longer validates (e.g. after a policy change) is ignored and the category defaults are used.
 
+**Documents decided by a rule** (C116): the rule gives category and issuer, and folder and name scheme come from the sender's latest reference of that category, as in step 6 (`scheme_ref` in `classification`). Without such a reference the category defaults apply. Categories with `separate_by` keep their own scheme (below).
+
 The match is journaled in `classification` (`method: archive`, `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`).
 
 **`refs_version`** (`meta`) is the `seq` of the last event that changed the reference set (a file archived with a reference method, undone or corrected). The dry-run memo includes it, so a memoized document is re-evaluated after the archive has learned something.
@@ -398,7 +401,7 @@ Details (M2.8): a learned scheme belongs to the sender until the user changes it
 **Recognizing the sender** (C44, M2.11d; replaces step 2 for `issuer_text` and adds step 3b):
 
 - **By IBAN** as before. If the references with that IBAN have **several issuers**, the text decides between them, else the issuer of the latest three references (a changed label). If neither does, the proposal has the category and the possible senders (`issuers`), and the document goes to review (`sender_open`).
-- **By text**, if no IBAN is known. Features of the document are compared with the cached texts of all references: company numbers (`CHE-…`, EU VAT numbers), web domains (also of e-mail addresses), and issuer texts in `text_head`. A feature counts only if at least 90 % of the references that have it belong to **one** issuer (numbers and domains: at least 2 references; a name: the issuer that writes itself so). A name that also stands in the invoices of others, such as a bank's, says nothing. If the features point to several issuers, there is no match. `key_kind` is `text`, or `issuer_text` if only names decided.
+- **By text**, if no IBAN is known. Features of the document are compared with the cached texts of all references: company numbers (`CHE-…`, EU VAT numbers), web domains (also of e-mail addresses), and issuer texts in `text_head`. A feature counts only if at least 90 % of the references that have it belong to **one** issuer (numbers and domains: at least 2 references; a name: the issuer that writes itself so). A name that also stands in the invoices of others, such as a bank's, says nothing. If the features point to several issuers, there is no match. `key_kind` is `text`, or `issuer_text` if only names decided. **An unknown sender must not pass for a known one** (C117): there is no match if all references of the issuer (at least 2) name it in `text_head` and the document does not, or if at least 90 % of them share a company number or web domain and the document has others but none of these. The document then goes on to the LLM. Labels that differ only in legal form and punctuation (`Muster`, `Muster AG`) are one sender, with the label of its latest reference (C118).
 
 **Invoices named by payment** (C44). A category whose name template contains `{payment}` is named by how and when a document was paid; its document date is the **payment date**.
 
@@ -493,7 +496,7 @@ An invoice that TidySafe would file on its own (category named by payment, §10.
 
 **Learning the scheme.** If the user changed folder or name and keeps the option *Use this folder and name scheme for future documents from this sender* (ticked by default when a field was changed), the values are turned into patterns and stored with the document:
 
-- `dir_pattern`: every segment equal to the document year (`YYYY`) becomes `{year}`; a two-digit segment equal to the document month directly after it becomes `{month}`.
+- `dir_pattern`: the document year (`YYYY`) becomes `{year}` wherever it stands alone in a segment (`2026`, `Strom 2026`); a two-digit segment equal to the document month directly after a year segment becomes `{month}`. If the document year does not occur in the folder, a segment that is the year before or after it becomes `{year}` (a letter of January filed under the old year). Schemes stored with a fixed year by an earlier version are read the same way (C115).
 - `name_pattern`: in the base name, the document date becomes `{date}` (`YYYY-MM-DD`), else `{year}-{month}` (`YYYY-MM`), else `{year}` (`YYYY`, standing alone; C43), the sanitized issuer label `{issuer}`, the category label `{label}`, and `_<account label>` becomes `{account?}`; the first occurrence of each is replaced.
 - Example: `Wohnen/Strom/2026` and `2026-11-03_Musterwerk_Strom` become `Wohnen/Strom/{year}` and `{date}_{issuer}_Strom`.
 
@@ -554,6 +557,8 @@ A sliding 60-min window over `action_result{status: ok}` of rate-limited ops, in
 ### 12.5 Crash recovery
 
 Every `action_intent` without a matching `action_result` (`intent_seq`) is examined:
+
+The source has the same identity if inode and size are those of the intent and the device number is, too; with another device number (the disk was mounted again) the hash decides (C120).
 
 | Source has the same identity | Destination has the same `ino` or hash | Status | Effect |
 |---|---|---|---|
@@ -800,7 +805,7 @@ Append(ev):
 | `archive_added` | daemon | `to` (Loc), `ino`, `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for, `archive_sync` for a file found by reconciliation) |
 | `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable; only after a pass that recorded something) |
 | `retry` | user | — |
-| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `error`) |
+| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `digest_mismatch`, `cloud_model`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
 | `seen` | user | `from_seq`, `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |
