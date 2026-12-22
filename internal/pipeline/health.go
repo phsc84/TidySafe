@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/url"
 	"os"
+	"os/user"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -21,6 +24,7 @@ const (
 	compArchive = "archive"
 	compDisk    = "disk"
 	compEgress  = "egress"
+	compLLMUser = "llm_user"
 )
 
 // egressOpenAfter: S16 raises egress_open only after this long, because the pf entry loads the anchor
@@ -40,6 +44,7 @@ type Prober interface {
 	Archive() error                   // marker (S4) and one APFS volume for the roots (S3)
 	DiskFreeMB() (uint64, error)      // smallest free space of state_dir and archive_root
 	Egress(ctx context.Context) error // S16: nil when pf drops the daemon user's packets, else ErrEgressOpen
+	LLMUser() error                   // S17: nil when the model server runs as LLMUser, else ErrLLMNotIsolated
 }
 
 type defaultProber struct{ cfg *config.Policy }
@@ -108,6 +113,49 @@ func egressResult(dialErr error) error {
 	}
 }
 
+// LLMUser is the hidden user of the model server (App. K, D34).
+const LLMUser = "tidysafe-llm"
+
+// ErrLLMNotIsolated: the model server runs as another user, so it can reach more than it must (S17).
+var ErrLLMNotIsolated = errors.New("the model server does not run as " + LLMUser)
+
+func (p defaultProber) LLMUser() error {
+	u, err := url.Parse(p.cfg.Classification.LLM.Endpoint)
+	if err != nil {
+		return err
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return fmt.Errorf("the LLM endpoint names no port: %w", err)
+	}
+	uid, listening, err := listenerUID(port)
+	if err != nil {
+		return err
+	}
+	return llmUserResult(uid, listening, func(name string) (string, error) {
+		u, err := user.Lookup(name)
+		if err != nil {
+			return "", err
+		}
+		return u.Uid, nil
+	})
+}
+
+// llmUserResult judges who listens on the port of the LLM endpoint. Nobody there is S11's finding.
+func llmUserResult(uid int, listening bool, lookup func(string) (string, error)) error {
+	if !listening {
+		return nil
+	}
+	want, err := lookup(LLMUser)
+	if err != nil {
+		return fmt.Errorf("%w: there is no such user", ErrLLMNotIsolated)
+	}
+	if want != strconv.Itoa(uid) {
+		return fmt.Errorf("%w but as uid %d", ErrLLMNotIsolated, uid)
+	}
+	return nil
+}
+
 // probeResult is one round of probes, taken outside the worker and applied inside it.
 type probeResult struct {
 	llmInfo    llm.ModelInfo
@@ -116,6 +164,7 @@ type probeResult struct {
 	freeMB     uint64
 	diskErr    error
 	egressErr  error
+	llmUserErr error
 }
 
 func runProbes(ctx context.Context, p Prober) probeResult {
@@ -128,6 +177,7 @@ func runProbes(ctx context.Context, p Prober) probeResult {
 	ectx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	r.egressErr = p.Egress(ectx)
 	cancel()
+	r.llmUserErr = p.LLMUser()
 	return r
 }
 
@@ -153,6 +203,8 @@ func healthCode(err error) string {
 		return "unreachable"
 	case errors.Is(err, ErrEgressOpen):
 		return "open"
+	case errors.Is(err, ErrLLMNotIsolated):
+		return "other_user"
 	case errors.Is(err, ErrArchiveMissing):
 		return "missing"
 	case errors.Is(err, fsx.ErrMarker):
@@ -196,6 +248,8 @@ func (d *Daemon) applyHealth(r probeResult) {
 	// attention item, not a full disk (C101)
 	d.updateComponent(compDisk, freeOK, diskDetail, now, "disk_low", 0, r.diskErr == nil)
 	d.updateComponent(compEgress, r.egressErr == nil, healthCode(r.egressErr), now, "egress_open", egressOpenAfter, true)
+	// The installer restarts the model server: the same patience as for the firewall.
+	d.updateComponent(compLLMUser, r.llmUserErr == nil, healthCode(r.llmUserErr), now, "llm_not_isolated", egressOpenAfter, true)
 }
 
 // updateComponent logs a change of comp and raises kind once comp has been down for after; raise false

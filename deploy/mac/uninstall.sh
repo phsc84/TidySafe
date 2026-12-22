@@ -3,7 +3,8 @@
 # its hidden entries in the archive:
 #   sudo bash uninstall.sh     (from the folder with policy.yaml; guide: docs/INSTALL-MAC.md)
 # Kept, because they may hold documents or the journal: the folder with inbox, review and
-# duplicates, /Users/tidysafe, /usr/local/etc/tidysafe, and the user and group tidysafe.
+# duplicates, /Users/tidysafe, /usr/local/etc/tidysafe, and the user and group tidysafe. The model server
+# (user tidysafe-llm and its copy of the model) is removed; Ollama runs as your user again if it did before.
 set -u
 cd "$(dirname "$0")" || exit 1
 [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] || { echo "please run it with sudo from your admin account"; exit 1; }
@@ -21,6 +22,15 @@ rm -f "$AHOME/Library/LaunchAgents/local.tidysafe.ingest.plist" /Library/LaunchD
 # The firewall rules (SPEC App. G): pf itself stays on until the next restart, with Apple's rules only.
 launchctl bootout system/local.tidysafe.pf 2>/dev/null; pfctl -q -a com.apple/tidysafe -F all 2>/dev/null
 rm -f /Library/LaunchDaemons/local.tidysafe.pf.plist /etc/pf.anchors/tidysafe
+# The model server (SPEC App. K): its user, its copy of the model, its log
+launchctl bootout system/local.tidysafe.llm 2>/dev/null
+for _ in $(seq 1 60); do launchctl print system/local.tidysafe.llm >/dev/null 2>&1 || break; sleep 1; done
+rm -f /Library/LaunchDaemons/local.tidysafe.llm.plist; rm -rf /usr/local/var/tidysafe-llm
+dscl . -delete /Users/tidysafe-llm 2>/dev/null; dscl . -delete /Groups/tidysafe-llm 2>/dev/null
+for p in sh.brew.ollama homebrew.mxcl.ollama; do
+  f="$AHOME/Library/LaunchAgents/$p.plist"
+  [ -f "$f.tidysafe" ] && mv "$f.tidysafe" "$f" && launchctl bootstrap "gui/$(id -u "$SUDO_USER")" "$f" 2>/dev/null
+done
 # The signing certificate of this Mac (C96)
 security delete-keychain /usr/local/var/tidysafe-signing/signing.keychain-db 2>/dev/null; rm -rf /usr/local/var/tidysafe-signing
 awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' policy.yaml |

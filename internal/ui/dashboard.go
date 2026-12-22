@@ -320,6 +320,7 @@ var attentionTexts = map[string][2]string{
 	"disk_low":              {"The disk is almost full", ""},
 	"llm_unavailable":       {"The language model is not available", ""},
 	"egress_open":           {"The firewall for TidySafe is not active; run the installer on the Mac again", ""},
+	"llm_not_isolated":      {"The language model does not run as its own user; run the installer on the Mac again", ""},
 	"file_blocked":          {"Files are blocked after repeated errors", "/documents?result=blocked"},
 	"review_open":           {"Documents are waiting for your review", "/"},
 	"deferred":              {"Documents have been waiting for more than an hour", "/documents?result=postponed"},

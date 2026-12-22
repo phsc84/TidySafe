@@ -236,6 +236,7 @@ The Windows side of both programs (browser launcher, data folder, resources, bui
 | `archive_unavailable` | warning | volume missing/marker mismatch > `attention.archive_unavailable_after` | `/` |
 | `disk_low` | warning | measured free space < `min_free_disk_mb`; free space that cannot be read (the volume is missing) raises none, `archive_unavailable` covers it (C101) | `/` |
 | `llm_unavailable` | warning | LLM endpoint unhealthy > `attention.llm_unavailable_after` | `/` |
+| `llm_not_isolated` | warning | S17 for more than 10 minutes: the model server does not run as `tidysafe-llm` (C123) | `/` |
 | `egress_open` | warning | S16 for more than 10 minutes: the egress firewall does not drop the daemon's packets (pf off or anchor not loaded, e.g. after a macOS update; C93) | `/` |
 | `file_blocked` | warning | ≥ 1 file blocked (count) | `/documents?result=blocked` |
 | `rules_repo_has_remote` | warning | detected at the last commit attempt | `/rules` |

@@ -38,6 +38,7 @@ type fakeProber struct {
 	freeMB     uint64
 	diskErr    error
 	egressErr  error
+	llmUserErr error
 }
 
 func (f *fakeProber) LLM(context.Context) (llm.ModelInfo, error) {
@@ -59,6 +60,11 @@ func (f *fakeProber) Egress(context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.egressErr
+}
+func (f *fakeProber) LLMUser() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.llmUserErr
 }
 func (f *fakeProber) set(fn func(*fakeProber)) { f.mu.Lock(); fn(f); f.mu.Unlock() }
 

@@ -45,7 +45,7 @@ try {
     Clear-Kit
     New-Item -ItemType Directory -Force (Join-Path $kit 'bin') | Out-Null
     Copy-Item (Join-Path $root 'dist\tidysafe') (Join-Path $kit 'bin\tidysafe')
-    foreach ($f in 'deploy\mac\install.sh', 'deploy\mac\uninstall.sh', 'deploy\mac\golive-check.sh', 'deploy\launchd\tidysafe.plist', 'deploy\launchd\tidysafe-ingest.plist', 'deploy\launchd\tidysafe-pf.plist', 'deploy\pf\tidysafe.anchor', 'deploy\ssh\tidysafe-sshd.conf', 'configs\policy.example.yaml', 'configs\rules.example.yaml') {
+    foreach ($f in 'deploy\mac\install.sh', 'deploy\mac\uninstall.sh', 'deploy\mac\golive-check.sh', 'deploy\launchd\tidysafe.plist', 'deploy\launchd\tidysafe-ingest.plist', 'deploy\launchd\tidysafe-pf.plist', 'deploy\launchd\tidysafe-llm.plist', 'deploy\pf\tidysafe.anchor', 'deploy\ssh\tidysafe-sshd.conf', 'configs\policy.example.yaml', 'configs\rules.example.yaml') {
         $text = [IO.File]::ReadAllText((Join-Path $root $f)) -replace "`r`n", "`n"
         [IO.File]::WriteAllText((Join-Path $kit (Split-Path -Leaf $f)), $text, (New-Object Text.UTF8Encoding($false)))
     }

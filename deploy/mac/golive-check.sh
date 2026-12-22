@@ -1,6 +1,6 @@
 #!/bin/bash
 # Go-live checks on the target (SPEC §23.7, C100): crash, kill switch, halted, unmounted volume,
-# pf and tunnel, then doctor as both users. Guide: docs/INSTALL-MAC.md, B7.
+# pf, model server and tunnel, then doctor as both users. Guide: docs/INSTALL-MAC.md, B7.
 #   sudo bash golive-check.sh
 # It interrupts TidySafe for a few minutes and puts everything back, also when it is stopped
 # half-way (Ctrl+C). It changes no document and no setting.
@@ -125,7 +125,29 @@ else pass "the user tidysafe reaches no web site"; fi
 code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" 2>/dev/null || true)
 if [ "$code" != 000 ]; then pass "the web page answers (HTTP $code)"; else fail "the web page does not answer"; fi
 
-say "6. Tunnel: no password, no terminal, only the forward to the web page"
+say "6. Model server: a user of its own, without documents, settings or network"
+as_llm() { (cd / && sudo -u tidysafe-llm "$@"); }
+owner=$(lsof -nP -iTCP:11434 -sTCP:LISTEN -Fu 2>/dev/null | sed -n 's/^u//p' | head -1)
+if ! id tidysafe-llm >/dev/null 2>&1 || [ "$owner" != "$(id -u tidysafe-llm 2>/dev/null)" ]; then fail "the server on port 11434 does not run as tidysafe-llm (uid ${owner:-none})"
+else
+  pass "it runs as tidysafe-llm"
+  open=no
+  while IFS= read -r d; do
+    if as_llm ls "$ARCHIVE/$d" >/dev/null 2>&1; then open=yes; fail "it can open the archive folder $d"; fi
+  done < <(awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' "$POLICY")
+  for d in "$(val inbox)" "$(val review)" "$STATE" "$ETC" "$(dirname "$(val socket)")" "$(dscl . -read "/Users/$ADMIN" NFSHomeDirectory | awk '{print $2}')"; do
+    if as_llm ls "$d" >/dev/null 2>&1; then open=yes; fail "it can open $d"; fi
+  done
+  [ $open = yes ] || pass "it can open no archive folder, inbox, state, settings or home folder"
+  if as_llm touch /usr/local/var/tidysafe-llm/models/.test 2>/dev/null; then rm -f /usr/local/var/tidysafe-llm/models/.test; fail "it can change its own model"
+  else pass "it cannot change its own model"; fi
+  if as_llm /usr/bin/curl -s -m 5 -o /dev/null https://example.com; then fail "it reached https://example.com"
+  else pass "it reaches no web site"; fi
+  if as_llm /usr/bin/curl -s -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz"; then fail "it reached the web page of TidySafe"
+  else pass "it does not reach the web page of TidySafe"; fi
+fi
+
+say "7. Tunnel: no password, no terminal, only the forward to the web page"
 o=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 tidysafe-tunnel@127.0.0.1 true 2>&1)
 if printf '%s' "$o" | grep -q 'Permission denied (publickey)'; then pass "only a key opens it (sshd offers publickey only)"
 else fail "unexpected answer of sshd: $(printf '%s' "$o" | tail -1)"; fi
@@ -136,7 +158,7 @@ for want in "permitopen 127.0.0.1:$PORT" "allowtcpforwarding local" "permittty n
 done
 [ $ok = no ] || pass "sshd: only a forward to 127.0.0.1:$PORT, no terminal, no command"
 
-say "7. Doctor as both users"
+say "8. Doctor as both users"
 if as_ts "$BIN" doctor >"$T/doctor" 2>&1; then pass "as the user tidysafe: $(tail -1 "$T/doctor")"
 else fail "as the user tidysafe:"; grep -E '^S[0-9]+ +(fail|warn) ' "$T/doctor" | sed 's/^/        /'; fi
 if as_admin "$BIN" doctor >"$T/doctor" 2>&1; then pass "as $ADMIN: $(tail -1 "$T/doctor")"

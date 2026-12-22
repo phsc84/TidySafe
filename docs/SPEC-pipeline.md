@@ -834,7 +834,7 @@ Append(ev):
 | `archive_added` | daemon | `to` (Loc), `ino`, `size`, `type`, `copy_of` (Loc of the tracked file with the same content, or null), `queued_for_extraction`, `trigger` (`index_archive` for an import the user asked for, `archive_sync` for a file found by reconciliation) |
 | `archive_sync_done` | daemon | `scanned`, `moved`, `removed`, `added`, `duration_ms` (not notable; only after a pass that recorded something) |
 | `retry` | user | — |
-| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `digest_mismatch`, `cloud_model`, `error`) |
+| `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`/`llm_user`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `other_user`, `digest_mismatch`, `cloud_model`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
 | `seen` | user | `from_seq`, `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |
