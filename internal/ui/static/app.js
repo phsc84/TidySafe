@@ -23,11 +23,10 @@ if (all) {
 // "Copy" beside a command or a folder (C104, C108); without a clipboard the button stays hidden
 // and the text stays selectable.
 if (navigator.clipboard) {
-  document.querySelectorAll("[data-copy], [data-copy-text]").forEach((b) => {
+  document.querySelectorAll("[data-copy-text]").forEach((b) => {
     b.hidden = false;
     b.addEventListener("click", async () => {
-      const text = b.dataset.copyText !== undefined ? b.dataset.copyText : document.getElementById(b.dataset.copy).textContent;
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(b.dataset.copyText);
       b.textContent = "Copied";
       setTimeout(() => { b.textContent = "Copy"; }, 2000);
     });
@@ -154,4 +153,119 @@ if (editor) {
   window.addEventListener("beforeunload", (e) => {
     if (!submitting && editor.value !== original) e.preventDefault();
   });
+}
+
+// What this browser remembers; without its storage the page works the same, only nothing is kept.
+const storage = (area) => ({
+  get(key) { try { return JSON.parse(window[area].getItem(key)); } catch { return null; } },
+  set(key, value) { try { value === null ? window[area].removeItem(key) : window[area].setItem(key, JSON.stringify(value)); } catch { /* not kept */ } },
+});
+
+// Tables: the edge of a column header sets its width (§18.5 Tables, C128): drag it, double-click to
+// fit the content, or use the arrow keys and Enter. The widths are kept per table, by column name.
+const kept = storage("localStorage");
+document.querySelectorAll("table[data-columns]").forEach((table) => {
+  const MIN = 40, MAX = 1600;
+  const key = `tidysafe.columns.${table.dataset.columns}`;
+  const host = table.parentElement;
+  const heads = [...table.tHead.rows[0].cells];
+  const names = heads.map((h) => h.textContent.replace(/[▲▼]/g, "").trim());
+  const limit = (w) => Math.round(Math.min(Math.max(w, MIN), MAX));
+  const shown = () => heads.map((h) => Math.round(h.getBoundingClientRect().width));
+  const read = () => {
+    const saved = kept.get(key);
+    if (!saved || !names.some((n) => n && Number.isFinite(saved[n]))) return null;
+    const now = shown(); // a column that is new since then keeps its usual width
+    return names.map((n, i) => (n && Number.isFinite(saved[n]) ? limit(saved[n]) : now[i]));
+  };
+
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "link reset-columns";
+  reset.textContent = "Reset column widths";
+  host.after(reset);
+
+  let widths = null, last = -1;
+  const apply = () => {
+    reset.hidden = !widths;
+    const room = widths ? Math.max(host.clientWidth - widths.reduce((a, b) => a + b, 0), 0) : 0;
+    heads.forEach((h, i) => { h.style.width = widths ? `${widths[i] + (i === heads.length - 1 ? room : 0)}px` : ""; }); // the last column fills the table
+    table.style.width = widths ? `${widths.reduce((a, b) => a + b, room)}px` : "";
+    table.style.minWidth = widths ? "0" : "";
+  };
+  const set = (i, w) => { widths ??= shown(); widths[i] = limit(w); apply(); };
+  const keep = () => kept.set(key, widths && Object.fromEntries(names.map((n, i) => [n, widths[i]]).filter(([n]) => n)));
+  const fit = (i) => {
+    widths ??= shown();
+    table.classList.add("fit"); // nothing wraps or is cut, so a cell tells how wide its content is
+    heads[i].style.width = `${MIN}px`;
+    const wide = Math.max(...[...table.rows].map((r) => (r.cells[i] ? r.cells[i].scrollWidth : 0)));
+    table.classList.remove("fit");
+    set(i, Math.min(wide + 2, 700));
+    keep();
+  };
+
+  heads.forEach((h, i) => {
+    if (!names[i]) return; // the check boxes
+    const grip = document.createElement("span");
+    grip.className = "grip";
+    grip.tabIndex = 0;
+    grip.title = "Drag to change the width, double-click to fit the content";
+    for (const [k, v] of [["role", "separator"], ["aria-orientation", "vertical"], ["aria-label", `Width of ${names[i]}`]]) grip.setAttribute(k, v);
+    let from = null;
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      from = { x: e.clientX, width: shown()[i], moved: false };
+      grip.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    grip.addEventListener("pointermove", (e) => {
+      if (!from || (!from.moved && Math.abs(e.clientX - from.x) < 3)) return;
+      from.moved = true;
+      document.body.classList.add("resizing");
+      set(i, from.width + e.clientX - from.x);
+    });
+    const end = () => {
+      if (from?.moved) keep();
+      from = null;
+      document.body.classList.remove("resizing");
+    };
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+    grip.addEventListener("dblclick", () => fit(i));
+    grip.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+      if (step) { set(i, shown()[i] + step); keep(); } else if (e.key === "Enter") fit(i); else return;
+      e.preventDefault();
+    });
+    h.append(grip);
+  });
+  reset.addEventListener("click", () => { widths = null; apply(); keep(); });
+  widths = read();
+  apply();
+  new ResizeObserver(() => { if (widths && host.clientWidth !== last) { last = host.clientWidth; apply(); } }).observe(host);
+});
+
+// A cell that is cut shows its text as a tooltip.
+document.addEventListener("mouseover", (e) => {
+  const cell = e.target.closest?.("td, th");
+  if (cell && !cell.title && cell.scrollWidth > cell.clientWidth) cell.title = cell.innerText.trim();
+});
+
+// Dashboard: load the page again after a while (without script: meta refresh), but never while the
+// user selects documents, marks text or changes a column; the place on the page stays.
+const every = Number(document.body.dataset.refresh);
+if (every) {
+  const session = storage("sessionStorage");
+  const areas = () => [...document.querySelectorAll(".page, .table-host")];
+  const places = session.get("tidysafe.scroll");
+  session.set("tidysafe.scroll", null);
+  if (places) areas().forEach((a, i) => { [a.scrollTop, a.scrollLeft] = places[i] ?? [0, 0]; });
+  const busy = () => document.querySelector('input[name="ids[]"]:checked, body.resizing') || !getSelection().isCollapsed;
+  const again = () => {
+    if (busy()) { setTimeout(again, 5000); return; }
+    session.set("tidysafe.scroll", areas().map((a) => [a.scrollTop, a.scrollLeft]));
+    location.reload();
+  };
+  setTimeout(again, every * 1000);
 }

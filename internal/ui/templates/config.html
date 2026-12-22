@@ -2,8 +2,8 @@
 {{with .Refused}}<p class="flash error" role="alert">The changed configuration was refused; the one below stays in force. <span class="problem">{{.}}</span></p>{{end}}
 <section class="card panel" id="mode" aria-labelledby="h-mode">
   <h2 id="h-mode">Mode</h2>
-  <div class="table-host auto"><table class="list modes">
-    <thead><tr><th class="w-event">Mode</th><th>What happens</th><th class="w-event">Archive</th></tr></thead>
+  <div class="table-host"><table class="modes top" data-columns="modes">
+    <thead><tr><th class="w-mode">Mode</th><th>What happens</th><th class="w-event">Archive</th></tr></thead>
     <tbody>
     {{range .Modes}}<tr{{if .Current}} class="current"{{end}}><td>{{if .Current}}<strong>{{.Name}}</strong> <span class="muted">(in force)</span>{{else}}{{.Name}}{{end}}</td><td class="wrap">{{.What}}</td><td>{{.Access}}</td></tr>
     {{end}}</tbody>
@@ -20,8 +20,8 @@
 </section>
 <section class="card panel" aria-labelledby="h-categories">
   <h2 id="h-categories">Categories</h2>
-  <div class="table-host auto"><table class="list">
-    <thead><tr><th class="w-order num" title="The lower number wins if a document fits several categories">Order</th><th class="w-event">ID</th><th class="w-event">Label</th><th>Folder</th><th>File name</th><th>Signal terms</th></tr></thead>
+  <div class="table-host"><table class="categories top" data-columns="categories">
+    <thead><tr><th class="w-order num" title="The lower number wins if a document fits several categories">Order</th><th class="w-cat">ID</th><th class="w-cat">Label</th><th>Folder</th><th>File name</th><th>Signal terms</th></tr></thead>
     <tbody>
     {{range .Categories}}<tr><td class="num">{{.Precedence}}</td><td title="{{.ID}}">{{.ID}}</td><td title="{{.Label}}">{{.Label}}</td><td title="{{.Dir}}">{{.Dir}}</td><td title="{{.Name}}">{{.Name}}</td><td class="lines">{{.Signals}}</td></tr>
     {{end}}</tbody>

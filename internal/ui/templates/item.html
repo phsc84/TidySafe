@@ -49,7 +49,7 @@
             {{if .CanFile}}<label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Values.LearnScheme}} checked{{end}}> Use this folder and name scheme for future documents from this sender (only if you changed them)</label>{{end}}
           </div>
         </details>
-        <div class="wide actions">{{if .CanTry}}<button class="primary" data-try>Show result</button> <button type="button" disabled title="dry_run: nothing is filed; the page shows what would happen">File now</button> <span class="info">Dry run: nothing is filed; the page shows what would happen.</span>{{else}}<button class="primary" title="Files the document exactly as Full path shows"{{if .Disabled}} disabled{{end}}>File now</button>
+        <div class="wide actions">{{if .CanTry}}<button class="primary" data-try>Show result</button> <button type="button" disabled title="dry_run: nothing is filed; the page shows what would happen">File now</button> <span class="muted">Dry run: nothing is filed; the page shows what would happen.</span>{{else}}<button class="primary" title="Files the document exactly as Full path shows"{{if .Disabled}} disabled{{end}}>File now</button>
           <button form="unfile" title="The file stays in the review folder; it can be opened again later."{{if .Disabled}} disabled{{end}}>Leave unfiled</button>{{end}}</div>
       </form>
       {{if .CanFile}}<form id="unfile" method="post" action="/waiting/{{.ID}}/unfile">

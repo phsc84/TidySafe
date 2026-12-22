@@ -132,6 +132,8 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C120 | **Recovery after a remount** (audit 2026-12-22): after a power failure in the middle of a move on an external disk, the new device number made the daemon halt with `recovery_missing` although the file was in its place. SPEC-pipeline §12.5. |
 | C121 | **SSH algorithms and login time limit** (audit 2026-12-22): the PC offers only post-quantum or X25519 key exchange and authenticated ciphers; the admin login ends after 10 s if the Mac accepts the connection and then stays silent. SPEC-pc §20.4.3. |
 | C122 | **Dates with spaces** (audit 2026-12-22): `3. 11. 2026` was not recognized. SPEC-pipeline §10.4. |
+| C128 | **Tables: column widths, scrolling; refresh** (user's UI review 2026-12-22): every column can be dragged, fitted by double-click or set by keyboard; the browser keeps the widths. Tables scroll in their own frame with the header in sight; at the usual window size *Documents* no longer squeezes *Place* into a few pixels. The refresh of the Dashboard no longer drops the selection for *Approve selected* and the scroll position, and no longer loads a refused form again (404). `app.js` is on every page (*Copy* was missing on the file page) and may have 16 KB. SPEC-webui §18.1, §18.5. |
+| C129 | **One look** (user's UI review 2026-12-22): one time format instead of five, category labels instead of IDs, the same words for the same thing, one spacing, one size of buttons, "—" for empty values, no gaps in *Settings*, *Check* and *Save* in sight in the rules editor. The CSV of *Documents* has the category's label, too. §18.7: shortcuts as in the menu. SPEC-webui §18.5, §18.7. |
 
 ## Before v0.10
 

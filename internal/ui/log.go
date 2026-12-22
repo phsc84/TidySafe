@@ -197,7 +197,15 @@ func (s *Server) logPage(w http.ResponseWriter, r *http.Request, user string) {
 		code, b.Rows = http.StatusUnprocessableEntity, nil
 	}
 	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
-		Desc: "What happened to TidySafe itself: settings, rules, safety, health, uploads.", Script: true, Body: b})
+		Desc: "What happened to TidySafe itself: settings, rules, safety, health, uploads.", Body: b})
+}
+
+// componentName names a part of TidySafe as Health now does.
+func componentName(id string) string {
+	if id == "llm" {
+		return "language model"
+	}
+	return id
 }
 
 // upperFirst starts a text with a capital letter.
@@ -295,7 +303,7 @@ func (s *Server) technicalLog(w http.ResponseWriter, r *http.Request, user strin
 		code = http.StatusUnprocessableEntity
 	}
 	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
-		Desc: "Every event of the journal, newest first, with its number.", Script: true, Body: b})
+		Desc: "Every event of the journal, newest first, with its number.", Body: b})
 }
 
 // eventOptions are the recorded events, and the selected one even if there is none of it yet.
@@ -336,9 +344,6 @@ func byWhom(event, actor string) string {
 
 const eventColumns = `SELECT e.seq, e.ts, e.event, e.actor, COALESCE(e.actor_id, ''), COALESCE(e.file_id, ''), COALESCE(f.original_name, ''), e.data `
 
-// historyTime is the time of an event; unlike timeFormat it has the year.
-const historyTime = "2006-01-02 15:04:05"
-
 func scanEvent(rows *sql.Rows, show func(string) string, loc *time.Location) (eventRow, error) {
 	var row eventRow
 	var ts, actor, actorID, name, data string
@@ -346,7 +351,7 @@ func scanEvent(rows *sql.Rows, show func(string) string, loc *time.Location) (ev
 		return row, err
 	}
 	if t, err := time.Parse(journal.TimeLayout, ts); err == nil {
-		row.When, row.Short = t.In(loc).Format(historyTime), t.In(loc).Format("2 Jan 2006, 15:04")
+		row.When, row.Short = t.In(loc).Format(timeFormatSeconds), t.In(loc).Format(timeFormat)
 	}
 	row.By = byWhom(row.Event, actor)
 	row.Actor = actor
@@ -589,9 +594,9 @@ func eventText(event string, data map[string]any) string {
 		return "tried again"
 	case "health":
 		if d["ok"] == true {
-			return d.str("component") + " works"
+			return componentName(d.str("component")) + " works"
 		}
-		return d.str("component") + " has a problem" + paren(d.str("detail"))
+		return componentName(d.str("component")) + " has a problem" + paren(d.str("detail"))
 	case "attention_changed":
 		t := attentionTexts[d.str("kind")][0]
 		if t == "" {
@@ -615,7 +620,7 @@ func eventText(event string, data map[string]any) string {
 	case "journal_repaired":
 		return "incomplete last line of the journal removed"
 	case "error":
-		return d.str("component") + " " + d.str("code") + paren(d.str("message"))
+		return componentName(d.str("component")) + ": " + d.str("code") + paren(d.str("message"))
 	case "ingest_started":
 		return "upload agent started"
 	case "ingest_stopped":

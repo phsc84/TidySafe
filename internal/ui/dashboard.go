@@ -124,11 +124,11 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user st
 		desc += " Dry run: " + modeBadges[config.ModeDryRun][2]
 	}
 	refresh := v.Policy.UI.Since.RefreshSeconds
-	if b.New.Page > 1 || b.Waiting.Page > 1 {
+	if b.New.Page > 1 || b.Waiting.Page > 1 || code != http.StatusOK { // a refused form: its address has no page to load again
 		refresh = 0
 	}
 	s.render(w, r, code, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard", Desc: desc, Refresh: refresh,
-		Script: true, Flash: fl, Body: b})
+		Flash: fl, Body: b})
 }
 
 func pageParam(q url.Values, key string) int {
@@ -213,7 +213,7 @@ func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]doc
 		WHERE `+sinceActivity+` AND e.file_id IS NOT NULL GROUP BY e.file_id) l ORDER BY l.last DESC LIMIT ?4 OFFSET ?5`, func(rows *sql.Rows) error {
 		var id, ts string
 		err := rows.Scan(&id, &ts)
-		ids, times = append(ids, id), append(times, shortTime(ts, v.Policy.Location))
+		ids, times = append(ids, id), append(times, localTime(ts, v.Policy.Location))
 		return err
 	}, b.From, b.To, listAdded, size, (b.Page-1)*size); err != nil {
 		return nil, nil, err
@@ -232,15 +232,6 @@ func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]doc
 	}
 	b.Nothing = b.From >= b.To || len(docs) == 0 && b.More == "" && b.Changes == 0
 	return docs, times, nil
-}
-
-// shortTime is the time of the day for today, else day and time.
-func shortTime(ts string, loc *time.Location) string {
-	t, err := time.Parse(journal.TimeLayout, ts)
-	if err != nil {
-		return ""
-	}
-	return t.In(loc).Format("2 Jan 15:04")
 }
 
 func loadLastRun(db *sql.DB, loc *time.Location) (*lastRun, error) {
@@ -363,16 +354,16 @@ func healthRows(v pipeline.View, seq, hash string) []healthRow {
 		row := healthRow{Name: c.name, State: "ok", Label: "OK", Text: c.text}
 		switch {
 		case !h.Known:
-			row.State, row.Label, row.Text = "unknown", "not checked yet", ""
+			row.State, row.Label, row.Text = "unknown", "Not checked yet", ""
 		case !h.OK:
-			row.State, row.Label, row.Text = "bad", "problem", h.Detail
+			row.State, row.Label, row.Text = "bad", "Problem", h.Detail
 		}
 		out = append(out, row)
 	}
 	j := healthRow{Name: "Journal", State: "ok", Label: "OK",
 		Text: fmt.Sprintf("seq %s · %s · checked at start, %s", seq, short(hash), v.Started.In(v.Policy.Location).Format(timeFormat))}
 	if !v.IndexOK {
-		j.State, j.Label, j.Text = "bad", "problem", "the index does not match the journal"
+		j.State, j.Label, j.Text = "bad", "Problem", "the index does not match the journal"
 	}
 	return append(out, j)
 }
@@ -383,7 +374,12 @@ func short(h string) string {
 	return h[:min(len(h), 12)]
 }
 
-const timeFormat = "Mon 2 Jan 15:04"
+// timeFormat is how every page writes a time (C129): the same order as the dates of documents and
+// file names, so columns line up. The technical log adds the seconds.
+const (
+	timeFormat        = "2006-01-02 15:04"
+	timeFormatSeconds = "2006-01-02 15:04:05"
+)
 
 // localTime formats a journal time in ui.timezone; "" if it cannot be read.
 func localTime(ts string, loc *time.Location) string {

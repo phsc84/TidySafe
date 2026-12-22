@@ -234,7 +234,6 @@ type page struct {
 	Title, Desc string
 	Crumb       string   // last part of the breadcrumb
 	Parent      *navItem // the list a detail page belongs to; nil: TidySafe
-	Script      bool     // the page uses app.js
 	Nav         []navItem
 	Refresh     int    // seconds, 0 = none
 	Stopped     string // banner of §18.4, "" while running

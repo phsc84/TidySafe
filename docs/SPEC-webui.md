@@ -9,7 +9,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 ### 18.1 Implementation
 
 - `net/http` with Go 1.22+ patterns and `html/template`; templates and static assets are embedded.
-- No external CSS or JS. `app.js` (≤ 8 KB) adds only progressive enhancement (live target preview, select-all, *Copy* beside a command, `/` shortcut). Every action works without JS.
+- No external CSS or JS. `app.js` (≤ 16 KB) is on every page and adds only progressive enhancement (live target preview, select-all, *Copy* beside a command, `/` shortcut, column widths, refresh of the Dashboard). Every action works without JS.
 - Look and shell follow DeskSafe (§18.7).
 
 ### 18.2 Routes
@@ -97,7 +97,17 @@ Wireframes are in Appendix J.2.
 - **Rules:** *Edit rules.yaml* opens `/rules/edit` (§14.5): a monospace editor with the file, the next free rule ID, **Check** and **Save**. Errors stand above the editor with their line, and the editor keeps the text. Saved: back to `/rules` with "Saved, commit <short hash>". Without script the same form works; `app.js` keeps the Tab key in the editor (two spaces) and warns before leaving with unsaved changes. The vim command stays below as the other way. *Settings* likewise names *Edit settings…* in the tray instead of the vim command (C113).
 - **Settings → Mode (C108):** the first section: the mode in force and what it does (the table of INSTALL-MAC B5), and the steps to change it (C113): (1) *Edit settings…* in the TidySafe tray menu on the PC, (2) type the Mac password, (3) change the line `mode: …` in Notepad, save, close it and press Enter, (4) confirm the installer's summary with `yes`; the installer grants or removes the write access. The mode badge in the menu links here. The page changes nothing (I6).
 - **Copy (C108):** every command and every folder shown on a page has a **Copy** button (`app.js`, `navigator.clipboard`; the page at `127.0.0.1` is a secure context). Without script the text stays selectable.
-- **Settings easier to read (C109):** lists (own accounts, client numbers, payment methods, file types, archive folders, signal terms) show one entry per line. *Reading documents* and *Paths* take the full width.
+- **Tables (C128):** the same in every table.
+  - **Column widths:** the right edge of every column header (not the check boxes) is a grip: drag it, double-click it to fit the content (at most 700 px), or focus it and use `←`/`→` (16 px) and `Enter` (fit). At least 40 px. The widths are kept in the browser (`localStorage`, `tidysafe.columns.<table>`, by column name, nothing but numbers); *Reset column widths* below the table appears once a width was changed. The last column fills the table; wider tables scroll. `app.js` sets the widths through the CSSOM, because the CSP allows no inline style. Without script the usual widths apply.
+  - The table scrolls in its own frame, no higher than the window, so the header and the horizontal scroll bar stay in sight. The row under the pointer is highlighted, and text can be selected.
+  - What is cut has a tooltip with the full text. A folder to copy is cut at its start, so the end that tells folders apart stays visible.
+- **Refresh of the Dashboard (C128):** `app.js` loads the page again after `ui.since.refresh_seconds`, but not while documents are selected, text is marked or a column is dragged (it tries again every 5 s), and it keeps the scroll position. Without script a `<meta http-equiv="refresh">` in `<noscript>` does it. A refused form (status other than 200) is not loaded again.
+- **One look (C129):**
+  - Times are `YYYY-MM-DD HH:MM` in `ui.timezone` on every page, like the dates of documents; the technical log adds the seconds.
+  - Categories appear with their label everywhere (table, filter, CSV); a category no longer in the settings keeps its ID. The same thing has the same name on every page: *Sender*, *Active*, *Order*, *Used*, *Last used*. An empty value is "—". States start with a capital letter.
+  - 12 px between cards, 8 px inside a card, 12 px before a form; primary buttons are as wide as their text (at least 96 px), one per page: *Check* on *New rule* is no longer primary once *Create rule* is there.
+  - *Settings* lists the narrow sections first, then *Paths*, *Reading documents* and *Fingerprint* over the full width. The rules editor is as high as the window allows, with *Check* and *Save* in sight.
+- **Settings easier to read (C109):** lists (own accounts, client numbers, payment methods, file types, archive folders, signal terms) show one entry per line. *Reading documents*, *Paths* and *Fingerprint* take the full width.
 
 Details (M2.7):
 - Pages never wait for the worker. The state (mode, halted, health, deferred files) comes from a snapshot the worker publishes after every step, the kill switch is looked up per request, and the data comes from the read-only index. During a `reindex` pages answer 503.
@@ -168,7 +178,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 - **Shell:** sidebar (160 px) with the product name, the nav items of §18.5 with glyphs, and at the foot the mode badge, the user and the version; the current page is marked with `aria-current="page"` and the accent bar. Above the content: breadcrumb (`TidySafe › <Page>`, or `Review › rv-000231` on detail pages), title and one-line description, as in DeskSafe.
 - **No translation offer:** the layout's `<html>` has `lang="en" translate="no"` and `<meta name="google" content="notranslate">`, as in DeskSafe, so Chrome and Edge on a non-English Windows do not offer to translate the UI (C75).
 - **Components:** cards, info lines, result lines, buttons (one primary per page) and tables reuse DeskSafe's classes and sizes.
-- **Keyboard:** `Alt+0` Since, `Alt+1` Dashboard, `Alt+2` Review, `Alt+3` History, `Alt+4` Rules, `Alt+5` Config, implemented with `accesskey` (works without JS in Chrome and Edge on Windows); `/` focuses the History filter (`app.js`). Visible focus everywhere.
+- **Keyboard:** `Alt+1` Dashboard, `Alt+2` Documents, `Alt+3` Rules, `Alt+4` Settings, `Alt+5` Log, implemented with `accesskey` (works without JS in Chrome and Edge on Windows); `/` focuses the text filter of *Documents* and *Log* (`app.js`). Visible focus everywhere.
 
 **Deliberately different from DeskSafe:**
 
@@ -248,7 +258,7 @@ Since C103 the Dashboard shows this range as *New since your last visit*, one ro
 5. **Activity:** notable events grouped by local day, newest first, max `ui.since.max_rows` per page with pagination. Each row shows time, kind, original name → destination (masked as configured) and method.
 6. **Mark as seen** button (form with `to_seq` = the rendered tail) and the anchor footer `seq · hash`.
 
-If `ui.since.refresh_seconds > 0`, `/` (and before C103 `/since`) carries `<meta http-equiv="refresh" content="N">`, so an open app window stays current. The refresh never posts anything; the seen cursor moves only by the button.
+If `ui.since.refresh_seconds > 0`, `/` (and before C103 `/since`) is loaded again after N seconds by `app.js`, without script by `<meta http-equiv="refresh" content="N">` (§18.5 *Refresh of the Dashboard*, C128), so an open app window stays current. The refresh never posts anything; the seen cursor moves only by the button.
 
 On first install (`last_seen_seq` absent) the range starts at seq 1.
 

@@ -9,7 +9,7 @@
     {{if .Bulk}}<div class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}">
       {{if .Approvable}}<button class="primary"{{if .Disabled}} disabled{{end}} data-approve>Approve selected</button>
       <span class="info">Files the selected documents exactly as proposed.</span>{{else}}<span class="info">Nothing can be approved from the list: every document here still lacks something. Open it to add that.</span>{{end}}</div>{{end}}
-    <div class="table-host"><table>
+    <div class="table-host"><table data-columns="waiting">
       <thead><tr>{{if .Bulk}}<th class="check"><input type="checkbox" data-select-all hidden aria-label="Select all"></th>{{end}}<th>Original name</th><th class="w-reason">To check</th><th>Folder</th><th>File name</th><th class="w-open">Please add</th><th class="w-age">Age</th></tr></thead>
       <tbody>
       {{range .Rows}}<tr>{{if $b.Waiting.Bulk}}<td class="check">{{if .Selectable}}<input type="checkbox" name="ids[]" value="{{.ID}}" aria-label="Select {{.Name}}"{{if $b.Waiting.Disabled}} disabled{{end}}><input type="hidden" name="versions[]" value="{{.ID}}:{{.Version}}">{{end}}</td>{{end}}
@@ -17,22 +17,22 @@
       {{end}}</tbody>
     </table></div>
   </form>
-  {{if gt .Pages 1}}<nav class="pager" aria-label="Pages of Waiting for you">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}
+  {{if gt .Pages 1}}<nav class="pager" aria-label="Pages of Waiting for you">{{if .Prev}}<a href="{{.Prev}}">‹ Previous</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}
   {{else}}<p class="empty">Nothing is waiting for you.</p>{{end}}
 </section>{{end}}
 {{with .New}}<section class="card panel" aria-labelledby="h-new">
   <h2 id="h-new">New since your last visit{{with .Since}} <span class="muted">— {{.}}</span>{{end}}</h2>
   {{with .More}}<p class="note">{{.}}. <a href="/log?view=technical&amp;event=archive_added">Show them</a></p>{{end}}
-  {{if .Rows}}<div class="table-host"><table>
-    <thead><tr><th class="w-age">When</th><th>Original name</th><th class="w-reason">Result</th><th>Sender</th><th>Folder</th><th>File name</th></tr></thead>
+  {{if .Rows}}<div class="table-host"><table data-columns="new">
+    <thead><tr><th class="w-time">Time</th><th>Original name</th><th class="w-reason">Result</th><th>Sender</th><th>Folder</th><th>File name</th></tr></thead>
     <tbody>
-    {{range .Rows}}<tr><td class="muted">{{.Time}}</td><td title="{{.Name}}"><a href="{{.Link}}">{{.Name}}</a></td><td>{{if .Waiting}}<strong>{{.Result}}</strong>{{else}}{{.Result}}{{end}}</td><td title="{{.Sender}}">{{.Sender}}</td>
-      <td title="{{or .Folder .Dir}}">{{if .Folder}}{{template "copy" .Folder}}{{else}}{{template "marked" .Dir}}{{end}}</td><td title="{{.File}}">{{template "marked" .File}}</td></tr>
+    {{range .Rows}}<tr><td class="muted">{{.Time}}</td><td title="{{.Name}}"><a href="{{.Link}}">{{.Name}}</a></td><td>{{if .Waiting}}<strong>{{.Result}}</strong>{{else}}{{.Result}}{{end}}</td><td title="{{.Sender}}">{{or .Sender "—"}}</td>
+      <td title="{{or .Folder .Dir}}">{{if .Folder}}{{template "copy" .Folder}}{{else if .Dir}}{{template "marked" .Dir}}{{else}}—{{end}}</td><td title="{{.File}}">{{if .File}}{{template "marked" .File}}{{else}}—{{end}}</td></tr>
     {{end}}</tbody>
   </table></div>
   {{else if .Nothing}}<p class="empty">{{with .Since}}Nothing new since {{.}}.{{else}}Nothing has happened yet.{{end}}</p>{{end}}
   {{if .Changes}}<p class="note"><a href="/log">{{.Changes}} {{if eq .Changes 1}}change{{else}}changes{{end}} in the Log</a></p>{{end}}
-  {{if gt .Pages 1}}<nav class="pager" aria-label="Pages of New since your last visit">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}
+  {{if gt .Pages 1}}<nav class="pager" aria-label="Pages of New since your last visit">{{if .Prev}}<a href="{{.Prev}}">‹ Previous</a>{{end}} <span>Page {{.Page}}/{{.Pages}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>{{end}}
   {{if not .Nothing}}<form class="bar seen" method="post" action="/seen">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="to_seq" value="{{.To}}">
     <button class="primary">Mark as seen</button>

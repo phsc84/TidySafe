@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -98,7 +99,7 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) 
 		return
 	}
 	s.render(w, r, http.StatusOK, "rules", "/rules", user, page{Title: "Rules", Crumb: "Rules",
-		Desc: "Rules go before everything TidySafe has learned.", Script: true, Body: b})
+		Desc: "Rules go before everything TidySafe has learned.", Body: b})
 }
 
 func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
@@ -138,8 +139,8 @@ func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
 		s.unavailable(w, r, user, "Rules", err)
 		return
 	}
-	b.Facts = []fact{{"Enabled", yesNo(b.Enabled)}, {"Priority", strconv.Itoa(b.Priority) + " (lower goes first)"}, {"Conditions", b.Conditions},
-		{"Files as", b.Category + " · " + b.Issuer}}
+	b.Facts = []fact{{"Active", yesNo(b.Enabled)}, {"Order", strconv.Itoa(b.Priority) + " (the lower number goes first)"}, {"Conditions", b.Conditions},
+		{"Category", b.Category}, {"Sender", b.Issuer}}
 	if d := rule.Date; d != nil {
 		b.Facts = append(b.Facts, fact{"Date", show(d.Regex) + " as " + d.Format})
 	}
@@ -147,11 +148,20 @@ func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
 		b.Facts = append(b.Facts, fact{"Note", show(rule.Meta.Note)})
 	}
 	if rule.Meta.CreatedAt != "" {
-		b.Facts = append(b.Facts, fact{"Created", rule.Meta.CreatedAt})
+		b.Facts = append(b.Facts, fact{"Created", ruleTime(rule.Meta.CreatedAt, p.Location)})
 	}
-	b.Facts = append(b.Facts, fact{"Hits", strconv.Itoa(b.Hits)}, fact{"Last hit", b.LastHit})
+	b.Facts = append(b.Facts, fact{"Used", strconv.Itoa(b.Hits)}, fact{"Last used", b.LastHit})
 	s.render(w, r, http.StatusOK, "rule", "/rules", user, page{Title: "Rule " + rule.ID, Crumb: rule.ID, Parent: &navItem{Name: "Rules", Path: "/rules"},
-		Desc: "Read-only. Rules are changed in rules.yaml on the Mac.", Body: b})
+		Desc: "What the rule says and the documents it decided.", Body: b})
+}
+
+// ruleTime is the time in the meta of a rule; the user can edit it, so another text stays as it is.
+func ruleTime(ts string, loc *time.Location) string {
+	t, err := time.Parse(time.RFC3339, ts)
+	if err != nil {
+		return ts
+	}
+	return t.In(loc).Format(timeFormat)
 }
 
 // --- config ---
@@ -162,7 +172,9 @@ type configSection struct {
 }
 
 // Wide: sections with long lists take the full width (C109).
-func (c configSection) Wide() bool { return c.ID == "reading" || c.ID == "paths" }
+func (c configSection) Wide() bool {
+	return c.ID == "reading" || c.ID == "paths" || c.ID == "fingerprint"
+}
 
 type categoryRow struct {
 	ID, Label, Dir, Name, Signals string
@@ -256,7 +268,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
 	s.render(w, r, http.StatusOK, "config", "/settings", user, page{Title: "Settings", Crumb: "Settings",
-		Desc: "The settings in force. This page changes nothing; the steps to change them are below the mode.", Script: true, Body: b})
+		Desc: "The settings in force. This page changes nothing; the steps to change them are below the mode.", Body: b})
 }
 
 // configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only
@@ -300,31 +312,31 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			fact{"Scan", "every " + dur(ing.ScanInterval) + ", files unchanged for " + dur(ing.StableAfter)},
 			fact{"Agent missing after", dur(ing.StaleAfter)})
 	}
-	return []configSection{
+	return []configSection{ // first the pairs, then the wide ones, so that no gap stays open (C129)
 		{"runtime", "Limits", []fact{{"Scan", "every " + dur(rt.ScanInterval) + ", files unchanged for " + dur(rt.StableAfter)},
 			{"Files per run", num(rt.MaxFilesPerRun)}, {"Moves per hour", num(rt.MaxMovesPerHour)}, {"Largest file", num(rt.MaxFileSizeMB) + " MB"},
 			{"Stops after", num(rt.CircuitBreaker.ConsecutiveErrors) + " errors in a row"}, {"Free disk", "at least " + num(rt.MinFreeDiskMB) + " MB"},
 			{"File types", list(p.FileTypes)}}},
-		{"paths", "Paths", []fact{{"Inbox", show(p.Paths.Inbox)}, {"Review", show(p.Paths.Review)}, {"Duplicates", show(p.Paths.Duplicates)},
-			{"Archive", show(p.Paths.ArchiveRoot)}, {"Archive folders", folders}, {"State", show(p.Paths.StateDir)}, {"Rules", show(p.Paths.RulesRepo)},
-			{"Kill switch", show(rt.KillSwitchFile)}, {"Secrets", show(p.Secrets.File)}}},
-		{"archive", "Learning from the archive", []fact{{"Files like the last one", yesNo(am.Enabled)},
-			{"Issuer in the text", "at least " + num(am.MinIssuerChars) + " characters"}, {"Looks back", num(am.AmbiguityLookbackDays) + " days"},
-			{"Compares the archive", compares}, {"Learns from your moves", yesNo(as.Learn)},
-			{"Missing at once", fmt.Sprintf("at most %g %%", as.MaxMissingRatio*100)}}},
 		{"llm", "Language model", []fact{{"Enabled", yesNo(l.Enabled)}, {"Server", l.Provider + " at " + l.Endpoint}, {"Model", orDash(l.Model)},
 			{"Limits", fmt.Sprintf("%d characters in, %d tokens out, %s", l.MaxInputChars, l.MaxTokens, dur(l.Timeout))},
 			{"Context", num(l.NumCtx) + " tokens"}, {"Temperature, seed", fmt.Sprintf("%g, %d", l.Temperature, l.Seed)},
 			{"Thinking", map[bool]string{true: "off", false: "as the model does"}[l.DisableThinking]}, {"Files on its own", auto}}},
-		{"reading", "Reading documents", []fact{{"OCR", yesNo(ex.OCR.Enabled)}, {"OCR languages", list(ex.OCR.Languages)}, {"OCR pages", num(ex.OCR.MaxPages)},
-			{"Dates", fmt.Sprintf("%d years back, %d days ahead", ex.DateWindow.PastYears, ex.DateWindow.FutureDays)},
-			{"Own accounts", list(accounts)}, {"Own client numbers", list(clients)},
-			{"Payment methods", list(payments)}}},
+		{"archive", "Learning from the archive", []fact{{"Files like the last one", yesNo(am.Enabled)},
+			{"Sender in the text", "at least " + num(am.MinIssuerChars) + " characters"}, {"Looks back", num(am.AmbiguityLookbackDays) + " days"},
+			{"Compares the archive", compares}, {"Learns from your moves", yesNo(as.Learn)},
+			{"Missing at once", fmt.Sprintf("at most %g %%", as.MaxMissingRatio*100)}}},
 		{"attention", "Attention", []fact{{"Archive not available", "after " + dur(at.ArchiveUnavailableAfter)},
 			{"Language model not available", "after " + dur(at.LLMUnavailableAfter)}, {"Review items", "older than " + dur(at.ReviewOlderThan)}}},
 		{"ingest", "Uploads", ingest},
 		{"ui", "Web UI", []fact{{"Address", p.UI.Bind}, {"Time zone", p.UI.Timezone}, {"Hides IBANs", yesNo(p.UI.MaskSensitive)},
 			{"Refresh", num(p.UI.Since.RefreshSeconds) + " s"}}},
+		{"paths", "Paths", []fact{{"Inbox", show(p.Paths.Inbox)}, {"Review", show(p.Paths.Review)}, {"Duplicates", show(p.Paths.Duplicates)},
+			{"Archive", show(p.Paths.ArchiveRoot)}, {"Archive folders", folders}, {"State", show(p.Paths.StateDir)}, {"Rules", show(p.Paths.RulesRepo)},
+			{"Kill switch", show(rt.KillSwitchFile)}, {"Secrets", show(p.Secrets.File)}}},
+		{"reading", "Reading documents", []fact{{"OCR", yesNo(ex.OCR.Enabled)}, {"OCR languages", list(ex.OCR.Languages)}, {"OCR pages", num(ex.OCR.MaxPages)},
+			{"Dates", fmt.Sprintf("%d years back, %d days ahead", ex.DateWindow.PastYears, ex.DateWindow.FutureDays)},
+			{"Own accounts", list(accounts)}, {"Own client numbers", list(clients)},
+			{"Payment methods", list(payments)}}},
 		{"fingerprint", "Fingerprint", []fact{{"Fingerprint", orDash(fingerprint)}, {"policy.yaml", orDash(in.PolicySHA256)},
 			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},
 			{"Model digest", orDash(in.ModelDigest)}, {"Prompt", orDash(in.PromptSHA256)}, {"TidySafe", orDash(in.TidysafeVersion)}}},

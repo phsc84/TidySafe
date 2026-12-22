@@ -75,7 +75,7 @@ type fileBody struct {
 	Events      []eventRow
 }
 
-var fileStatuses = map[string]string{"inbox": "in the inbox", "review": "in review", "archived": "in the archive", "duplicate": "duplicate",
+var fileStatuses = map[string]string{"inbox": "In the inbox", "review": "In review", "archived": "In the archive", "duplicate": "Duplicate",
 	"blocked": "blocked", "gone": "no longer there"}
 
 func (s *Server) filePage(w http.ResponseWriter, r *http.Request, user string) {

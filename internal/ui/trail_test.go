@@ -79,7 +79,7 @@ func TestTrail(t *testing.T) {
 		"File name Muster &amp; Co_‹paid on›_Hausbank.pdf Settings name template of the category Rechnung",
 		"Arrived through iCloud Copied into the inbox as Invoice-1.pdf Upload",
 		"Read Text recognized in the image (OCR), 7 pages",
-		"Would ask you Everything is prepared", "Checked 3 more times with the same result, last on 13 Dec 2026, 21:06.")
+		"Would ask you Everything is prepared", "Checked 3 more times with the same result, last on 2026-12-13 21:06.")
 	if n := strings.Count(s[:strings.Index(s, "Technical log")], "Would ask you"); n != 1 {
 		t.Errorf("the same decision is told %d times", n)
 	}

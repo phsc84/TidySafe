@@ -7,10 +7,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
-	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
@@ -29,8 +27,8 @@ var docMethods = []struct{ id, label, methods string }{
 }
 
 var docColumns = []column{
-	{"arrived", "Arrived", "w-time", "desc"}, {"name", "Original name", "", "asc"}, {"category", "Category", "w-cat", "asc"},
-	{"sender", "Sender", "", "asc"}, {"date", "Date", "w-date", "desc"}, {"method", "Decided by", "w-decided", "asc"},
+	{"arrived", "Arrived", "w-time", "desc"}, {"name", "Original name", "w-name", "asc"}, {"category", "Category", "w-cat", "asc"},
+	{"sender", "Sender", "w-sender", "asc"}, {"date", "Date", "w-date", "desc"}, {"method", "Decided by", "w-decided", "asc"},
 	{"result", "Result", "w-reason", "asc"}, {"place", "Place", "", "asc"},
 }
 
@@ -51,6 +49,15 @@ type docItem struct {
 	arrived, ruleID  string
 	result, decided  string
 	sortPlace, nameK string
+}
+
+// categoryLabel is the name of a category as every page shows it (C129); a category that is no longer
+// in the settings keeps its ID.
+func categoryLabel(p *config.Policy, id string) string {
+	if c, ok := p.Categories[id]; ok && c.Label != "" {
+		return c.Label
+	}
+	return id
 }
 
 // decidedBy names how the category was found (C105).
@@ -136,13 +143,13 @@ func (s *Server) findDocuments(r *http.Request, v pipeline.View) (documentsBody,
 			var c string
 			err := rows.Scan(&c)
 			cats[c] = true
-			b.Categories = append(b.Categories, option{ID: c, Label: c, Selected: c == category})
+			b.Categories = append(b.Categories, option{ID: c, Label: categoryLabel(v.Policy, c), Selected: c == category})
 			return err
 		}); err != nil {
 			return err
 		}
 		if category != "" && !cats[category] { // keep the choice in the form
-			b.Categories = append(b.Categories, option{ID: category, Label: category, Selected: true})
+			b.Categories = append(b.Categories, option{ID: category, Label: categoryLabel(v.Policy, category), Selected: true})
 		}
 		if b.Error != "" {
 			return nil
@@ -198,7 +205,7 @@ func (s *Server) findDocuments(r *http.Request, v pipeline.View) (documentsBody,
 		case "name":
 			return it.nameK
 		case "category":
-			return f.category
+			return sortText(categoryLabel(v.Policy, f.category))
 		case "sender":
 			return sortText(f.issuer)
 		case "date":
@@ -241,23 +248,14 @@ func (s *Server) documents(w http.ResponseWriter, r *http.Request, user string) 
 		code = http.StatusUnprocessableEntity
 	}
 	s.render(w, r, code, "documents", "/documents", user, page{Title: "Documents", Crumb: "Documents",
-		Desc: "Every document that came in through the inbox, and what became of it.", Script: true, Body: b})
+		Desc: "Every document that came in through the inbox, and what became of it.", Body: b})
 }
 
 // listedDoc is the row of a listed document.
 func (s *Server) listedDoc(p *config.Policy, show func(string) string, it docItem) docRow {
-	row := s.docRow(p, show, it.d, docTime(it.arrived, p.Location))
-	row.Category, row.Date, row.Decided = show(row.Category), show(row.Date), it.decided
+	row := s.docRow(p, show, it.d, localTime(it.arrived, p.Location))
+	row.Category, row.Date, row.Decided = show(categoryLabel(p, row.Category)), show(row.Date), it.decided
 	return row
-}
-
-// docTime is the arrival of a document, with the year.
-func docTime(ts string, loc *time.Location) string {
-	t, err := time.Parse(journal.TimeLayout, ts)
-	if err != nil {
-		return ""
-	}
-	return t.In(loc).Format("2006-01-02 15:04")
 }
 
 // documentsCSV sends every matching document as CSV for a spreadsheet (C105).

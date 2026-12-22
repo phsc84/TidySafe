@@ -230,7 +230,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	now, base := s.clk.Now(), "/waiting/"+it.ID
 	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
 	s.render(w, r, code, "item", "/", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Dashboard", Path: "/"},
-		Desc: desc, Script: true, Flash: fl, Body: b})
+		Desc: desc, Flash: fl, Body: b})
 }
 
 func paymentOptions(p *config.Policy, selected string) []option {

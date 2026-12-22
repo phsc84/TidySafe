@@ -97,5 +97,5 @@ func (s *Server) renderRulesEdit(w http.ResponseWriter, r *http.Request, user st
 		b.Valid += ". Nothing is saved until you press Save."
 	}
 	s.render(w, r, code, "rulesedit", "/rules", user, page{Title: "Edit rules.yaml", Crumb: "Edit rules.yaml", Parent: &navItem{Name: "Rules", Path: "/rules"},
-		Desc: "The rules file as it is. Check finds mistakes; Save puts the rules in force and records the change.", Script: true, Flash: fl, Body: b})
+		Desc: "The rules file as it is. Check finds mistakes; Save puts the rules in force and records the change.", Flash: fl, Body: b})
 }

@@ -114,7 +114,7 @@ type trail struct {
 
 func (t *trail) time(ts string) string {
 	if v, err := time.Parse(journal.TimeLayout, ts); err == nil {
-		return v.In(t.p.Location).Format("2 Jan 2006, 15:04")
+		return v.In(t.p.Location).Format(timeFormat)
 	}
 	return ""
 }

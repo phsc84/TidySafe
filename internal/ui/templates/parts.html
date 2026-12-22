@@ -5,7 +5,7 @@
       </ul>{{else}}<p class="empty">Nothing needs your attention.</p>{{end}}{{end}}
 {{define "edit"}}<section class="card panel edit" aria-labelledby="h-edit">
   <h2 id="h-edit">Change it</h2>
-  <dl class="health"><dt>File on the Mac</dt><dd class="path">{{.Path}}</dd><dt>Edit with vim</dt><dd><code class="path" id="edit-command">{{.Command}}</code> <button type="button" data-copy="edit-command" hidden>Copy</button></dd></dl>
+  <dl class="health"><dt>File on the Mac</dt><dd>{{template "copy" .Path}}</dd><dt>Edit with vim</dt><dd><code>{{template "copy" .Command}}</code></dd></dl>
   <p class="note">{{.Note}}</p>
 </section>{{end}}
 {{define "field-error"}}<span class="field-error">{{with .}}{{.}}{{end}}</span>{{end}}
@@ -15,4 +15,4 @@
     </div>
     {{if gt (len .Pages) 1}}<p class="pager">Page {{range .Pages}}<a href="#page-{{.}}">{{.}}</a> {{end}}<span class="muted">{{.MorePages}}</span></p>{{end}}
     {{else}}<p class="empty">There is no preview for this file.</p>{{end}}{{end}}
-{{define "copy"}}<span class="copyable"><span class="path">{{.}}</span> <button type="button" class="copy" data-copy-text="{{.}}" hidden>Copy</button></span>{{end}}
+{{define "copy"}}<span class="copyable"><span class="path"><bdi>{{.}}</bdi></span> <button type="button" class="copy" data-copy-text="{{.}}" hidden>Copy</button></span>{{end}}

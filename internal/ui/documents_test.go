@@ -65,16 +65,16 @@ func TestDocumentsPage(t *testing.T) {
 	}
 	w := u.page("/documents")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"2026-12-05 09:00 scan LI78 •••• 3456.pdf rechnung Musterwerk — Rule r-0001 Waiting for you",
-		"2026-12-04 09:00 alt.pdf steuern Anna 2026-10-01 You Filed /Volumes/Archiv/Privat/Briefe/2026 Copy 2026-10-01_Anna_Brief.pdf",
+	for _, want := range []string{"2026-12-05 09:00 scan LI78 •••• 3456.pdf Rechnung Musterwerk — Rule r-0001 Waiting for you",
+		"2026-12-04 09:00 alt.pdf Steuerdokument Anna 2026-10-01 You Filed /Volumes/Archiv/Privat/Briefe/2026 Copy 2026-10-01_Anna_Brief.pdf",
 		"Archive Waiting for you", "neu.pdf — — — — In the inbox", "Page 1/1 · 4 documents"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("documents lack %q", want)
 		}
 	}
-	for _, want := range []string{`data-copy-text="/Volumes/Archiv/Privat/Briefe/2026"`, `<option value="steuern">steuern</option>`, `href="/documents" accesskey="2" title="Alt+2" aria-current="page"`,
+	for _, want := range []string{`data-copy-text="/Volumes/Archiv/Privat/Briefe/2026"`, `<option value="steuern">Steuerdokument</option>`, `href="/documents" accesskey="2" title="Alt+2" aria-current="page"`,
 		`<th class="w-time" aria-sort="descending"><a class="sort" href="/documents?dir=asc&amp;sort=arrived">Arrived <span aria-hidden="true">▼</span></a></th>`,
-		`href="/documents.csv"`} {
+		`href="/documents.csv"`, `<table class="documents top" data-columns="documents">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("documents lack %s", want)
 		}
@@ -120,7 +120,7 @@ func TestDocumentsCSV(t *testing.T) {
 	if len(lines) != 6 || lines[0] != want[0] || lines[2] != want[1] { // "=" sorts after "<"
 		t.Errorf("csv:\n%s", b)
 	}
-	if !strings.Contains(b, "alt.pdf;steuern;Anna;2026-10-01;You;Filed;/Volumes/Archiv/Privat/Briefe/2026;2026-10-01_Anna_Brief.pdf;/Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf;"+fileC) {
+	if !strings.Contains(b, "alt.pdf;Steuerdokument;Anna;2026-10-01;You;Filed;/Volumes/Archiv/Privat/Briefe/2026;2026-10-01_Anna_Brief.pdf;/Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf;"+fileC) {
 		t.Errorf("filed row:\n%s", b)
 	}
 	if strings.Contains(b, "9000 0001") || !strings.Contains(b, "scan LI78 •••• 3456.pdf") {
