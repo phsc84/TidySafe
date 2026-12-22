@@ -418,7 +418,7 @@ type MoveRequest struct {
 ### 21.1 Measures
 
 - OS separation and permissions (§6), verified by `doctor`, the startup checks and `config_tamper` on every scan.
-- No shell: allowlisted tools through `internal-exec` with fixed argv (§9).
+- No shell: allowlisted tools through `internal-exec` with fixed argv, in a file sandbox (§9).
 - Prompt injection: no tools, enum output, nonce delimiters, grounding, the approvals gate, human approval of rules.
 - UI per §18.3; tunnel per §20; journal tamper evidence per §15 and §20.5; secrets per §6.5.
 - Data at rest: FileVault on the boot disk; an encrypted APFS archive volume that auto-mounts at boot without a GUI login.
@@ -428,7 +428,7 @@ type MoveRequest struct {
 | Threat | Mitigation |
 |---|---|
 | Document text steering the LLM | I4, I5, schema, grounding, review and approvals gates |
-| Malicious file exploiting a parser | child process, rlimits, timeout, no network, tmp copy |
+| Malicious file exploiting a parser | child process, file sandbox (§9.1, C124), rlimits, timeout, no network, tmp copy |
 | Inbox tricks (symlinks, hard links, dirs, swapped files) | skip rules, identity check, post-move verification |
 | Unmounted volume → writes to the boot disk | `st_dev` + marker before every move |
 | Compromised daemon rewriting the policy | ownership (I6), `config_tamper` halt |

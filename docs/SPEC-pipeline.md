@@ -95,6 +95,8 @@ Every tool runs as:
 
 The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then calls `syscall.Exec`.
 
+**File sandbox (C124).** The tools parse untrusted files, so extraction and previews run them as `/usr/bin/sandbox-exec -D WORK=<per-file tmp dir> -D TOOL=<abs tool> -p <profile> <abs tool> <args...>` inside `internal-exec` (symbolic links resolved). The profile denies everything except: reading the system, `/opt/homebrew`, `/Library/Fonts` and the work folder; writing the work folder; starting the tool itself. No other program, no network (in addition to pf). `sips` may also use the temporary folder that macOS gives each user (`/private/var/folders/*/*/T`) and the shared image memory (IOSurface), without which a full-page HEIC cannot be converted. So a defect in a parser reaches neither `state_dir` nor the archive nor the policy. If `sandbox-exec` fails, the tool does not run and the document is `extraction_failed`; there is no way around it. Apple marks `sandbox-exec` as deprecated: the extraction tests on the Mac show whether a new macOS still has it.
+
 - **Environment:** `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `OMP_THREAD_LIMIT=1` (+ `TESSDATA_PREFIX` if configured).
 - **Process:** cwd is the per-file tmp dir; `Setpgid: true`; the process group is killed on timeout.
 - **Output:** stdout and stderr are capped at 2 MiB each. Stderr goes to the operational log truncated to 4 KiB.

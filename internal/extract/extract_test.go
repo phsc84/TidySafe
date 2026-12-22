@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -108,12 +109,16 @@ func workDir(t *testing.T, name string, data []byte) string {
 	return dir
 }
 
+// docTools does not use the sandbox: sips needs more of the system to write HEIC, which TidySafe never does.
 // docTools lets docgen run pdftoppm and sips through the tool runner (os/exec stays in extract,
 // §5.1); pdftoppm is the scanner substitute.
 func docTools(x *Extractor) docgen.Tools {
 	return docgen.Tools{
 		Exec: func(ctx context.Context, dir, tool string, args ...string) error {
-			_, err := x.run(ctx, dir, tool, args...)
+			res, err := x.Runner.Run(ctx, dir, tool, args...)
+			if err == nil && res.ExitCode != 0 {
+				err = fmt.Errorf("%s exit %d", tool, res.ExitCode)
+			}
 			return err
 		},
 		Pdftoppm: x.Opts.Tools.Pdftoppm,

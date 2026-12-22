@@ -136,8 +136,9 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C129 | **One look** (user's UI review 2026-12-22): one time format instead of five, category labels instead of IDs, the same words for the same thing, one spacing, one size of buttons, "—" for empty values, no gaps in *Settings*, *Check* and *Save* in sight in the rules editor. The CSV of *Documents* has the category's label, too. §18.7: shortcuts as in the menu. SPEC-webui §18.5, §18.7. |
 | C130 | **Words and paths** (user's UI review 2026-12-22): the *Halted* banner and mistakes in `rules.yaml` are explained in words instead of internal names; folders have the same separator as the full path; message boxes have a border (the page of the PC app, too); the note of dry run stands once; "—" for events without a document. SPEC-webui §18.5. |
 | C131 | **Window 1000 × 900** (user's UI review 2026-12-22; was 1000 × 720), lower on a screen with less room. SPEC-pc §20.7.1, SPEC-webui §18.7, D24. |
+| C124 | **Reading tools in a file sandbox** (review 2026-12-22, decided by the user the same day): Poppler, Tesseract and `sips` read untrusted files as the user `tidysafe`; a crafted PDF could have used them to read `state_dir`, rewrite the journal or change the archive. They now run under `sandbox-exec` with access to their work folder only. SPEC-pipeline §9.1, SPEC.md §21. |
 
-C123–C127 are reserved for proposals that are not decided: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md).
+C123, C125–C127 (same review, decided by the user 2026-12-22) are being implemented: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md).
 
 ## Before v0.10
 
