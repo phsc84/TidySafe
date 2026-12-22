@@ -93,6 +93,9 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 		if among != nil {
 			return ofIssuer(among, issuers[0])
 		}
+		if d.contradicts(all, issuers[0], f.Text, head) {
+			return nil
+		}
 		kind = k
 		return ofIssuer(all, issuers[0])
 	}
@@ -181,7 +184,7 @@ func latestSender(group []reference) []reference {
 	if len(group) < 3 || len(issuersOf(group[:3])) > 1 {
 		return nil
 	}
-	return ofIssuer(group, foldCase.String(group[0].issuer))
+	return ofIssuer(group, issuerKey(group[0].issuer))
 }
 
 // severalSenders proposes what is certain although the sender is not: the category, if all agree,

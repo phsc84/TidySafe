@@ -644,7 +644,7 @@ func (d *Daemon) senderScheme(category, issuer, fileID string) Scheme {
 		d.log.Warn("scheme of the sender not looked up", "file_id", fileID, "error", errorCode(err))
 		return Scheme{}
 	}
-	if refs = ofIssuer(refs, foldCase.String(issuer)); len(refs) == 0 || refs[0].dirPattern == "" && refs[0].namePattern == "" {
+	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 || refs[0].dirPattern == "" && refs[0].namePattern == "" {
 		return Scheme{}
 	}
 	return Scheme{Dir: refs[0].dirPattern, Name: refs[0].namePattern, Ref: refs[0].fileID}

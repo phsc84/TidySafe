@@ -63,7 +63,7 @@ func (d *Daemon) profile(fileID string) textProfile {
 	return p
 }
 
-// sendersByText returns the issuers (case-folded) the document's text points to, and the kind of
+// sendersByText returns the issuers (issuerKey) the document's text points to, and the kind of
 // key: "issuer_text" if only names decided, else "text". features are what pointed to them, e.g.
 // "web:example.org", for the audit trail.
 func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []string, kind string, features []string) {
@@ -75,11 +75,11 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 			if names[r.issuerText] == nil {
 				names[r.issuerText] = map[string]bool{}
 			}
-			names[r.issuerText][foldCase.String(r.issuer)] = true
+			names[r.issuerText][issuerKey(r.issuer)] = true
 		}
 	}
 	for _, r := range refs {
-		issuer, p := foldCase.String(r.issuer), d.profile(r.fileID)
+		issuer, p := issuerKey(r.issuer), d.profile(r.fileID)
 		add := func(feature string) {
 			if holders[feature] == nil {
 				holders[feature] = map[string]int{}
@@ -125,15 +125,61 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 	return issuers, kind, features
 }
 
-// ofIssuer are the references of one issuer (case-folded).
+// contradicts reports whether a document that points to an issuer by its text lacks what the issuer's
+// documents always have (C117). An address or a name can also stand in the document of a sender
+// TidySafe does not know yet: the user's own e-mail address, or a company that is only mentioned.
+//   - The issuer's references (at least 2) all name it at the beginning, and the document does not.
+//   - The issuer's references have a company number or web address in common, and the document has
+//     others, but none of these.
+func (d *Daemon) contradicts(refs []reference, issuer, text, head string) bool {
+	refs = ofIssuer(refs, issuer)
+	names, named, here := map[string]bool{}, 0, false
+	count := map[string]int{}
+	for _, r := range refs {
+		p := d.profile(r.fileID)
+		if r.issuerText != "" && containsWord(p.head, r.issuerText) {
+			names[r.issuerText] = true
+			named++
+		}
+		for t := range p.tokens {
+			count[t]++
+		}
+	}
+	for n := range names {
+		here = here || containsWord(head, n)
+	}
+	if len(refs) >= minTokenRefs && named == len(refs) && !here {
+		return true
+	}
+	tokens := textTokens(text)
+	usual, shared := 0, false
+	for t, n := range count {
+		if n*100 >= minFeatureRate*len(refs) {
+			usual++
+			shared = shared || tokens[t]
+		}
+	}
+	return usual > 0 && len(tokens) > 0 && !shared
+}
+
+// ofIssuer are the references of one issuer (issuerKey).
 func ofIssuer(refs []reference, issuer string) []reference {
 	var out []reference
 	for _, r := range refs {
-		if foldCase.String(r.issuer) == issuer {
+		if issuerKey(r.issuer) == issuer {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// issuerKey is the same for all spellings of a label ("Muster", "Muster AG"), so that a label the
+// user corrects does not become a second sender (C118).
+func issuerKey(label string) string {
+	if k := senderKeyOf(label); k != "" {
+		return k
+	}
+	return foldCase.String(label)
 }
 
 // issuersOf are the labels of the issuers in a group, the one with the latest reference first.
@@ -141,7 +187,7 @@ func issuersOf(group []reference) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, r := range group {
-		if k := foldCase.String(r.issuer); !seen[k] {
+		if k := issuerKey(r.issuer); !seen[k] {
 			seen[k] = true
 			out = append(out, r.issuer)
 		}
