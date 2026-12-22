@@ -104,7 +104,7 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user st
 		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, now), Version: it.Version,
 			Open: "—", Selectable: b.Waiting.Bulk && !it.Virtual && it.complete()}
 		res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
-		row.Dir, row.File = show(res.Dir), show(res.File)
+		row.Dir, row.File = show(shownDir(v.Policy, res.Dir)), show(res.File)
 		if !res.complete() {
 			row.Open = strings.Join(res.Open, ", ")
 			row.Selectable = false // nothing to approve without a target

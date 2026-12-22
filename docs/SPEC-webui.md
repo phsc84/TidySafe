@@ -107,6 +107,11 @@ Wireframes are in Appendix J.2.
   - Categories appear with their label everywhere (table, filter, CSV); a category no longer in the settings keeps its ID. The same thing has the same name on every page: *Sender*, *Active*, *Order*, *Used*, *Last used*. An empty value is "—". States start with a capital letter.
   - 12 px between cards, 8 px inside a card, 12 px before a form; primary buttons are as wide as their text (at least 96 px), one per page: *Check* on *New rule* is no longer primary once *Create rule* is there.
   - *Settings* lists the narrow sections first, then *Paths*, *Reading documents* and *Fingerprint* over the full width. The rules editor is as high as the window allows, with *Check* and *Save* in sight.
+- **Words and paths (C130):**
+  - The *Halted* banner says the reason of §12.6 in words, and what to do before `tidysafe resume`; the internal word is its tooltip.
+  - The rules editor and the refusal on *Rules* put the messages of the YAML decoder in words: an unknown field with the fields that can stand there, a value of the wrong kind with what is expected, a field given twice, invalid YAML.
+  - A folder is shown with the separator of `ui.archive_shown_as`, like the full path beside it (`\` for a Windows drive), on the Dashboard, *Documents* (CSV, too), the review item and *Who decided what*. The field *Folder* accepts both. The templates in *Settings* and the technical log show `/`, as `policy.yaml` and the journal have it.
+  - Every message box has a border. In dry run the review item says once that nothing is filed.
 - **Settings easier to read (C109):** lists (own accounts, client numbers, payment methods, file types, archive folders, signal terms) show one entry per line. *Reading documents*, *Paths* and *Fingerprint* take the full width.
 
 Details (M2.7):
@@ -188,7 +193,7 @@ TidySafe's UI looks and handles like DeskSafe (`SPEC-webui.md` UI-1 to UI-3 ther
 | Authentication | session token in the URL fragment | Basic auth, CSRF, API token | persistent login through the tunnel |
 | JavaScript | required (JS modules) | optional (server-rendered) | every action moves files and is journaled; forms must work without JS |
 | Port | random per start | fixed (`ui.bind`) | the tunnel, saved password and installed app need a stable origin |
-| Window place | remembered between starts (DeskSafe AR-7) | always 1000 × 720 (§20.7.1) | the PC app starts the browser window but does not own it, so it cannot see its place |
+| Window place | remembered between starts (DeskSafe AR-7) | always 1000 × 900 (§20.7.1) | the PC app starts the browser window but does not own it, so it cannot see its place |
 | Platform | Windows, offline | macOS daemon, PC via tunnel | |
 
 The Windows side of both programs (browser launcher, data folder, resources, build) is aligned in §20.8.
@@ -278,7 +283,7 @@ Normative for content and order, not for pixels. An optional HTML mockup `docs/m
 │ TidySafe       │ TidySafe › Dashboard                          (breadcrumb)  │
 │                │ Dashboard                                                   │
 │ ⌂ Dashboard 2·5│ One-line description                                        │
-│ ☰ Documents    │ ■ Halted since 13:52 — circuit_breaker. Resume on the Mac   │
+│ ☰ Documents    │ ■ Halted since 13:52. Several documents in a row could not… │
 │ ⚙ Rules        │   with `tidysafe resume`. (only when halted or kill switch; │
 │ ⓘ Settings     │   all action buttons disabled)                              │
 │ ◷ Log          │ ┌ card ──────────────────────────────────────────────────┐  │

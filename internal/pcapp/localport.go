@@ -189,7 +189,7 @@ main{max-width:560px;margin:0 auto;padding:18px 20px;background:var(--surface);b
 h1{font-size:20px;font-weight:600;margin:0 0 12px}
 p{margin:0 0 8px}
 .state{color:var(--text-2)}
-.warn{padding:8px 10px;border-radius:4px;color:var(--error);background:var(--error-back)}
+.warn{padding:10px 12px;border:1px solid;border-radius:4px;color:var(--error);background:var(--error-back)}
 .hint{margin:12px 0 0;color:var(--text-2);font-size:12px}
 @media (forced-colors:active){main{border-color:CanvasText}.warn{forced-color-adjust:auto}}`
 

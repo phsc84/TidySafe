@@ -317,7 +317,7 @@ func TestShell(t *testing.T) {
 	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
 	u.backend.view.Halted = &pipeline.HaltState{Reason: "circuit_breaker", Since: "2026-12-07T09:52:00.000Z"}
 	body = u.page("/").Body.String()
-	for _, want := range []string{"Halted since 2026-12-07 10:52 — circuit_breaker.", "tidysafe resume", "DRY RUN"} {
+	for _, want := range []string{"Halted since 2026-12-07 10:52.", `title="circuit_breaker"`, "Several documents in a row could not be processed. Resume on the Mac", "tidysafe resume", "DRY RUN"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("halted page lacks %q", want)
 		}

@@ -32,7 +32,7 @@
       <nav class="crumbs" aria-label="Breadcrumb">{{with .Parent}}<a class="crumb" href="{{.Path}}">{{.Name}}</a>{{else}}<a class="crumb" href="/">TidySafe</a>{{end}}<span class="crumb-sep">›</span><span class="crumb">{{.Crumb}}</span></nav>
       <h1>{{.Title}}</h1>
       <p class="desc">{{.Desc}}</p>
-      {{with .Stopped}}<p class="banner" role="alert"><strong>{{.}}</strong> Resume on the Mac with <code>tidysafe resume</code>.</p>{{end}}
+      {{with .Stopped}}<p class="banner" role="alert"><strong{{with $.StoppedCode}} title="{{.}}"{{end}}>{{.}}</strong>{{with $.StoppedWhy}} {{.}}{{end}} Resume on the Mac with <code>tidysafe resume</code>.</p>{{end}}
       {{with .Flash}}<p class="flash{{if .Error}} error{{end}}" role="{{if .Error}}alert{{else}}status{{end}}">{{.Text}}</p>{{end}}
       {{block "content" .}}{{end}}
     </section>

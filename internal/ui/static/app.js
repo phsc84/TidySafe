@@ -59,6 +59,8 @@ if (form) {
     return [...s].slice(0, 40).join("").replace(/-$/, "");
   };
   const usual = new Map([...document.querySelectorAll("data.usual")].map((d) => [d.textContent.toLowerCase(), d.value]));
+  const { root, sep } = document.getElementById("result-path").dataset;
+  const shown = (dir) => dir.replaceAll("/", sep); // as the full path (C130)
   const update = (e) => {
     const c = field("category").selectedOptions[0];
     const issuer = sanitize(field("issuer").value);
@@ -85,7 +87,7 @@ if (form) {
     } else {
       const computedDir = c.dataset.dir ? fill(c.dataset.dir) : "";
       const computedName = fill(c.dataset.name);
-      field("dir").placeholder = computedDir;
+      field("dir").placeholder = shown(computedDir);
       field("name").placeholder = computedName;
       if (!dir && !computedDir) document.getElementById("more").open = true; // only the user knows the folder
       dir ||= computedDir || mark(`folder of this ${c.dataset.by || "document"}`);
@@ -96,10 +98,9 @@ if (form) {
     }
     const note = field("suffix").value.replace(/^[_ ]+|[_ ]+$/g, "");
     if (note) name += `_${note}`;
-    show("result-dir", dir);
+    show("result-dir", shown(dir));
     show("result-file", `${name}.${form.dataset.ext}`);
-    const { root, sep } = document.getElementById("result-path").dataset;
-    show("result-path", [root, ...dir.split("/"), `${name}.${form.dataset.ext}`].join(sep));
+    show("result-path", [root, shown(dir), `${name}.${form.dataset.ext}`].join(sep));
     document.getElementById("result-open").textContent = [...open].join(", ") || "Nothing, this is complete.";
   };
   form.addEventListener("input", update);

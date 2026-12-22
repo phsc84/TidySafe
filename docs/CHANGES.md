@@ -134,6 +134,8 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C122 | **Dates with spaces** (audit 2026-12-22): `3. 11. 2026` was not recognized. SPEC-pipeline §10.4. |
 | C128 | **Tables: column widths, scrolling; refresh** (user's UI review 2026-12-22): every column can be dragged, fitted by double-click or set by keyboard; the browser keeps the widths. Tables scroll in their own frame with the header in sight; at the usual window size *Documents* no longer squeezes *Place* into a few pixels. The refresh of the Dashboard no longer drops the selection for *Approve selected* and the scroll position, and no longer loads a refused form again (404). `app.js` is on every page (*Copy* was missing on the file page) and may have 16 KB. SPEC-webui §18.1, §18.5. |
 | C129 | **One look** (user's UI review 2026-12-22): one time format instead of five, category labels instead of IDs, the same words for the same thing, one spacing, one size of buttons, "—" for empty values, no gaps in *Settings*, *Check* and *Save* in sight in the rules editor. The CSV of *Documents* has the category's label, too. §18.7: shortcuts as in the menu. SPEC-webui §18.5, §18.7. |
+| C130 | **Words and paths** (user's UI review 2026-12-22): the *Halted* banner and mistakes in `rules.yaml` are explained in words instead of internal names; folders have the same separator as the full path; message boxes have a border (the page of the PC app, too); the note of dry run stands once; "—" for events without a document. SPEC-webui §18.5. |
+| C131 | **Window 1000 × 900** (user's UI review 2026-12-22; was 1000 × 720), lower on a screen with less room. SPEC-pc §20.7.1, SPEC-webui §18.7, D24. |
 
 ## Before v0.10
 

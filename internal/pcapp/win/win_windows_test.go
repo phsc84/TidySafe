@@ -109,11 +109,23 @@ func TestIcons(t *testing.T) {
 }
 
 func TestAppArgs(t *testing.T) {
-	got := appArgs("http://127.0.0.1:8484/", `C:\Users\me\AppData\Local\TidySafe`, "Chrome")
-	want := []string{"--app=http://127.0.0.1:8484/", "--window-size=1000,720", `--user-data-dir=C:\Users\me\AppData\Local\TidySafe\Chrome`,
+	got := appArgs("http://127.0.0.1:8484/", `C:\Users\me\AppData\Local\TidySafe`, "Chrome", 900)
+	want := []string{"--app=http://127.0.0.1:8484/", "--window-size=1000,900", `--user-data-dir=C:\Users\me\AppData\Local\TidySafe\Chrome`,
 		"--no-first-run", "--no-default-browser-check"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v", got)
+	}
+}
+
+// The window is 900 high, less where the screen is lower (C131).
+func TestWindowHeight(t *testing.T) {
+	for _, c := range []struct{ area, dpi, want int }{{1032, 96, 900}, {2112, 192, 900}, {1020, 120, 816}, {728, 96, 728}, {0, 0, 900}} {
+		if got := windowHeight(c.area, c.dpi); got != c.want {
+			t.Errorf("work area %d at %d dpi: %d, want %d", c.area, c.dpi, got, c.want)
+		}
+	}
+	if area, dpi := workArea(); area < 300 || dpi < 96 {
+		t.Errorf("work area %d at %d dpi", area, dpi)
 	}
 }
 

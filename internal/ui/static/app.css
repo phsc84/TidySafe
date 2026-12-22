@@ -181,8 +181,8 @@ a.nav-item { color: inherit; text-decoration: none; }
 .badge.dry-run { background: var(--dry-run-back); color: var(--dry-run); }
 .badge.supervised { background: var(--warning-back); color: var(--warning); }
 .badge.live { background: var(--success-back); color: var(--success); }
-.banner, .flash { margin: 0; padding: 10px 12px; border-radius: var(--ctl-radius); }
-.banner { background: var(--error-back); color: var(--error); border: 1px solid var(--error); }
+.banner, .flash { margin: 0; padding: 10px 12px; border: 1px solid; border-radius: var(--ctl-radius); }
+.banner { background: var(--error-back); color: var(--error); }
 .flash { background: var(--success-back); color: var(--success); }
 
 /* Dashboard */
@@ -392,3 +392,7 @@ a.button.primary:hover { background: var(--accent-text); }
 .filters label:has(.find) { grid-template-columns: minmax(0, 1fr); }
 .filters input.find { width: 100%; }
 .rules-edit:has(.flash) textarea.code { height: max(280px, calc(100vh - 290px)); }
+/* With a message box above, less room is left for the table and the editor (C130). */
+.page:has(> .banner, > .flash) .table-host { max-height: max(280px, calc(100vh - 335px)); }
+.page:has(> .banner) .rules-edit textarea.code { height: max(280px, calc(100vh - 285px)); }
+.page:has(> .banner) .rules-edit:has(.flash) textarea.code { height: max(280px, calc(100vh - 365px)); }

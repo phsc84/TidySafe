@@ -221,7 +221,7 @@ func (s *Server) resolve(action string) userHandler {
 		if action == pipeline.ActionFile {
 			field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 			v = &pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"),
-				Dir: field("dir"), Name: field("name"), Payment: field("payment"), Suffix: field("suffix"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
+				Dir: formDir(s.b.View().Policy, field("dir")), Name: field("name"), Payment: field("payment"), Suffix: field("suffix"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
 			if !s.b.View().Policy.HasPayment(v.Category) {
 				v.Payment = "" // the field belongs to invoices
 			}
@@ -250,7 +250,7 @@ func (s *Server) resolve(action string) userHandler {
 		case pipeline.ActionReopen:
 			s.redirect(w, r, "/waiting/"+it.ID, "The item is open again.")
 		default:
-			text := show(it.Name + " was filed as " + res.Target + ".")
+			text := show(it.Name + " was filed as " + shownDir(s.b.View().Policy, res.Target) + ".")
 			if v != nil && v.LearnScheme && v.Name != "" && !strings.Contains(v.Name, v.Date) { // §11.1
 				text += " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
 			}

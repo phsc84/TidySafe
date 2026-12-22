@@ -421,6 +421,47 @@ func TestScript(t *testing.T) {
 	}
 }
 
+// Folders have the separator of the full path, and the form takes both (C130).
+func TestFolderSeparator(t *testing.T) {
+	u := newReviewUI(t)
+	u.backend.view.Policy.UI.ArchiveShownAs = `M:\Archiv`
+	const item = "/waiting/rv-000001"
+	w := u.page(item)
+	if s := text(w); !strings.Contains(s, `Folder Rechnungen\2026 File name`) || !strings.Contains(s, `Full path M:\Archiv\Rechnungen\2026\2026-11-03`) {
+		t.Errorf("item: %s", s)
+	}
+	for _, want := range []string{`placeholder="Rechnungen\2026"`, `<option value="Privat\Briefe\2026">`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("item lacks %s", want)
+		}
+	}
+	if s := text(u.page("/")); !strings.Contains(s, `Your approval Rechnungen\2026 2026-11-03`) {
+		t.Error("Dashboard")
+	}
+	for _, dir := range []string{`A\B`, "A/B"} {
+		_, body := u.shownFlash(u.submit(item+"/file", url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Muster"}, "date": {"2026-11-03"}, "dir": {dir}}))
+		if c := u.backend.calls[len(u.backend.calls)-1]; c.v == nil || c.v.Dir != "A/B" {
+			t.Errorf("%s: filed under %+v", dir, c.v)
+		}
+		if !strings.Contains(body, `was filed as Rechnungen\2026\x.pdf.`) {
+			t.Error("message after filing")
+		}
+	}
+}
+
+// Every reason to halt has words (C130).
+func TestHaltTexts(t *testing.T) {
+	for _, reason := range []string{pipeline.HaltCircuitBreaker, pipeline.HaltJournalFailure, pipeline.HaltIndexFailure, pipeline.HaltRecoveryConflict,
+		pipeline.HaltRecoveryMissing, pipeline.HaltChainMismatch, pipeline.HaltConfigTamper} {
+		if haltTexts[reason] == "" {
+			t.Errorf("%s has no text", reason)
+		}
+	}
+	if haltText("new") == "" {
+		t.Error("no text for an unknown reason")
+	}
+}
+
 // TestTables: every table has a name, under which app.js keeps its column widths (C128), and every page
 // loads the script (Copy, column widths).
 func TestTables(t *testing.T) {

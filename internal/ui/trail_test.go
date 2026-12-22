@@ -75,7 +75,7 @@ func TestTrail(t *testing.T) {
 		"Sender Muster &amp; Co Learned from your archive",
 		"Paid on — Open the document cannot tell when it was paid",
 		"Paid with Hausbank Learned from your archive the sender&#39;s latest three invoices were paid this way",
-		"Folder Rechnungen/‹year› Settings folder of the category Rechnung",
+		`Folder Rechnungen\‹year› Settings folder of the category Rechnung`,
 		"File name Muster &amp; Co_‹paid on›_Hausbank.pdf Settings name template of the category Rechnung",
 		"Arrived through iCloud Copied into the inbox as Invoice-1.pdf Upload",
 		"Read Text recognized in the image (OCR), 7 pages",
@@ -85,7 +85,7 @@ func TestTrail(t *testing.T) {
 	}
 	has(fileD,
 		"Category Kontoauszug Rule r-0007", "Date 2026-11-30 Rule r-0007 it says where the date stands",
-		"Folder Bank/Anna/2026 Learned from your archive as for the other documents of this account, Privat, like 2026-10-01_Anna_Brief.pdf",
+		`Folder Bank\Anna\2026 Learned from your archive as for the other documents of this account, Privat, like 2026-10-01_Anna_Brief.pdf`,
 		"File name 2026-11_Kontoauszug.pdf Learned from your archive",
 		"Text recognized in the image (OCR), 1 page", `Would file it As M:\Archiv\Bank\Anna\2026\2026-11_Kontoauszug.pdf`)
 

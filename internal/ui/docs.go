@@ -102,7 +102,7 @@ func (s *Server) docRow(p *config.Policy, show func(string) string, d docState, 
 	switch {
 	case f.root == "archive_root" && f.rel != "":
 		dir := path.Dir(f.rel)
-		row.Dir, row.File = show(dir), show(path.Base(f.rel))
+		row.Dir, row.File = show(shownDir(p, dir)), show(path.Base(f.rel))
 		if f.status == "archived" {
 			row.Folder = show(fullPath(p, dir))
 		}
@@ -110,7 +110,7 @@ func (s *Server) docRow(p *config.Policy, show func(string) string, d docState, 
 		row.Dir, row.File = "Duplicates", show(path.Base(f.rel))
 	case f.status == "inbox" || f.status == "review":
 		if o, err := s.loadOutcome(p, f); err == nil && o != nil {
-			row.Dir, row.File = show(path.Dir(o.rel)), show(path.Base(o.rel))
+			row.Dir, row.File = show(shownDir(p, path.Dir(o.rel))), show(path.Base(o.rel))
 		}
 	}
 	return row

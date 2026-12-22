@@ -279,11 +279,12 @@ func (s *Server) documentsCSV(w http.ResponseWriter, r *http.Request, user strin
 	for _, it := range items {
 		row := s.listedDoc(v.Policy, show, it)
 		full := ""
+		_, sep := archiveRoot(v.Policy)
 		switch f := it.d.f; {
 		case f.status == "archived" && f.root == "archive_root":
 			full = show(fullPath(v.Policy, f.rel))
 		case row.Dir != "" || row.File != "":
-			full = strings.TrimPrefix(row.Dir+"/"+row.File, "/")
+			full = strings.TrimPrefix(row.Dir+sep+row.File, sep)
 		}
 		folder := row.Dir
 		if row.Folder != "" {

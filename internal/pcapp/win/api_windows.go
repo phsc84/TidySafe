@@ -48,6 +48,8 @@ var (
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
 	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
+	procSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
+	procGetDpiForSystem          = user32.NewProc("GetDpiForSystem")
 	procShellNotifyIconW         = shell32.NewProc("Shell_NotifyIconW")
 	procAllocConsole             = kernel32.NewProc("AllocConsole")
 	procAttachConsole            = kernel32.NewProc("AttachConsole")

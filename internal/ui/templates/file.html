@@ -54,7 +54,7 @@
   <div class="table-host"><table class="top" data-columns="decided">
     <thead><tr><th class="w-what">What</th><th>Value</th><th class="w-by">Decided by</th><th>Why</th></tr></thead>
     <tbody>
-    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{template "marked" .Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/documents/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
+    {{range .Decided}}<tr><th scope="row">{{.What}}</th><td title="{{.Value}}">{{template "marked" .Value}}</td><td>{{if .RuleID}}<a href="/rules/{{.RuleID}}">{{.By}}</a>{{else}}{{.By}}{{end}}</td><td>{{if not (or .Why .Ref)}}—{{end}}{{.Why}}{{if .Ref}}{{if .Why}}, {{end}}like <a href="/documents/{{.RefID}}">{{.Ref}}</a>{{end}}</td></tr>
     {{end}}</tbody>
   </table></div>
 </section>{{end}}
