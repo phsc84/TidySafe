@@ -253,6 +253,8 @@ type ModelInfo struct{ Provider, Model, Digest string }
 
 The same checks are re-implemented in Go: the date must be a real calendar date, the issuer has no control characters after `N`, and `confidence_pm = round(c*1000)`.
 
+**Measured confidence** (C126). The confidence the model claims says nothing (C56). Ollama is therefore asked for the probabilities of the answer's tokens (`logprobs`, `top_logprobs: 20`). `margin_pm` is the distance between the probability of the category in the answer and that of the next best category, in per mille: at each token of the value, the alternatives that can still become a category are weighed against each other. It is journaled in `classification` and not shown. `tidysafe eval` counts right and wrong categories by margin (§23.7). It has no influence on filing. `openai_compat` servers do not report it.
+
 ### 10.4 Date resolution
 
 Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A date outside `date_window` (relative to `Clock.Now()` in `ui.timezone`) is discarded at every stage.
@@ -278,6 +280,11 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 - Period `(vom|from) D1 (bis|to|-) D2` → D2 scores 85 for `statement` templates and 70 otherwise.
 - Candidates without a keyword are never chosen. Several top-scored candidates with different dates → `date_ambiguous`.
 - Keywords match as whole words (no letter directly before or after), so `per` does not match in "Super" and `datum` not inside `rechnungsdatum`, where the longer keyword applies with its own weight. Distance is counted in runes between the end of the keyword and the start of the date (M1.6).
+
+**Date hints** (C126). If no source has a date and none is ambiguous, the review form is pre-filled with a hint, marked as such; the date stays among the fields to check, the reason stays (`no_date`, `like_archived`), and nothing is ever filed by it. `date_source` is `letterhead` or `llm`:
+
+- **Letterhead:** `<Place>, [den] <date>` in `text_head`, if that is the only such date, `text_head` has no date with a keyword, and it lies within the last 400 days and not in the future. The limits matter: `Name, 05.06.2013` on a medical bill is a date of birth.
+- **Model:** if a rule or the archive match decided everything but the date (rows 11 and 16), the model is asked for it. Only its grounded date is used, and only `decision` records it. If the server is away, the document goes to review without a date.
 
 ### 10.5 Grounding
 
@@ -811,7 +818,7 @@ Append(ev):
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
 | `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
-| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`precedent`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding` {issuer, date, amount: true/false; only what the model gave}, `doc_type`, `issuer_read`, `date_read` (as the model wrote them), `sender_categories` (the hint), `dir_pattern`, `name_pattern`, `scheme_ref`, `duration_ms`. `category` is empty for `unknown` |
+| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`precedent`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `margin_pm` (§10.3, C126; -1: not measured), `grounding` {issuer, date, amount: true/false; only what the model gave}, `doc_type`, `issuer_read`, `date_read` (as the model wrote them), `sender_categories` (the hint), `dir_pattern`, `name_pattern`, `scheme_ref`, `duration_ms`. `category` is empty for `unknown` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |

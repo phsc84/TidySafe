@@ -161,11 +161,15 @@ func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderH
 	if senderCategories == nil {
 		senderCategories = []string{}
 	}
-	if _, err := d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "llm", "matched_rules": []string{},
+	data := map[string]any{"original_name": name, "method": "llm", "matched_rules": []string{},
 		"shadowed_rules": []string{}, "rule_id": "", "category": pr.Category, "issuer": pr.Issuer, "fingerprint": d.fingerprint,
 		"model": res.Model.Model, "model_digest": res.Model.Digest, "prompt_sha256": res.PromptSHA256, "confidence_pm": o.ConfidencePM,
 		"grounding": checks, "doc_type": o.DocType, "issuer_read": o.Issuer, "date_read": o.DocumentDate, "duration_ms": res.Duration.Milliseconds(),
-		"sender_categories": senderCategories, "dir_pattern": pr.DirPattern, "name_pattern": pr.NamePattern, "scheme_ref": schemeRef}); err != nil {
+		"sender_categories": senderCategories, "dir_pattern": pr.DirPattern, "name_pattern": pr.NamePattern, "scheme_ref": schemeRef}
+	if res.MarginPM >= 0 {
+		data["margin_pm"] = res.MarginPM
+	}
+	if _, err := d.runEvent("classification", fileID, data); err != nil {
 		return &decide.LLM{Fail: decide.ReasonLLMUnavailable} // the journal failed: halted
 	}
 	return out

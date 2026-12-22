@@ -221,11 +221,11 @@ Architecture, security, recognition and UI were reviewed on 2026-12-22 (based on
 | 5c.2 | UI: column widths and scrolling, one look, words and paths, window 1000 × 900 | C128–C131 | coded; the user tests with M5b |
 | 5c.3 | Model server as its own user `tidysafe-llm`; first the check whether it gets the GPU | proposal C123 | decided 2026-12-22 (the trial server got the GPU: 100 %), open; before `live` |
 | 5c.4 | Reading tools (Poppler, Tesseract, `sips`) in a file sandbox | C124, §9.1 | coded: `extract/sandbox.go` |
-| 5c.5 | Self-test on the archive, then precedents, measured confidence | C127 (SPEC-testing §23.7), C125 (§10.9); proposal C126 | C127 and C125 coded: `pipeline/evalarchive.go`, `precedent.go`; C126 decided 2026-12-22, open |
+| 5c.5 | Self-test on the archive, then precedents, measured confidence | C127 (SPEC-testing §23.7), C125 (§10.9), C126 (§10.3, §10.4) | coded: `pipeline/evalarchive.go`, `precedent.go`, `llm/margin.go`, `dates/letterhead.go` |
 | 5c.6 | Smaller findings: doctor checks that the archive volume is encrypted (§21.1); delete cached text and page images of removed documents; the PC app warns if no anchor check succeeded for 24 h; the installer copied again before every maintenance run; counts for the next notification lost when the PC app is closed | — | open: each needs a spec change first |
 
 The proposals are in [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md); they are not part of the specification.
 
 ## Open inputs from the user
 
-- Decisions on the proposals C123–C127 (M5c). SPEC §25 has no open question (checked at the start of M5).
+- None. SPEC §25 has no open question (checked at the start of M5).

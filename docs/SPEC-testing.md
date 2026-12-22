@@ -156,6 +156,7 @@ A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (al
   - review rate;
   - critical silent errors (filed without review with a wrong category or date);
   - minor silent errors (wrong issuer);
+  - right and wrong categories by measured confidence (`margin_pm`, §10.3, C126);
   - p50/p95 latency;
   - the fingerprint.
 

@@ -435,6 +435,8 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 		day.By, day.Why = byYou, "from the name you gave it"
 	case source == decide.DateFromRule:
 		day.By, day.RuleID, day.Why = "Rule "+r.class.str("rule_id"), r.class.str("rule_id"), "it says where the date stands"
+	case source == decide.DateFromLetterhead:
+		day.By, day.Why = byRead, "it stands in the letterhead"
 	case source == decide.DateFromLLM:
 		day.By, day.Why = byModel, "it is printed in the document"
 	case source == decide.DateFromPrint:

@@ -13,6 +13,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 )
@@ -300,6 +301,13 @@ func (s *Server) try(it reviewItem, p *config.Policy, v pipeline.ResolveValues, 
 func printedDates(it reviewItem) string {
 	var out []string
 	if pr := it.Proposal; pr != nil {
+		switch {
+		case it.Reason != decide.ReasonNoDate && it.Reason != decide.ReasonLikeArchived:
+		case pr.DateSource == decide.DateFromLetterhead:
+			return "Taken from the letterhead. Please check it."
+		case pr.DateSource == decide.DateFromLLM:
+			return "Read by the language model. Please check it."
+		}
 		if pr.DueDate != "" {
 			out = append(out, "due or charged "+pr.DueDate)
 		}

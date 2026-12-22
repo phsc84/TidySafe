@@ -63,7 +63,7 @@ type Output struct {
 	DocumentDate string // "" if null
 	DocType      string
 	Amount       *Amount
-	ConfidencePM int // 0..1000
+	ConfidencePM int // 0..1000, as the model claims
 }
 
 // Result adds provenance for the journal (classification event).
@@ -74,6 +74,9 @@ type Result struct {
 	PromptTokens int
 	Attempts     int
 	Duration     time.Duration
+	// MarginPM is the measured distance between the category and the next best one, in per mille; -1 if
+	// the server does not report it (C126).
+	MarginPM int
 }
 
 // Classifier turns a Provider into classification proposals.
@@ -107,7 +110,7 @@ func (c *Classifier) Propose(ctx context.Context, in Input) (Result, error) {
 		System: systemPrompt, User: c.userMessage(in), Schema: schema,
 		Temperature: c.Temperature, Seed: c.Seed, NumCtx: c.NumCtx, MaxTokens: c.MaxTokens,
 	}
-	res := Result{Model: c.Model, PromptSHA256: PromptSHA256}
+	res := Result{Model: c.Model, PromptSHA256: PromptSHA256, MarginPM: -1}
 	var lastErr error
 	for attempt := 1; attempt <= 2; attempt++ { // one retry on invalid output (SPEC §10.2)
 		res.Attempts = attempt
@@ -129,6 +132,13 @@ func (c *Classifier) Propose(ctx context.Context, in Input) (Result, error) {
 			continue
 		}
 		res.Output = out
+		ids := []string{"unknown"}
+		for _, cat := range in.Categories {
+			ids = append(ids, cat.ID)
+		}
+		if pm, ok := marginPM(resp.Tokens, out.Category, ids); ok {
+			res.MarginPM = pm
+		}
 		res.Duration = now().Sub(start)
 		return res, nil
 	}
