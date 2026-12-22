@@ -2,6 +2,7 @@ package pcapp
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -44,6 +45,8 @@ type LocalPort struct {
 	// Listen and After are net.Listen and time.After; tests replace them.
 	Listen func(network, addr string) (net.Listener, error)
 	After  func(time.Duration) <-chan time.Time
+	// DialTimeout bounds the wait for the daemon through the tunnel (C99); 0 = uiDialTimeout.
+	DialTimeout time.Duration
 }
 
 // Run listens until ctx ends, retrying every 30 s while the port is taken.
@@ -101,8 +104,7 @@ func (lp *LocalPort) serve(ctx context.Context, ln net.Listener) {
 	}
 }
 
-// uiDialTimeout bounds the wait for the daemon through the tunnel (C99).
-var uiDialTimeout = 5 * time.Second
+const uiDialTimeout = 5 * time.Second
 
 func (lp *LocalPort) handle(ctx context.Context, c net.Conn) {
 	defer c.Close()
@@ -111,7 +113,7 @@ func (lp *LocalPort) handle(ctx context.Context, c net.Conn) {
 		// The daemon answers on the Mac within milliseconds; with the tunnel up, no answer in time
 		// means it does not run or its replies are dropped, and the window gets the page that says so
 		// instead of waiting for sshd's own timeout (C99).
-		dctx, cancel := context.WithTimeout(ctx, uiDialTimeout)
+		dctx, cancel := context.WithTimeout(ctx, cmp.Or(lp.DialTimeout, uiDialTimeout))
 		up, err := t.DialUI(dctx)
 		timedOut := dctx.Err() == context.DeadlineExceeded && ctx.Err() == nil
 		cancel()

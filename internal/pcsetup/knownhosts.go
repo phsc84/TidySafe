@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
 // FindHostKey returns the ssh-ed25519 key of host:port in a known_hosts file, in authorized_keys
@@ -97,6 +99,7 @@ func ScanHostKey(ctx context.Context, addr string) (ssh.PublicKey, error) {
 	}
 	var key ssh.PublicKey
 	cfg := &ssh.ClientConfig{
+		Config:            pcapp.SSHAlgorithms(),
 		User:              "tidysafe-tunnel",
 		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {

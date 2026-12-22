@@ -289,3 +289,27 @@ func TestInstallerSudo(t *testing.T) {
 		t.Errorf("silent: %v", err)
 	}
 }
+
+// A Mac that accepts the connection and then says nothing does not hold setup for ever (C121).
+func TestLoginToSilentMac(t *testing.T) {
+	defer func(d time.Duration) { loginTimeout = d }(loginTimeout)
+	loginTimeout = 200 * time.Millisecond
+	m := newTestMac(t, "secret")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cfg := m.cfg("admin")
+	cfg.SSHPort = ln.Addr().(*net.TCPAddr).Port
+	done := make(chan error, 1)
+	go func() { _, err := SSHLogin(context.Background(), cfg, []byte("secret")); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("login without a server")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the login still waits")
+	}
+}

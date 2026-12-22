@@ -73,7 +73,7 @@ func TestLocalPortBridgeAndOfflinePage(t *testing.T) {
 	refused := 0
 	addr := freePort(t)
 	ev := &portEvents{}
-	lp := &LocalPort{Addr: addr,
+	lp := &LocalPort{Addr: addr, DialTimeout: 100 * time.Millisecond,
 		Tunnel: func() Conn { mu.Lock(); defer mu.Unlock(); return tunnel },
 		Offline: func(dd bool) OfflineInfo {
 			return OfflineInfo{DaemonDown: dd, State: "Offline", Since: "09:12", Cause: "the Mac <is> not reachable"}
@@ -110,10 +110,8 @@ func TestLocalPortBridgeAndOfflinePage(t *testing.T) {
 		t.Errorf("daemon down: %q (refused %d)", body, refused)
 	}
 
-	// Up, the daemon does not answer at all (its replies dropped): after uiDialTimeout the
+	// Up, the daemon does not answer at all (its replies dropped): after DialTimeout the
 	// daemon-down page, not sshd's own timeout (C99).
-	defer func(d time.Duration) { uiDialTimeout = d }(uiDialTimeout)
-	uiDialTimeout = 100 * time.Millisecond
 	silent := newFakeConn()
 	silent.dialUI = func(ctx context.Context) (net.Conn, error) { <-ctx.Done(); return nil, ctx.Err() }
 	setTunnel(silent)
