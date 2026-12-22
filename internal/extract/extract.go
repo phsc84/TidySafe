@@ -99,7 +99,7 @@ func (x *Extractor) Extract(ctx context.Context, workDir, src string, t FileType
 }
 
 func (x *Extractor) run(ctx context.Context, dir, tool string, args ...string) (Result, error) {
-	res, err := x.Runner.Run(ctx, dir, tool, args...)
+	res, err := x.Runner.RunSandboxed(ctx, dir, tool, args...)
 	if err != nil {
 		return res, fmt.Errorf("%w: %s: %v", ErrFailed, filepath.Base(tool), err)
 	}
@@ -249,7 +249,7 @@ func (x *Extractor) DetectVersions(ctx context.Context, dir string) map[string]s
 		"pdftotext": {x.Opts.Tools.Pdftotext, "-v"},
 		"tesseract": {x.Opts.Tools.Tesseract, "--version"},
 	} {
-		res, err := x.Runner.Run(ctx, dir, call[0], call[1:]...)
+		res, err := x.Runner.RunSandboxed(ctx, dir, call[0], call[1:]...)
 		out := append(append([]byte{}, res.Stdout...), res.Stderr...)
 		if m := versionRE.Find(out); err == nil && m != nil {
 			v[name] = string(m)
