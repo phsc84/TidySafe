@@ -56,7 +56,7 @@ func TestRules(t *testing.T) {
 	w := u.page("/rules")
 	plain := text(w)
 	const conditions = `text_head contains &#34;Muster &lt;b&gt;&#34; and (qr_iban equals &#34;LI78 •••• 3456&#34; or not filename matches &#34;^x&#34;)`
-	for _, want := range []string{"r-0002 yes 50 Rechnung Musterwerk " + conditions + " 12 Mon 7 Dec 09:00 rv-000001 r-0001 no 90 Steuerdokument Muster",
+	for _, want := range []string{"r-0002 yes 50 Rechnung Musterwerk " + conditions + " 12 2026-12-07 09:00 rv-000001 r-0001 no 90 Steuerdokument Muster",
 		`text contains any of &#34;Police&#34;, &#34;Prämie&#34; 0 never —`} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("rules lack %q (%d)", want, w.Code)
@@ -67,7 +67,7 @@ func TestRules(t *testing.T) {
 	}
 	w = u.page("/rules/r-0002")
 	plain = text(w)
-	for _, want := range []string{"Rules › r-0002", conditions, `Datum: (\S&#43;) as 02.01.2006`, "Note Strom", "scan LI78 •••• 3456.pdf", "Hits 12"} {
+	for _, want := range []string{"Rules › r-0002", conditions, `Datum: (\S&#43;) as 02.01.2006`, "Note Strom", "scan LI78 •••• 3456.pdf", "Used 12", "Active yes Order 50", "Created 2026-12-01 09:00"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("rule lacks %q", want)
 		}
@@ -84,7 +84,7 @@ func TestRules(t *testing.T) {
 
 	// A refused rules.yaml is reported until something is loaded again; not on the config page.
 	u.event(60, "2026-12-07T09:00:00.000Z", "config_rejected", "", `{"file":"rules.yaml","error":"duplicate <id>"}`)
-	if b := u.page("/rules").Body.String(); !strings.Contains(b, "Mon 7 Dec 10:00: duplicate &lt;id&gt;") {
+	if b := u.page("/rules").Body.String(); !strings.Contains(b, "2026-12-07 10:00: duplicate &lt;id&gt;") {
 		t.Error("refusal not shown")
 	}
 	if strings.Contains(u.page("/settings").Body.String(), "refused") {
@@ -135,7 +135,7 @@ func TestConfigPage(t *testing.T) {
 		t.Error("refusal shown although it is solved")
 	}
 	u.exec(`INSERT INTO attention(kind, severity, since, seq) VALUES ('config_rejected', 'critical', '2026-12-07T09:00:00.000Z', 60)`)
-	if !strings.Contains(u.page("/settings").Body.String(), fmt.Sprintf("%s: line 3: &lt;x&gt;", "Mon 7 Dec 10:00")) {
+	if !strings.Contains(u.page("/settings").Body.String(), fmt.Sprintf("%s: line 3: &lt;x&gt;", "2026-12-07 10:00")) {
 		t.Error("refusal not shown")
 	}
 }

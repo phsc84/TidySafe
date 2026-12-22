@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/phsc84/tidysafe/internal/clock"
 )
 
@@ -318,5 +320,29 @@ func TestSupervisorResetAfterStableConnection(t *testing.T) {
 	// 1, 2, 4 s before the connection; after it the backoff starts again at 1 s.
 	if len(backoffs) < 4 || backoffs[3] > 1200*time.Millisecond {
 		t.Errorf("backoffs %v", backoffs)
+	}
+}
+
+// The tunnel uses the key exchange that also withstands a quantum computer, and never falls back
+// to SHA-1 (§20.4.3, C121).
+func TestSSHAlgorithms(t *testing.T) {
+	key, _ := NewKey()
+	srv := newTestSSHServer(t, key, "")
+	d := &SSHDialer{Addr: srv.ln.Addr().String(), HostKey: srv.hostPub(), Key: key, UIAddr: "127.0.0.1:8484"}
+	c, err := d.Dial(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	a := c.(*sshConn).c.Conn.(ssh.AlgorithmsConnMetadata).Algorithms()
+	if a.KeyExchange != ssh.KeyExchangeMLKEM768X25519 || a.Write.Cipher != ssh.CipherAES256GCM {
+		t.Errorf("negotiated %+v", a)
+	}
+	weak := ssh.InsecureAlgorithms()
+	cfg := SSHAlgorithms()
+	for _, k := range append(append([]string{}, cfg.KeyExchanges...), cfg.Ciphers...) {
+		if slices.Contains(weak.KeyExchanges, k) || slices.Contains(weak.Ciphers, k) {
+			t.Errorf("%s is offered", k)
+		}
 	}
 }

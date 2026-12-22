@@ -56,13 +56,16 @@ func SSHLogin(ctx context.Context, cfg pcapp.Config, password []byte) (Mac, erro
 		mismatch = err != nil
 		return err
 	}
-	conf := &ssh.ClientConfig{User: cfg.AdminUser, HostKeyCallback: check, HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
-		Auth: []ssh.AuthMethod{ssh.Password(string(password)), ssh.KeyboardInteractive(answer)}, Timeout: 10 * time.Second}
-	d := net.Dialer{Timeout: 10 * time.Second}
+	conf := &ssh.ClientConfig{Config: pcapp.SSHAlgorithms(), User: cfg.AdminUser, HostKeyCallback: check, HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
+		Auth: []ssh.AuthMethod{ssh.Password(string(password)), ssh.KeyboardInteractive(answer)}, Timeout: loginTimeout}
+	d := net.Dialer{Timeout: loginTimeout}
 	nc, err := d.DialContext(ctx, "tcp", cfg.SSHAddr())
 	if err != nil {
 		return nil, fmt.Errorf("the Mac is not reachable at %s: %w", cfg.SSHAddr(), err)
 	}
+	nc.SetDeadline(time.Now().Add(loginTimeout)) // the login; ssh.ClientConfig.Timeout covers only ssh.Dial
+	stop := context.AfterFunc(ctx, func() { nc.Close() })
+	defer stop()
 	c, chans, reqs, err := ssh.NewClientConn(nc, cfg.SSHAddr(), conf)
 	if err != nil {
 		nc.Close()
@@ -74,8 +77,12 @@ func SSHLogin(ctx context.Context, cfg pcapp.Config, password []byte) (Mac, erro
 		}
 		return nil, fmt.Errorf("SSH login to the Mac: %w", err)
 	}
+	nc.SetDeadline(time.Time{})
 	return &sshMac{c: ssh.NewClient(c, chans, reqs)}, nil
 }
+
+// loginTimeout bounds the connection and the login; tests shorten it.
+var loginTimeout = 10 * time.Second
 
 type sshMac struct{ c *ssh.Client }
 

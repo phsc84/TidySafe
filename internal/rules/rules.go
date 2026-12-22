@@ -175,7 +175,7 @@ func Parse(data []byte, categories map[string]bool) (*Compiled, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, &ValidationError{Problems: []string{"the rules file is empty"}}
 		}
-		return nil, &ValidationError{Problems: []string{err.Error()}}
+		return nil, &ValidationError{Problems: []string{plainYAML(err.Error())}}
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {

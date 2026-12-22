@@ -140,7 +140,7 @@ func TestLog(t *testing.T) {
 	}
 	w := u.page("/log")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"Health now Language model problem timeout Archive not checked yet Disk OK 812 GB free Journal OK seq 61",
+	for _, want := range []string{"Health now Language model Problem timeout Archive Not checked yet Disk OK 812 GB free Journal OK seq 61",
 		"Last check of the inbox", "6.4 s · 2 filed", "TidySafe 36ccb77 started", "Mode dry_run → supervised", "Archive has a problem (missing)",
 		"Rule r-0008 created", "Upload agent started", "Stopped: journal (x)", "Page 1/1 · 9 entries"} {
 		if !strings.Contains(plain, want) {

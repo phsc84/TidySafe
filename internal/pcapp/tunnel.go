@@ -45,6 +45,16 @@ type Dialer interface {
 	Dial(ctx context.Context) (Conn, error)
 }
 
+// SSHAlgorithms are the only algorithms the PC offers the Mac (§20.4.3, C121): a key exchange that
+// also withstands a later quantum computer, else X25519, and authenticated ciphers. The library's
+// defaults would also accept SHA-1.
+func SSHAlgorithms() ssh.Config {
+	return ssh.Config{
+		KeyExchanges: []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519},
+		Ciphers:      []string{ssh.CipherAES256GCM, ssh.CipherChaCha20Poly1305, ssh.CipherAES128GCM},
+	}
+}
+
 // SSHDialer is the embedded client of §20.4.3: user tidysafe-tunnel, public key only, the pinned
 // host key with ssh-ed25519 as the only host key algorithm, connect timeout 10 s, TCP keepalive.
 type SSHDialer struct {
@@ -74,8 +84,9 @@ func (d *SSHDialer) Dial(ctx context.Context) (Conn, error) {
 	var mismatch bool
 	fixed := ssh.FixedHostKey(d.HostKey)
 	cfg := &ssh.ClientConfig{
-		User: TunnelUser,
-		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		Config: SSHAlgorithms(),
+		User:   TunnelUser,
+		Auth:   []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback: func(host string, remote net.Addr, key ssh.PublicKey) error {
 			if err := fixed(host, remote, key); err != nil {
 				mismatch = true

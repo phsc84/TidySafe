@@ -41,6 +41,9 @@ func (o *ollama) Info(ctx context.Context) (ModelInfo, error) {
 			Name   string `json:"name"`
 			Model  string `json:"model"`
 			Digest string `json:"digest"`
+			// Set for a cloud model, also under a name of the user's own.
+			RemoteHost  string `json:"remote_host"`
+			RemoteModel string `json:"remote_model"`
 		} `json:"models"`
 	}
 	if err := doJSON(ctx, o.hc, http.MethodGet, o.base+"/api/tags", nil, &tags); err != nil {
@@ -48,10 +51,13 @@ func (o *ollama) Info(ctx context.Context) (ModelInfo, error) {
 	}
 	for _, m := range tags.Models {
 		if m.Name == o.cfg.Model || m.Model == o.cfg.Model {
+			if m.RemoteHost != "" || m.RemoteModel != "" {
+				return ModelInfo{}, fmt.Errorf("%w: %w: %s", ErrUnavailable, ErrCloudModel, o.cfg.Model)
+			}
 			d := m.Digest
 			if o.cfg.ModelDigest != "" {
 				if d != "" && d != o.cfg.ModelDigest {
-					return ModelInfo{}, fmt.Errorf("llm: model %s digest %s does not match pinned %s", o.cfg.Model, d, o.cfg.ModelDigest)
+					return ModelInfo{}, fmt.Errorf("%w: %s has %s, pinned is %s", ErrDigest, o.cfg.Model, d, o.cfg.ModelDigest)
 				}
 				d = o.cfg.ModelDigest
 			}
@@ -62,6 +68,10 @@ func (o *ollama) Info(ctx context.Context) (ModelInfo, error) {
 }
 
 func (o *ollama) Complete(ctx context.Context, req Request) (Response, error) {
+	// The model may have been replaced since the last health probe: look before the document is sent.
+	if _, err := o.Info(ctx); err != nil {
+		return Response{}, err
+	}
 	options := map[string]any{"temperature": req.Temperature, "seed": req.Seed}
 	if req.NumCtx > 0 {
 		options["num_ctx"] = req.NumCtx

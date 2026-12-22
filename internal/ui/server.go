@@ -234,10 +234,11 @@ type page struct {
 	Title, Desc string
 	Crumb       string   // last part of the breadcrumb
 	Parent      *navItem // the list a detail page belongs to; nil: TidySafe
-	Script      bool     // the page uses app.js
 	Nav         []navItem
 	Refresh     int    // seconds, 0 = none
 	Stopped     string // banner of §18.4, "" while running
+	StoppedWhy  string // the reason in words (C130), with StoppedCode, the word of halt.json, as its tooltip
+	StoppedCode string
 	Flash       *flash
 	Mode        string // badge text
 	ModeText    string // what the mode means
@@ -253,6 +254,24 @@ var modeBadges = map[string][3]string{
 	config.ModeLive:       {"LIVE", "live", "Clear documents are filed without asking, the others wait for you."},
 }
 
+// haltTexts are the reasons of §12.6 in words (C130), and what comes before "tidysafe resume".
+var haltTexts = map[string]string{
+	pipeline.HaltCircuitBreaker:   "Several documents in a row could not be processed.",
+	pipeline.HaltJournalFailure:   "The journal could not be written. Restart TidySafe on the Mac first.",
+	pipeline.HaltIndexFailure:     "The index does not match the journal. Run tidysafe reindex on the Mac first.",
+	pipeline.HaltChainMismatch:    "The journal and the index do not match. Look into this before you go on.",
+	pipeline.HaltRecoveryConflict: "It is not clear how an interrupted move of a file ended. Look into this before you go on.",
+	pipeline.HaltRecoveryMissing:  "The file of an interrupted move was not found. Look into this before you go on.",
+	pipeline.HaltConfigTamper:     "The settings were changed in an unexpected way. Look into this before you go on.",
+}
+
+func haltText(reason string) string {
+	if t := haltTexts[reason]; t != "" {
+		return t
+	}
+	return "The reason is not known; see the log on the Mac."
+}
+
 // render fills the shell and writes the page. path is the nav entry to mark as current.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl, path, user string, p page) {
 	v := s.b.View()
@@ -264,7 +283,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	p.Mode, p.ModeClass, p.ModeText = badge[0], badge[1], badge[2]
 	switch {
 	case v.Halted != nil:
-		p.Stopped = "Halted since " + localTime(v.Halted.Since, v.Policy.Location) + " — " + v.Halted.Reason + "."
+		p.Stopped = "Halted since " + localTime(v.Halted.Since, v.Policy.Location) + "."
+		p.StoppedCode, p.StoppedWhy = v.Halted.Reason, haltText(v.Halted.Reason)
 	case v.KillSwitch:
 		p.Stopped = "The kill switch is on."
 	}

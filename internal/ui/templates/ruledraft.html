@@ -21,7 +21,7 @@
         <div class="fields"><label for="priority">Order</label>
         <div><input id="priority" name="priority" type="number" min="0" max="10000" value="{{.Priority}}" required>{{template "field-error" index .Errors "priority"}}<span class="hint-line">If several rules apply, the lowest number decides.</span></div></div>
       </details>
-      <div class="wide"><button class="primary">Check</button></div>
+      <div class="wide"><button{{if not (and .Checked .OK)}} class="primary"{{end}}>Check</button></div>
     </form>
     {{if .Masked}}<p><a href="/waiting/{{.ID}}/rule?reveal=1">Show full IBANs</a></p>{{end}}
   </section>
@@ -29,11 +29,11 @@
     <h2 id="h-check">What it would do</h2>
     {{if not .Checked}}<p class="empty">Complete the rule and press Check.</p>{{else}}
     <ul class="rows">
-      <li>{{if .OK}}<span class="state ok">OK</span><span class="what">It decides this document.</span>{{else}}<span class="state bad">problem</span><span class="what">It does not decide this document: {{.Origin}}.</span>{{end}}</li>
-      {{if .DateOpen}}<li><span class="state warning">note</span><span class="what">This document has no clear date, so you will be asked for it.</span></li>{{end}}
-      <li><span class="state {{if .Changed}}warning{{else}}ok{{end}}">{{if .Changed}}check{{else}}OK{{end}}</span><span class="what">{{if .Matches}}It also applies to {{.Matches}} document{{if ne .Matches 1}}s{{end}} in your archive.{{else}}It applies to no other document in your archive.{{end}} {{if .Changed}}{{.Changed}} of your archived documents would be treated differently than now. They stay where they are, but the rule may be too general.{{else}}None of them is filed differently.{{end}}</span></li>
+      <li>{{if .OK}}<span class="state ok">OK</span><span class="what">It decides this document.</span>{{else}}<span class="state bad">Problem</span><span class="what">It does not decide this document: {{.Origin}}.</span>{{end}}</li>
+      {{if .DateOpen}}<li><span class="state warning">Note</span><span class="what">This document has no clear date, so you will be asked for it.</span></li>{{end}}
+      <li><span class="state {{if .Changed}}warning{{else}}ok{{end}}">{{if .Changed}}Check{{else}}OK{{end}}</span><span class="what">{{if .Matches}}It also applies to {{.Matches}} document{{if ne .Matches 1}}s{{end}} in your archive.{{else}}It applies to no other document in your archive.{{end}} {{if .Changed}}{{.Changed}} of your archived documents would be treated differently than now. They stay where they are, but the rule may be too general.{{else}}None of them is filed differently.{{end}}</span></li>
     </ul>
-    {{if .Changes}}<div class="table-host auto"><table class="list narrow">
+    {{if .Changes}}<div class="table-host"><table data-columns="changes">
       <thead><tr><th>Document</th><th class="w-event">Filed as</th><th class="w-event">Sender</th></tr></thead>
       <tbody>{{range .Changes}}<tr><td title="{{.Name}}"><a href="/documents/{{.ID}}">{{.Name}}</a></td><td title="{{.Category}}">{{.Category}}</td><td title="{{.Issuer}}">{{.Issuer}}</td></tr>
       {{end}}</tbody>

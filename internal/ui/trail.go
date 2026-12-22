@@ -114,7 +114,7 @@ type trail struct {
 
 func (t *trail) time(ts string) string {
 	if v, err := time.Parse(journal.TimeLayout, ts); err == nil {
-		return v.In(t.p.Location).Format("2 Jan 2006, 15:04")
+		return v.In(t.p.Location).Format(timeFormat)
 	}
 	return ""
 }
@@ -293,7 +293,7 @@ func (t *trail) resolved(e trailEvent) {
 	for _, c := range []struct{ what, before, now string }{
 		{"category", t.label(pr.Category), t.label(values.str("category"))}, {"sender", pr.Issuer, values.str("issuer")},
 		{"date", pr.Date, values.str("date")}, {"paid with", pr.Payment, values.str("payment")}, {"suffix", pr.Suffix, values.str("suffix")},
-		{"folder", "", values.str("dir")}, {"file name", "", values.str("name")},
+		{"folder", "", shownDir(t.p, values.str("dir"))}, {"file name", "", values.str("name")},
 	} {
 		switch {
 		case c.now == c.before || c.now == "":
@@ -472,7 +472,7 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 	}
 	dir, name := "", ""
 	if rel != "" {
-		dir, name = path.Dir(rel), path.Base(rel)
+		dir, name = shownDir(p, path.Dir(rel)), path.Base(rel)
 	}
 	if r.user != nil && r.user.str("suffix") != "" {
 		defer func() {

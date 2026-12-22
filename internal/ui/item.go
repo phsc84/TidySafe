@@ -179,7 +179,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	}
 	if b.CanTry {
 		b.Note = "Dry run: nothing is filed or stored. Fill in what is missing to see what TidySafe would do."
-		if v, ok := tryValues(r); ok {
+		if v, ok := tryValues(p, r); ok {
 			b.Values, b.Errors = s.try(it, p, v, usual)
 			b.Tried = true
 		}
@@ -217,7 +217,11 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		}
 		b.Root, b.Sep = archiveRoot(p)
 		b.Path = show(fullPath(p, b.Result.Dir+"/"+b.Result.File))
-		b.Result.Dir, b.Result.File = show(b.Result.Dir), show(b.Result.File)
+		b.Result.Dir, b.Result.File = show(shownDir(p, b.Result.Dir)), show(b.Result.File)
+		b.Dir, b.Values.Dir = shownDir(p, b.Dir), shownDir(p, b.Values.Dir)
+		for i, f := range b.Folders {
+			b.Folders[i] = shownDir(p, f)
+		}
 	}
 	if b.Prev, b.Next, b.Pos, b.Total, err = s.neighbors(it.ID); err != nil {
 		s.unavailable(w, r, user, "Review", err)
@@ -230,7 +234,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	now, base := s.clk.Now(), "/waiting/"+it.ID
 	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
 	s.render(w, r, code, "item", "/", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Dashboard", Path: "/"},
-		Desc: desc, Script: true, Flash: fl, Body: b})
+		Desc: desc, Flash: fl, Body: b})
 }
 
 func paymentOptions(p *config.Policy, selected string) []option {

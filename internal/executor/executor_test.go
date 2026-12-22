@@ -368,6 +368,34 @@ func TestRecover(t *testing.T) {
 	}
 }
 
+// The device number changes when the disk is mounted again, e.g. after a power failure in the middle
+// of a move (§12.5, §12.7): a file that is still in its place is no reason to halt (C120).
+func TestRecoverAfterRemount(t *testing.T) {
+	e := newEnv(t)
+	for name, content := range map[string]string{"stay.pdf": "doc", "other.pdf": "xyz"} {
+		src, id, fid := e.put(RootInbox, name, "doc")
+		id.Dev++
+		e.j.Append(journal.Event{Event: "action_intent", Actor: "daemon", FileID: fid,
+			Data: map[string]any{"op": OpFile, "src": src, "dst": Loc{Root: RootArchive, Path: name}, "mode": "live", "expect": identityData(id)}})
+		p, _ := e.x.abs(src)
+		os.WriteFile(p, []byte(content), 0o640)
+	}
+	pending, err := PendingIntents(e.events())
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("pending = %d, %v", len(pending), err)
+	}
+	res, _ := e.x.Recover(pending)
+	for _, r := range res {
+		want := StatusRecoveredNotMoved
+		if r.Intent.Src.Path == "other.pdf" { // other content of the same size: not the file of the intent
+			want = StatusRecoveredMissing
+		}
+		if r.Status != want {
+			t.Errorf("%s: %s, want %s", r.Intent.Src.Path, r.Status, want)
+		}
+	}
+}
+
 func TestNames(t *testing.T) {
 	ns, err := Names(func(s string) (string, error) { return "a" + s + ".pdf", nil })
 	if err != nil || len(ns) != 99 || ns[0] != "a.pdf" || ns[1] != "a_2.pdf" || ns[98] != "a_99.pdf" {

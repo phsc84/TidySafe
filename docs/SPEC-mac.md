@@ -154,7 +154,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `classification.llm.model_digest` | string | "" | optional pin (required in practice for `openai_compat`, which reports none) |
 | `classification.llm.disable_thinking` | bool | `true` | `ollama` only: sends `think: false` to reasoning models |
 | `classification.llm.max_tokens` | int | 512 | 64–4096 |
-| `classification.llm.model` | string | — | required while `classification.llm.enabled` |
+| `classification.llm.model` | string | — | required while `classification.llm.enabled`; no cloud model (`…:cloud`, `…-cloud`; C119) |
 | `classification.llm.{temperature,seed,num_ctx}` | | `0, 42, 8192` | temperature ≥ 0; num_ctx 2048–131072 |
 | `classification.llm.timeout` | duration | `120s` | 10s–10m |
 | `classification.llm.max_input_chars` | int | 6000 | 500–50000 |
@@ -166,7 +166,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `ui.ssh_host` | string | `tidysafe-admin` | the Mac in the PC's SSH configuration (§23.6); only for the commands shown on the *Rules* and *Config* pages; `""` = commands for the Mac itself |
 | `ui.archive_shown_as` | string | `""` | `archive_root` as the user sees it, e.g. `M:\Archive` (then shown with `\`); only for display and the folder to copy (C104); `""` = the path on the Mac |
 | `ui.since.max_rows` | int | 500 | 50–5000 per page section |
-| `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; meta refresh of the Dashboard `/` |
+| `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; the Dashboard `/` loads itself again (§18.5) |
 | `ui.api.enabled` | bool | true | enables `GET /api/summary`; requires `api_token_bcrypt` (S9) |
 | `ui.api.rate_limit_per_hour` | int | 60 | 10–600 |
 | `attention.archive_unavailable_after` | duration | `15m` | |

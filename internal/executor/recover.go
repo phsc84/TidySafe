@@ -99,9 +99,12 @@ func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 	for _, in := range pending {
 		srcSame := false
 		if p, err := x.abs(in.Src); err == nil {
-			if info, err := fsx.Lstat(p); err == nil && info.Regular() &&
-				info.Identity.Dev == in.Expect.Dev && info.Identity.Ino == in.Expect.Ino && info.Identity.Size == in.Expect.Size {
-				srcSame = true
+			if info, err := fsx.Lstat(p); err == nil && info.Regular() && info.Identity.Ino == in.Expect.Ino && info.Identity.Size == in.Expect.Size {
+				srcSame = info.Identity.Dev == in.Expect.Dev
+				if !srcSame { // the disk has another device number since it was mounted again (§12.7): the content decides
+					sum, err := FileSHA256(p)
+					srcSame = err == nil && sum == in.FileID
+				}
 			}
 		}
 		dstHas := false

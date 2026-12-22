@@ -416,8 +416,86 @@ func TestScript(t *testing.T) {
 	u := newReviewUI(t)
 	js := regexp.MustCompile(`/static/app\.[0-9a-f]{8}\.js`).FindString(u.page("/").Body.String())
 	w := u.do("GET", js, "", "", nil)
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Body.Len() > 8<<10 {
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || w.Body.Len() > 16<<10 {
 		t.Errorf("%q: %d %v, %d bytes", js, w.Code, w.Header(), w.Body.Len())
+	}
+}
+
+// Folders have the separator of the full path, and the form takes both (C130).
+func TestFolderSeparator(t *testing.T) {
+	u := newReviewUI(t)
+	u.backend.view.Policy.UI.ArchiveShownAs = `M:\Archiv`
+	const item = "/waiting/rv-000001"
+	w := u.page(item)
+	if s := text(w); !strings.Contains(s, `Folder Rechnungen\2026 File name`) || !strings.Contains(s, `Full path M:\Archiv\Rechnungen\2026\2026-11-03`) {
+		t.Errorf("item: %s", s)
+	}
+	for _, want := range []string{`placeholder="Rechnungen\2026"`, `<option value="Privat\Briefe\2026">`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("item lacks %s", want)
+		}
+	}
+	if s := text(u.page("/")); !strings.Contains(s, `Your approval Rechnungen\2026 2026-11-03`) {
+		t.Error("Dashboard")
+	}
+	for _, dir := range []string{`A\B`, "A/B"} {
+		_, body := u.shownFlash(u.submit(item+"/file", url.Values{"version": {"3"}, "category": {"rechnung"}, "issuer": {"Muster"}, "date": {"2026-11-03"}, "dir": {dir}}))
+		if c := u.backend.calls[len(u.backend.calls)-1]; c.v == nil || c.v.Dir != "A/B" {
+			t.Errorf("%s: filed under %+v", dir, c.v)
+		}
+		if !strings.Contains(body, `was filed as Rechnungen\2026\x.pdf.`) {
+			t.Error("message after filing")
+		}
+	}
+}
+
+// Every reason to halt has words (C130).
+func TestHaltTexts(t *testing.T) {
+	for _, reason := range []string{pipeline.HaltCircuitBreaker, pipeline.HaltJournalFailure, pipeline.HaltIndexFailure, pipeline.HaltRecoveryConflict,
+		pipeline.HaltRecoveryMissing, pipeline.HaltChainMismatch, pipeline.HaltConfigTamper} {
+		if haltTexts[reason] == "" {
+			t.Errorf("%s has no text", reason)
+		}
+	}
+	if haltText("new") == "" {
+		t.Error("no text for an unknown reason")
+	}
+}
+
+// TestTables: every table has a name, under which app.js keeps its column widths (C128), and every page
+// loads the script (Copy, column widths).
+func TestTables(t *testing.T) {
+	u := trailUI(t)
+	u.event(90, "2026-12-13T20:59:00.000Z", "action_result", fileC, `{"op":"file","status":"ok"}`)
+	u.meta("last_seq", "200")
+	u.event(91, "2026-12-07T08:30:00.000Z", "health", "", `{"component":"archive","ok":false}`)
+	for path, want := range map[string][]string{
+		"/": {"waiting", "new"}, "/documents": {"documents"}, "/log": {"log"}, "/log?view=technical": {"technical"},
+		"/settings": {"modes", "categories"}, "/documents/" + fileA: {"decided"}, "/waiting/rv-000001": nil, "/nothing": nil} {
+		body := u.page(path).Body.String()
+		var got []string
+		for _, m := range regexp.MustCompile(`<table[^>]* data-columns="([a-z]+)"`).FindAllStringSubmatch(body, -1) {
+			got = append(got, m[1])
+		}
+		if strings.Join(got, " ") != strings.Join(want, " ") || strings.Count(body, "<table") != len(want) {
+			t.Errorf("%s: tables %v, want %v", path, got, want)
+		}
+		if !strings.Contains(body, `<script src="/static/app.`) {
+			t.Errorf("%s without app.js", path)
+		}
+	}
+}
+
+// The Dashboard loads itself again (app.js; without script the meta element), but not after a
+// refused form: its address answers only POST.
+func TestRefresh(t *testing.T) {
+	u := newReviewUI(t)
+	if b := u.page("/").Body.String(); !strings.Contains(b, `<body data-refresh="60">`) || !strings.Contains(b, `<noscript><meta http-equiv="refresh" content="60"></noscript>`) {
+		t.Error("no refresh")
+	}
+	w := u.submit("/waiting/approve-selected", nil) // nothing selected
+	if w.Code == 303 || strings.Contains(w.Body.String(), "refresh") {
+		t.Errorf("a refused form is loaded again (%d)", w.Code)
 	}
 }
 

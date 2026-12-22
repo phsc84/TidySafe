@@ -317,7 +317,7 @@ func TestShell(t *testing.T) {
 	u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
 	u.backend.view.Halted = &pipeline.HaltState{Reason: "circuit_breaker", Since: "2026-12-07T09:52:00.000Z"}
 	body = u.page("/").Body.String()
-	for _, want := range []string{"Halted since Mon 7 Dec 10:52 — circuit_breaker.", "tidysafe resume", "DRY RUN"} {
+	for _, want := range []string{"Halted since 2026-12-07 10:52.", `title="circuit_breaker"`, "Several documents in a row could not be processed. Resume on the Mac", "tidysafe resume", "DRY RUN"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("halted page lacks %q", want)
 		}
@@ -374,9 +374,9 @@ func TestDashboard(t *testing.T) {
 	raw := w.Body.String()
 	text := strings.Join(strings.Fields(tags.ReplaceAllString(raw, " ")), " ")
 	for _, want := range []string{
-		"critical The changed configuration is not valid; the previous one stays active (policy) since Mon 7 Dec 10:00 Open warning The language model",
+		"critical The changed configuration is not valid; the previous one stays active (policy) since 2026-12-07 10:00 Open warning The language model",
 		"Waiting for you 1 Original name To check Folder File name Please add Age brief.pdf Unknown sender ‹category› ‹category› . category 3 days",
-		"New since your last visit When Original name Result Sender Folder File name 7 Dec 09:02 brief.pdf Filed", "Events 4 to 6",
+		"New since your last visit Time Original name Result Sender Folder File name 2026-12-07 09:02 brief.pdf Filed", "Events 4 to 6",
 		"Dashboard 1 1 ",
 	} {
 		if !strings.Contains(text, want) {

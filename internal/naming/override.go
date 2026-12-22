@@ -92,20 +92,40 @@ type SchemeParams struct {
 	Payment      string // payment method, "" if none
 }
 
-// DirPattern turns a user-set folder into a pattern: every segment equal to the document year
-// becomes {year}; a two-digit segment equal to the month directly after it becomes {month}.
+// DirPattern turns a user-set folder into a pattern: the document year becomes {year} wherever it
+// stands alone in a segment ("2026", "Strom 2026"); a two-digit segment equal to the month directly
+// after a year segment becomes {month}. If the document year does not occur, a segment that is the
+// year before or after it becomes {year}: a letter of January is often filed under the old year,
+// and a fixed year would send every later document of the sender there. It leaves a pattern as it is.
 func DirPattern(dir string, d dates.Date) string {
-	year, month := fmt.Sprintf("%04d", d.Y), fmt.Sprintf("%02d", d.M)
+	month := fmt.Sprintf("%02d", d.M)
 	segs := strings.Split(dir, "/")
+	found := strings.Contains(dir, "{year}")
 	for i, s := range segs {
-		if s == year {
+		segs[i] = yearPattern(s, d.Y)
+		found = found || segs[i] != s
+		if segs[i] == "{year}" && s != "{year}" && i+1 < len(segs) && segs[i+1] == month {
+			segs[i+1] = "{month}"
+		}
+	}
+	for i, s := range segs {
+		if !found && (s == fmt.Sprintf("%04d", d.Y-1) || s == fmt.Sprintf("%04d", d.Y+1)) {
 			segs[i] = "{year}"
-			if i+1 < len(segs) && segs[i+1] == month {
-				segs[i+1] = "{month}"
-			}
 		}
 	}
 	return strings.Join(segs, "/")
+}
+
+// yearPattern replaces the year in a folder name where no digit stands directly beside it.
+func yearPattern(seg string, year int) string {
+	y := fmt.Sprintf("%04d", year)
+	digit := func(i int) bool { return i >= 0 && i < len(seg) && seg[i] >= '0' && seg[i] <= '9' }
+	for i := 0; i+len(y) <= len(seg); i++ {
+		if seg[i:i+len(y)] == y && !digit(i-1) && !digit(i+len(y)) {
+			return seg[:i] + "{year}" + seg[i+len(y):]
+		}
+	}
+	return seg
 }
 
 // datePattern replaces the document date in a name: YYYY-MM-DD becomes {date}; without one,

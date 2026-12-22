@@ -184,6 +184,21 @@ func archiveRoot(p *config.Policy) (root, sep string) {
 	return strings.TrimRight(root, `\/`), sep
 }
 
+// shownDir is a folder below archive_root with the separator of the full path beside it (C130), so
+// "\" where the archive is shown as a Windows drive. formDir is the way back for what the user types.
+// A folder name never contains "\" (§11), so nothing is lost.
+func shownDir(p *config.Policy, dir string) string {
+	_, sep := archiveRoot(p)
+	return strings.ReplaceAll(dir, "/", sep)
+}
+
+func formDir(p *config.Policy, dir string) string {
+	if _, sep := archiveRoot(p); sep == `\` {
+		return strings.ReplaceAll(dir, `\`, "/")
+	}
+	return dir
+}
+
 // fullPath is a path below archive_root as the user sees it.
 func fullPath(p *config.Policy, rel string) string {
 	root, sep := archiveRoot(p)
@@ -260,13 +275,13 @@ func shortReason(r string) string {
 
 // tryValues are the values of "Show result" in dry run: the form is sent with GET and changes
 // nothing. ok is false without such a request.
-func tryValues(r *http.Request) (v pipeline.ResolveValues, ok bool) {
+func tryValues(p *config.Policy, r *http.Request) (v pipeline.ResolveValues, ok bool) {
 	q := r.URL.Query()
 	if !q.Has("category") {
 		return v, false
 	}
 	field := func(name string) string { return strings.TrimSpace(q.Get(name)) }
-	return pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"), Dir: field("dir"), Name: field("name"),
+	return pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"), Dir: formDir(p, field("dir")), Name: field("name"),
 		Payment: field("payment"), Suffix: field("suffix")}, true
 }
 

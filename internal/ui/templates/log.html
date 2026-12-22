@@ -22,31 +22,31 @@
   <button class="primary">Filter</button>{{if or .Filtered .Error}} <a href="{{.Clear}}">Clear</a>{{end}}
 </form>
 {{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>
-{{else if .Rows}}<div class="table-host auto"><table class="events">
+{{else if .Rows}}<div class="table-host"><table data-columns="log">
   <thead><tr>{{range .Headers}}<th{{with .Class}} class="{{.}}"{{end}}{{with .Aria}} aria-sort="{{.}}"{{end}}><a class="sort" href="{{.URL}}">{{.Label}}{{with .Mark}} <span aria-hidden="true">{{.}}</span>{{end}}</a></th>{{end}}<th>What happened</th><th class="w-actor">By</th></tr></thead>
   <tbody>
   {{range .Rows}}<tr><td class="muted">{{.Short}}</td><td>{{.Category}}</td><td class="sentence" title="{{.Text}}">{{.Text}}</td><td class="muted">{{.By}}</td></tr>
   {{end}}</tbody>
 </table></div>
-<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} entr{{if eq .Total 1}}y{{else}}ies{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
+<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Previous</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} entr{{if eq .Total 1}}y{{else}}ies{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
 {{else}}<p class="empty">{{if .Filtered}}Nothing matches.{{else}}Nothing happened yet.{{end}}</p>{{end}}
 {{else}}
 <form class="filters" method="get" action="/log">
   <input type="hidden" name="view" value="technical">
-  <label>Document <input class="find" name="file" value="{{.File}}" maxlength="100" placeholder="Name, folder or file ID" autocomplete="off" spellcheck="false" data-shortcut="/" title="Press / to go here"></label>
   <label>From <input type="date" name="from" value="{{.From}}"></label>
   <label>To <input type="date" name="to" value="{{.To}}"></label>
   <label>Event <select name="event">{{range .Events}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>Document <input class="find" name="file" value="{{.File}}" maxlength="100" placeholder="Name, folder or file ID" autocomplete="off" spellcheck="false" data-shortcut="/" title="Press / to go here"></label>
   <button class="primary">Filter</button>{{if or .Filtered .Error}} <a href="{{.Clear}}">Clear</a>{{end}}
 </form>
 {{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>
-{{else if .Rows}}<div class="table-host auto"><table class="events">
-  <thead><tr><th class="w-seq num">Seq</th><th class="w-time">Time</th><th class="w-event">Event</th><th class="w-actor">Actor</th><th>Document</th><th class="w-text">Summary</th></tr></thead>
+{{else if .Rows}}<div class="table-host"><table data-columns="technical">
+  <thead><tr><th class="w-seq num">Seq</th><th class="w-seconds">Time</th><th class="w-event">Event</th><th class="w-actor">Actor</th><th>Document</th><th class="w-text">Summary</th></tr></thead>
   <tbody>
-  {{range .Rows}}<tr><td class="num muted">{{.Seq}}</td><td>{{.When}}</td><td title="{{.Event}}">{{.Event}}</td><td class="muted" title="{{.Actor}}">{{.Actor}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/documents/{{.FileID}}">{{or .Name "file"}}</a>{{end}}</td><td title="{{.Text}}">{{.Text}}</td></tr>
+  {{range .Rows}}<tr><td class="num muted">{{.Seq}}</td><td>{{.When}}</td><td title="{{.Event}}">{{.Event}}</td><td class="muted" title="{{.Actor}}">{{.Actor}}</td><td title="{{.Name}}">{{if .FileID}}<a href="/documents/{{.FileID}}">{{or .Name "file"}}</a>{{else}}—{{end}}</td><td title="{{.Text}}">{{.Text}}</td></tr>
   {{end}}</tbody>
 </table></div>
-<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} event{{if ne .Total 1}}s{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
+<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Previous</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} event{{if ne .Total 1}}s{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
 {{else}}<p class="empty">{{if .Filtered}}Nothing matches. Try a part of the name.{{else}}Nothing happened yet.{{end}}</p>{{end}}
 {{end}}
 {{end}}{{end}}

@@ -10,14 +10,14 @@
   {{if and .Rows (not .Error)}}<a class="csv" href="{{.CSV}}" download>Download as CSV</a>{{end}}
 </form>
 {{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>
-{{else if .Rows}}<div class="table-host auto"><table class="list documents">
+{{else if .Rows}}<div class="table-host"><table class="documents top" data-columns="documents">
   <thead><tr>{{range .Headers}}<th{{with .Class}} class="{{.}}"{{end}}{{with .Aria}} aria-sort="{{.}}"{{end}}><a class="sort" href="{{.URL}}">{{.Label}}{{with .Mark}} <span aria-hidden="true">{{.}}</span>{{end}}</a></th>{{end}}</tr></thead>
   <tbody>
-  {{range .Rows}}<tr><td class="muted">{{.Time}}</td><td title="{{.Name}}"><a href="{{.Link}}">{{.Name}}</a></td><td>{{or .Category "—"}}</td><td title="{{.Sender}}">{{or .Sender "—"}}</td><td>{{or .Date "—"}}</td><td>{{.Decided}}</td>
+  {{range .Rows}}<tr><td class="muted">{{.Time}}</td><td title="{{.Name}}"><a href="{{.Link}}">{{.Name}}</a></td><td title="{{.Category}}">{{or .Category "—"}}</td><td title="{{.Sender}}">{{or .Sender "—"}}</td><td>{{or .Date "—"}}</td><td>{{.Decided}}</td>
     <td>{{if .Waiting}}<strong>{{.Result}}</strong>{{else}}{{.Result}}{{end}}</td>
-    <td class="place" title="{{or .Folder .Dir}}/{{.File}}">{{if .Folder}}{{template "copy" .Folder}}{{else if .Dir}}{{template "marked" .Dir}}{{end}}{{with .File}}<span class="file">{{template "marked" .}}</span>{{end}}</td></tr>
+    <td class="place" title="{{or .Folder .Dir}}{{with .File}}&#10;{{.}}{{end}}">{{if .Folder}}{{template "copy" .Folder}}{{else if .Dir}}{{template "marked" .Dir}}{{else if not .File}}—{{end}}{{with .File}}<span class="file">{{template "marked" .}}</span>{{end}}</td></tr>
   {{end}}</tbody>
 </table></div>
-<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Prev</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} document{{if ne .Total 1}}s{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
+<nav class="pager" aria-label="List pages">{{if .Prev}}<a href="{{.Prev}}">‹ Previous</a>{{end}} <span>Page {{.Page}}/{{.Pages}} · {{.Total}} document{{if ne .Total 1}}s{{end}}</span> {{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</nav>
 {{else}}<p class="empty">{{if .Filtered}}No document matches.{{else}}No document has come in through the inbox yet.{{end}}</p>{{end}}
 {{end}}{{end}}

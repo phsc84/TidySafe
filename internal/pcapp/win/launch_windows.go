@@ -1,7 +1,7 @@
 //go:build windows
 
 // Copied from DeskSafe's internal/launch (launch_windows.go), SPEC §20.8: a change to one copy is
-// made to the other. Differences: no saved window place (the window is always 1000 × 720, §18.7),
+// made to the other. Differences: no saved window place (the window is always 1000 × 900, less on a low screen, §18.7),
 // the arguments are built by appArgs so they can be tested, and an open TidySafe window is
 // brought to the front instead of opening another one (§20.4.6, C89: one resident app opens the
 // window from many places), also while its page is still loading and right after a start (C99).
@@ -30,7 +30,7 @@ import (
 const chromeExe, chromeProfile = "chrome.exe", "Chrome"
 
 // Default window size of the app window in DIPs.
-const width, height = 1000, 720
+const width, height = 1000, 900
 
 // windowSuffix ends the title of every TidySafe page in the app window ("<page> – TidySafe",
 // §18.5, §20.4.5); a normal Chrome window ends with "– Google Chrome".
@@ -42,9 +42,31 @@ const windowSuffix = " – TidySafe"
 const loadingPrefix = "127.0.0.1_/"
 
 // appArgs are the arguments of the app window (§20.7.1).
-func appArgs(url, dataDir, profile string) []string {
+func appArgs(url, dataDir, profile string, height int) []string {
 	return []string{"--app=" + url, fmt.Sprintf("--window-size=%d,%d", width, height), "--user-data-dir=" + filepath.Join(dataDir, profile),
 		"--no-first-run", "--no-default-browser-check"}
+}
+
+// windowHeight is the default height, or what fits between the top of the screen and the taskbar
+// (C131). area is the height of the work area in the pixels of dpi; 0 if Windows does not say.
+func windowHeight(area, dpi int) int {
+	if area <= 0 || dpi <= 0 {
+		return height
+	}
+	return min(height, area*96/dpi)
+}
+
+// workArea is the height of the main screen without the taskbar, and the DPI it is counted in.
+func workArea() (area, dpi int) {
+	const spiGetWorkArea = 0x0030
+	if procGetDpiForSystem.Find() != nil { // before Windows 10 1607
+		return 0, 0
+	}
+	var rect windows.Rect
+	if call(procSystemParametersInfoW, spiGetWorkArea, 0, uintptr(unsafe.Pointer(&rect)), 0) == 0 {
+		return 0, 0
+	}
+	return int(rect.Bottom - rect.Top), int(call(procGetDpiForSystem))
 }
 
 // appWindow is a top-level window: its handle, title and the exe of its process.
@@ -124,7 +146,7 @@ func (l launcher) open(url, dataDir string) error {
 		}
 		return nil // the start before has not shown a window; the next click starts again
 	}
-	if err := l.start(p, appArgs(url, dataDir, chromeProfile)); err != nil {
+	if err := l.start(p, appArgs(url, dataDir, chromeProfile, windowHeight(workArea()))); err != nil {
 		l.started.mu.Lock()
 		l.started.at = time.Time{}
 		l.started.mu.Unlock()

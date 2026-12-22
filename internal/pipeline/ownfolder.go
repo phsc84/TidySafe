@@ -116,6 +116,7 @@ func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
 		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date); err != nil {
 			return Scheme{}, err
 		}
+		s.Dir = yearlyDir(s.Dir, date)
 		if len(latest) == 0 {
 			newest = date
 		}

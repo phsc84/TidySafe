@@ -55,11 +55,11 @@ func TestNewSinceLastVisit(t *testing.T) {
 
 	w := u.page("/")
 	body, plain := w.Body.String(), text(w)
-	for _, want := range []string{"Needs your attention info Documents are waiting for your review: 3 since Mon 7 Dec 09:01",
-		"New since your last visit — Sun 6 Dec 19:40",
-		"7 Dec 09:01 &lt;i&gt;brief&lt;/i&gt;.pdf Waiting for you",
-		"7 Dec 09:00 alt.pdf Filed",
-		"6 Dec 23:30 scan LI78 •••• 3456.pdf Waiting for you",
+	for _, want := range []string{"Needs your attention info Documents are waiting for your review: 3 since 2026-12-07 09:01",
+		"New since your last visit — 2026-12-06 19:40",
+		"2026-12-07 09:01 &lt;i&gt;brief&lt;/i&gt;.pdf Waiting for you",
+		"2026-12-07 09:00 alt.pdf Filed",
+		"2026-12-06 23:30 scan LI78 •••• 3456.pdf Waiting for you",
 		"1 change in the Log", "Events 100 to 106 · abc123", "Dashboard 2 3 "} {
 		if w.Code != 200 || !strings.Contains(plain, want) {
 			t.Errorf("Dashboard lacks %q (%d)", want, w.Code)
@@ -91,7 +91,7 @@ func TestNewSinceLastVisit(t *testing.T) {
 	}
 	u.backend.view.KillSwitch = false
 	u.meta("last_seen_seq", "106")
-	if s := text(u.page("/")); !strings.Contains(s, "Nothing new since Sun 6 Dec 19:40.") || strings.Contains(s, "Mark as seen") || strings.Contains(s, "Dashboard 2 3") {
+	if s := text(u.page("/")); !strings.Contains(s, "Nothing new since 2026-12-06 19:40.") || strings.Contains(s, "Mark as seen") || strings.Contains(s, "Dashboard 2 3") {
 		t.Errorf("nothing new: %s", s)
 	}
 }

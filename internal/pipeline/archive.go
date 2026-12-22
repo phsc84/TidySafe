@@ -8,6 +8,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/naming"
 )
 
 // Archive match (M2.4, §10.8): only when no rule matched, the document's sender keys are
@@ -34,9 +35,19 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 		if err := rows.Scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
 			return nil, err
 		}
+		r.dirPattern = yearlyDir(r.dirPattern, r.docDate)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// yearlyDir reads a folder scheme that was learned with a fixed year ("Strom 2026", §11.1) as one
+// for every year.
+func yearlyDir(pattern, docDate string) string {
+	if date, err := parseDate(docDate); err == nil && pattern != "" {
+		return naming.DirPattern(pattern, date)
+	}
+	return pattern
 }
 
 // archiveMatch runs steps 1–6 of §10.8. It returns the proposal (category, issuer label,
@@ -81,6 +92,9 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 		features = append(features, found...)
 		if among != nil {
 			return ofIssuer(among, issuers[0])
+		}
+		if d.contradicts(all, issuers[0], f.Text, head) {
+			return nil
 		}
 		kind = k
 		return ofIssuer(all, issuers[0])
@@ -170,7 +184,7 @@ func latestSender(group []reference) []reference {
 	if len(group) < 3 || len(issuersOf(group[:3])) > 1 {
 		return nil
 	}
-	return ofIssuer(group, foldCase.String(group[0].issuer))
+	return ofIssuer(group, issuerKey(group[0].issuer))
 }
 
 // severalSenders proposes what is certain although the sender is not: the category, if all agree,

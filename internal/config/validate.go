@@ -310,6 +310,9 @@ func validate(c *Policy) (warnings []string, out []string) {
 	if l.Enabled && strings.TrimSpace(l.Model) == "" {
 		p.add("classification.llm.model", "is required while the LLM is enabled")
 	}
+	if llm.IsCloudModel(l.Model) {
+		p.add("classification.llm.model", "%q is a cloud model: documents would leave this Mac (G3, I11)", l.Model)
+	}
 	p.intRange("classification.llm.max_tokens", l.MaxTokens, 64, 4096)
 	p.intRange("classification.llm.num_ctx", l.NumCtx, 2048, 131072)
 	if l.Temperature < 0 {
