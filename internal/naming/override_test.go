@@ -59,6 +59,15 @@ func TestSchemePatterns(t *testing.T) {
 		"2026/2026":         "{year}/{year}",
 		"Wohnen/Strom":      "Wohnen/Strom",
 		"Bank/2026/12":      "Bank/{year}/12",
+		"Wohnen/Strom 2026": "Wohnen/Strom {year}",
+		"2026_Bank/Konto":   "{year}_Bank/Konto",
+		"Nr 120261/A":       "Nr 120261/A",
+		"Wohnen/Strom/2025": "Wohnen/Strom/{year}", // filed under the year before
+		"Wohnen/Haus 2025":  "Wohnen/Haus 2025",    // part of a name: only the document year
+		"Alt/2019":          "Alt/2019",
+		"2025/Reise 2026":   "2025/Reise {year}",
+		"Strom {year}":      "Strom {year}", // a pattern stays as it is
+		"{year}/11":         "{year}/11",
 	} {
 		if got := DirPattern(in, d); got != want {
 			t.Errorf("DirPattern(%q) = %q, want %q", in, got, want)
