@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/llm"
 	"github.com/phsc84/tidysafe/internal/naming"
@@ -437,7 +438,7 @@ func TestModelInjection(t *testing.T) {
 			if name == "" || date == "" {
 				continue
 			}
-			day, _ := parseDate(date)
+			day, _ := dates.Parse(date)
 			dir, file, err := naming.Target(withScheme(d.cfg.Policy, naming.Params{Category: category, Issuer: name, Date: day, Ext: "pdf"}, "", ""))
 			if err != nil {
 				continue

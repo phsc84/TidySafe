@@ -64,13 +64,14 @@ if (form) {
   const update = (e) => {
     const c = field("category").selectedOptions[0];
     const issuer = sanitize(field("issuer").value);
-    const date = field("date").value;
     const paid = !!c && "paid" in c.dataset;
+    const date = !paid && field("month_only").checked ? field("date").value.slice(0, 7) : field("date").value; // C133
     if (paid && e && e.target === field("issuer") && field("payment") && !field("payment").value) {
       field("payment").value = usual.get(field("issuer").value.trim().toLowerCase()) ?? ""; // as the latest three
     }
     const payment = field("payment") ? field("payment").value : "";
     document.querySelectorAll("[data-paid-only]").forEach((e) => { e.hidden = !paid; });
+    document.querySelectorAll("[data-unpaid-only]").forEach((e) => { e.hidden = paid; });
     if (field("payment")) field("payment").required = paid;
     document.getElementById("date-label").textContent = paid ? "Paid on" : "Date";
     const open = new Set();

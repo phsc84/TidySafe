@@ -183,7 +183,7 @@ Every document is classified in up to four steps; the first step that produces a
 - **Rule date:** apply `date.regex` to `text` and parse all captures with `format` (0-padded variant allowed).
   - More than 1 distinct date → `date_ambiguous`.
   - Exactly 1 → that date.
-  - 0 → generic extractor.
+  - 0 → generic extractor; with a `format` without a day (C133) no date (review), because the other dates in such a document, e.g. of a training course on a payslip, are not its date.
 
 ### 10.2 LLM providers
 
@@ -258,6 +258,8 @@ The same checks are re-implemented in Go: the date must be a real calendar date,
 ### 10.4 Date resolution
 
 Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A date outside `date_window` (relative to `Clock.Now()` in `ui.timezone`) is discarded at every stage.
+
+**Dates without a day** (C133). Some documents state only their month, e.g. a payslip for September 2026. Their date is `YYYY-MM`, in the journal, the index and the file name; no day is made up. It comes from a rule (`date.format` without a day, §7.2) or from the user (§18.5). It lies in the window if a day of the month does. In order it stands before the days of its month. The sources (2) and (3) give full dates only. The payment date of an invoice (C44) always needs its day.
 
 **Generic extractor**
 
@@ -443,7 +445,7 @@ The files are only read. `classification` (`imported`) carries `payment`.
 Details (M2.5):
 - **Which files:** the scan of §12.7 (no symlinks, both ignore lists, nothing changed within `stable_after`). The archive is only read. The command works in every mode, also in `dry_run`; it is refused while halted, with the kill switch, or when the archive volume is unavailable.
 - **Folder:** the whole folder path equals the category's `dir` with any year and month, compared NFC and case-insensitively. If two categories share a `dir`, files there are not imported.
-- **Name:** the whole base name equals the template, with an optional suffix `_2` … `_99`; `{issuer}` is a sanitized label, `{account?}` a label of `policy.accounts`, `{date}` a calendar date that agrees with `{year}`/`{month}` in the name. Templates without `{date}` or `{issuer}` cannot be imported. The date may be older than the date window but not later than its end, because a mistyped year would stay the latest reference.
+- **Name:** the whole base name equals the template, with an optional suffix `_2` … `_99`; `{issuer}` is a sanitized label, `{account?}` a label of `policy.accounts`, `{date}` a calendar date, or a month (`YYYY-MM`, C133), that agrees with `{year}`/`{month}` in the name. Templates without `{date}` or `{issuer}` cannot be imported. The date may be older than the date window but not later than its end, because a mistyped year would stay the latest reference.
 - **Events:** `archive_added` for every file; then, for a conforming file of a supported type and size, `extraction_done` and `classification` with `method: imported`, `category`, `issuer`, `date` and `issuer_text`.
 - `issuer_text` is the issuer as written in `text_head`: the words of the label with 1–4 other characters between them (`Muster-Co-AG` finds `Muster & Co. AG`), with the word boundaries and minimum length of above. If it does not occur, only an IBAN key can match.
 - **Copies:** content that is already tracked in the archive or in review gets `archive_added` with `copy_of` and no import. If the tracked file is no longer at its place, the file was moved; that is recorded by §12.7, like a known path with new content (with `archive_sync.enabled: false` both are skipped).
@@ -474,7 +476,7 @@ The thresholds come from the self-test (§23.7) on a real archive of 2 700 docum
 
 | Placeholder | Value |
 |---|---|
-| `{date}` | `YYYY-MM-DD` |
+| `{date}` | `YYYY-MM-DD`; `YYYY-MM` for a date without a day (C133) |
 | `{year}`, `{month}` | from the document date |
 | `{issuer}` | `sanitize(issuer)` |
 | `{sender}` | the issuer as entered, not sanitized (a safe path segment, checked after rendering) |
@@ -526,7 +528,7 @@ An invoice that TidySafe would file on its own (category named by payment, §10.
 **Learning the scheme.** If the user changed folder or name and keeps the option *Use this folder and name scheme for future documents from this sender* (ticked by default when a field was changed), the values are turned into patterns and stored with the document:
 
 - `dir_pattern`: the document year (`YYYY`) becomes `{year}` wherever it stands alone in a segment (`2026`, `Strom 2026`); a two-digit segment equal to the document month directly after a year segment becomes `{month}`. If the document year does not occur in the folder, a segment that is the year before or after it becomes `{year}` (a letter of January filed under the old year). Schemes stored with a fixed year by an earlier version are read the same way (C115).
-- `name_pattern`: in the base name, the document date becomes `{date}` (`YYYY-MM-DD`), else `{year}-{month}` (`YYYY-MM`), else `{year}` (`YYYY`, standing alone; C43), the sanitized issuer label `{issuer}`, the category label `{label}`, and `_<account label>` becomes `{account?}`; the first occurrence of each is replaced.
+- `name_pattern`: in the base name, the document date becomes `{date}` (`YYYY-MM-DD`), else `{year}-{month}` (`YYYY-MM`), else `{year}` (`YYYY`, standing alone; C43); a date without a day becomes `{year}-{month}` (C133); the sanitized issuer label `{issuer}`, the category label `{label}`, and `_<account label>` becomes `{account?}`; the first occurrence of each is replaced.
 - Example: `Wohnen/Strom/2026` and `2026-11-03_Musterwerk_Strom` become `Wohnen/Strom/{year}` and `{date}_{issuer}_Strom`.
 
 When the archive match (§10.8) uses this document as reference, its patterns replace the category's `dir` and template for the new document. Without the option, the folder and name apply to this document only. A name pattern without `{date}` and `{year}` is allowed but shown with a warning, because documents from that sender would then mostly differ only by the `_2` … suffix.

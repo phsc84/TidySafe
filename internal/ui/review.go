@@ -114,11 +114,11 @@ func (it reviewItem) computed(p *config.Policy, v pipeline.ResolveValues, text s
 	if _, known := p.Categories[v.Category]; !known {
 		return "", "", false
 	}
-	t, err := time.Parse(time.DateOnly, v.Date)
+	date, err := dates.Parse(v.Date)
 	if err != nil {
 		return "", "", false
 	}
-	params, known := pipeline.ComputedParams(p, v, dates.FromTime(t), it.Proposal, it.Own, text, it.ext())
+	params, known := pipeline.ComputedParams(p, v, date, it.Proposal, it.Own, text, it.ext())
 	if !known {
 		return "", "", false
 	}
@@ -220,7 +220,7 @@ func (s *Server) resolve(action string) userHandler {
 		var v *pipeline.ResolveValues
 		if action == pipeline.ActionFile {
 			field := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-			v = &pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: field("date"),
+			v = &pipeline.ResolveValues{Category: field("category"), Issuer: field("issuer"), Date: formDate(s.b.View().Policy, field("category"), field("date"), field("month_only")),
 				Dir: formDir(s.b.View().Policy, field("dir")), Name: field("name"), Payment: field("payment"), Suffix: field("suffix"), LearnScheme: r.PostFormValue("learn_scheme") != ""}
 			if !s.b.View().Policy.HasPayment(v.Category) {
 				v.Payment = "" // the field belongs to invoices

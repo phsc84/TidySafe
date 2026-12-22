@@ -159,6 +159,34 @@ func TestRuleDates(t *testing.T) {
 	}
 }
 
+// A format without a day gives months (C133); names of months are read in German and English.
+func TestRuleMonths(t *testing.T) {
+	const byName = okRule + "    date: { regex: '(?i)abrechnungsmonat:\\D{0,80}?(\\p{L}+ \\d{4})', format: \"January 2006\" }\n"
+	for _, c := range []struct{ rule, text, want string }{
+		{byName, "Abrechnungsmonat: September 2026 Kurs vom 15.10.2026", "2026-09"},
+		{byName, "Abrechnungsmonat: Personalnummer: Sachbearbeiter/-in: März 2026 4711", "2026-03"}, // read column by column
+		{byName, "Abrechnungsmonat: May 2026", "2026-05"},
+		{byName, "Abrechnungsmonat: Mai 2026 Abrechnungsmonat: Juni 2026", "2026-05,2026-06"},
+		{byName, "Abrechnungsmonat: Seite 2026", ""},
+		{byName, "kein Monat", ""},
+		{okRule + "    date: { regex: 'Monat (\\S+)', format: \"01.2006\" }\n", "Monat 9.2026", "2026-09"},
+		{okRule + "    date: { regex: 'Monat (\\S+ \\d+)', format: \"Jan 2006\" }\n", "Monat Dez 2026", "2026-12"},
+		{okRule + "    date: { regex: 'am (\\S+ \\S+ \\d+)', format: \"2. January 2006\" }\n", "am 3. Oktober 2026", "2026-10-03"},
+	} {
+		r := &compile(t, c.rule).File.Rules[0]
+		var got []string
+		for _, d := range r.Dates(c.text) {
+			got = append(got, d.String())
+		}
+		if strings.Join(got, ",") != c.want || r.MonthOnly() == strings.Contains(c.rule, "2. January") {
+			t.Errorf("%q: %v, want %s", c.text, got, c.want)
+		}
+	}
+	if (&Rule{}).MonthOnly() {
+		t.Error("a rule without a date")
+	}
+}
+
 func FuzzParse(f *testing.F) {
 	f.Add(string(configs.RulesExample))
 	f.Add(string(rulesYAML(okRule)))

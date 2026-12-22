@@ -34,7 +34,7 @@
         <label for="issuer">Sender</label>
         <div><input id="issuer" name="issuer" value="{{.Issuer}}" maxlength="40" required autocomplete="off">{{template "field-error" index .Errors "issuer"}}<span class="hint-line">As it is written in the document, so that TidySafe recognizes the sender.</span></div>
         <label for="date">Date</label>
-        <div><input id="date" name="date" type="date" value="{{.Date}}" required>{{template "field-error" index .Errors "date"}}</div>
+        <div><input id="date" name="date" type="date" value="{{day .Date}}" required>{{template "field-error" index .Errors "date"}}<label class="month-only"><input name="month_only" type="checkbox" value="1"{{if month .Date}} checked{{end}}> Only month and year</label></div>
         <label class="wide"><input type="checkbox" name="learn_scheme" value="1"{{if .Learn}} checked{{end}}> Use this folder and name scheme for future documents from this sender</label>
         <div class="wide"><button class="primary"{{if $.Body.Disabled}} disabled{{end}}>Confirm</button></div>
       </form>

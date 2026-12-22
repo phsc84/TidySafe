@@ -343,12 +343,20 @@ func compileDate(d *DateSpec) error {
 		return fmt.Errorf("regex must have exactly 1 capture group, has %d", re.NumSubexp())
 	}
 	ref := time.Date(2006, 1, 2, 0, 0, 0, 0, time.UTC)
+	if d.monthOnly() {
+		ref = ref.AddDate(0, 0, -1) // parsed without a day: the first
+	}
 	got, err := time.Parse(d.Format, ref.Format(d.Format))
 	if d.Format == "" || err != nil || !got.Equal(ref) {
 		return fmt.Errorf("format %q does not round-trip %s", d.Format, dateRoundTrip)
 	}
 	d.re = re
 	return nil
+}
+
+// monthOnly reports whether the format has no day (C133): two days of a month look the same.
+func (d *DateSpec) monthOnly() bool {
+	return time.Date(2006, 1, 2, 0, 0, 0, 0, time.UTC).Format(d.Format) == time.Date(2006, 1, 17, 0, 0, 0, 0, time.UTC).Format(d.Format)
 }
 
 // ValidIssuer reports whether s is a valid issuer label (§7.3 (2)); the review form uses the

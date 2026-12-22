@@ -7,14 +7,57 @@ import (
 	"time"
 )
 
-// Date is a calendar date (§5.3).
+// Date is a calendar date (§5.3). Day 0 means that only the month is known (§10.4, C133).
 type Date struct{ Y, M, D int }
 
-// String returns YYYY-MM-DD.
-func (d Date) String() string { return fmt.Sprintf("%04d-%02d-%02d", d.Y, d.M, d.D) }
+// Parse reads YYYY-MM-DD, or YYYY-MM for a date without a day (C133).
+func Parse(s string) (Date, error) {
+	if t, err := time.Parse("2006-01", s); err == nil {
+		return Date{Y: t.Year(), M: int(t.Month())}, nil
+	}
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return Date{}, err
+	}
+	return FromTime(t), nil
+}
 
-// Valid reports whether d is a real calendar date.
+// String returns YYYY-MM-DD, or YYYY-MM without a day.
+func (d Date) String() string {
+	if d.MonthOnly() {
+		return fmt.Sprintf("%04d-%02d", d.Y, d.M)
+	}
+	return fmt.Sprintf("%04d-%02d-%02d", d.Y, d.M, d.D)
+}
+
+// MonthOnly reports whether d has a month but no day (C133).
+func (d Date) MonthOnly() bool { return d.D == 0 && d.M != 0 }
+
+// First and Last are the days a date stands for: the day itself, or the first and the last day of
+// its month.
+func (d Date) First() Date {
+	if d.MonthOnly() {
+		d.D = 1
+	}
+	return d
+}
+
+// Last: see First.
+func (d Date) Last() Date {
+	if d.MonthOnly() {
+		return FromTime(time.Date(d.Y, time.Month(d.M)+1, 0, 0, 0, 0, 0, time.UTC))
+	}
+	return d
+}
+
+// AddDays is the day n days after d.
+func (d Date) AddDays(n int) Date { return FromTime(d.time().AddDate(0, 0, n)) }
+
+// Valid reports whether d is a real calendar date or month.
 func (d Date) Valid() bool {
+	if d.MonthOnly() {
+		d.D = 1
+	}
 	if d.Y < 1 || d.M < 1 || d.M > 12 || d.D < 1 {
 		return false
 	}
@@ -35,7 +78,7 @@ type Window struct {
 	FutureDays int
 }
 
-// Contains reports whether d lies within the window (inclusive).
+// Contains reports whether d lies within the window (inclusive); for a month, one of its days.
 func (w Window) Contains(d Date) bool {
 	if !d.Valid() {
 		return false
@@ -43,6 +86,5 @@ func (w Window) Contains(d Date) bool {
 	today := w.Today.time()
 	from := today.AddDate(-w.PastYears, 0, 0)
 	to := today.AddDate(0, 0, w.FutureDays)
-	t := d.time()
-	return !t.Before(from) && !t.After(to)
+	return !d.Last().time().Before(from) && !d.First().time().After(to)
 }

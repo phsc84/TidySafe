@@ -3,9 +3,9 @@ package pipeline
 import (
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/naming"
@@ -47,7 +47,7 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 // yearlyDir reads a folder scheme that was learned with a fixed year ("Strom 2026", §11.1) as one
 // for every year.
 func yearlyDir(pattern, docDate string) string {
-	if date, err := parseDate(docDate); err == nil && pattern != "" {
+	if date, err := dates.Parse(docDate); err == nil && pattern != "" {
 		return naming.DirPattern(pattern, date)
 	}
 	return pattern
@@ -121,8 +121,8 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 		}
 		return group[i].archivedSeq > group[j].archivedSeq
 	})
-	if newest, err := time.Parse("2006-01-02", group[0].docDate); err == nil {
-		cut := newest.AddDate(0, 0, -am.AmbiguityLookbackDays).Format("2006-01-02")
+	if newest, err := dates.Parse(group[0].docDate); err == nil {
+		cut := newest.First().AddDays(-am.AmbiguityLookbackDays).String()
 		kept := group[:0]
 		for _, r := range group {
 			if r.docDate == "" || r.docDate >= cut {

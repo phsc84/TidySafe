@@ -634,7 +634,9 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 			in.NewAccount = c.SeparateBy != "" && pr.DirPattern == ""
 		}
 	}
-	in.Generic = dates.Generic(f.Text, w, statement)
+	if res.Winner == nil || !res.Winner.MonthOnly() {
+		in.Generic = dates.Generic(f.Text, w, statement)
+	}
 	switch {
 	case res.Winner != nil:
 		in.Payment = d.payment(res.Winner.Set.Category, res.Winner.Set.Issuer, f.Text, w)
@@ -799,7 +801,7 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 	switch dec.Kind {
 	case decide.File:
 		pr := dec.Proposal
-		date, _ := parseDate(pr.Date)
+		date, _ := dates.Parse(pr.Date)
 		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, Year: folderYear(p, pr.Category, f.Text, date), IBANs: f.IBANs, Payment: pr.Payment, Ext: ext},
 			pr.DirPattern, pr.NamePattern)
 		names, err := executor.Names(func(suffix string) (string, error) {
@@ -819,14 +821,6 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 		req.Op, req.Names = executor.OpToDuplicates, []string{naming.ReviewName(fileID, e.Name, ext)}
 	}
 	return req, nil
-}
-
-func parseDate(s string) (dates.Date, error) {
-	t, err := time.Parse("2006-01-02", s)
-	if err != nil {
-		return dates.Date{}, err
-	}
-	return dates.FromTime(t), nil
 }
 
 // reviewCreated journals a review item (§14.1): IDs rv- + 6 digits, virtual in dry run.

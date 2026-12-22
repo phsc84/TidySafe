@@ -80,9 +80,9 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 		errs["category"] = "unknown category"
 	}
 	checkIssuer(v.Issuer, errs)
-	date, err := parseDate(v.Date)
+	date, err := dates.Parse(v.Date)
 	if err != nil {
-		errs["date"] = "use YYYY-MM-DD"
+		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
 	} else if latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays)); date.String() > latest.String() {
 		errs["date"] = "is in the future" // it would stay the sender's latest reference (§10.8)
 	}

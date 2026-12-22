@@ -20,7 +20,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | POST | `/seen` | yes | `csrf`, `to_seq` |
 | GET | `/waiting/{id}` | yes | Review item (C110; *Waiting for you*) |
 | POST | `/waiting/{id}/approve` | yes | `csrf`, `version`, `create_rule` |
-| POST | `/waiting/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `dir`, `name`, `learn_scheme`, `create_rule` |
+| POST | `/waiting/{id}/file` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `month_only`, `dir`, `name`, `learn_scheme`, `create_rule` |
 | POST | `/waiting/{id}/unfile`, `/reopen` | yes | `csrf`, `version` |
 | POST | `/waiting/approve-selected` | yes | `csrf`, `ids[]` ≤ 50, `versions[]` (`<id>:<version>` of every listed item, because a browser sends only the checked `ids[]`) |
 | GET | `/waiting/{id}/rule?category=&issuer=&use=&p=&priority=` | yes | rule draft and its checks; stores nothing; without `priority`: TidySafe's proposal (C55) |
@@ -32,7 +32,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | GET | `/documents/{file_id}/preview/{n}.png` | yes | n ≤ 5 |
 | GET | `/documents/{file_id}/download` | yes | `Content-Disposition: attachment` |
 | POST | `/documents/{file_id}/correct` | yes | `csrf`, `version`: archived file → review with current values pre-filled (§14.1); redirects to the review item |
-| POST | `/documents/{file_id}/confirm` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `learn_scheme`: archived file that is only tracked → reference (§12.7) |
+| POST | `/documents/{file_id}/confirm` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `month_only`, `learn_scheme`: archived file that is only tracked → reference (§12.7) |
 | GET | `/rules`, `/rules/{id}` | yes | rules in force |
 | GET | `/settings` | yes | Settings, read-only (the policy is not writable by the daemon, I6; C110) |
 | GET | `/anchor?seq=` | **no** | `{"seq","hash","ts"}` of the tail, or of record `seq` if given; rate limit 10/min |
@@ -131,6 +131,7 @@ Details (M2.7):
   - The queue has chips for the status (*Open*, *Left unfiled*, *Filed*, *Vanished*) above the reason chips. In `dry_run` it also lists the virtual item of a file's last decision while the file is in the inbox; in the other modes virtual items are hidden.
   - *Approve & file* posts the form to `/file`. If nothing was changed, the action is `approve`, otherwise `file`. `/approve` does the same without a form.
   - A refused action shows the item again as it is now, with the message and the values the user entered: 409 (conflict, with the daemon's reason), 422 (message per field), 423 (halted or kill switch; also for `unfile` and `reopen`, §18.4), 503 (queue full), 504 (no answer within 60 s; the action is still carried out). Bulk approve outside `supervised` is 409.
+  - **Only month and year** (C133): a box beside the date, in this form and in *Confirm*, for a document without a day (`month_only`); the day in the field is then ignored. It is ticked if the date read from the document has no day; the field then shows the last day of that month. Not shown for invoices named by payment.
   - The shown target is computed by the same code that files the document, including a learned scheme (§10.8). `app.js` updates it while typing. Folder suggestions are the folders of archived files that §11.1 accepts (at most 300).
   - **Result** (M2.11e, C45): the queue shows *Folder*, *File name* and *Please add*; the item shows the same above the form. A value that is not known yet stands as a marker in the folder or name, e.g. `Muster & Co_‹paid on›_Hausbank.pdf`. `app.js` updates it while typing. Printed due and invoice dates are shown at the date field. When a sender with the same payment method in its latest three invoices (§10.8) is chosen and no method is set, that method is filled in.
   - **Full path** (M2.11f, C46): the item shows the full path below the result. The file page starts with a summary: *Filed as* for an archived file, *Would be filed as* for one in the inbox or in review (target of the last decision, or of the review item with markers for open values and a link to it). Both use `ui.archive_shown_as` for `archive_root`.

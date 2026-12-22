@@ -2,7 +2,6 @@ package naming
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -41,7 +40,7 @@ func ParseName(tpl, category, label string, accounts map[string]string, base str
 		accountRE = `(?:_(?:` + strings.Join(account, "|") + `))?`
 	}
 	re, ok := templateRE(tpl, map[string]string{
-		"{date}": `(\d{4}-\d{2}-\d{2})`, "{year}": `(\d{4})`, "{month}": `(\d{2})`,
+		"{date}": `(\d{4}-\d{2}(?:-\d{2})?)`, "{year}": `(\d{4})`, "{month}": `(\d{2})`,
 		"{issuer}": `([\p{L}\p{N}-]+)`, "{category}": regexp.QuoteMeta(category), "{label}": regexp.QuoteMeta(label),
 		"{account?}": accountRE,
 	}, "", `(?:_(?:[2-9]|[1-9][0-9]))?`)
@@ -67,13 +66,11 @@ func ParseName(tpl, category, label string, accounts map[string]string, base str
 		}
 	}
 	d, issuer := vals["{date}"], vals["{issuer}"]
-	if len(d) != 10 {
+	date, err := dates.Parse(d) // also a month (C133)
+	if err != nil {
 		return Parsed{}, false
 	}
-	y, _ := strconv.Atoi(d[:4])
-	mo, _ := strconv.Atoi(d[5:7])
-	day, _ := strconv.Atoi(d[8:])
-	p := Parsed{Issuer: issuer, Date: dates.Date{Y: y, M: mo, D: day}}
+	p := Parsed{Issuer: issuer, Date: date}
 	if s, err := Sanitize(issuer); err != nil || s != issuer || !p.Date.Valid() {
 		return Parsed{}, false
 	}

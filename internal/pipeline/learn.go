@@ -52,7 +52,11 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 		return nil
 	}
 	w := dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: 100, FutureDays: p.Extraction.DateWindow.FutureDays}
-	date, src, ambiguous := decide.ResolveDate(decide.InWindow(res.Winner.Dates(text), w), dates.Generic(text, w, c.Template == "statement"))
+	var generic dates.Result
+	if !res.Winner.MonthOnly() {
+		generic = dates.Generic(text, w, c.Template == "statement")
+	}
+	date, src, ambiguous := decide.ResolveDate(decide.InWindow(res.Winner.Dates(text), w), generic)
 	if src == "" || ambiguous {
 		return nil
 	}
