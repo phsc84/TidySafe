@@ -183,10 +183,10 @@ func TestLLMHelpers(t *testing.T) {
 		`{"name":"some:12b","model":"some:12b","digest":"2222222222222222222222222222222222222222222222222222222222222222","details":{"family":""}},` +
 		`{"name":"plain:latest","digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","details":{}}]}`
 	for _, c := range []struct{ script, want string }{
-		{`manifest_of gemma4:12b`, "manifests/registry.ollama.ai/library/gemma4/12b"},
-		{`manifest_of plain`, "manifests/registry.ollama.ai/library/plain/latest"},
-		{`manifest_of someone/model:4b`, "manifests/registry.ollama.ai/someone/model/4b"},
-		{`manifest_of example.org/someone/model:4b`, "manifests/example.org/someone/model/4b"},
+		{`manifests_of gemma4:12b`, "manifests-v2/ollama.com/library/gemma4/12b\nmanifests/registry.ollama.ai/library/gemma4/12b\n"},
+		{`manifests_of plain`, "manifests-v2/ollama.com/library/plain/latest\nmanifests/registry.ollama.ai/library/plain/latest\n"},
+		{`manifests_of someone/model:4b`, "manifests-v2/ollama.com/someone/model/4b\nmanifests/registry.ollama.ai/someone/model/4b\n"},
+		{`manifests_of example.org/someone/model:4b`, "manifests-v2/example.org/someone/model/4b\nmanifests/example.org/someone/model/4b\n"},
 		{`printf %s "$TAGS" | digest_from some:12b`, strings.Repeat("2", 64) + "\n"},
 		{`printf %s "$TAGS" | digest_from plain`, strings.Repeat("3", 64) + "\n"},
 		{`printf %s "$TAGS" | digest_from missing:1b`, ""},
@@ -268,6 +268,45 @@ func TestCopyModel(t *testing.T) {
 	}
 	if there("blobs/sha256-"+other) || there("blobs/.new") || there(".files") {
 		t.Error("more than the model was copied, or a work file was left")
+	}
+	// The second index of newer versions: a link to a list that is itself a blob, and may be the only index.
+	has := func(want bool, args string) {
+		t.Helper()
+		if _, err := runLLM(t, "has_model "+args, "FROM="+filepath.ToSlash(from), "TO="+filepath.ToSlash(to)); (err == nil) != want {
+			t.Errorf("has_model %s: %v, want %v", args, err == nil, want)
+		}
+	}
+	c := blob("weights c")
+	variant := blob(`{"schemaVersion":2,"layers":[{"digest":"sha256:` + c + `"}]}`)
+	// one variant was downloaded, the other never
+	list := blob(`{"manifests":[{"digest":"sha256:` + variant + `"},{"digest":"sha256:` + strings.Repeat("0", 64) + `"}]}`)
+	const v2 = "manifests-v2/ollama.com/library/m/1b"
+	put("manifests-v2/ollama.com/library/m/x", "")
+	link := func(tag string) {
+		t.Helper()
+		if err := os.Symlink("../../../../blobs/sha256-"+list, filepath.Join(from, "manifests-v2", "ollama.com", "library", "m", tag)); err != nil {
+			if runtime.GOOS == "darwin" {
+				t.Fatal(err)
+			}
+			t.Skip("no symlinks on this PC; runs on the Mac")
+		}
+	}
+	has(true, `"$TO" m:1b "$FROM"`)
+	link("1b")
+	link("2b")
+	has(false, `"$TO" m:1b "$FROM"`) // the copy lacks an index that the source has
+	has(true, `"$TO" m:1b`)
+	for _, m := range []string{"m:1b", "m:2b"} {
+		if out, err := cp(m); err != nil {
+			t.Fatalf("copy %s: %v %q", m, err, out)
+		}
+		has(true, `"$TO" `+m+` "$FROM"`)
+	}
+	if !there(v2) || !there("blobs/sha256-"+list) || !there("blobs/sha256-"+c) {
+		t.Error("the second index or its files were not copied")
+	}
+	if fi, err := os.Lstat(filepath.Join(to, filepath.FromSlash(v2))); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the second index is no link any more: %v", err)
 	}
 	if _, err := cp("missing:1b"); err == nil {
 		t.Error("a missing model was copied")

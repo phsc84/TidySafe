@@ -90,27 +90,56 @@ fill_settings() {
 # --- fill end ---
 
 # --- llm begin (tested by deploy/mac/install_test.go) ---
-# manifest_of MODEL: where Ollama keeps the list of files of a model, below its models folder.
-manifest_of() {
+# manifests_of MODEL: where Ollama keeps the list of files of a model, below its models folder. Newer
+# versions have a second index, manifests-v2, whose entries are links into blobs/, and find the model
+# only through it.
+manifests_of() {
   mo_tag=latest; mo_name=$1
   case "$1" in *:*) mo_tag=${1##*:}; mo_name=${1%:*} ;; esac
   case "$mo_name" in */*/*) ;; */*) mo_name="registry.ollama.ai/$mo_name" ;; *) mo_name="registry.ollama.ai/library/$mo_name" ;; esac
-  printf 'manifests/%s/%s' "$mo_name" "$mo_tag"
+  case "$mo_name" in
+    registry.ollama.ai/*) echo "manifests-v2/ollama.com/${mo_name#*/}/$mo_tag" ;;
+    *) echo "manifests-v2/$mo_name/$mo_tag" ;;
+  esac
+  echo "manifests/$mo_name/$mo_tag"
+}
+# has_model DIR MODEL [FROM]: the models folder DIR has the model, in every index in which FROM has it.
+has_model() {
+  hm_rc=1
+  for hm_m in $(manifests_of "$2"); do
+    if [ -f "$1/$hm_m" ]; then hm_rc=0; elif [ -n "${3:-}" ] && [ -f "$3/$hm_m" ]; then return 1; fi
+  done
+  return $hm_rc
 }
 # copy_model FROM TO MODEL: copies one model between two models folders and checks each file against its
-# name, which is its hash. The manifest comes last, so an interrupted copy does not count as a model.
+# name, which is its hash. The indexes come last, so an interrupted copy does not count as a model.
 copy_model() {
-  cm_m=$(manifest_of "$3"); [ -f "$1/$cm_m" ] || return 1
-  mkdir -p "$2/blobs" "$2/$(dirname "$cm_m")" || return 1
-  grep -oE 'sha256:[0-9a-f]{64}' "$1/$cm_m" | sort -u | sed 's/^sha256://' >"$2/.files" || return 1
+  has_model "$1" "$3" || return 1
+  mkdir -p "$2/blobs" || return 1
+  for cm_m in $(manifests_of "$3"); do
+    [ -f "$1/$cm_m" ] || continue
+    readlink "$1/$cm_m" || true # the list itself is a blob then
+    cat "$1/$cm_m" || return 1; echo
+  done >"$2/.index"
+  # An index may name further lists (one for each variant of the model): their files belong to it too.
+  grep -oE 'sha256[:-][0-9a-f]{64}' "$2/.index" | cut -c8- | sort -u | while read -r cm_h; do
+    cm_f="$1/blobs/sha256-$cm_h"
+    if [ -f "$cm_f" ] && [ "$(wc -c <"$cm_f")" -lt 4000000 ] && [ "$(head -c 16 "$cm_f" | tr -d '\0')" = '{"schemaVersion"' ]; then cat "$cm_f"; echo; fi
+  done >"$2/.more"
+  cat "$2/.index" "$2/.more" | grep -oE 'sha256[:-][0-9a-f]{64}' | cut -c8- | sort -u >"$2/.files"
   while read -r cm_h; do
+    [ -f "$1/blobs/sha256-$cm_h" ] || continue # a variant that was never downloaded
     [ -f "$2/blobs/sha256-$cm_h" ] && continue
     # -c: a clone on the same disk needs no space; where that is not possible, an ordinary copy
     cp -c "$1/blobs/sha256-$cm_h" "$2/blobs/.new" 2>/dev/null || cp "$1/blobs/sha256-$cm_h" "$2/blobs/.new" || return 1
     [ "$(shasum -a 256 <"$2/blobs/.new" | cut -c1-64)" = "$cm_h" ] || { rm -f "$2/blobs/.new"; echo "  damaged file of the model: $cm_h"; return 1; }
     mv "$2/blobs/.new" "$2/blobs/sha256-$cm_h" || return 1
   done <"$2/.files"
-  rm -f "$2/.files"; cp "$1/$cm_m" "$2/$cm_m"
+  rm -f "$2/.files" "$2/.index" "$2/.more"
+  for cm_m in $(manifests_of "$3"); do
+    [ -f "$1/$cm_m" ] || continue
+    mkdir -p "$2/$(dirname "$cm_m")" && cp -P "$1/$cm_m" "$2/$cm_m" && [ -f "$2/$cm_m" ] || return 1
+  done
 }
 # digest_from MODEL: the digest of a model in the answer of /api/tags on stdin.
 digest_from() {
@@ -192,10 +221,10 @@ ollama_up() { curl -s -m 3 -o /dev/null http://127.0.0.1:11434/api/version; }
 PROVIDER=$(sed -n 's/^    provider: *//p' policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/"//g; s/[[:space:]]+$//')
 [ "$PROVIDER" = ollama ] || die "this installer sets up the model server Ollama; classification.llm.provider is $PROVIDER"
 OLLAMA_MIN=0.40.21 # the oldest version this was tested with
-MF=$(manifest_of "$MODEL"); OLD_MODELS="$AHOME/.ollama/models"
+OLD_MODELS="$AHOME/.ollama/models"
 OLD_MODEL=$(sed -nE 's/^    model: *"?([^" #]*)"?.*/\1/p' "$ETC/policy.yaml" 2>/dev/null | head -1)
 OLD_DIGEST=$(sed -nE 's/^    model_digest: *"?([^" #]*)"?.*/\1/p' "$ETC/policy.yaml" 2>/dev/null | head -1)
-PULL=yes; if [ -f "$LLM_HOME/models/$MF" ] || [ -f "$OLD_MODELS/$MF" ]; then PULL=no; fi
+PULL=yes; if has_model "$LLM_HOME/models" "$MODEL" || has_model "$OLD_MODELS" "$MODEL"; then PULL=no; fi
 ENERGY=no # desktop Macs only (they have autorestart): no sleep, start after a power failure (A1)
 if pmset -g | grep -qE '^ *autorestart '; then
   pmset -g | grep -qE '^ *sleep +0( |$)' && pmset -g | grep -qE '^ *autorestart +1( |$)' || ENERGY=yes
@@ -360,7 +389,7 @@ say "Language model"
 # The server can read the model and not change it: /api/pull, /api/create and /api/delete fail.
 dir "$LLM_HOME" "root:$LU" 0750; dir "$LLM_HOME/models" "root:$LU" 0750
 dir "$LLM_HOME/home" "$LU:$LU" 0700; dir "$LLM_HOME/log" "$LU:$LU" 0700
-if [ -f "$LLM_HOME/models/$MF" ]; then echo "  ok: $MODEL is there"
+if has_model "$LLM_HOME/models" "$MODEL" "$OLD_MODELS"; then echo "  ok: $MODEL is there"
 else
   echo "  copying $MODEL and checking its files (about a minute)"
   copy_model "$OLD_MODELS" "$LLM_HOME/models" "$MODEL" || die "the language model could not be copied from $OLD_MODELS"
@@ -555,6 +584,7 @@ if [ $LLM_OK = yes ]; then
 else
   echo "  the model server does not work as $LU; its last lines:"; tail -3 "$LLM_HOME/log/ollama.err" 2>/dev/null | cut -c1-200 | sed 's/^/    /' || true
   launchctl bootout "system/$LLM_LABEL" 2>/dev/null || true; rm -f "/Library/LaunchDaemons/$LLM_LABEL.plist"
+  for m in $(manifests_of "$MODEL"); do rm -f "$LLM_HOME/models/$m"; done # the next run copies it again
   old_server || die "the language model does not start (see above)"
   echo "  WARNING: Ollama runs as $ADMIN again, as before. TidySafe works; its Dashboard shows that the model server is not separated."
 fi
