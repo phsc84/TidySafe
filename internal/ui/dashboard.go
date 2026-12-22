@@ -291,7 +291,7 @@ func actionText(op, status string) string {
 	return done[0]
 }
 
-var methodNames = map[string]string{"rule": "rule", "archive": "like the last one", "user": "you", "llm": "language model", "llm_auto": "language model", "imported": "imported"}
+var methodNames = map[string]string{"rule": "rule", "archive": "like the last one", "user": "you", "llm": "language model", "llm_auto": "language model", "imported": "imported", "precedent": "like a similar one"}
 
 func runText(c pipeline.RunCounts) string {
 	var parts []string

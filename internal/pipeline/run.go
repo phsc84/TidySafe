@@ -48,6 +48,7 @@ type runner struct {
 	rules      *rules.Compiled
 	senderKey  []byte
 	profiles   map[string]textProfile // texts of the references (features.go)
+	forms      *forms                 // beginnings of the archived texts (precedent.go)
 	checked    map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
 	trial      bool                   // runEvent journals nothing
 	asOf       *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
@@ -117,7 +118,7 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		noPreview: map[string]bool{}, profiles: map[string]textProfile{}, checked: map[string]string{},
+		noPreview: map[string]bool{}, profiles: map[string]textProfile{}, forms: &forms{byID: map[string]form{}, ids: map[string]int32{}}, checked: map[string]string{},
 		llmWait: map[string]*llmWait{}, waitSince: map[string]time.Time{},
 		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
@@ -614,9 +615,17 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		var hint *senderHint
 		in.Archive, hint = d.archiveMatch(fileID, name, f)
 		pr := in.Archive
-		if pr == nil && llmEnabled(p) && d.run.asOf == nil {
+		var like *foundPrecedent
+		if pr == nil {
+			like = d.findPrecedent(fileID, f, hint)
+		}
+		if pr == nil && (like == nil || like.Category == "" || like.Issuer == "") && llmEnabled(p) && d.run.asOf == nil {
 			in.LLM = d.classifyLLM(fileID, name, f, hint, w)
 			pr = &in.LLM.Proposal
+		}
+		if like != nil {
+			in.Precedent = d.finishPrecedent(fileID, name, like, in.LLM)
+			pr = in.Precedent
 		}
 		if pr != nil {
 			c := p.Categories[pr.Category]
@@ -630,6 +639,8 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 		in.Payment = d.payment(res.Winner.Set.Category, res.Winner.Set.Issuer, f.Text, w)
 	case in.Archive != nil:
 		in.Payment = d.payment(in.Archive.Category, in.Archive.Issuer, f.Text, w)
+	case in.Precedent != nil:
+		in.Payment = d.payment(in.Precedent.Category, in.Precedent.Issuer, f.Text, w)
 	case in.LLM != nil && in.LLM.Fail == "":
 		in.Payment = d.payment(in.LLM.Proposal.Category, in.LLM.Proposal.Issuer, f.Text, w)
 	}

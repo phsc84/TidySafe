@@ -296,7 +296,7 @@ func (p *projector) extractionDone() error {
 	// New keys of an archived reference (index-archive --rekey) change what it matches.
 	if method, status, _, err := p.fileMethodStatus(id); err != nil {
 		return err
-	} else if status == "archived" && referenceMethods[method] {
+	} else if status == "archived" && (method == "" || referenceMethods[method]) { // "": a precedent (C125)
 		return p.bumpRefs()
 	}
 	return nil

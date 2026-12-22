@@ -164,13 +164,14 @@ Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the f
 
 ### 10.0 Order and learning
 
-Every document is classified in three steps; the first step that produces a result decides (§10.6):
+Every document is classified in up to four steps; the first step that produces a result decides (§10.6):
 
 | Step | Source | Typical share | Decides |
 |---|---|---|---|
 | 1 | **Explicit rules** (`rules.yaml`, §10.1) | few documents: the special cases the user wrote down, e.g. "a tax statement from my bank is `steuern`" | category, issuer label, optional date |
 | 2 | **Archive match** (§10.8): the latest **confirmed** archived document from the same sender | most documents once the archive has references | category, issuer label |
-| 3 | **LLM** (§10.2–§10.5) | new senders, senders with several categories, documents without a sender key | proposal for review (auto-file only via §10.7) |
+| 3 | **Precedents** (§10.9): the most similar archived documents | new senders and kinds of document that resemble archived ones | folder, often category and sender; always review |
+| 4 | **LLM** (§10.2–§10.5) | what is still open: new senders, senders with several categories, documents without a sender key | proposal for review (auto-file only via §10.7) |
 
 **Learning.** The archive is the memory. Every document the user approves or corrects (§14.1) becomes a confirmed reference for its sender, and the **latest** reference wins. So a correction changes how the next document from that sender is filed, without writing a rule. Explicit rules stay for cases the archive cannot decide (one sender, several categories) and always take precedence.
 
@@ -328,7 +329,8 @@ The first matching row wins.
 | 16 | archive match + no date | review | `no_date` |
 | 16a | archive match + category with `separate_by`, no folder known for the account or client | review | `new_account` |
 | 17 | archive match | file | `archive_match` |
-| 18 | no rule, no archive match, LLM disabled | review | `no_rule` |
+| 17b | similar archived documents (§10.9) | review | `like_archived` |
+| 18 | no rule, no archive match, no precedent, LLM disabled | review | `no_rule` |
 | 19 | LLM unavailable | defer | `llm_unavailable` |
 | 20 | LLM context overflow | review | `llm_context_overflow` |
 | 21 | LLM invalid output | review | `llm_invalid_output` |
@@ -429,7 +431,7 @@ The files are only read. `classification` (`imported`) carries `payment`.
 - **Telling the categories apart:** statements and certificates of the same bank are different categories, so the sender is ambiguous for the archive match (step 4). Two short rules per bank decide it (e.g. `Kontoauszug` and `Steuerauszug` in `text_head`); the folder then comes from the account or client.
 - **Existing archive:** *Confirm* (§12.7) with the scheme teaches the folder of an account or client from one archived document. After changing `accounts` or `clients`, `index-archive --rekey` adds the keys to documents that are already references.
 
-**Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only hashed for duplicate detection. This lets the system start from the user's existing archive.
+**Existing archive.** `tidysafe index-archive` (§17.2) also extracts sender keys from files already in `archive_root`. A file becomes a reference (`method: imported`) if its folder matches exactly one category's `dir` and its name parses with that category's template (giving issuer label and date); otherwise it is only tracked, for duplicate detection and as a precedent (§10.9). This lets the system start from the user's existing archive.
 
 Details (M2.5):
 - **Which files:** the scan of §12.7 (no symlinks, both ignore lists, nothing changed within `stable_after`). The archive is only read. The command works in every mode, also in `dry_run`; it is refused while halted, with the kill switch, or when the archive volume is unavailable.
@@ -440,6 +442,24 @@ Details (M2.5):
 - **Copies:** content that is already tracked in the archive or in review gets `archive_added` with `copy_of` and no import. If the tracked file is no longer at its place, the file was moved; that is recorded by §12.7, like a known path with new content (with `archive_sync.enabled: false` both are skipped).
 - **Again:** a second run skips what the index has. A conforming file whose extraction failed is tried again.
 - **`--rekey`** recomputes the IBAN sender keys of the archived files from the text cache (or by a new extraction) and journals `extraction_done` with `rekey: true` where they changed.
+
+### 10.9 Precedents
+
+(C125) An archived file becomes a reference (§10.8) only if its folder and name follow a template, a learned scheme or a rule. Every other archived document can still show where a similar one belongs. This step comes **between the archive match and the language model** and only ever **proposes**: the document always goes to review (`like_archived`), in every mode. Once approved it is an ordinary reference, and the archive match files the next one.
+
+1. **Every archived document is read once.** Tracked files of a supported type whose text is not in the cache are read like imports: by the reconciliation in its slices after the inbox scan, and by `index-archive`. `extraction_done` records their sender keys; there is no `classification`. A file that cannot be read is tried once per start.
+2. **Comparison** with all archived documents, except those only the model filed (`llm_auto`):
+   - *Similarity:* the different words (3 bytes or more, letters only, case-folded) of `text_head`; weight `ln(1 + (N+1)/(n+1))` for a word that `n` of the `N` archived documents have; cosine, in per mille. Recurring documents of one sender differ mainly in their digits.
+   - *Evidence:* the same IBAN sender key, company number or web domain.
+   - A precedent has a similarity of at least **400 ‰**, or of at least **200 ‰** with evidence. The five most similar ones count.
+3. **Folder:** that of the most similar one, as a pattern (`{year}`, `{month}`; §11.1), folders of `old_folders` one level up. Other folders among the five are listed in the proposal (`dirs`) and offered in the review form.
+4. **Category:** that of a reference among the precedents in this folder; else the only category whose `dir` it is; else the only one of the references in it; else the only one below the same main folder. **Sender:** the one the archive match knows if only the category was open (§10.8 step 4); otherwise it stays open, because a similar form does not make it the same sender. After a signal-term conflict (§10.8 step 5) there is no precedent: the similar documents are those of the rejected category.
+5. **The model** is asked only if the category or the sender is still open, and fills in only those (and the date, if no other source has one). Without the server the document waits (row 19). If the category stays open, the user chooses it and the folder is kept.
+6. **Name:** the scheme at least two of the precedents share, if it shows the date. `separate_by` keeps the folder of the account or client, if it is known (§10.8).
+
+Journal: `classification` with `method: precedent`, `ref_file_id`, `ref_file_ids` (at most 3), `similarity_pm`, `dir_pattern`, `name_pattern`, `from_model` (`category`, `sender`), `sender_categories` (as for the model). A document that was read changes `refs_version`, so waiting documents are decided again in `dry_run`.
+
+The thresholds come from the self-test (§23.7) on a real archive of 2 700 documents: the right folder was filed or proposed for 23 % of them before and for 84 % after, another folder was proposed for 1 % and 6 %, and none was filed in another folder without a question.
 
 ---
 
@@ -791,7 +811,7 @@ Append(ev):
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
 | `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`), `duration_ms`, `tools`; after `--rekey` from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
-| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding` {issuer, date, amount: true/false; only what the model gave}, `doc_type`, `issuer_read`, `date_read` (as the model wrote them), `sender_categories` (the hint), `dir_pattern`, `name_pattern`, `scheme_ref`, `duration_ms`. `category` is empty for `unknown` |
+| `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`precedent`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `grounding` {issuer, date, amount: true/false; only what the model gave}, `doc_type`, `issuer_read`, `date_read` (as the model wrote them), `sender_categories` (the hint), `dir_pattern`, `name_pattern`, `scheme_ref`, `duration_ms`. `category` is empty for `unknown` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
 | `action_intent` | daemon\|user | `op`, `src`, `dst` (Loc), `mode`, `expect` {dev, ino, size} |

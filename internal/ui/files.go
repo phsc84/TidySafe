@@ -251,6 +251,15 @@ func (b *fileBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		if ref != "" {
 			b.RefID, b.Ref = cls.RefID, ref
 		}
+	case "precedent":
+		b.How = "Like a similar document in your archive"
+		ref, err := refName(db, show, cls.RefID)
+		if err != nil {
+			return err
+		}
+		if ref != "" {
+			b.RefID, b.Ref = cls.RefID, ref
+		}
 	case "user":
 		b.How = "By you"
 	case "imported":

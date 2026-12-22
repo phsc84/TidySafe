@@ -50,9 +50,9 @@ func folderDate(p *config.Policy, category, text string, date dates.Date) dates.
 }
 
 // keptScheme is the learned scheme a resolution keeps: the proposal's, as long as the user stays
-// with the proposed category.
+// with the proposed category, or chooses one where a precedent left it open (C125).
 func keptScheme(prop *decide.Proposal, category string) (dirPattern, namePattern string) {
-	if prop == nil || prop.Category != category {
+	if prop == nil || prop.Category != category && prop.Category != "" {
 		return "", ""
 	}
 	return prop.DirPattern, prop.NamePattern

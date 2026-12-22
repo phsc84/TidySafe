@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -402,6 +403,13 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 		case r.method == "archive":
 			features, _ := r.class["features"].([]any)
 			row.By, row.Why, row.RefID, row.Ref = byLearned, keyWords(r.class.str("key_kind"), features), r.class.str("ref_file_id"), ref
+		case r.method == "precedent":
+			from, _ := r.class["from_model"].([]any)
+			if row.By = byLearned; slices.Contains(from, any(strings.ToLower(what))) {
+				row.By = byModel
+			} else {
+				row.Why, row.RefID, row.Ref = "from a similar document in your archive", r.class.str("ref_file_id"), ref
+			}
 		case r.method == "imported":
 			row.By, row.Why = byYou, "from the folder and name you gave it"
 		case r.method == "llm" || r.method == "llm_auto":
@@ -461,6 +469,8 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 			row.By, row.Why = byYou, ""
 		case pattern != "" && c.SeparateBy != "":
 			row.By, row.Why, row.RefID, row.Ref = byLearned, "as for the other documents of this "+c.SeparateBy+prefixed(", ", ownLabel(p, c.SeparateBy, text)), r.class.str("scheme_ref"), scheme
+		case pattern != "" && r.method == "precedent":
+			row.By, row.Why, row.RefID, row.Ref = byLearned, "as for similar documents in your archive", r.class.str("ref_file_id"), ref
 		case pattern != "":
 			row.By, row.Why, row.RefID, row.Ref = byLearned, "as for the sender's latest document", r.class.str("scheme_ref"), scheme
 		case c.SeparateBy != "" && category != "":

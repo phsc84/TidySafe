@@ -29,6 +29,7 @@ const maxFolders = 300 // folder suggestions
 // reasonTexts explain the reasons of §10.6.
 var reasonTexts = map[string]string{
 	"no_rule":              "No rule and no earlier document of this sender decides where it belongs.",
+	"like_archived":        "TidySafe does not know this sender, or not this kind of document of it, but similar documents are in your archive. Please check the proposal.",
 	"rule_conflict":        "Several rules with the same priority disagree.",
 	"no_date":              "No document date was found.",
 	"date_ambiguous":       "Several dates could be the document date.",
@@ -162,6 +163,12 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		for _, i := range pr.Issuers {
 			b.Senders = append(b.Senders, show(i))
 		}
+		if dirs := similarFolders(pr); len(dirs) > 0 {
+			b.Facts = append(b.Facts, fact{"Similar ones are also in", show(strings.Join(dirs, ", "))})
+			if pr.Date != "" { // else they still have open marks
+				b.Folders = append(dirs, b.Folders...)
+			}
+		}
 		if len(b.Senders) > 0 {
 			b.Facts = append(b.Facts, fact{"Possible senders", strings.Join(b.Senders, ", ")})
 		}
@@ -235,6 +242,19 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
 	s.render(w, r, code, "item", "/", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Dashboard", Path: "/"},
 		Desc: desc, Flash: fl, Body: b})
+}
+
+// similarFolders are the other folders of similar documents (§10.9), for the date of this one.
+func similarFolders(pr *decide.Proposal) []string {
+	year, month := "‹year›", "‹month›"
+	if date, err := time.Parse(time.DateOnly, pr.Date); err == nil {
+		year, month = date.Format("2006"), date.Format("01")
+	}
+	var out []string
+	for _, dir := range pr.Dirs {
+		out = append(out, strings.NewReplacer("{year}", year, "{month}", month).Replace(dir))
+	}
+	return out
 }
 
 func paymentOptions(p *config.Policy, selected string) []option {
@@ -314,6 +334,15 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		b.Source = "Rule " + pr.RuleID
 	case pr.Method == "archive":
 		b.Source = "Like an earlier document of this sender"
+		ref, err := refName(db, show, cls.RefID)
+		if err != nil {
+			return err
+		}
+		if ref != "" {
+			b.RefID, b.RefName = cls.RefID, ref
+		}
+	case pr.Method == "precedent":
+		b.Source = "Like a similar document in your archive"
 		ref, err := refName(db, show, cls.RefID)
 		if err != nil {
 			return err

@@ -357,7 +357,7 @@ func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, err
 	var out []queuedFile
 	for _, f := range w.files {
 		if id, ok := open[f.rel]; ok {
-			if t := d.importTarget(f.rel, schemes); t != nil || d.byRules(f.rel) {
+			if t := d.importTarget(f.rel, schemes); t != nil || d.byRules(f.rel) || d.unread(id, f.rel) {
 				out = append(out, queuedFile{file: f, knownID: id, target: t})
 			}
 		}

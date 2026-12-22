@@ -358,6 +358,12 @@ func TestM1Acceptance(t *testing.T) {
 		}
 	}
 
+	// The first tick reads the archived document once, and what waits is decided again (§10.9).
+	d.do(d.tick)
+	e.clk.Advance(time.Minute)
+	d.runOnce(t)
+	recs = e.events()
+
 	// Re-scans add no events (M1 done criterion), also with ticks.
 	before := len(recs)
 	for i := 0; i < 3; i++ {

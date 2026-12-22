@@ -94,8 +94,9 @@ func TestArchiveMatch(t *testing.T) {
 	if r := d.next(t, e, "brief4.pdf", letterOn("07.11.2026", "Vierter Brief")); r.Counts.Review != 1 {
 		t.Fatalf("ambiguous sender: %+v", r.Counts)
 	}
-	if got := len(eventsNamed(e.events(), "classification")); got != n {
-		t.Errorf("an ambiguous sender is not matched (classification events %d → %d)", n, got)
+	cls = eventsNamed(e.events(), "classification")
+	if c := cls[len(cls)-1]; len(cls) != n+1 || c.Data["method"] != "precedent" || c.Data["issuer"] != "Anna Beispiel" || fmt.Sprint(c.Data["sender_categories"]) != "[steuern versicherung]" {
+		t.Errorf("an ambiguous sender is not matched, only compared (§10.9): %v", c.Data)
 	}
 }
 
