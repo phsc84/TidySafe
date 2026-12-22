@@ -145,6 +145,10 @@ func healthCode(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, llm.ErrDigest):
+		return "digest_mismatch"
+	case errors.Is(err, llm.ErrCloudModel):
+		return "cloud_model"
 	case errors.Is(err, llm.ErrUnavailable):
 		return "unreachable"
 	case errors.Is(err, ErrEgressOpen):
@@ -172,8 +176,13 @@ func (d *Daemon) applyHealth(r probeResult) {
 		r.llmInfo.Digest != d.cfg.Policy.Classification.LLM.ModelDigest {
 		llmOK, r.llmErr = false, fmt.Errorf("digest pin mismatch") // S11
 	}
-	if llmOK && r.llmInfo.Digest != "" {
+	if llmOK && r.llmInfo.Digest != "" && r.llmInfo.Digest != d.modelDigest {
+		// Another model under the same name, or its first answer since the start: a new fingerprint
+		// (§8.5), and the journal says since when.
 		d.modelDigest = r.llmInfo.Digest
+		if err := d.logConfigLoaded("model_change"); err != nil {
+			d.log.Error("fingerprint not updated", "error", err.Error())
+		}
 	}
 	d.diskFreeMB = r.freeMB
 	freeOK := r.diskErr == nil && r.freeMB >= uint64(d.cfg.Policy.Runtime.MinFreeDiskMB)

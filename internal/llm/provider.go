@@ -24,6 +24,21 @@ var ErrUnavailable = errors.New("llm unavailable")
 // ErrTimeout: the server answers, but not within the time limit. It is an ErrUnavailable, too.
 var ErrTimeout = fmt.Errorf("%w: timeout", ErrUnavailable)
 
+// ErrDigest: the server has another model under this name than the pinned one (S11). It is an
+// ErrUnavailable, too: no document goes to a model the user did not choose.
+var ErrDigest = fmt.Errorf("%w: model digest does not match the pin", ErrUnavailable)
+
+// ErrCloudModel: the model runs on the servers of its provider, not on this Mac (G3, I11).
+var ErrCloudModel = errors.New("llm: cloud model; documents must not leave this Mac")
+
+// IsCloudModel reports whether a model name is one of Ollama's cloud models ("…:cloud",
+// "…-cloud"). The local server passes their requests on to ollama.com, so a loopback endpoint
+// alone does not keep a document on the Mac.
+func IsCloudModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasSuffix(m, ":cloud") || strings.HasSuffix(m, "-cloud")
+}
+
 // Provider names accepted in policy.yaml (classification.llm.provider).
 const (
 	ProviderOllama       = "ollama"
@@ -82,6 +97,9 @@ func New(cfg Config) (Provider, error) {
 	}
 	if strings.TrimSpace(cfg.Model) == "" {
 		return nil, errors.New("llm: model is empty")
+	}
+	if IsCloudModel(cfg.Model) {
+		return nil, fmt.Errorf("%w: %s", ErrCloudModel, cfg.Model)
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 120 * time.Second

@@ -41,6 +41,43 @@ func TestNewRejects(t *testing.T) {
 	if _, err := New(Config{Provider: ProviderOllama, Endpoint: "http://127.0.0.1:1", Model: " "}); err == nil {
 		t.Error("empty model accepted")
 	}
+	for _, m := range []string{"gpt-oss:120b-cloud", "gemma4:cloud", "X-CLOUD "} {
+		if _, err := New(Config{Provider: ProviderOllama, Endpoint: "http://127.0.0.1:1", Model: m}); !errors.Is(err, ErrCloudModel) {
+			t.Errorf("cloud model %s: %v", m, err)
+		}
+	}
+}
+
+// No document goes to a model with another digest than the pinned one, nor to a cloud model under a
+// name of its own (§10.2, S11, C119).
+func TestOllamaChecksModelBeforeDocument(t *testing.T) {
+	for name, c := range map[string]struct {
+		model string
+		want  error
+	}{
+		"other digest": {`{"name":"m:1","digest":"bad"}`, ErrDigest},
+		"cloud alias":  {`{"name":"m:1","digest":"good","remote_host":"https://ollama.com","remote_model":"big"}`, ErrCloudModel},
+		"right":        {`{"name":"m:1","digest":"good"}`, nil},
+	} {
+		sent := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/tags" {
+				io.WriteString(w, `{"models":[`+c.model+`]}`)
+				return
+			}
+			sent++
+			io.WriteString(w, `{"done":true,"done_reason":"stop","message":{"content":"{}"}}`)
+		}))
+		p, err := New(Config{Provider: ProviderOllama, Endpoint: srv.URL, Model: "m:1", ModelDigest: "good"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = p.Complete(context.Background(), Request{User: "secret"})
+		if !errors.Is(err, c.want) || (c.want != nil) != errors.Is(err, ErrUnavailable) || (c.want == nil) != (sent == 1) {
+			t.Errorf("%s: %v, sent %d", name, err, sent)
+		}
+		srv.Close()
+	}
 }
 
 func TestDecodeOutput(t *testing.T) {

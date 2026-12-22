@@ -81,6 +81,30 @@ func (r *running) lastItem(t *testing.T) itemRow {
 	return it[len(it)-1]
 }
 
+// A model that was replaced under the same name changes the fingerprint, and the journal says so
+// (§8.5, §10.2, C119).
+func TestReplacedModelChangesFingerprint(t *testing.T) {
+	e := newEnv(t)
+	_, opt := e.withModel(t, "live")
+	d := e.startProcessing(t, opt)
+	probe := func(digest string) (string, int) {
+		d.do(func() {
+			d.applyHealth(probeResult{llmInfo: llm.ModelInfo{Provider: "ollama", Model: "m", Digest: digest}, freeMB: 100000})
+		})
+		return d.fingerprint, len(eventsNamed(e.events(), "config_loaded"))
+	}
+	fp1, n1 := probe("d1")
+	fp2, n2 := probe("d2")
+	fp3, n3 := probe("d2")
+	if fp1 == fp2 || n2 != n1+1 || fp3 != fp2 || n3 != n2 {
+		t.Errorf("fingerprints %.8s %.8s %.8s, config_loaded %d %d %d", fp1, fp2, fp3, n1, n2, n3)
+	}
+	last := eventsNamed(e.events(), "config_loaded")[n2-1]
+	if last.Data["trigger"] != "model_change" || last.Data["model_digest"] != "d2" {
+		t.Errorf("config_loaded: %v", last.Data)
+	}
+}
+
 func TestModelProposesNewSender(t *testing.T) {
 	e := newEnv(t)
 	m, opt := e.withModel(t, "live")
