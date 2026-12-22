@@ -567,7 +567,7 @@ func TestSetupOffersUpdate(t *testing.T) {
 	if err := p.setup(Options{}, "pw", "yes"); err != nil {
 		t.Fatalf("%v\n%s", err, p.con.String())
 	}
-	if out := p.con.String(); !strings.Contains(out, "The Mac runs TidySafe v-old, this app carries v-test.") || !strings.Contains(out, "Install TidySafe v-test on the Mac now? Type yes:") {
+	if out := p.con.String(); !strings.Contains(out, "The Mac has another version of TidySafe than this app.") || !strings.Contains(out, "Install the version of this app now? Type yes:") {
 		t.Errorf("output:\n%s", out)
 	}
 	if log := strings.Join(p.mac.log(), "\n"); !strings.Contains(log, "write bin/tidysafe") || !strings.Contains(log, "--settings in-force") {
@@ -577,6 +577,41 @@ func TestSetupOffersUpdate(t *testing.T) {
 	p.mac.version, p.mac.calls = "v-old", nil
 	if err := p.setup(Options{}, "pw", "no"); err != nil || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
 		t.Errorf("declined: %v %v", err, p.mac.log())
+	}
+}
+
+// Versions are shown as dates, and an app older than the Mac says so (§20.3.1, C134).
+func TestVersionTexts(t *testing.T) {
+	const older, newer = "20261222T2023Z.d3f2b90", "v1.0.0+20261222T2101Z.fe5b3a4"
+	p := newPC(t)
+	p.env.Zone = time.FixedZone("CET", 3600)
+	p.env.Version, p.macVersion, p.mac.version = older, older, older
+	if err := p.setup(Options{}, fresh("yes")...); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ app, mac, want, question string }{
+		{newer, older, "There is an update for TidySafe on the Mac.\n   on the Mac:  22 December 2026, 21:23\n   this app:    1.0.0, 22 December 2026, 22:01\n", "Install the update now? Type yes:"},
+		{newer, "d3f2b90", "on the Mac:  an earlier version\n", "Install the update now? Type yes:"},
+		{older, older, "The Mac is up to date: 22 December 2026, 21:23.", "Install it again now? Type yes:"},
+		{older, newer, "WARNING: this app is older than TidySafe on the Mac.", "Install the older version anyway? Type yes:"},
+		{older, "", "TidySafe is not installed on the Mac yet. This app installs the version of 22 December 2026, 21:23.", "Install TidySafe on the Mac now? Type yes:"},
+	} {
+		p.env.Version, p.mac.version = c.app, c.mac
+		p.mac.calls = nil
+		p.con.Reset()
+		p.con.answers = []string{"pw", "no"}
+		err := MacUpdate(context.Background(), p.env)
+		if out := p.con.String(); !errors.Is(err, ErrStopped) || !strings.Contains(out, c.want) || !strings.Contains(out, c.question) || strings.Contains(out, "fe5b3a4") || strings.Contains(out, "d3f2b90") {
+			t.Errorf("app %s, Mac %q: %v\n%s", c.app, c.mac, err, out)
+		}
+	}
+	// Setup with an app older than the Mac: no update is offered, nothing is copied.
+	p.env.Version, p.macVersion, p.mac.version = older, newer, newer
+	p.mac.calls = nil
+	p.con.Reset()
+	err := p.setup(Options{})
+	if out := p.con.String(); err != nil || !strings.Contains(out, "this app is older than TidySafe on the Mac (1.0.0, 22 December 2026, 22:01)") || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 
@@ -593,7 +628,7 @@ func TestMacUpdate(t *testing.T) {
 	if err := MacUpdate(context.Background(), p.env); !errors.Is(err, ErrStopped) || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
 		t.Errorf("declined: %v %v", err, p.mac.log())
 	}
-	if !strings.Contains(p.con.String(), "the Mac has v-test, like this app; installing it again repairs it") {
+	if !strings.Contains(p.con.String(), "The Mac is up to date: v-test. Installing it again repairs it.") {
 		t.Errorf("output:\n%s", p.con.String())
 	}
 	p.con.answers = []string{"pw", "yes"}

@@ -23,6 +23,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcapp/win"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
+	buildver "github.com/phsc84/tidysafe/internal/version"
 )
 
 var version = "dev" // set via -ldflags "-X main.version=..."
@@ -369,7 +370,7 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 			if mac == "" {
 				mac = "unknown (not connected)"
 			}
-			win.MessageBox(fmt.Sprintf("TidySafe PC app %s\nMac: TidySafe %s\n\n%s", version, mac, files.Dir), false)
+			win.MessageBox(fmt.Sprintf("TidySafe\n\nPC app:  %s\nMac:  %s\n\n%s", buildver.Text(version, time.Local), buildver.Text(mac, time.Local), files.Dir), false)
 		},
 		BalloonResult: func(title string, err error) {
 			if err != nil {

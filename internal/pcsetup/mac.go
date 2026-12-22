@@ -356,7 +356,7 @@ func (e *Env) copyKit(ctx context.Context, m Mac) (newPolicy bool, err error) {
 	if k == nil {
 		k = EmbeddedKit
 	}
-	e.step("copy TidySafe " + e.Version + " to the Mac (~/" + kit + ")")
+	e.step("copy TidySafe to the Mac (~/" + kit + ")")
 	for _, f := range kitFiles {
 		if f.missing {
 			if _, err := m.Output(ctx, existsCmd(f.name), nil); err == nil {

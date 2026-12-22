@@ -109,7 +109,7 @@ func Diag(ctx context.Context, e *Env) error {
 
 // Status prints what is installed and the last state of the app from app.log; no secrets.
 func Status(e *Env) {
-	e.printf("TidySafe PC app %s\n", e.Version)
+	e.printf("TidySafe PC app, %s (%s)\n", e.versionText(e.Version), e.Version)
 	e.printf("program:  %s", e.exe())
 	if !exists(e.exe()) {
 		e.printf(" (not installed)")

@@ -60,6 +60,7 @@ type Env struct {
 	Home       string // %USERPROFILE%
 	Computer   string // %COMPUTERNAME%
 	Version    string
+	Zone       *time.Location // for the date of a version; nil means the PC's
 	Sys        System
 	Con        Console
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.

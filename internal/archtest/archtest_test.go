@@ -83,7 +83,7 @@ func TestRules(t *testing.T) {
 		{"module not allowed", map[string]string{}, "module " + testModule + "\n\ngo 1.27\n\nrequire (\n\tgithub.com/evil/thing v1.0.0\n\tgolang.org/x/sys v0.1.0\n\tgithub.com/some/indirect v1.0.0 // indirect\n)\n", []string{"module-not-allowed"}},
 		{"single-line require", map[string]string{}, "module " + testModule + "\n\ngo 1.27\n\nrequire github.com/evil/thing v1.0.0\n", []string{"module-not-allowed"}},
 		{"hidden and bin dirs skipped", map[string]string{".git/x.go": src("x", "net/smtp"), "bin/x.go": src("x", "net/smtp")}, "", nil},
-		{"pc app allowed imports", map[string]string{"internal/pcapp/a.go": src("pcapp", in+"clock", "golang.org/x/crypto/ssh", "net/http"),
+		{"pc app allowed imports", map[string]string{"internal/pcapp/a.go": src("pcapp", in+"clock", in+"version", "golang.org/x/crypto/ssh", "net/http"),
 			"internal/pcapp/win/w.go": src("win", in+"pcapp", "golang.org/x/sys/windows/registry", testModule+"/deploy/pc/icons"),
 			"internal/pcsetup/s.go":   src("pcsetup", in+"pcapp", "os/exec", "golang.org/x/crypto/ssh/knownhosts"),
 			"cmd/tidysafe-pc/main.go": src("main", in+"pcapp/win", in+"pcsetup")}, "", nil},
@@ -161,7 +161,7 @@ func TestPCBinaryDeps(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 	const mod = "github.com/phsc84/tidysafe/"
-	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/clock", mod + "deploy/pc/icons"}
+	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/clock", mod + "internal/version", mod + "deploy/pc/icons"}
 	for _, p := range strings.Fields(string(out)) {
 		switch {
 		case strings.HasPrefix(p, "modernc.org/"):

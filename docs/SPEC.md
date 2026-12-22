@@ -186,7 +186,7 @@ tidysafe/
 │   ├── rules/        dates/        llm/ (+ prompt/system.txt)         grounding/
 │   ├── decide/       naming/       executor/              journal/   index/
 │   ├── review/       rulesrepo/    control/               ui/ (+ static/app.css, secure.go)  attention/
-│   ├── secrets/      pipeline/     eval/                  clock/     archtest/
+│   ├── secrets/      pipeline/     eval/                  clock/     archtest/     version/
 │   ├── ingest/       (iCloud upload → inbox agent)
 │   ├── pcapp/        (PC app: tunnel, local port, poller, states; pcapp/win = Windows-only layer)
 │   ├── pcsetup/      (PC app setup and uninstall)
@@ -236,6 +236,7 @@ tidysafe/
 | `extract` | tool runner, PDF/OCR/HEIC, normalization, IBAN, QR |
 | `rules` | rule AST, evaluation, rule dates |
 | `dates` | generic date candidates |
+| `version` | reads and compares the version of a build (§4.4, C134); pure, used by both programs |
 | `llm` | provider interface, backends (`ollama`, `openai_compat`), classifier, schema, prompt |
 | `grounding` | grounding checks, stopwords |
 | `decide` | decision table |
@@ -276,10 +277,12 @@ tidysafe/
 
 ```
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
-  -ldflags "-s -w -X main.version=$(git describe --tags --always --dirty)" -o dist/tidysafe ./cmd/tidysafe
+  -ldflags "-s -w -X main.version=$VERSION" -o dist/tidysafe ./cmd/tidysafe
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -H=windowsgui -X main.version=$(git describe --tags --always --dirty)" -o dist/tidysafe-pc.exe ./cmd/tidysafe-pc
+  -ldflags "-s -w -H=windowsgui -X main.version=$VERSION" -o dist/tidysafe-pc.exe ./cmd/tidysafe-pc
 ```
+
+`VERSION` (C134, `scripts\version.ps1`) is `[<release tag>+]<time of the commit, UTC>.<commit>[-dirty]`, e.g. `20261222T2101Z.fe5b3a4` or `v1.0.0+20270110T0900Z.0a1b2c3`; with uncommitted changes the time is that of the build. People see it as a date (`22 December 2026, 22:01`; on the web pages `2026-12-22 22:01`), after a release with its number; the log, the journal, `tidysafe version` and `tidysafe-pc status` keep the whole text. A version without a date is from before C134 and counts as older.
 
 `scripts\build.ps1` runs both on the PC (C66). Go ≥ 1.27, pinned in `go.mod` (`go 1.27`), the same version as DeskSafe. `tidysafe version` prints the version, commit and Go version.
 
@@ -310,7 +313,7 @@ Adding a module requires updating this table. `make check` runs `govulncheck`.
 - `ui` and `control` never call `executor`. They submit commands to `pipeline` through a channel.
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
-- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`) and `pcsetup` import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. No daemon package imports `pcapp`, `pcsetup` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
+- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`) and `pcsetup` import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. No daemon package imports `pcapp`, `pcsetup` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
 - Only `pcsetup` may run a program besides `extract` and `rulesrepo`: `notepad.exe` from `%WINDIR%\System32\`, with an absolute path and the copy of `policy.yaml` or `rules.yaml` as its only argument, for *Edit settings* and *Edit rules* (C113, C132; before C111 it ran `ssh.exe` and `scp.exe` for the hand-over). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). The running app (`pcapp`) runs no program except the browser (§20.7.1; only `pcapp/win/launch_windows.go` imports `os/exec`). Opening `app.log`, the default browser and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
 - Windows-only code is in `pcapp/win` (build tag `windows`); the rest of `pcapp` is platform-neutral behind interfaces (SSH dialer, clock, Windows layer).
 

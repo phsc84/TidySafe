@@ -17,6 +17,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/secrets"
+	"github.com/phsc84/tidysafe/internal/version"
 )
 
 // Backend is what the UI needs from the daemon. Pages never wait for the worker: their state
@@ -236,7 +237,8 @@ type page struct {
 	ModeText    string // what the mode means
 	ModeClass   string
 	User        string
-	Version     string
+	Version     string // as a date (C134)
+	Build       string // its commit
 	Body        any
 }
 
@@ -267,7 +269,7 @@ func haltText(reason string) string {
 // render fills the shell and writes the page. path is the nav entry to mark as current.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl, path, user string, p page) {
 	v := s.b.View()
-	p.User, p.Version = user, s.version
+	p.User, p.Version, p.Build = user, version.Short(s.version, v.Policy.Location), version.Commit(s.version)
 	if f := s.takeFlash(w, r); p.Flash == nil { // the message of this very request goes first
 		p.Flash = f
 	}

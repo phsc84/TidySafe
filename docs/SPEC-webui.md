@@ -101,7 +101,7 @@ Wireframes are in Appendix J.2.
   - What is cut has a tooltip with the full text. A folder to copy is cut at its start, so the end that tells folders apart stays visible.
 - **Refresh of the Dashboard (C128):** `app.js` loads the page again after `ui.since.refresh_seconds`, but not while documents are selected, text is marked or a column is dragged (it tries again every 5 s), and it keeps the scroll position. Without script a `<meta http-equiv="refresh">` in `<noscript>` does it. A refused form (status other than 200) is not loaded again.
 - **One look (C129):**
-  - Times are `YYYY-MM-DD HH:MM` in `ui.timezone` on every page, like the dates of documents; the technical log adds the seconds.
+  - Times are `YYYY-MM-DD HH:MM` in `ui.timezone` on every page, like the dates of documents; the technical log adds the seconds. So is the version at the bottom of the navigation (§4.4, C134); its tooltip adds the commit.
   - Categories appear with their label everywhere (table, filter, CSV); a category no longer in the settings keeps its ID. The same thing has the same name on every page: *Sender*, *Active*, *Order*, *Used*, *Last used*. An empty value is "—". States start with a capital letter.
   - 12 px between cards, 8 px inside a card, 12 px before a form; primary buttons are as wide as their text (at least 96 px), one per page: *Check* on *New rule* is no longer primary once *Create rule* is there.
   - *Settings* lists the narrow sections first, then *Paths*, *Reading documents* and *Fingerprint* over the full width. The rules editor is as high as the window allows, with *Check* and *Save* in sight.

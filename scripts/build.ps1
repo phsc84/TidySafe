@@ -10,6 +10,7 @@
 param([string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'version.ps1')
 
 function Invoke-Native {
     param([string]$Exe, [string[]]$Arguments)
@@ -27,8 +28,7 @@ Push-Location $root
 $saved = @{ GOOS = $env:GOOS; GOARCH = $env:GOARCH; CGO_ENABLED = $env:CGO_ENABLED }
 try {
     if (-not $Version) {
-        $Version = (& git describe --tags --always --dirty)
-        if ($LASTEXITCODE -ne 0 -or -not $Version) { throw 'git describe failed' }
+        $Version = Get-BuildVersion
     }
     if ($Version -notmatch '^[A-Za-z0-9._+-]+$') { throw "invalid version: $Version" }
     if ($Version -like '*-dirty') { Write-Host "note: there are uncommitted changes ($Version)" -ForegroundColor Yellow }
