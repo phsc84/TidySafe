@@ -2,9 +2,7 @@ package pipeline
 
 import (
 	"context"
-	"errors"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strconv"
 
@@ -13,7 +11,6 @@ import (
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
-	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -34,7 +31,7 @@ const (
 // EvalArchiveResult is one slice of the self-test: numbers only, no names.
 type EvalArchiveResult struct {
 	Documents   int                       `json:"documents"`
-	NotReadable int                       `json:"not_readable"`
+	NotReadable int                       `json:"not_readable"` // or not read yet
 	NoDate      int                       `json:"no_date"`
 	Outcomes    map[string]int            `json:"outcomes"`
 	ByKnown     map[string]map[string]int `json:"by_known"`    // older documents of the sender → outcome → documents
@@ -90,9 +87,6 @@ func (d *Daemon) evalDocument(e evalDoc, from int, res *EvalArchiveResult) {
 	p := d.cfg.Policy
 	text := d.cachedText(e.id)
 	if text == "" {
-		text = d.readForEval(e)
-	}
-	if text == "" {
 		res.NotReadable++
 		return
 	}
@@ -131,6 +125,9 @@ func (d *Daemon) evalOutcome(e evalDoc, text string, date dates.Date) string {
 	d.classify(&in, e.name, e.id, facts)
 	dec := decide.Decide(in)
 	dir := d.evalDir(dec.Proposal, text, facts.IBANs, date)
+	if pr := dec.Proposal; dec.Kind == decide.Review && pr != nil && pr.Method == "precedent" && pr.DirPattern != "" {
+		dir = pr.DirPattern // the category may still be open
+	}
 	same := dir != "" && naming.DirPattern(p.LiveDir(dir), date) == naming.DirPattern(p.LiveDir(path.Dir(e.rel)), date)
 	switch {
 	case dec.Kind == decide.File && same:
@@ -185,40 +182,6 @@ func (d *Daemon) evalKnown(e evalDoc, date dates.Date) string {
 		return EvalFew
 	}
 	return EvalMany
-}
-
-// readForEval reads a document that was only hashed so far. The text goes to the cache, which can be
-// rebuilt at any time; nothing is journaled.
-func (d *Daemon) readForEval(e evalDoc) string {
-	t := extract.FileType(e.ftype)
-	abs, err := fsx.Join(d.run.exec.Roots["archive_root"], e.rel)
-	if err != nil || t == "" || !typeAllowed(d.cfg.Policy, t) || !extract.ExtensionMatches(e.rel, t) {
-		return ""
-	}
-	info, err := fsx.Lstat(abs)
-	if err != nil || !info.Regular() || !d.sizeOK(archiveFile{info: info}) {
-		return ""
-	}
-	work, done, err := d.indexWork()
-	if err != nil {
-		return ""
-	}
-	defer done()
-	id, ftype, err := copyAndHash(abs, info, work, true)
-	if err != nil || id != e.id || ftype != t {
-		return ""
-	}
-	facts, err := d.run.extractor.Extract(context.Background(), work, "src."+ftype.Ext(), ftype)
-	if err == nil {
-		err = extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), e.id, facts.Text)
-	}
-	if err != nil {
-		if !errors.Is(err, extract.ErrEncrypted) {
-			d.log.Warn("archive file not read for the self-test", "error", errorCode(err))
-		}
-		return ""
-	}
-	return facts.Text
 }
 
 // today is the day decisions are made for: in the self-test that of the document (C127).

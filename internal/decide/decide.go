@@ -37,6 +37,7 @@ const (
 	ReasonInvalidIssuer    = "invalid_issuer"
 	ReasonRuleMatch        = "rule_match"
 	ReasonNoRule           = "no_rule"
+	ReasonLikeArchived     = "like_archived"
 	ReasonArchiveMatch     = "archive_match"
 	ReasonSupervised       = "supervised"
 	ReasonSenderOpen       = "sender_open"  // several known senders are possible (C44)
@@ -71,6 +72,7 @@ type Proposal struct {
 	DirPattern  string   `json:"dir_pattern,omitempty"`
 	NamePattern string   `json:"name_pattern,omitempty"`
 	Issuers     []string `json:"issuers,omitempty"` // possible senders, if Issuer is open
+	Dirs        []string `json:"dirs,omitempty"`    // other folders of similar documents (method precedent, C125)
 	// Invoices named by payment (C44): Date is then the payment date.
 	Payment     string `json:"payment,omitempty"`
 	Suffix      string `json:"suffix,omitempty"`       // the user's free suffix, after undo (C48)
@@ -120,6 +122,7 @@ type Input struct {
 	Generic   dates.Result  // the generic extractor (§10.4)
 	Archive   *Proposal     // archive match (§10.8): category, issuer, patterns; nil = none
 	LLM       *LLM          // the language model's answer; nil = disabled or not asked
+	Precedent *Proposal     // similar archived documents (§10.9): the folder, and what is known of the rest; nil = none
 	Mode      string        // runtime.mode
 
 	// Payment is set if the category of the proposal is named by payment date and method.
@@ -154,6 +157,9 @@ func Decide(in Input) Decision {
 	}
 	if in.Rules == nil || (in.Rules.Winner == nil && !in.Rules.Conflict) {
 		if in.Archive == nil {
+			if in.Precedent != nil {
+				return decidePrecedent(in) // 17b
+			}
 			return decideLLM(in) // 18–27
 		}
 		// 15–17: the date comes from the generic extractor only (§10.6).

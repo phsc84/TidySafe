@@ -78,3 +78,48 @@ func decideLLM(in Input) Decision {
 	}
 	return review(ReasonLLMProposal, open) // 27
 }
+
+// Complete adds what the model read to a precedent that does not know the category or the sender.
+func Complete(p Proposal, l *LLM) Proposal {
+	if l == nil || l.Fail != "" {
+		return p
+	}
+	if p.Category == "" {
+		p.Category = l.Proposal.Category
+	}
+	if p.Issuer == "" {
+		p.Issuer, p.IssuerText, p.Issuers = l.Proposal.Issuer, l.Proposal.IssuerText, l.Proposal.Issuers
+	}
+	return p
+}
+
+// decidePrecedent applies row 17b (§10.9, C125): similar documents only propose, the user decides.
+func decidePrecedent(in Input) Decision {
+	p := *in.Precedent
+	if (p.Category == "" || p.Issuer == "") && in.LLM != nil && in.LLM.Fail == ReasonLLMUnavailable {
+		return Decision{Kind: Defer, Reason: ReasonLLMUnavailable} // as row 19: it fills in the rest later
+	}
+	var open []string
+	if p.Category == "" {
+		open = append(open, "category")
+	}
+	if p.Issuer == "" {
+		open = append(open, "issuer")
+	}
+	switch {
+	case in.Payment != nil:
+		if d := payment(in.Payment, &p); d != nil {
+			open = append(open, d.Fields...)
+		}
+	case in.Generic.Found:
+		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+	case in.LLM != nil && in.LLM.Fail == "" && in.LLM.Date != nil && !in.Generic.Ambiguous:
+		p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM
+	default:
+		open = append(open, "date")
+	}
+	if in.NewAccount {
+		open = append(open, "dir")
+	}
+	return Decision{Kind: Review, Reason: ReasonLikeArchived, Proposal: &p, Fields: open}
+}

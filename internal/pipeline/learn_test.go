@@ -241,12 +241,12 @@ func TestRecognizeSenderByText(t *testing.T) {
 	}
 	var open int
 	for _, it := range d.items(t) {
-		var senders, category string
-		d.ix.DB().QueryRow(`SELECT COALESCE(proposal_json->>'issuers', ''), COALESCE(proposal_json->>'category', '') FROM review_items WHERE id = ?`, it.id).Scan(&senders, &category)
+		var senders, category, sender string
+		d.ix.DB().QueryRow(`SELECT COALESCE(proposal_json->>'issuers', ''), COALESCE(proposal_json->>'category', ''), COALESCE(proposal_json->>'issuer', '') FROM review_items WHERE id = ?`, it.id).Scan(&senders, &category, &sender)
 		if it.reason == "sender_open" && strings.Contains(senders, "Schule") && strings.Contains(senders, "Feuerwehr") && category == "rechnung" {
 			open++
-		} else if it.reason != "no_rule" {
-			t.Errorf("%s: %s %s", it.id, it.reason, senders)
+		} else if it.reason != "like_archived" || sender != "" { // a similar form does not name the sender (§10.9)
+			t.Errorf("%s: %s %s %s", it.id, it.reason, senders, sender)
 		}
 	}
 	if open != 1 {

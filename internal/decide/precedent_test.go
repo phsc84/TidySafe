@@ -1,0 +1,41 @@
+package decide
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/phsc84/tidysafe/internal/dates"
+)
+
+// Row 17b (§10.9, C125): similar documents only propose, in every mode.
+func TestPrecedentRow(t *testing.T) {
+	day := dates.Date{Y: 2026, M: 4, D: 15}
+	found := dates.Result{Found: true, Date: day}
+	whole := Proposal{Method: "precedent", Category: "rechnung", Issuer: "Muster", DirPattern: "Wohnen/{year}"}
+	folder := Proposal{Method: "precedent", DirPattern: "Wohnen/{year}"}
+	for _, c := range []struct {
+		name   string
+		in     Input
+		kind   string
+		reason string
+		open   []string
+	}{
+		{"complete", Input{Precedent: &whole, Generic: found}, Review, ReasonLikeArchived, nil},
+		{"folder only", Input{Precedent: &folder, Generic: found}, Review, ReasonLikeArchived, []string{"category", "issuer"}},
+		{"no date", Input{Precedent: &whole}, Review, ReasonLikeArchived, []string{"date"}},
+		{"new account", Input{Precedent: &whole, Generic: found, NewAccount: true}, Review, ReasonLikeArchived, []string{"dir"}},
+		{"model away, open", Input{Precedent: &folder, Generic: found, LLM: &LLM{Fail: ReasonLLMUnavailable}}, Defer, ReasonLLMUnavailable, nil},
+		{"model without an answer", Input{Precedent: &folder, Generic: found, LLM: &LLM{Fail: ReasonLLMInvalidOutput}}, Review, ReasonLikeArchived, []string{"category", "issuer"}},
+		{"date of the model", Input{Precedent: &whole, LLM: &LLM{Date: &day}}, Review, ReasonLikeArchived, nil},
+		{"payment open", Input{Precedent: &whole, Payment: &Payment{}}, Review, ReasonLikeArchived, []string{"date", "payment"}},
+	} {
+		for _, mode := range []string{"live", "supervised", "dry_run"} {
+			c.in.Stable, c.in.TypeOK, c.in.Mode = true, true, mode
+			got := Decide(c.in)
+			slices.Sort(got.Fields)
+			if got.Kind != c.kind || got.Reason != c.reason || !slices.Equal(got.Fields, c.open) {
+				t.Errorf("%s, %s: %s %s %v", c.name, mode, got.Kind, got.Reason, got.Fields)
+			}
+		}
+	}
+}

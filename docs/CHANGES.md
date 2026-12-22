@@ -138,8 +138,9 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C131 | **Window 1000 × 900** (user's UI review 2026-12-22; was 1000 × 720), lower on a screen with less room. SPEC-pc §20.7.1, SPEC-webui §18.7, D24. |
 | C124 | **Reading tools in a file sandbox** (review 2026-12-22, decided by the user the same day): Poppler, Tesseract and `sips` read untrusted files as the user `tidysafe`; a crafted PDF could have used them to read `state_dir`, rewrite the journal or change the archive. They now run under `sandbox-exec` with access to their work folder only. SPEC-pipeline §9.1, SPEC.md §21. |
 | C127 | **Self-test on the archive** (review 2026-12-22, decided by the user the same day): `tidysafe eval --archive` decides every archived document again, knowing only older ones, and counts how often TidySafe chooses the folder the user chose. New control command `eval_archive`. A condition for `live`. SPEC-testing §23.7; SPEC-mac §17.1, §17.2. |
+| C125 | **Precedents: every archived document teaches** (review 2026-12-22, decided by the user the same day): all archived documents are read once; a document no rule and no archive match decides gets the folder of the most similar archived one as a proposal, always in review (`like_archived`). Not taken over from the proposal: a separate comparison for senders with several categories and a hint for the model with the categories of several folders; the general comparison covers both. New §10.9, row 17b in §10.6; SPEC-testing §23.7. |
 
-C123, C125 and C126 (same review, decided by the user 2026-12-22) are being implemented: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md).
+C123 and C126 (same review, decided by the user 2026-12-22) are being implemented: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md).
 
 ## Before v0.10
 

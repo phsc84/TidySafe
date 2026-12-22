@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -148,7 +149,7 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 			}
 		}
 		target := d.importTarget(f.rel, schemes)
-		retry := isKnown && !k.copy && k.method == "" && (target != nil || d.byRules(f.rel)) // tracked, but not imported yet
+		retry := isKnown && !k.copy && k.method == "" && (target != nil || d.byRules(f.rel) || d.unread(k.fileID, f.rel)) // tracked, but not imported or read yet
 		rekey := isKnown && !k.copy && k.method != "" && a.Rekey
 		if isKnown && !retry && !rekey {
 			last = f.rel
@@ -397,7 +398,7 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	if knownID != "" {
 		cached = d.cachedText(knownID) // read before: nothing to extract
 	}
-	fileID, ftype, err := copyAndHash(f.abs, f.info, work, (target != nil || byRules) && small && cached == "")
+	fileID, ftype, err := copyAndHash(f.abs, f.info, work, small && cached == "")
 	if err == nil {
 		if now, lerr := fsx.Lstat(f.abs); lerr != nil || now.Identity != f.info.Identity {
 			err = errChangedSinceScan // still being written
@@ -410,7 +411,7 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	if err != nil {
 		return err
 	}
-	readable := (target != nil || byRules) && small && extract.ExtensionMatches(f.rel, ftype) && typeAllowed(p, ftype)
+	readable := small && extract.ExtensionMatches(f.rel, ftype) && typeAllowed(p, ftype)
 	if knownID != "" {
 		if fileID != knownID { // replaced by the user: reconciliation records it (§12.7)
 			res.Skipped++
@@ -452,6 +453,9 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 		return err
 	}
 	if target == nil {
+		if !byRules {
+			return nil // only tracked: a precedent (§10.9)
+		}
 		if target = d.ruleTarget(f.rel, fileID, text); target == nil {
 			return nil // only tracked
 		}
@@ -473,6 +477,16 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	}
 	res.Imported++
 	return nil
+}
+
+// unread: the text of a tracked document is still missing (§10.9, C125). Every archived document is
+// read once, because it can show where a similar one belongs.
+func (d *Daemon) unread(fileID, rel string) bool {
+	if !slices.ContainsFunc(d.cfg.Policy.FileTypes, func(t string) bool { return extract.ExtensionMatches(rel, extract.FileType(t)) }) {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(d.stateDir, "cache", "text", fileID+".txt.gz"))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 func (d *Daemon) sizeOK(f archiveFile) bool {

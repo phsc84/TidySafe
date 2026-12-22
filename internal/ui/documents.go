@@ -23,7 +23,7 @@ var docResults = []struct{ id, label string }{
 
 // docMethods are the choices of "Decided by": the method of the files row.
 var docMethods = []struct{ id, label, methods string }{
-	{"rule", "Rule", "rule"}, {"archive", "Archive", "archive"}, {"llm", "Model", "llm,llm_auto"}, {"user", "You", "user"},
+	{"rule", "Rule", "rule"}, {"archive", "Archive", "archive,precedent"}, {"llm", "Model", "llm,llm_auto"}, {"user", "You", "user"},
 }
 
 var docColumns = []column{
@@ -65,7 +65,7 @@ func decidedBy(method, ruleID string) string {
 	switch method {
 	case "rule":
 		return strings.TrimSpace("Rule " + ruleID)
-	case "archive":
+	case "archive", "precedent":
 		return "Archive"
 	case "llm", "llm_auto":
 		return "Model"
