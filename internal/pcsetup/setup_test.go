@@ -376,7 +376,7 @@ func TestSetupFreshPC(t *testing.T) {
 	}
 	want := []string{"write pc-tunnel.pub", "write pc-wants-token", "version", "test install.sh",
 		"write bin/tidysafe", "write install.sh", "write uninstall.sh", "write golive-check.sh", "write tidysafe.plist", "write tidysafe-ingest.plist",
-		"write tidysafe-pf.plist", "write tidysafe.anchor", "write tidysafe-sshd.conf", "test policy.yaml", "write policy.yaml", "test rules.yaml", "write rules.yaml", "cat policy.yaml",
+		"write tidysafe-pf.plist", "write tidysafe-llm.plist", "write tidysafe.anchor", "write tidysafe-sshd.conf", "test policy.yaml", "write policy.yaml", "test rules.yaml", "write rules.yaml", "cat policy.yaml",
 		"[tty] /usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash tidysafe-install/install.sh --settings in-force", "cat token", "rm token"}
 	if got := p.mac.log(); !slices.Equal(got, want) {
 		t.Errorf("commands\n got %q\nwant %q", got, want)

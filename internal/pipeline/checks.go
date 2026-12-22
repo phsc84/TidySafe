@@ -68,7 +68,7 @@ const ProbeDir = ".tidysafe-probe"
 // daemonUserChecks need the daemon user's private state or are about that user (C91).
 var daemonUserChecks = map[string]bool{"S5": true, "S6": true, "S7": true, "S8": true, "S9": true, "S10": true, "S16": true}
 
-// RunChecks runs S2–S13 and S16 (S1 is loading the policy, done by the caller) in order.
+// RunChecks runs S2–S13, S16 and S17 (S1 is loading the policy, done by the caller) in order.
 // The daemon refuses to start if any check with OnFail "refuse start" fails (§6.7).
 func RunChecks(env CheckEnv) []CheckResult {
 	p := env.Loaded.Policy
@@ -241,6 +241,15 @@ func RunChecks(env CheckEnv) []CheckResult {
 			return "", fmt.Errorf("%w (fix: run the installer, INSTALL-MAC B2)", err)
 		}
 		return "a connection to " + egressProbeAddr + " was dropped", nil
+	})
+	add("S17", "the model server runs as "+LLMUser, OnAttention, func() (string, error) {
+		if env.Prober == nil {
+			return "checked by the health probe", nil
+		}
+		if err := env.Prober.LLMUser(); err != nil {
+			return "", fmt.Errorf("%w (fix: run the installer, INSTALL-MAC B2)", err)
+		}
+		return "", nil
 	})
 	return out
 }

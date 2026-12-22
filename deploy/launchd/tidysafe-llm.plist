@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Install as /Library/LaunchDaemons/local.tidysafe.llm.plist (root:wheel 0644). SPEC App. K (C123):
+     the model server as a user of its own, which can read no document and has no network (App. G).
+     OLLAMA_DEBUG stays off: a debug log may contain document text. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>             <string>local.tidysafe.llm</string>
+  <key>UserName</key>          <string>tidysafe-llm</string>
+  <key>GroupName</key>         <string>tidysafe-llm</string>
+  <key>InitGroups</key>        <false/>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/opt/ollama/bin/ollama</string>
+    <string>serve</string>
+  </array>
+  <key>WorkingDirectory</key>  <string>/usr/local/var/tidysafe-llm/home</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>                      <string>/usr/local/var/tidysafe-llm/home</string>
+    <key>OLLAMA_HOST</key>               <string>127.0.0.1:11434</string>
+    <key>OLLAMA_MODELS</key>             <string>/usr/local/var/tidysafe-llm/models</string>
+    <key>OLLAMA_NO_CLOUD</key>           <string>1</string>
+    <key>OLLAMA_NOPRUNE</key>            <string>1</string>
+    <key>OLLAMA_NUM_PARALLEL</key>       <string>1</string>
+    <key>OLLAMA_MAX_LOADED_MODELS</key>  <string>1</string>
+  </dict>
+  <key>RunAtLoad</key>         <true/>
+  <key>KeepAlive</key>         <true/>
+  <key>ThrottleInterval</key>  <integer>30</integer>
+  <key>Umask</key>             <integer>63</integer>
+  <key>StandardOutPath</key>   <string>/dev/null</string>
+  <key>StandardErrorPath</key> <string>/usr/local/var/tidysafe-llm/log/ollama.err</string>
+</dict>
+</plist>

@@ -37,7 +37,7 @@ func (e *env) checksFor(loaded *config.Loaded, doctor bool) map[string]CheckResu
 
 func failed(rs map[string]CheckResult) []string {
 	var ids []string
-	for _, id := range []string{"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S16"} {
+	for _, id := range []string{"S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S16", "S17"} {
 		if rs[id].Status == CheckFail || rs[id].Status == CheckWarn {
 			ids = append(ids, id+"("+rs[id].Detail+")")
 		}
@@ -52,8 +52,8 @@ func TestChecksPassOnCompleteInstall(t *testing.T) {
 		if f := failed(rs); len(f) != 0 {
 			t.Errorf("doctor=%v: failing checks on a complete installation: %v", doctor, f)
 		}
-		if len(rs) != 14 {
-			t.Errorf("%d checks, want S1–S13 and S16", len(rs))
+		if len(rs) != 15 {
+			t.Errorf("%d checks, want S1–S13, S16 and S17", len(rs))
 		}
 	}
 }
@@ -132,6 +132,7 @@ func TestEachCheckFails(t *testing.T) {
 		}, CheckFail},
 		{"S11", false, func(e *env) { e.prober.set(func(p *fakeProber) { p.llmErr = llm.ErrUnavailable }) }, CheckWarn},
 		{"S16", false, func(e *env) { e.prober.set(func(p *fakeProber) { p.egressErr = ErrEgressOpen }) }, CheckWarn},
+		{"S17", false, func(e *env) { e.prober.set(func(p *fakeProber) { p.llmUserErr = ErrLLMNotIsolated }) }, CheckWarn},
 		{"S12", false, func(e *env) {
 			os.WriteFile(filepath.Join(e.root, "rules", RulesFile), []byte("version: 2\nrules: []\n"), 0o640)
 		}, CheckFail},

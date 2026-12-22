@@ -1,7 +1,7 @@
 # TidySafe — Spec proposal C123–C127
 
 Follows the review of 2026-12-22, based on C1–C122. Tracked in `IMPLEMENTATION-PLAN.md`, M5c.
-Status: **proposal, not implemented**. Everything about macOS here was written without a Mac and has to be tried on the target; each item starts with the check that decides whether it works.
+Status: **implemented 2026-12-22**, with the deviations named in [CHANGES.md](CHANGES.md); the specification counts, not this text. C123b was not needed: a LaunchDaemon gets the GPU.
 
 | # | Title | Why | Effort |
 |---|---|---|---|

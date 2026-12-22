@@ -11,7 +11,7 @@ The specification is split into files by area (see "Documents" below). Together 
 | File | Sections | Appendices |
 |---|---|---|
 | `SPEC.md` (this file) | 0–5 overview, decisions, invariants, architecture, repository, package design; 21 security model; 24 milestones; 25 open questions | A `.gitignore`, B privacy guard |
-| `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist |
+| `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist, K model server |
 | `SPEC-pipeline.md` | 8 pipeline; 9 extraction; 10 classification and LLM; 11 naming; 12 executor; 13 modes; 14 review and rules; 15 journal; 16 index | E system prompt |
 | `SPEC-webui.md` | 18 web UI (incl. 18.7 alignment with DeskSafe); 19 since and attention | J.2 wireframes |
 | `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup; 20.8 shared with DeskSafe) | I PC files |
@@ -106,6 +106,7 @@ The following are out of scope for v1:
 | D31 | The PC app **supervises the tunnel**: keepalive, reconnect, sleep/resume, state in the tray icon within about 2 minutes, a balloon after 10 minutes offline, an offline page on the local port. | A silently dead tunnel hid even critical attention items |
 | D32 | Notifications are **tray icon states plus balloons**; the app polls every 2 minutes. | Confirmed by the user |
 | D33 | **Backups:** Time Machine on the Mac (everything, Part D of `INSTALL-MAC.md`) and **RestoreSafe** on the PC (the archive, through the archive drive, encrypted). TidySafe makes no backups itself. | Confirmed by the user (RestoreSafe); Time Machine already covers journal, rules and settings, so no export command is needed |
+| D34 | **The model server is an untrusted compute service** (C123). It gets text over loopback and returns text. It runs as a hidden user of its own, `tidysafe-llm`, which can read no document, cannot reach the control socket or the UI, cannot change its own model and has no network (App. G, App. K). | Confirmed by the user (2026-12-22). As the admin user it could have read every document, answered *resolve* and *undo* over the control socket and changed files that later run with `sudo` |
 
 
 ---
@@ -196,6 +197,7 @@ tidysafe/
 ├── deploy/launchd/tidysafe.plist        # App. F
 ├── deploy/launchd/tidysafe-ingest.plist # App. F
 ├── deploy/launchd/tidysafe-pf.plist     # App. G
+├── deploy/launchd/tidysafe-llm.plist    # App. K
 ├── deploy/pf/tidysafe.anchor            # App. G
 ├── deploy/ssh/tidysafe-sshd.conf        # App. H
 ├── deploy/pc/ssh_config.example    # App. I.6 (admin login only)
@@ -428,6 +430,7 @@ type MoveRequest struct {
 | Threat | Mitigation |
 |---|---|
 | Document text steering the LLM | I4, I5, schema, grounding, review and approvals gates |
+| Compromised model server or model file | user of its own without access to documents, socket, UI or network; read-only model, checked by digest (D34, App. K, C119, C123) |
 | Malicious file exploiting a parser | child process, file sandbox (§9.1, C124), rlimits, timeout, no network, tmp copy |
 | Inbox tricks (symlinks, hard links, dirs, swapped files) | skip rules, identity check, post-move verification |
 | Unmounted volume → writes to the boot disk | `st_dev` + marker before every move |
@@ -443,6 +446,8 @@ The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback and to
 
 - `sudo -u tidysafe /usr/bin/curl -m 5 https://example.com` must fail;
 - the UI must still work through the tunnel.
+
+The same anchor limits the model server (user `tidysafe-llm`, C123) to connections from `127.0.0.1` to `127.0.0.1`, without the ports of SSH, file sharing, screen sharing and the UI. S17 tells the daemon whether the server runs as that user.
 
 
 ---

@@ -14,6 +14,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | `root` | Installs the binary, LaunchDaemon, pf anchor and sshd config |
 | `tidysafe` | Non-admin, shell `/usr/bin/false`, hidden. Runs the daemon. |
 | `tidysafe-tunnel` | Non-admin, shell `/sbin/nologin` (§20.2, C74), hidden, no home content except `.ssh/authorized_keys`. Used only for the SSH tunnel (§20). |
+| `tidysafe-llm` | Non-admin, shell `/usr/bin/false`, hidden, member of no other group. Runs the model server (App. K, D34). |
 | Admin user | Owns `/usr/local/etc/tidysafe`; uses the CLI; signed in to iCloud; runs the ingest LaunchAgent in its GUI session. UID in `control.allowed_uids`. |
 | Group `tidysafe` | `tidysafe` and the admin user (**not** `tidysafe-tunnel`) |
 
@@ -97,8 +98,9 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S14 (`doctor` only) | Tunnel files, read without running a program: `/Users/tidysafe-tunnel/.ssh/authorized_keys` and `/etc/ssh/sshd_config.d/tidysafe.conf` are regular files of root that group and others cannot write; every key line starts with the restriction prefix of App. H for the port of `ui.bind`, and there is at least one; the `Match User tidysafe-tunnel` block has the values of App. H (first value counts, as in sshd) and a `ClientAliveInterval`; `/etc/ssh/sshd_config` includes `sshd_config.d/*`; no other drop-in has a `Match` block. Skipped while no PC is paired (no `authorized_keys`). The installer's `sshd -T` check (§20.2) stays the authoritative one. | doctor warning |
 | S15 (`doctor` only, run as the admin user) | Ingest: the LaunchAgent file `~/Library/LaunchAgents/local.tidysafe.ingest.plist` exists, `ingest.source` is readable (iCloud Drive access granted), `_ingested/` is writable or creatable, the inbox is writable via group `tidysafe`, and the daemon reports the agent as running with a readable source (`status`). Skipped when ingest is off or the user's home does not hold `ingest.source` (doctor run as the daemon user). A file that cannot be read for lack of permission is never reported as missing: the result is "not checked as uid <n>: run doctor as the admin user" (the admin user's `~/Library` is private, so the daemon user cannot see the LaunchAgent file, C88). | doctor warning |
 | S16 | Egress firewall active (App. G, C93): a TCP connection to `127.0.0.1:1` (no listener) is dropped by pf and times out after 2 s; "connection refused" means the packet got through, so pf or the anchor is not active. Checked by the health probe (component `egress`) and by doctor; run as the admin user, doctor skips it (C91). The attention item is raised after 10 minutes, so that a restart (pf entry every 5 minutes, App. G) raises none | attention `egress_open` |
+| S17 | The process listening on the port of `classification.llm.endpoint` belongs to the user `tidysafe-llm` (C123). The owner comes from the kernel's list of sockets (`sysctl net.inet.tcp.pcblist_n`), which every user can read, so no program is run. Nobody listening is S11's finding, not this one's. Checked by the health probe (component `llm_user`) and by doctor as either user. The attention item is raised after 10 minutes, so that an installation raises none | attention `llm_not_isolated` |
 
-**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11 and S16 are reported by the health probe and never refuse the start. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Run as the admin user (a uid in `control.allowed_uids`), doctor skips S5–S10 and S16 with "not checked as uid <n>: run doctor as the daemon user": the state directory is private to the daemon user and the checks are about that user (C91). The daemon never skips them. Its only writes are the S5 probe files, which it removes again. Its last line reports the daemon: "daemon: running"; "daemon: not running" if nothing answers on the control socket; and, when the user may not ask it (`control.allowed_uids`, which holds the admin user, not the daemon user), "daemon: status only for the admin user (uid <n> may not ask)" instead of an error (C88). S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 read files and the daemon's `status` and run no program (§25 question 3, decided in M4.7, C71): `sshd -T` needs root and `launchctl` would need `os/exec` outside `extract` and `rulesrepo` (§5.1). So `sudo -u tidysafe tidysafe doctor` checks S14, and `tidysafe doctor` as the admin user checks S15. Doctor exits 1 if any check fails.
+**How the checks run** (M0.10). The daemon runs S2–S13 before it opens the journal and refuses to start, listing every failed check; S7 is the tail check of §15.4 when the journal is opened, S11, S16 and S17 are reported by the health probe and never refuse the start. `tidysafe doctor` runs the same checks without starting anything and is meant to run as the daemon user (`sudo -u tidysafe tidysafe doctor`): S6, S8 and S9 are about that user and are skipped as root. Run as the admin user (a uid in `control.allowed_uids`), doctor skips S5–S10 and S16 with "not checked as uid <n>: run doctor as the daemon user": the state directory is private to the daemon user and the checks are about that user (C91). The daemon never skips them. Its only writes are the S5 probe files, which it removes again. Its last line reports the daemon: "daemon: running"; "daemon: not running" if nothing answers on the control socket; and, when the user may not ask it (`control.allowed_uids`, which holds the admin user, not the daemon user), "daemon: status only for the admin user (uid <n> may not ask)" instead of an error (C88). S7 in doctor is read-only (no journal lock): the index tail must be a record of the journal and not ahead of it. Until the rule engine exists (M1), S12 checks that `rules.yaml` is a regular file with `version: 1` and a `rules` list. S14 and S15 read files and the daemon's `status` and run no program (§25 question 3, decided in M4.7, C71): `sshd -T` needs root and `launchctl` would need `os/exec` outside `extract` and `rulesrepo` (§5.1). So `sudo -u tidysafe tidysafe doctor` checks S14, and `tidysafe doctor` as the admin user checks S15. Doctor exits 1 if any check fails.
 
 
 ---
@@ -791,7 +793,7 @@ rules:
 ## Appendix G — `deploy/pf/tidysafe.anchor` and its boot entry
 
 The installer writes the anchor to `/etc/pf.anchors/tidysafe` (root:wheel 0644), with the port of
-`ui.bind` in place of `8484`. It does **not** edit `/etc/pf.conf`: macOS updates may replace that
+`ui.bind` in place of `8484` (in the rules for both users). It does **not** edit `/etc/pf.conf`: macOS updates may replace that
 file, and Apple's own file already evaluates every anchor below `com.apple/` (`anchor "com.apple/*"`).
 The boot entry loads the anchor there and enables pf (C93).
 
@@ -807,6 +809,14 @@ The boot entry loads the anchor there and enables pf (C93).
 pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
 pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe flags any no state
 block drop out quick proto { tcp udp } from any to any user tidysafe
+
+# The model server (user tidysafe-llm, App. K, C123) answers on loopback and talks to its own runner
+# there, on a random port. It must not reach SSH, file or screen sharing or the UI, must not pose as the
+# UI while the daemon is down, and has no network.
+block drop out quick on lo0 proto tcp from any to any port { 22 445 5900 8484 } user tidysafe-llm
+block drop out quick on lo0 proto tcp from any port 8484 to any user tidysafe-llm
+pass out quick on lo0 proto tcp from 127.0.0.1 to 127.0.0.1 user tidysafe-llm flags any no state
+block drop out quick proto { tcp udp } from any to any user tidysafe-llm
 ```
 
 ### `/Library/LaunchDaemons/local.tidysafe.pf.plist` (repo: `deploy/launchd/tidysafe-pf.plist`)
@@ -858,11 +868,34 @@ Validate with `sudo sshd -t`. Check the effective values with `sudo sshd -T -C u
 restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false" ssh-ed25519 AAAA…(the PC app's key, pc-tunnel.pub)… tidysafe-tunnel@pc
 ```
 
+## Appendix K — the model server (user `tidysafe-llm`)
+
+Decision D34 (C123). `/Library/LaunchDaemons/local.tidysafe.llm.plist` (repo: `deploy/launchd/tidysafe-llm.plist`, root:wheel 0644) runs `ollama serve` from Homebrew as `tidysafe-llm`, on `127.0.0.1:11434`, with one model and one request at a time, without Ollama's cloud (`OLLAMA_NO_CLOUD`). `OLLAMA_DEBUG` stays off: a debug log may contain document text. A LaunchDaemon gets the GPU without a login session (tried on the target 2026-12-22: 100 % GPU).
+
+| Path | Owner:group | Mode |
+|---|---|---|
+| `/usr/local/var/tidysafe-llm/` | root:tidysafe-llm | 0750 |
+| `/usr/local/var/tidysafe-llm/models/` (files 0640) | root:tidysafe-llm | 0750 |
+| `/usr/local/var/tidysafe-llm/home/`, `log/` | tidysafe-llm:tidysafe-llm | 0700 |
+
+The server can read its model and not change it: `/api/pull`, `/api/create` and `/api/delete` fail.
+
+**Installer:**
+
+1. It requires `provider: ollama` and at least the Ollama version this was tested with (`OLLAMA_MIN`); an older one is updated with Homebrew.
+2. The model comes from the admin user's `~/.ollama/models` if it is there. Otherwise a server of the admin user, which runs only for this on port 11435, downloads it into `~/.tidysafe-model`, removed afterwards.
+3. The files of this one model are copied (on the same volume as clones, without extra space). Every file is checked against its name, which is its SHA-256. The indexes are written last, so an interrupted copy does not count as a model. Newer Ollama versions keep two: `manifests/` and `manifests-v2/`, whose entries are links into `blobs/`; both are copied, with the lists they name. Files of variants that were never downloaded are skipped.
+4. The Ollama of the admin user is stopped and its entry kept as `<name>.plist.tidysafe`. The new server is started and asked one question as the user `tidysafe`, through the firewall. If it does not answer, the installer shows its last lines, puts the old server back and says so; S17 then stays a warning.
+5. It checks as `tidysafe-llm` that the archive folders, inbox, review, state, settings, control socket and the admin's home folder cannot be listed, that `models/` cannot be written, and that neither the Internet nor SSH answers. What is still reachable is named as a warning with the remedy; the installation goes on, because the server is separated further than before in any case.
+6. `classification.llm.model_digest` is filled in if it is empty, or if the model was changed and the old model's digest is still there (enforced since C119). A digest entered on purpose stays.
+
+`golive-check.sh` repeats the checks of step 5 (§23.7). The uninstaller removes the user, the group, the model's copy and the entry, and gives the admin user's Ollama its entry back.
+
 ## Appendix J.1 — Installation checklist (Mac, then PC)
 
-1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and the three launchd entries (daemon, ingest agent, pf, App. G), sets up what Part A no longer asks for (tools, Ollama and the model, file ownership, iCloud folder, energy settings; C96), signs the program with a certificate of its own in a keychain only root can open (so that Full Disk Access for an external disk survives updates; C96), and checks the result as the user `tidysafe`.
+1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and the four launchd entries (daemon, ingest agent, pf, App. G, model server, App. K), sets up what Part A no longer asks for (tools, Ollama and the model, file ownership, iCloud folder, energy settings; C96), signs the program with a certificate of its own in a keychain only root can open (so that Full Disk Access for an external disk survives updates; C96), and checks the result as the user `tidysafe`.
 2. The tunnel user, App. H and the API token are set up by the installer when the PC app has handed over its key (§20.2, §20.3).
 3. PC: run `tidysafe-pc.exe` (§20.3). Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
-4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S14 and S16 are checked for the daemon user; `tidysafe doctor` as the admin user checks S15). PC: a reboot must start the tray app and open the TidySafe window without any prompt, and a test event on the Mac must produce a balloon within 3 minutes.
+4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S14, S16 and S17 are checked for the daemon user; `tidysafe doctor` as the admin user checks S15). PC: a reboot must start the tray app and open the TidySafe window without any prompt, and a test event on the Mac must produce a balloon within 3 minutes.
 5. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).
 6. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Backups: §22.3.

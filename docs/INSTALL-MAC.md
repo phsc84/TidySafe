@@ -92,10 +92,12 @@ reading tools (`poppler`, `tesseract`, `tesseract-lang`) and Ollama with Homebre
 
 ### A4 Ollama and the language model
 
-Done by the installer: it installs Ollama, starts it and downloads the model named under
-`classification.llm.model` in `policy.yaml` (about 8 GB, once). If it says that Ollama does not
-start, run `brew services start ollama` once in Terminal at the Mac's screen, then *Update the Mac…* in the app's tray menu.
-Never set `OLLAMA_HOST` to another address than `127.0.0.1`.
+Done by the installer: it installs Ollama and gets the model named under
+`classification.llm.model` in `policy.yaml` (about 8 GB, once; a copy you already have is used). It
+runs Ollama as a hidden user of its own, `tidysafe-llm`, which can open no document and has no
+network. Your own Ollama is switched off for that: only one can use the port. Do not start it with
+`brew services start ollama`, and do not install the Ollama app beside it. After `brew upgrade
+ollama`, *Update the Mac…* starts the new version.
 
 ### A5 The disk
 
@@ -223,16 +225,17 @@ app answers itself: the ones in force (after *Edit settings…*: the new ones). 
 the ones in force, which the web page edits.
 
 What it does, in this order: fills in what the Mac knows into new settings (A8); checks the
-settings, the disk and the folders; installs what is missing with Homebrew, starts Ollama and
+settings, the disk and the folders; installs what is missing with Homebrew and
 downloads the language model (A3, A4); switches on the disk's file ownership (A5), creates the
 iCloud folder (A7) and sets the energy settings of a Mac mini (A1); makes its certificate and signs
 the program (A9);
-creates the hidden user and group `tidysafe`; stops a running version; installs program, settings,
+creates the hidden users `tidysafe` and `tidysafe-llm`; stops a running version; installs program, settings,
 folders and rules; enters you as the owner of the files; gives TidySafe access to the archive
 folders, **read only** in the mode `dry_run`, with writing in the other modes (B5); checks as the
 user `tidysafe` that it has exactly this access and cannot open any other folder; loads the firewall
 rules (TidySafe may only talk to the language model and answer its web page, App. G of the spec);
-runs the startup checks; starts TidySafe and the upload agent.
+starts the language model as `tidysafe-llm`, asks it one question and checks that it can open nothing
+of yours (App. K); runs the startup checks; starts TidySafe and the upload agent.
 
 It must end with `Installed. TidySafe runs in …. Signed: yes.` If it ends with `STOPPED`, the
 reason stands above. No document was changed, and it can be run again: *Update the Mac…* in the
@@ -356,7 +359,7 @@ ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/golive-check.sh"
 
 It kills TidySafe once (launchd must restart it), sets and removes the kill switch, makes it start
 *halted* and checks that only `tidysafe resume` ends that, unmounts the archive's disk for about two
-minutes, checks the firewall and the tunnel, and runs doctor as both users. The app shows *Daemon
+minutes, checks the firewall, the language model's user and the tunnel, and runs doctor as both users. The app shows *Daemon
 down* in between; that is expected. It ends with `Result: N passed, 0 failed`.
 
 If the disk cannot be unmounted (`SKIP`), the output names what still uses it. Close Finder windows
@@ -407,7 +410,8 @@ Unknown senders then wait for you without a proposal.
 | `the disk ignores ownership` | A5, 2 (also after moving the disk to another Mac) |
 | `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories with *Edit settings…* |
 | `mode … needs write access to the archive` | B5: *Edit settings…* runs the installer, which gives it |
-| Documents stay *Postponed* with `llm_unavailable` | Ollama does not answer (A4): `ssh ADMIN@10.10.10.10 "/opt/homebrew/bin/brew services restart ollama"`. They go on by themselves. |
+| Documents stay *Postponed* with `llm_unavailable` | The language model does not answer (A4): *Update the Mac…* starts it again and says what is wrong. The documents go on by themselves. |
+| *The language model does not run as its own user* (S17) | *Update the Mac…*. If it says that another program uses port 11434: quit the Ollama app and remove it from the login items, then again. |
 | *A new rule is in force, but git did not record it* | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe git -C /Users/tidysafe/rules status"` says why. The rule works anyway. |
 | `HALTED` | the reason stands behind it; after fixing it: `tidysafe resume` |
 | Details | `ssh -t ADMIN@10.10.10.10 "sudo tail -20 /Users/tidysafe/state/log/tidysafe.log"`, upload agent: `~/Library/Logs/tidysafe-ingest.err` |
@@ -450,7 +454,7 @@ ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh"
 ```
 On each PC first: `tidysafe-pc.exe uninstall --remove-data`.
 
-It stops TidySafe and removes the program, its three start entries, its firewall rules, its certificate, its rights
+It stops TidySafe and removes the program, its four start entries, the language model's user and copy, its firewall rules, its certificate, its rights
 on the archive and its two hidden entries there. pf itself stays on until the next restart, with
 Apple's rules only. Documents stay where they are. **Look into TidySafe's own folder first:**
 documents in `inbox` and `review` are not in the archive yet.
@@ -475,7 +479,9 @@ What is left, and how to remove it by hand when nothing in it is needed any more
 | `/Users/tidysafe/` | journal, index, text cache, web password, rules | `tidysafe` |
 | `/Library/LaunchDaemons/local.tidysafe.daemon.plist` | starts TidySafe with the Mac | root |
 | `~/Library/LaunchAgents/local.tidysafe.ingest.plist` | starts the upload agent with your login | admin |
-| `~/Library/LaunchAgents/sh.brew.ollama.plist` | starts Ollama (Homebrew) | admin |
+| `~/Library/LaunchAgents/sh.brew.ollama.plist` | starts Ollama (Homebrew); ends with `.tidysafe` while TidySafe is installed, which switches it off | admin |
+| `/Library/LaunchDaemons/local.tidysafe.llm.plist` | starts the language model with the Mac | root |
+| `/usr/local/var/tidysafe-llm/` | the language model (8 GB), its log | root, `tidysafe-llm` |
 | `~/tidysafe-install/` | installer, program, your settings | admin |
 | `~/tidysafe-test/` | test programs from development; may be deleted | admin |
 | TidySafe's own folder | `inbox`, `review`, `duplicates` | `tidysafe` |

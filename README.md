@@ -33,7 +33,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
 | M5 hardening and go-live | in progress: pf, egress check S16, own certificate, shorter "once per Mac" done (C93–C97); go-live checks (5.4, C100, C101) passed on the target; then M5b, then release 1.0 and `supervised` (5.6) |
 | M5b UI usability | coded (C103–C113, PRs #64–#70): Dashboard as the start page, Documents, Log, rules editor, Settings with the mode steps; the PC app installs and updates the Mac and edits its settings (no shell commands for users); waits for the user's test |
-| M5c review of 2026-12-22 | coded (C115–C122, C128–C131): fixes for learned folders, unknown senders, model pin, recovery and dates; tables with adjustable columns, one look; waits for the user's test. C123–C127 are proposals, not decided |
+| M5c review of 2026-12-22 | coded (C115–C131): fixes for learned folders, unknown senders, model pin, recovery and dates; tables with adjustable columns, one look; C123–C127: model server as its own user, reading tools in a sandbox, precedents from the archive, measured confidence, self-test on the archive; waits for the user's test |
 
 ## Getting started
 
@@ -68,7 +68,8 @@ checks for an optional checkout on a Mac.
 ## Try the LLM on the Mac
 
 Install Ollama on the Mac (`brew install ollama && brew services start ollama`, then
-`ollama pull <model>`, see SPEC §23.8), then from the PC:
+`ollama pull <model>`, see SPEC §23.8). Once TidySafe is installed, its installer runs Ollama as a user
+of its own (SPEC App. K) and this step is not needed. Then from the PC:
 
 ```powershell
 scripts\mac-test.ps1 -Model <model>

@@ -28,6 +28,7 @@ var kitFiles = []kitFile{
 	{name: "tidysafe.plist", src: "tidysafe.plist"},
 	{name: "tidysafe-ingest.plist", src: "tidysafe-ingest.plist"},
 	{name: "tidysafe-pf.plist", src: "tidysafe-pf.plist"},
+	{name: "tidysafe-llm.plist", src: "tidysafe-llm.plist"},
 	{name: "tidysafe.anchor", src: "tidysafe.anchor"},
 	{name: "tidysafe-sshd.conf", src: "tidysafe-sshd.conf"},
 	{name: "policy.yaml", src: "policy.example.yaml", missing: true},

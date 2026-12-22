@@ -9,3 +9,11 @@
 pass out quick on lo0 proto tcp from any to 127.0.0.1 port 11434 user tidysafe
 pass out quick on lo0 proto tcp from 127.0.0.1 port 8484 to 127.0.0.1 user tidysafe flags any no state
 block drop out quick proto { tcp udp } from any to any user tidysafe
+
+# The model server (user tidysafe-llm, App. K, C123) answers on loopback and talks to its own runner
+# there, on a random port. It must not reach SSH, file or screen sharing or the UI, must not pose as the
+# UI while the daemon is down, and has no network.
+block drop out quick on lo0 proto tcp from any to any port { 22 445 5900 8484 } user tidysafe-llm
+block drop out quick on lo0 proto tcp from any port 8484 to any user tidysafe-llm
+pass out quick on lo0 proto tcp from 127.0.0.1 to 127.0.0.1 user tidysafe-llm flags any no state
+block drop out quick proto { tcp udp } from any to any user tidysafe-llm

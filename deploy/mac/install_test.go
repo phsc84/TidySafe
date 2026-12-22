@@ -1,7 +1,9 @@
 package mac
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -163,5 +165,150 @@ func TestScriptsParse(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v: %s", name, err, out)
 		}
+	}
+}
+
+// runLLM runs script after the installer's functions for the model server.
+func runLLM(t *testing.T, script string, env ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(shell(t), "-c", block(t, "llm")+"\n"+script+"\n")
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	return strings.ReplaceAll(string(out), "\r\n", "\n"), err
+}
+
+// The model's files are found, the server's version compared and the digest read as the installer needs it (App. K).
+func TestLLMHelpers(t *testing.T) {
+	const tags = `{"models":[{"name":"other:1b","digest":"` + "1111111111111111111111111111111111111111111111111111111111111111" + `","details":{"format":"gguf"}},` +
+		`{"name":"some:12b","model":"some:12b","digest":"2222222222222222222222222222222222222222222222222222222222222222","details":{"family":""}},` +
+		`{"name":"plain:latest","digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","details":{}}]}`
+	for _, c := range []struct{ script, want string }{
+		{`manifests_of gemma4:12b`, "manifests-v2/ollama.com/library/gemma4/12b\nmanifests/registry.ollama.ai/library/gemma4/12b\n"},
+		{`manifests_of plain`, "manifests-v2/ollama.com/library/plain/latest\nmanifests/registry.ollama.ai/library/plain/latest\n"},
+		{`manifests_of someone/model:4b`, "manifests-v2/ollama.com/someone/model/4b\nmanifests/registry.ollama.ai/someone/model/4b\n"},
+		{`manifests_of example.org/someone/model:4b`, "manifests-v2/example.org/someone/model/4b\nmanifests/example.org/someone/model/4b\n"},
+		{`printf %s "$TAGS" | digest_from some:12b`, strings.Repeat("2", 64) + "\n"},
+		{`printf %s "$TAGS" | digest_from plain`, strings.Repeat("3", 64) + "\n"},
+		{`printf %s "$TAGS" | digest_from missing:1b`, ""},
+		{`version_ok 0.40.21 0.40.21 && version_ok 0.40.100 0.40.21 && version_ok 1.0.0 0.40.21 && echo yes`, "yes\n"},
+		{`version_ok 0.40.3 0.40.21 || version_ok "" 0.40.21 || echo no`, "no\n"},
+	} {
+		if got, _ := runLLM(t, c.script, "TAGS="+tags); got != c.want {
+			t.Errorf("%s = %q, want %q", c.script, got, c.want)
+		}
+	}
+}
+
+// set_digest pins the model (C119) without touching a pin the user keeps on purpose.
+func TestSetDigest(t *testing.T) {
+	file := func(model, digest string) string {
+		return "classification:\n  llm:\n    model: " + model + "\n    model_digest: \"" + digest + "\"   # optional\n    timeout: 60s\n"
+	}
+	for _, c := range []struct{ name, before, oldModel, oldDigest, want string }{
+		{"empty", file("m:1", ""), "", "", file("m:1", "new")},
+		{"pinned, same model", file("m:1", "pin"), "m:1", "pin", file("m:1", "pin")},
+		{"another model, its old pin", file("m:2", "pin"), "m:1", "pin", file("m:2", "new")},
+		{"another model with a pin of its own", file("m:2", "mine"), "m:1", "pin", file("m:2", "mine")},
+	} {
+		p := filepath.Join(t.TempDir(), "policy.yaml")
+		if err := os.WriteFile(p, []byte(c.before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runLLM(t, `set_digest "$F" new "$OM" "$OD"`, "F="+filepath.ToSlash(p), "OM="+c.oldModel, "OD="+c.oldDigest); err != nil {
+			t.Fatalf("%s: %v: %s", c.name, err, out)
+		}
+		if b, _ := os.ReadFile(p); strings.ReplaceAll(string(b), "\r\n", "\n") != c.want {
+			t.Errorf("%s:\n%s\nwant\n%s", c.name, b, c.want)
+		}
+	}
+}
+
+// copy_model copies one model, checks every file against its name and leaves other models behind. A
+// damaged file stops it before the manifest is written, so the copy does not count as a model.
+func TestCopyModel(t *testing.T) {
+	if _, err := exec.LookPath("shasum"); err != nil {
+		if runtime.GOOS == "darwin" {
+			t.Fatal("no shasum on the Mac")
+		}
+		t.Skip("no shasum on this PC; runs on the Mac")
+	}
+	from, to := t.TempDir(), t.TempDir()
+	put := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(from, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blob := func(content string) string {
+		h := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+		put("blobs/sha256-"+h, content)
+		return h
+	}
+	a, b, other := blob("weights a"), blob("weights b"), blob("another model")
+	const manifest = "manifests/registry.ollama.ai/library/m/1b"
+	put(manifest, `{"config":{"digest":"sha256:`+a+`"},"layers":[{"digest":"sha256:`+b+`"},{"digest":"sha256:`+a+`"}]}`)
+	cp := func(model string) (string, error) {
+		return runLLM(t, `copy_model "$FROM" "$TO" "$M"`, "FROM="+filepath.ToSlash(from), "TO="+filepath.ToSlash(to), "M="+model)
+	}
+	there := func(name string) bool {
+		_, err := os.Stat(filepath.Join(to, filepath.FromSlash(name)))
+		return err == nil
+	}
+	put("blobs/sha256-"+b, "damaged")
+	if out, err := cp("m:1b"); err == nil || !strings.Contains(out, "damaged file of the model: "+b) || there(manifest) || there("blobs/sha256-"+b) {
+		t.Fatalf("damaged file: %v %q, manifest %v", err, out, there(manifest))
+	}
+	put("blobs/sha256-"+b, "weights b")
+	if out, err := cp("m:1b"); err != nil || !there(manifest) || !there("blobs/sha256-"+a) || !there("blobs/sha256-"+b) {
+		t.Fatalf("copy: %v %q", err, out)
+	}
+	if there("blobs/sha256-"+other) || there("blobs/.new") || there(".files") {
+		t.Error("more than the model was copied, or a work file was left")
+	}
+	// The second index of newer versions: a link to a list that is itself a blob, and may be the only index.
+	has := func(want bool, args string) {
+		t.Helper()
+		if _, err := runLLM(t, "has_model "+args, "FROM="+filepath.ToSlash(from), "TO="+filepath.ToSlash(to)); (err == nil) != want {
+			t.Errorf("has_model %s: %v, want %v", args, err == nil, want)
+		}
+	}
+	c := blob("weights c")
+	variant := blob(`{"schemaVersion":2,"layers":[{"digest":"sha256:` + c + `"}]}`)
+	// one variant was downloaded, the other never
+	list := blob(`{"manifests":[{"digest":"sha256:` + variant + `"},{"digest":"sha256:` + strings.Repeat("0", 64) + `"}]}`)
+	const v2 = "manifests-v2/ollama.com/library/m/1b"
+	put("manifests-v2/ollama.com/library/m/x", "")
+	link := func(tag string) {
+		t.Helper()
+		if err := os.Symlink("../../../../blobs/sha256-"+list, filepath.Join(from, "manifests-v2", "ollama.com", "library", "m", tag)); err != nil {
+			if runtime.GOOS == "darwin" {
+				t.Fatal(err)
+			}
+			t.Skip("no symlinks on this PC; runs on the Mac")
+		}
+	}
+	has(true, `"$TO" m:1b "$FROM"`)
+	link("1b")
+	link("2b")
+	has(false, `"$TO" m:1b "$FROM"`) // the copy lacks an index that the source has
+	has(true, `"$TO" m:1b`)
+	for _, m := range []string{"m:1b", "m:2b"} {
+		if out, err := cp(m); err != nil {
+			t.Fatalf("copy %s: %v %q", m, err, out)
+		}
+		has(true, `"$TO" `+m+` "$FROM"`)
+	}
+	if !there(v2) || !there("blobs/sha256-"+list) || !there("blobs/sha256-"+c) {
+		t.Error("the second index or its files were not copied")
+	}
+	if fi, err := os.Lstat(filepath.Join(to, filepath.FromSlash(v2))); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the second index is no link any more: %v", err)
+	}
+	if _, err := cp("missing:1b"); err == nil {
+		t.Error("a missing model was copied")
 	}
 }

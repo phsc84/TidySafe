@@ -8,6 +8,7 @@ set -eu
 HOME_TS="/Users/tidysafe"; ETC="/usr/local/etc/tidysafe"; BIN="/usr/local/bin/tidysafe"
 DAEMON="local.tidysafe.daemon"; AGENT="local.tidysafe.ingest"
 CERT="TidySafe Local Signing"
+LLM_LABEL="local.tidysafe.llm"; LU=tidysafe-llm; LLM_HOME=/usr/local/var/tidysafe-llm # the model server (SPEC App. K)
 READ_ACL="group:tidysafe allow list,search,readattr,readextattr,readsecurity"
 WRITE_ACL="group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity"
 INHERIT=",file_inherit,directory_inherit"
@@ -36,7 +37,7 @@ ADMIN="${SUDO_USER:-}"; [ -n "$ADMIN" ] && [ "$ADMIN" != root ] || die "please r
 ADMIN_UID=$(id -u "$ADMIN")
 AHOME=$(dscl . -read "/Users/$ADMIN" NFSHomeDirectory | awk '{print $2}')
 SRC="$(cd "$(dirname "$0")" && pwd)"; cd "$SRC"
-for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plist tidysafe-pf.plist tidysafe.anchor; do [ -f "$f" ] || die "$f is missing in $SRC"; done
+for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plist tidysafe-pf.plist tidysafe-llm.plist tidysafe.anchor; do [ -f "$f" ] || die "$f is missing in $SRC"; done
 as_admin() { sudo -u "$ADMIN" -H "$@"; }
 as_ts()    { (cd / && sudo -u tidysafe -H "$@"); }
 val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
@@ -87,6 +88,76 @@ fill_settings() {
   rm -f "$fs_tmp" "$fs_tmp.what"
 }
 # --- fill end ---
+
+# --- llm begin (tested by deploy/mac/install_test.go) ---
+# manifests_of MODEL: where Ollama keeps the list of files of a model, below its models folder. Newer
+# versions have a second index, manifests-v2, whose entries are links into blobs/, and find the model
+# only through it.
+manifests_of() {
+  mo_tag=latest; mo_name=$1
+  case "$1" in *:*) mo_tag=${1##*:}; mo_name=${1%:*} ;; esac
+  case "$mo_name" in */*/*) ;; */*) mo_name="registry.ollama.ai/$mo_name" ;; *) mo_name="registry.ollama.ai/library/$mo_name" ;; esac
+  case "$mo_name" in
+    registry.ollama.ai/*) echo "manifests-v2/ollama.com/${mo_name#*/}/$mo_tag" ;;
+    *) echo "manifests-v2/$mo_name/$mo_tag" ;;
+  esac
+  echo "manifests/$mo_name/$mo_tag"
+}
+# has_model DIR MODEL [FROM]: the models folder DIR has the model, in every index in which FROM has it.
+has_model() {
+  hm_rc=1
+  for hm_m in $(manifests_of "$2"); do
+    if [ -f "$1/$hm_m" ]; then hm_rc=0; elif [ -n "${3:-}" ] && [ -f "$3/$hm_m" ]; then return 1; fi
+  done
+  return $hm_rc
+}
+# copy_model FROM TO MODEL: copies one model between two models folders and checks each file against its
+# name, which is its hash. The indexes come last, so an interrupted copy does not count as a model.
+copy_model() {
+  has_model "$1" "$3" || return 1
+  mkdir -p "$2/blobs" || return 1
+  for cm_m in $(manifests_of "$3"); do
+    [ -f "$1/$cm_m" ] || continue
+    readlink "$1/$cm_m" || true # the list itself is a blob then
+    cat "$1/$cm_m" || return 1; echo
+  done >"$2/.index"
+  # An index may name further lists (one for each variant of the model): their files belong to it too.
+  grep -oE 'sha256[:-][0-9a-f]{64}' "$2/.index" | cut -c8- | sort -u | while read -r cm_h; do
+    cm_f="$1/blobs/sha256-$cm_h"
+    if [ -f "$cm_f" ] && [ "$(wc -c <"$cm_f")" -lt 4000000 ] && [ "$(head -c 16 "$cm_f" | tr -d '\0')" = '{"schemaVersion"' ]; then cat "$cm_f"; echo; fi
+  done >"$2/.more"
+  cat "$2/.index" "$2/.more" | grep -oE 'sha256[:-][0-9a-f]{64}' | cut -c8- | sort -u >"$2/.files"
+  while read -r cm_h; do
+    [ -f "$1/blobs/sha256-$cm_h" ] || continue # a variant that was never downloaded
+    [ -f "$2/blobs/sha256-$cm_h" ] && continue
+    # -c: a clone on the same disk needs no space; where that is not possible, an ordinary copy
+    cp -c "$1/blobs/sha256-$cm_h" "$2/blobs/.new" 2>/dev/null || cp "$1/blobs/sha256-$cm_h" "$2/blobs/.new" || return 1
+    [ "$(shasum -a 256 <"$2/blobs/.new" | cut -c1-64)" = "$cm_h" ] || { rm -f "$2/blobs/.new"; echo "  damaged file of the model: $cm_h"; return 1; }
+    mv "$2/blobs/.new" "$2/blobs/sha256-$cm_h" || return 1
+  done <"$2/.files"
+  rm -f "$2/.files" "$2/.index" "$2/.more"
+  for cm_m in $(manifests_of "$3"); do
+    [ -f "$1/$cm_m" ] || continue
+    mkdir -p "$2/$(dirname "$cm_m")" && cp -P "$1/$cm_m" "$2/$cm_m" && [ -f "$2/$cm_m" ] || return 1
+  done
+}
+# digest_from MODEL: the digest of a model in the answer of /api/tags on stdin.
+digest_from() {
+  case "$1" in *:*) df_name=$1 ;; *) df_name=$1:latest ;; esac
+  tr '{' '\n' | grep -F "\"name\":\"$df_name\"" | sed -nE 's/.*"digest":"(sha256:)?([0-9a-f]{64})".*/\2/p' | head -1
+}
+# set_digest FILE DIGEST OLDMODEL OLDDIGEST: pins the model in policy.yaml (C119) if no digest is there, or
+# still the one that belonged to another model.
+set_digest() {
+  sd_now=$(sed -nE 's/^    model_digest: *"?([^" #]*)"?.*/\1/p' "$1" | head -1)
+  sd_model=$(sed -nE 's/^    model: *"?([^" #]*)"?.*/\1/p' "$1" | head -1)
+  if [ -n "$sd_now" ] && { [ "$sd_now" != "$4" ] || [ "$sd_model" = "$3" ]; }; then return 0; fi
+  [ "$sd_now" != "$2" ] || return 0
+  sd_tmp=$(mktemp); sed -E "s/^(    model_digest: *)(\"[^\"]*\"|[^ #]*)/\1\"$2\"/" "$1" >"$sd_tmp"; cat "$sd_tmp" >"$1"; rm -f "$sd_tmp"
+}
+# version_ok HAVE NEED: 0.40.21 is not older than 0.40.3.
+version_ok() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]; }
+# --- llm end ---
 
 # --- settings ---
 # The installed files are the ones in force and may have been edited. If the ones here differ, the
@@ -147,8 +218,13 @@ fi
 PKGS=(); for p in poppler tesseract tesseract-lang ollama; do as_admin "$BREW" list --formula "$p" >/dev/null 2>&1 || PKGS+=("$p"); done
 MODEL=$(sed -n 's/^    model: *//p' policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//')
 ollama_up() { curl -s -m 3 -o /dev/null http://127.0.0.1:11434/api/version; }
-has_model() { as_admin "$OLLAMA" list 2>/dev/null | awk 'NR>1{print $1}' | grep -qxF "$MODEL"; }
-PULL=yes; if [ ${#PKGS[@]} = 0 ] && ollama_up && has_model; then PULL=no; fi
+PROVIDER=$(sed -n 's/^    provider: *//p' policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/"//g; s/[[:space:]]+$//')
+[ "$PROVIDER" = ollama ] || die "this installer sets up the model server Ollama; classification.llm.provider is $PROVIDER"
+OLLAMA_MIN=0.40.21 # the oldest version this was tested with
+OLD_MODELS="$AHOME/.ollama/models"
+OLD_MODEL=$(sed -nE 's/^    model: *"?([^" #]*)"?.*/\1/p' "$ETC/policy.yaml" 2>/dev/null | head -1)
+OLD_DIGEST=$(sed -nE 's/^    model_digest: *"?([^" #]*)"?.*/\1/p' "$ETC/policy.yaml" 2>/dev/null | head -1)
+PULL=yes; if has_model "$LLM_HOME/models" "$MODEL" || has_model "$OLD_MODELS" "$MODEL"; then PULL=no; fi
 ENERGY=no # desktop Macs only (they have autorestart): no sleep, start after a power failure (A1)
 if pmset -g | grep -qE '^ *autorestart '; then
   pmset -g | grep -qE '^ *sleep +0( |$)' && pmset -g | grep -qE '^ *autorestart +1( |$)' || ENERGY=yes
@@ -186,7 +262,9 @@ echo "  - load the firewall rules: the user tidysafe may only talk to the langua
 echo "    its web page (pf, at every start of the Mac; /etc/pf.conf stays as it is)"
 [ -f "$KC" ] || echo "  - create a certificate of its own to sign the program, in $SIGN_DIR (only for this Mac)"
 [ ${#PKGS[@]} = 0 ] || echo "  - install with Homebrew: ${PKGS[*]}"
-[ $PULL = no ] || echo "  - start Ollama and download the language model $MODEL if it is missing (about 8 GB, once)"
+echo "  - run the language model as a hidden user of its own, $LU, which can open no document and has"
+echo "    no network; Ollama no longer runs as $ADMIN"
+[ $PULL = no ] || echo "  - download the language model $MODEL (about 8 GB, once)"
 [ $OWNERS = on ] || echo "  - switch on file ownership for the disk $DISK (diskutil enableOwnership)"
 [ $MAKE_UPLOAD = no ] || echo "  - create the folder $(basename "$UPLOAD") in iCloud Drive"
 [ $ENERGY = no ] || echo "  - set the energy settings: no sleep, start again after a power failure"
@@ -195,16 +273,20 @@ read -r -p 'Continue? Type yes: ' a; [ "$a" = yes ] || die "not confirmed"
 say "Before the installation"
 if [ ${#PKGS[@]} != 0 ]; then as_admin "$BREW" install "${PKGS[@]}" || die "brew install ${PKGS[*]} failed (see above)"; fi
 for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(sed -n "s/^    $t: *//p" policy.yaml | head -1)" ] || die "$t is missing at the path in policy.yaml (paths.tools)"; done
-if ! ollama_up; then
-  as_admin "$BREW" services start ollama >/dev/null 2>&1 || true
-  for _ in $(seq 1 15); do ollama_up && break; sleep 2; done
+if ! version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN"; then
+  as_admin "$BREW" upgrade ollama || true
+  version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN" || die "Ollama is older than $OLLAMA_MIN: run 'brew upgrade ollama', then this again"
 fi
-if ! ollama_up && [ -f "$AHOME/Library/LaunchAgents/homebrew.mxcl.ollama.plist" ]; then # over SSH brew may fail to start it
-  start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/homebrew.mxcl.ollama.plist" || true
-  for _ in $(seq 1 15); do ollama_up && break; sleep 2; done
+if [ $PULL = yes ]; then # with a server of the admin user that runs only for this
+  echo "downloading $MODEL"; PULL_DIR="$AHOME/.tidysafe-model"; as_admin mkdir -p "$PULL_DIR"
+  pull_env() { as_admin env OLLAMA_HOST=127.0.0.1:11435 OLLAMA_MODELS="$PULL_DIR" "$@"; }
+  pull_env "$OLLAMA" serve >/dev/null 2>&1 & PULL_PID=$!
+  for _ in $(seq 1 30); do curl -s -m 2 -o /dev/null http://127.0.0.1:11435/api/version && break; sleep 1; done
+  pulled=yes; pull_env "$OLLAMA" pull "$MODEL" || pulled=no
+  pkill -TERM -P "$PULL_PID" 2>/dev/null || true; kill "$PULL_PID" 2>/dev/null || true; wait "$PULL_PID" 2>/dev/null || true
+  [ $pulled = yes ] || die "the language model $MODEL could not be downloaded; run this again, the download continues"
+  OLD_MODELS="$PULL_DIR"
 fi
-ollama_up || die "Ollama does not start: run 'brew services start ollama' once in Terminal at the Mac's screen, then this again"
-if ! has_model; then echo "downloading $MODEL"; as_admin "$OLLAMA" pull "$MODEL" || die "the language model $MODEL could not be downloaded"; fi
 echo "  ok: reading tools, Ollama and $MODEL"
 if [ $OWNERS = off ]; then diskutil enableOwnership "$DISK" >/dev/null || die "diskutil enableOwnership $DISK failed"; echo "  ok: file ownership on for $DISK"; fi
 diskutil info "$DISK" | grep -qE 'Owners: +Enabled' || die "the disk $DISK still ignores ownership"
@@ -274,6 +356,21 @@ dseditgroup -o edit -a tidysafe -t user tidysafe; dseditgroup -o edit -a "$ADMIN
 dscacheutil -flushcache; sleep 1
 id tidysafe
 dseditgroup -o checkmember -m "$ADMIN" tidysafe
+# The model server (SPEC App. K): in no other group, so it can open nothing of the admin user or TidySafe.
+if ! dscl . -read "/Groups/$LU" PrimaryGroupID >/dev/null 2>&1; then
+  i=$(free_id); dscl . -create "/Groups/$LU"; dscl . -create "/Groups/$LU" PrimaryGroupID "$i"
+  dscl . -create "/Groups/$LU" RealName "TidySafe model server"; dscl . -create "/Groups/$LU" Password '*'
+fi
+LG=$(dscl . -read "/Groups/$LU" PrimaryGroupID | awk '{print $2}')
+if ! dscl . -read "/Users/$LU" UniqueID >/dev/null 2>&1; then
+  i=$LG; if dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$i"; then i=$(free_id); fi
+  dscl . -create "/Users/$LU"; dscl . -create "/Users/$LU" UserShell /usr/bin/false
+  dscl . -create "/Users/$LU" RealName "TidySafe model server"
+  dscl . -create "/Users/$LU" UniqueID "$i"; dscl . -create "/Users/$LU" PrimaryGroupID "$LG"
+  dscl . -create "/Users/$LU" NFSHomeDirectory "$LLM_HOME/home"; dscl . -create "/Users/$LU" Password '*'
+  dscl . -create "/Users/$LU" IsHidden 1
+fi
+dscacheutil -flushcache; sleep 1; id "$LU"
 
 say "Program and folders"
 stop_service "system/$DAEMON"; stop_service "gui/$ADMIN_UID/$AGENT"
@@ -287,6 +384,18 @@ dir "$HOME_TS" tidysafe:tidysafe 0750; dir "$HOME_TS/rules" tidysafe:tidysafe 07
 dir "$HOME_TS/state" tidysafe:tidysafe 0700; dir "$HOME_TS/state/log" tidysafe:tidysafe 0700
 dir "$WORK" tidysafe:tidysafe 0750; dir "$INBOX" tidysafe:tidysafe 0770
 dir "$REVIEW" tidysafe:tidysafe 0750; dir "$DUPS" tidysafe:tidysafe 0750
+
+say "Language model"
+# The server can read the model and not change it: /api/pull, /api/create and /api/delete fail.
+dir "$LLM_HOME" "root:$LU" 0750; dir "$LLM_HOME/models" "root:$LU" 0750
+dir "$LLM_HOME/home" "$LU:$LU" 0700; dir "$LLM_HOME/log" "$LU:$LU" 0700
+if has_model "$LLM_HOME/models" "$MODEL" "$OLD_MODELS"; then echo "  ok: $MODEL is there"
+else
+  echo "  copying $MODEL and checking its files (about a minute)"
+  copy_model "$OLD_MODELS" "$LLM_HOME/models" "$MODEL" || die "the language model could not be copied from $OLD_MODELS"
+fi
+chown -R "root:$LU" "$LLM_HOME/models"; find "$LLM_HOME/models" -type d -exec chmod 0750 {} +; find "$LLM_HOME/models" -type f -exec chmod 0640 {} +
+[ $PULL = no ] || rm -rf "$AHOME/.tidysafe-model"
 
 say "Rules (local git repository, no remote)"
 R="$HOME_TS/rules/rules.yaml"
@@ -401,15 +510,17 @@ say "Firewall for TidySafe (pf)"
 # SPEC App. G (C93): the anchor with the port of ui.bind, loaded as com.apple/tidysafe by its own
 # LaunchDaemon at boot and every 5 minutes; /etc/pf.conf is not changed.
 PORT=$(val bind); PORT=${PORT##*:}
-sed "s/port 8484 to/port $PORT to/" tidysafe.anchor >"$PF_ANCHOR.new"; chown root:wheel "$PF_ANCHOR.new"; chmod 0644 "$PF_ANCHOR.new"
+sed -E "s/port 8484 to/port $PORT to/; s/( 5900) 8484 /\1 $PORT /" tidysafe.anchor >"$PF_ANCHOR.new"; chown root:wheel "$PF_ANCHOR.new"; chmod 0644 "$PF_ANCHOR.new"
 pf_err=$(pfctl -q -n -a com.apple/tidysafe -f "$PF_ANCHOR.new" 2>&1) || { printf '%s\n' "$pf_err"; rm -f "$PF_ANCHOR.new"; die "the firewall rules are not valid (see above)"; }
 mv "$PF_ANCHOR.new" "$PF_ANCHOR"
 stop_service "system/$PF_LABEL"
 install -o root -g wheel -m 0644 tidysafe-pf.plist "/Library/LaunchDaemons/$PF_LABEL.plist"
 start_service system "/Library/LaunchDaemons/$PF_LABEL.plist" || die "macOS does not start the firewall entry"
-pf_ok() { # pfctl shows the block rule as two, one for tcp and one for udp
+pf_ok() { # pfctl shows a block rule as two, one for tcp and one for udp, and users by their number
   r=$(pfctl -a com.apple/tidysafe -s rules 2>/dev/null)
-  for want in "port = 11434 user" "port = $PORT to 127.0.0.1 user" "block drop out quick proto tcp all user" "block drop out quick proto udp all user"; do
+  t=$(id -u tidysafe); l=$(id -u "$LU")
+  for want in "port = 11434 user = $t " "port = $PORT to 127.0.0.1 user = $t " "block drop out quick proto tcp all user = $t" "block drop out quick proto udp all user = $t" \
+    "to any port = $PORT user = $l" "pass out quick on lo0 inet proto tcp from 127.0.0.1 to 127.0.0.1 user = $l " "block drop out quick proto tcp all user = $l" "block drop out quick proto udp all user = $l"; do
     printf '%s\n' "$r" | grep -qF "$want" || return 1
   done
   pfctl -s info 2>/dev/null | grep -q 'Status: Enabled'
@@ -426,7 +537,61 @@ if ! pf_ok; then
   echo "  pf: $(pfctl -s info 2>/dev/null | grep -m1 'Status:')"
   die "the firewall rules are not active (see above); run this script again, and if it stops here again, restart the Mac first"
 fi
-echo "  ok: the rules are loaded (4 as pf shows them), pf enabled"
+echo "  ok: the rules are loaded, pf enabled"
+
+say "Model server"
+port_owner() { lsof -nP -iTCP:11434 -sTCP:LISTEN -Fu 2>/dev/null | sed -n 's/^u//p' | head -1; }
+llm_answers() { # a short question, as TidySafe asks it: user tidysafe, through the firewall
+  as_ts /usr/bin/curl -s -m 180 http://127.0.0.1:11434/api/chat -d "{\"model\":\"$MODEL\",\"stream\":false,\"think\":false,\"options\":{\"num_predict\":5},\"messages\":[{\"role\":\"user\",\"content\":\"Say yes.\"}]}" 2>/dev/null | grep -q '"done":true'
+}
+old_server() { # start Ollama as the admin user again
+  for p in sh.brew.ollama homebrew.mxcl.ollama; do
+    if [ -f "$AHOME/Library/LaunchAgents/$p.plist.tidysafe" ]; then mv "$AHOME/Library/LaunchAgents/$p.plist.tidysafe" "$AHOME/Library/LaunchAgents/$p.plist"; fi
+    if [ -f "$AHOME/Library/LaunchAgents/$p.plist" ]; then start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/$p.plist" || true; fi
+  done
+  for _ in $(seq 1 30); do ollama_up && return 0; sleep 1; done; return 1
+}
+LLM_UID=$(id -u "$LU")
+stop_service "system/$LLM_LABEL"
+for p in sh.brew.ollama homebrew.mxcl.ollama; do # the server of the admin user; its entry is kept beside it
+  stop_service "gui/$ADMIN_UID/$p"
+  if [ -f "$AHOME/Library/LaunchAgents/$p.plist" ]; then mv "$AHOME/Library/LaunchAgents/$p.plist" "$AHOME/Library/LaunchAgents/$p.plist.tidysafe"; fi
+done
+for _ in $(seq 1 20); do [ -z "$(port_owner)" ] && break; sleep 1; done
+LLM_OK=no
+if [ -n "$(port_owner)" ]; then echo "  another program uses port 11434 (the Ollama app? quit it and remove it from the login items)"
+else
+  install -o root -g wheel -m 0644 tidysafe-llm.plist "/Library/LaunchDaemons/$LLM_LABEL.plist"
+  start_service system "/Library/LaunchDaemons/$LLM_LABEL.plist" || true
+  for _ in $(seq 1 60); do ollama_up && break; sleep 1; done
+  if [ "$(port_owner)" = "$LLM_UID" ]; then echo "  loading the model (up to 3 minutes)"; if llm_answers; then LLM_OK=yes; fi; fi
+fi
+if [ $LLM_OK = yes ]; then
+  # What the server must not be able to do (I11, D34).
+  as_llm() { (cd / && sudo -u "$LU" "$@"); }
+  open=""
+  for d in "${FOLDERS[@]}"; do if as_llm ls "$ARCHIVE/$d" >/dev/null 2>&1; then open="$open, $d"; fi; done
+  for d in "$INBOX" "$REVIEW" "$HOME_TS/state" "$ETC" "$RUN" "$AHOME"; do if as_llm ls "$d" >/dev/null 2>&1; then open="$open, $d"; fi; done
+  if as_llm touch "$LLM_HOME/models/.test" 2>/dev/null; then rm -f "$LLM_HOME/models/.test"; open="$open, its own model (writable)"; fi
+  if as_llm /usr/bin/curl -s -m 4 -o /dev/null https://example.com; then open="$open, the Internet"; fi
+  if as_llm /usr/bin/nc -z -G 3 127.0.0.1 22 >/dev/null 2>&1; then open="$open, the SSH server"; fi
+  if [ -z "$open" ]; then echo "  ok: it runs as $LU, answers TidySafe, and can open no document, settings or network"
+  else
+    echo "  ok: it runs as $LU and answers TidySafe"
+    echo "  WARNING: it can still reach: ${open#, }"
+    echo "    For a folder: take the rights of all other users away (chmod o-rwx FOLDER), then run this again."
+  fi
+else
+  echo "  the model server does not work as $LU; its last lines:"; tail -3 "$LLM_HOME/log/ollama.err" 2>/dev/null | cut -c1-200 | sed 's/^/    /' || true
+  launchctl bootout "system/$LLM_LABEL" 2>/dev/null || true; rm -f "/Library/LaunchDaemons/$LLM_LABEL.plist"
+  for m in $(manifests_of "$MODEL"); do rm -f "$LLM_HOME/models/$m"; done # the next run copies it again
+  old_server || die "the language model does not start (see above)"
+  echo "  WARNING: Ollama runs as $ADMIN again, as before. TidySafe works; its Dashboard shows that the model server is not separated."
+fi
+DIGEST=$(curl -s -m 10 http://127.0.0.1:11434/api/tags | digest_from "$MODEL")
+[ -n "$DIGEST" ] || die "the model server does not list $MODEL"
+set_digest policy.yaml "$DIGEST" "$OLD_MODEL" "$OLD_DIGEST"
+if ! cmp -s policy.yaml "$ETC/policy.yaml"; then install -o "$ADMIN" -g tidysafe -m 0640 policy.yaml "$ETC/policy.yaml"; echo "  ok: the model is pinned (model_digest in policy.yaml)"; fi
 
 say "Startup checks"
 as_ts "$BIN" doctor || die "a startup check failed (see above); TidySafe was not started"
