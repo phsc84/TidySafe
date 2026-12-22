@@ -222,6 +222,7 @@ Architecture, security, recognition and UI were reviewed on 2026-12-22 (based on
 | 5c.3 | Model server as its own user `tidysafe-llm`; first the check whether it gets the GPU | C123, D34, App. K | coded: `deploy/launchd/tidysafe-llm.plist`, installer, S17 (the trial server got the GPU: 100 %); installed and tested with *Update the Mac…* |
 | 5c.4 | Reading tools (Poppler, Tesseract, `sips`) in a file sandbox | C124, §9.1 | coded: `extract/sandbox.go` |
 | 5c.5 | Self-test on the archive, then precedents, measured confidence | C127 (SPEC-testing §23.7), C125 (§10.9), C126 (§10.3, §10.4) | coded: `pipeline/evalarchive.go`, `precedent.go`, `llm/margin.go`, `dates/letterhead.go` |
+| 5c.7 | Rules and settings edited the same way: buttons, Notepad, Mac password | C132, §14.5, §20.3.1 | coded: `pcsetup/rules.go`; the user tests with M5b |
 | 5c.6 | Smaller findings: doctor checks that the archive volume is encrypted (§21.1); delete cached text and page images of removed documents; the PC app warns if no anchor check succeeded for 24 h; the installer copied again before every maintenance run; counts for the next notification lost when the PC app is closed | — | open: each needs a spec change first |
 
 The proposals behind C123–C127 are in [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md), all implemented; the specification counts.

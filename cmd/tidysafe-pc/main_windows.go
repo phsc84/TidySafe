@@ -33,6 +33,7 @@ const usage = `usage: tidysafe-pc [command]
   (none)                 setup when not set up or started from outside the install folder, else open
   setup [--new-token] [--new-key] [--plan]
   mac-update             Update the Mac…: copy TidySafe to the Mac and run its installer
+  edit-rules             Edit rules…: the rules in force in Notepad; TidySafe checks and saves them
   edit-settings          Edit settings…: the settings in force in Notepad, then the installer
   run [--logon]          the resident app (Run entry)
   open | quit
@@ -73,6 +74,8 @@ func run(args []string) int {
 		})
 	case "mac-update":
 		return consoleCommand("TidySafe: update the Mac", files, flag.NewFlagSet("mac-update", flag.ContinueOnError), args, true, pcsetup.MacUpdate)
+	case "edit-rules":
+		return consoleCommand("TidySafe: edit rules", files, flag.NewFlagSet("edit-rules", flag.ContinueOnError), args, true, pcsetup.EditRules)
 	case "edit-settings":
 		return consoleCommand("TidySafe: edit settings", files, flag.NewFlagSet("edit-settings", flag.ContinueOnError), args, true, pcsetup.EditSettings)
 	case "status":
@@ -226,9 +229,9 @@ func (system) WaitGone(d time.Duration) bool    { return win.WaitGone(d) }
 func (system) SetRunEntry(c string) error       { return win.SetRunEntry(c) }
 func (system) RunEntry() string                 { return win.RunEntry() }
 func (system) DeleteRunEntry() error            { return win.DeleteRunEntry() }
-func (system) SetProtocol(c, icon string) error { return win.SetProtocol(c, icon) }
-func (system) ProtocolCommand() string          { return win.ProtocolCommand() }
-func (system) DeleteProtocol() error            { return win.DeleteProtocol() }
+func (system) SetProtocol(n, c, i string) error { return win.SetProtocol(n, c, i) }
+func (system) ProtocolCommand(n string) string  { return win.ProtocolCommand(n) }
+func (system) DeleteProtocol(n string) error    { return win.DeleteProtocol(n) }
 func (system) CreateShortcut(l, t, a, d string, toast bool) error {
 	return win.CreateShortcut(l, t, a, d, toast)
 }
@@ -346,6 +349,11 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 		Settings: app.Settings,
 		Status:   func() string { return app.View().Status },
 		OpenLog:  func() { win.ShellOpen(files.Log()) },
+		EditRules: func() {
+			if err := win.StartProgram(selfPath(), "edit-rules"); err != nil {
+				log.Error("edit rules", "error", err.Error())
+			}
+		},
 		EditSettings: func() {
 			if err := win.StartProgram(selfPath(), "edit-settings"); err != nil {
 				log.Error("edit settings", "error", err.Error())

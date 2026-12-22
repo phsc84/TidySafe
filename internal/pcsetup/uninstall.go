@@ -35,7 +35,10 @@ func Uninstall(e *Env, removeData bool) error {
 	if err := e.Sys.ClearNotifications(); err != nil {
 		e.done("notifications not cleared: " + err.Error())
 	}
-	errs = append(errs, e.Sys.DeleteRunEntry(), e.Sys.DeleteProtocol())
+	errs = append(errs, e.Sys.DeleteRunEntry())
+	for _, l := range protocols {
+		errs = append(errs, e.Sys.DeleteProtocol(l.name))
+	}
 	if desktop, programs, err := e.Sys.Folders(); err == nil {
 		for _, d := range []string{desktop, programs} {
 			if err := os.Remove(filepath.Join(d, pcapp.ShortcutName)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -43,7 +46,7 @@ func Uninstall(e *Env, removeData bool) error {
 			}
 		}
 	}
-	e.done("notifications, Run entry, protocol and shortcuts removed")
+	e.done("notifications, Run entry, protocols and shortcuts removed")
 
 	exe := e.exe()
 	if samePath(e.Self, exe) {

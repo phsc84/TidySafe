@@ -108,3 +108,11 @@ func SaveState(path string, s State) error {
 	}
 	return WriteFileAtomic(path, append(b, '\n'))
 }
+
+// The links Windows passes to the app (§20.3): one for each fixed command, registered without %1, so
+// a page that opens one can start that command and pass nothing.
+const (
+	ProtocolOpen         = "tidysafe"
+	ProtocolEditRules    = "tidysafe-edit-rules"    // the button on Rules (C132)
+	ProtocolEditSettings = "tidysafe-edit-settings" // the button on Settings (C132)
+)

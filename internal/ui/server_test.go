@@ -41,8 +41,6 @@ type fakeBackend struct {
 	confirmed pipeline.ConfirmResult
 	rules     []ruleCall
 	draft     pipeline.RuleDraft
-	saved     pipeline.RulesSaved
-	saveErr   error
 	err       error
 }
 

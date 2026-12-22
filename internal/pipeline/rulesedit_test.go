@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +13,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/control"
 )
 
-// The check of the rules editor (§14.5): as strict as a reload, with lines.
+// The check of edited rules (§14.5): as strict as a reload, with lines.
 func TestCheckRulesText(t *testing.T) {
 	p := &config.Policy{Categories: map[string]config.Category{}}
 	for _, c := range []string{"rechnung", "kontoauszug", "versicherung", "steuern", "lohn"} {
@@ -64,33 +63,41 @@ func TestSaveRules(t *testing.T) {
 	path := filepath.Join(e.root, "rules", RulesFile)
 	old, _ := os.ReadFile(path)
 	version := rulesVersion(old)
+	save := func(text []byte, version string) (RulesSaved, error) { // as the PC app does (C132)
+		v, err := d.Handle(ctx, control.Command{Name: "rules_save", Args: &control.RulesSaveArgs{Text: string(text), Version: version}, Peer: control.Peer{UID: 501}})
+		s, _ := v.(RulesSaved)
+		return s, err
+	}
+	if v, err := d.Handle(ctx, control.Command{Name: "rules_read"}); err != nil || v != any(RulesRead{Text: string(old), Version: version, NextID: CheckRulesText(d.cfg.Policy, old).NextID}) {
+		t.Errorf("rules_read: %+v %v", v, err)
+	}
 	next := strings.Replace(string(old), "priority: 50", "priority: 40", 1)
 
-	if s, err := d.SaveRules(ctx, []byte(strings.Replace(next, "enabled: true", "enabled: maybe", 1)), version, "ui:admin"); !errors.Is(err, ErrRulesInvalid) || len(s.Check.Problems) == 0 {
+	if s, err := save([]byte(strings.Replace(next, "enabled: true", "enabled: maybe", 1)), version); err != nil || len(s.Problems) == 0 || s.Problems[0].Line == 0 {
 		t.Errorf("faulty: %+v %v", s, err)
 	}
-	if _, err := d.SaveRules(ctx, []byte(next), strings.Repeat("0", 64), "ui:admin"); code(err) != control.CodeConflict {
+	if _, err := save([]byte(next), strings.Repeat("0", 64)); code(err) != control.CodeConflict {
 		t.Errorf("changed meanwhile: %v", err)
 	}
-	if s, err := d.SaveRules(ctx, old, version, "ui:admin"); err != nil || !s.Unchanged {
+	if s, err := save(old, version); err != nil || !s.Unchanged {
 		t.Errorf("unchanged: %+v %v", s, err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != string(old) || e.count("rules_edited", nil) != 0 {
 		t.Fatal("a refused save changed something")
 	}
 
-	s, err := d.SaveRules(ctx, []byte(strings.ReplaceAll(next, "\n", "\r\n")), version, "ui:admin") // as a browser sends it
+	s, err := save([]byte(strings.ReplaceAll(next, "\n", "\r\n")), version) // as Windows writes it
 	if err != nil || s.Unchanged || len(s.Commit) < 40 || strings.Join(s.Changed, ",") != "r-0003" || len(s.Added)+len(s.Removed) != 0 {
 		t.Fatalf("save: %+v %v", s, err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != next {
 		t.Error("rules.yaml not written as edited")
 	}
-	if log, _ := exec.Command("/usr/bin/git", "-C", filepath.Dir(path), "log", "-1", "--format=%an %s").Output(); strings.TrimSpace(string(log)) != "tidysafe rules edited in the web UI" {
+	if log, _ := exec.Command("/usr/bin/git", "-C", filepath.Dir(path), "log", "-1", "--format=%an %s").Output(); strings.TrimSpace(string(log)) != "tidysafe rules edited by the user" {
 		t.Errorf("commit: %s", log)
 	}
 	ev := eventsNamed(e.events(), "rules_edited")
-	if len(ev) != 1 || ev[0].Actor != "user" || ev[0].Data["commit"] != s.Commit || ev[0].Data["rules_sha256_before"] != version ||
+	if len(ev) != 1 || ev[0].Actor != "user" || ev[0].ActorID == nil || *ev[0].ActorID != "uid:501" || ev[0].Data["commit"] != s.Commit || ev[0].Data["rules_sha256_before"] != version ||
 		ev[0].Data["rules_sha256"] != rulesVersion([]byte(next)) || mustJSON(t, ev[0].Data["changed"]) != `["r-0003"]` {
 		t.Errorf("rules_edited: %v", ev)
 	}
@@ -99,7 +106,7 @@ func TestSaveRules(t *testing.T) {
 	}
 
 	e.setKillSwitch(true)
-	if _, err := d.SaveRules(ctx, []byte(next+"# x\n"), rulesVersion([]byte(next)), "ui:admin"); code(err) != control.CodeKillSwitch {
+	if _, err := save([]byte(next+"# x\n"), rulesVersion([]byte(next))); code(err) != control.CodeKillSwitch {
 		t.Errorf("kill switch: %v", err)
 	}
 }

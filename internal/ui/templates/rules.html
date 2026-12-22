@@ -1,7 +1,16 @@
 {{define "content"}}{{with .Body}}
 {{with .Refused}}<p class="flash error" role="alert">The changed rules.yaml was refused; the rules below stay in force. <span class="problem">{{.}}</span></p>{{end}}
-<div class="bar"><a class="button primary" href="/rules/edit">Edit rules.yaml</a><span class="info">In the page: check it, save it, and TidySafe records every version.</span></div>
-{{template "edit" .Edit}}
+<section class="card panel" aria-labelledby="h-edit">
+  <h2 id="h-edit">Change the rules</h2>
+  <div class="bar"><a class="button primary" href="tidysafe-edit-rules:">Edit rules…</a><span class="info">Opens the TidySafe app on this PC. The browser may ask first.</span></div>
+  <ol class="steps">
+    <li>A TidySafe window asks for the Mac password.</li>
+    <li>Notepad opens the rules in force. Change them, save and close Notepad, and press Enter in the TidySafe window.</li>
+    <li>TidySafe checks the rules. If something is wrong, it says where, and you can edit again; until then the old rules stay in force.</li>
+  </ol>
+  <p class="note">Every saved version is recorded. If the button does nothing: the TidySafe menu in the taskbar (the icon by the clock) has <strong>Edit rules…</strong>, too.</p>
+  <dl class="health"><dt>File on the Mac</dt><dd>{{template "copy" .Path}}</dd></dl>
+</section>
 {{if .Rows}}<div class="table-host"><table class="rules" data-columns="rules">
   <thead><tr><th class="w-id">ID</th><th class="w-order">Active</th><th class="w-order num" title="The lower number goes first">Order</th><th class="w-rule">Category</th><th class="w-rule">Sender</th><th>Conditions</th><th class="w-order num" title="Documents this rule decided">Used</th><th class="w-time">Last used</th><th class="w-rule">Origin</th></tr></thead>
   <tbody>

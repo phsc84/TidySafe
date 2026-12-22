@@ -73,6 +73,20 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			args = *a
 		}
 		fn = func() (any, error) { return d.evalArchive(ctx, args) }
+	case "rules_read":
+		fn = d.rulesRead
+	case "rules_save":
+		a, _ := c.Args.(*control.RulesSaveArgs)
+		if a == nil {
+			return nil, control.Errorf(control.CodeBadRequest, "rules_save needs arguments")
+		}
+		fn = func() (any, error) {
+			s, err := d.saveRules([]byte(a.Text), a.Version, c.Peer.ActorID())
+			if errors.Is(err, ErrRulesInvalid) {
+				err = nil // the problems are the answer
+			}
+			return s, err
+		}
 	case "run_once":
 		dry := false
 		if a, ok := c.Args.(*control.RunOnceArgs); ok {

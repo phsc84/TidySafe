@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/pipeline"
@@ -25,7 +24,7 @@ type ruleRow struct {
 }
 
 type rulesBody struct {
-	Edit    editHint
+	Path    string // of rules.yaml on the Mac
 	Refused string
 	Rows    []ruleRow
 }
@@ -82,7 +81,7 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) 
 		a, b := rulePriority(list[i]), rulePriority(list[j])
 		return a < b || a == b && list[i].ID < list[j].ID
 	})
-	b := rulesBody{Edit: newEditHint(v.Policy, path.Join(v.Policy.Paths.RulesRepo, pipeline.RulesFile), "tidysafe", "The command asks for your Mac password.")}
+	b := rulesBody{Path: path.Join(v.Policy.Paths.RulesRepo, pipeline.RulesFile)}
 	if err := s.b.Read(func(db *sql.DB) error {
 		for _, rule := range list {
 			row, err := newRuleRow(db, v.Policy, show, rule)
@@ -180,31 +179,6 @@ type categoryRow struct {
 	ID, Label, Dir, Name, Signals string
 	Precedence                    int
 }
-
-// editHint says where a settings file is and how to edit it (C49). The pages cannot change the
-// settings: the daemon's user has no right to write the policy (I6).
-type editHint struct{ Path, Command, Note string }
-
-// newEditHint builds the vim command for a file; user is the owner if it is not the admin user.
-// The locale keeps umlauts intact over SSH.
-func newEditHint(p *config.Policy, file, user, note string) editHint {
-	quoted := file
-	if strings.ContainsFunc(file, func(r rune) bool {
-		return !strings.ContainsRune("/._-", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}) {
-		quoted = "'" + strings.ReplaceAll(file, "'", `'\''`) + "'"
-	}
-	cmd := "LANG=en_US.UTF-8 vim " + quoted
-	if user != "" {
-		cmd = "cd / && sudo -H -u " + user + " env " + cmd
-	}
-	if p.UI.SSHHost != "" {
-		cmd = "ssh -t " + p.UI.SSHHost + ` "` + cmd + `"`
-	}
-	return editHint{Path: file, Command: cmd, Note: appliesText + note}
-}
-
-const appliesText = "A saved change applies by itself within about a minute. If something in it is wrong, this page says so and the old version stays in force. "
 
 type configBody struct {
 	Mode       string // in force

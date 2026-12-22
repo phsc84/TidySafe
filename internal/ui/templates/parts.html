@@ -3,11 +3,6 @@
         {{range .}}<li><span class="state {{.Severity}}">{{.Severity}}</span><span class="what">{{.Text}}{{with .Since}} <span class="muted">since {{.}}</span>{{end}}</span>{{if .Link}}<a href="{{.Link}}">Open</a>{{end}}</li>
         {{end}}
       </ul>{{else}}<p class="empty">Nothing needs your attention.</p>{{end}}{{end}}
-{{define "edit"}}<section class="card panel edit" aria-labelledby="h-edit">
-  <h2 id="h-edit">Change it</h2>
-  <dl class="health"><dt>File on the Mac</dt><dd>{{template "copy" .Path}}</dd><dt>Edit with vim</dt><dd><code>{{template "copy" .Command}}</code></dd></dl>
-  <p class="note">{{.Note}}</p>
-</section>{{end}}
 {{define "field-error"}}<span class="field-error">{{with .}}{{.}}{{end}}</span>{{end}}
 {{define "preview"}}{{$b := .}}{{if .Pages}}<div class="pages" tabindex="0" role="group" aria-labelledby="h-preview">
       {{range .Pages}}<img id="page-{{.}}" src="/documents/{{$b.FileID}}/preview/{{.}}.png" alt="Page {{.}}" loading="lazy">

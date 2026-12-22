@@ -1,5 +1,5 @@
 // Package control is the daemon's Unix control socket (SPEC §17.1): NDJSON, one request per
-// connection, at most 64 KiB, peer UID checked against control.allowed_uids. The server only
+// connection, at most 512 KiB, peer UID checked against control.allowed_uids. The server only
 // parses, authorizes and validates; it submits commands to a Handler, which the pipeline
 // implements by queueing them for the worker (§5.2). control never calls the executor (§5.1).
 package control
@@ -14,8 +14,8 @@ import (
 	"unicode/utf8"
 )
 
-// MaxRequestBytes is the request size limit (§17.1).
-const MaxRequestBytes = 64 << 10
+// MaxRequestBytes is the request size limit (§17.1): rules_save carries the whole rules.yaml (C132).
+const MaxRequestBytes = 512 << 10
 
 // Error codes (§17.1). not_implemented is answered for commands of later milestones.
 const (
@@ -95,6 +95,10 @@ type (
 	EvalArchiveArgs struct {
 		From  int    `json:"from,omitempty"`  // only documents dated in this year or later
 		After string `json:"after,omitempty"` // continue after this file_id (next of the last answer)
+	}
+	RulesSaveArgs struct {
+		Text    string `json:"text"`
+		Version string `json:"version"` // of the file the edit started from
 	}
 	ResolveArgs struct {
 		ReviewID string          `json:"review_id"`
@@ -204,10 +208,17 @@ type commandSpec struct {
 }
 
 var commands = map[string]commandSpec{
-	"status":   {},
-	"reload":   {},
-	"resume":   {},
-	"reindex":  {},
+	"status":     {},
+	"reload":     {},
+	"resume":     {},
+	"reindex":    {},
+	"rules_read": {},
+	"rules_save": {newArgs: func() any { return &RulesSaveArgs{} }, validate: func(a any) error {
+		if r := a.(*RulesSaveArgs); !fileIDRE.MatchString(r.Version) || !utf8.ValidString(r.Text) {
+			return errors.New("text and version (64 lowercase hex characters) are required")
+		}
+		return nil
+	}},
 	"run_once": {newArgs: func() any { return &RunOnceArgs{} }},
 	"undo": {newArgs: func() any { return &UndoArgs{} }, validate: func(a any) error {
 		t := a.(*UndoArgs).Target

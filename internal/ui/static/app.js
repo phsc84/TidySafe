@@ -139,23 +139,6 @@ if (form) {
   }
 }
 
-// Rules editor (C107): Tab indents by two spaces, and leaving with unsaved changes asks first.
-const editor = document.querySelector("textarea[data-tab-indent]");
-if (editor) {
-  editor.addEventListener("keydown", (e) => {
-    if (e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
-    e.preventDefault();
-    editor.setRangeText("  ", editor.selectionStart, editor.selectionEnd, "end");
-    editor.dispatchEvent(new Event("input"));
-  });
-  const original = editor.value;
-  let submitting = false;
-  editor.form.addEventListener("submit", () => { submitting = true; });
-  window.addEventListener("beforeunload", (e) => {
-    if (!submitting && editor.value !== original) e.preventDefault();
-  });
-}
-
 // What this browser remembers; without its storage the page works the same, only nothing is kept.
 const storage = (area) => ({
   get(key) { try { return JSON.parse(window[area].getItem(key)); } catch { return null; } },

@@ -748,17 +748,17 @@ Details (M3.2): the rule is created only if it decides its document and the user
 
 ---
 
-### 14.5 Edit by the user (C107)
+### 14.5 Edit by the user (C107, C132)
 
-The *Rules* page edits the whole `rules.yaml` (I1 (f)).
+The user edits the whole `rules.yaml` in Notepad on the PC (*Edit rules…*, §20.3.1); the daemon checks and saves it (I1 (f)). The web page has no editor: rules and settings are changed the same way.
 
-1. The form carries the text and `version`, the sha256 of the file it was read from.
-2. **Check** parses and validates the text exactly as a reload does (§7.2, strict) and answers with the errors (line and message) or "valid, N rules"; it stores nothing.
-3. **Save** does the same check; a faulty text is refused (422) and nothing changes. If the file's sha256 is no longer `version`, it is refused (409, "rules.yaml changed meanwhile; reload the page").
-4. Write as §14.4 step 4, commit as §14.4 step 5 with the message "rules edited in the web UI", log `rules_edited{rules_sha256_before, rules_sha256, commit, added, removed, changed}` (rule IDs) and reload the rules. A failed commit is handled as in §14.4.
-5. Halted or kill switch: refused (423), like every POST that changes something (§18.4).
+1. `rules_read` (§17.1) answers with the text and `version`, the sha256 of the file.
+2. `rules_save` carries the edited text and that `version`. If the file's sha256 is no longer `version`, it is refused (`conflict`, "rules.yaml changed meanwhile …").
+3. The text is parsed and validated exactly as a reload does (§7.2, strict). A faulty text is answered with its problems (line and message), and nothing changes.
+4. Write as §14.4 step 4, commit as §14.4 step 5 with the message "rules edited by the user", log `rules_edited{rules_sha256_before, rules_sha256, commit, added, removed, changed}` (rule IDs) and reload the rules. A failed commit is handled as in §14.4.
+5. Halted or kill switch: refused.
 
-An unchanged text is not saved ("nothing changed"). Rule IDs are kept as written; the check requires them, unique and in the form `r-NNNN` (§7.2), and the editor shows the next free one. The rules repository keeps every version, so an edit can be undone with git on the Mac.
+An unchanged text is not saved ("nothing changed"). Rule IDs are kept as written; the check requires them, unique and in the form `r-NNNN` (§7.2), and `rules_read` names the next free one. The rules repository keeps every version, so an edit can be undone with git on the Mac.
 
 ## 15. Audit journal
 

@@ -640,6 +640,13 @@ func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token
 
 // --- Step 9: integration ---
 
+// protocols are the links registered for the app, each with one fixed command (§20.3).
+var protocols = []struct{ name, command, does string }{
+	{pcapp.ProtocolOpen, "open", "opens the window"},
+	{pcapp.ProtocolEditRules, "edit-rules", "the button Edit rules…"},
+	{pcapp.ProtocolEditSettings, "edit-settings", "the button Edit settings…"},
+}
+
 func (e *Env) integrate() error {
 	e.step("Windows integration")
 	exe := e.exe()
@@ -650,12 +657,15 @@ func (e *Env) integrate() error {
 		}
 		e.done("starts at logon")
 	}
-	open := `"` + exe + `" open`
-	if e.Sys.ProtocolCommand() != open {
-		if err := e.Sys.SetProtocol(open, `"`+exe+`",0`); err != nil {
-			return fmt.Errorf("protocol tidysafe: %w", err)
+	for _, l := range protocols {
+		command := `"` + exe + `" ` + l.command
+		if e.Sys.ProtocolCommand(l.name) == command {
+			continue
 		}
-		e.done("protocol tidysafe: opens the window")
+		if err := e.Sys.SetProtocol(l.name, command, `"`+exe+`",0`); err != nil {
+			return fmt.Errorf("protocol %s: %w", l.name, err)
+		}
+		e.done("protocol " + l.name + ": " + l.does)
 	}
 	desktop, programs, err := e.Sys.Folders()
 	if err != nil {
@@ -694,6 +704,6 @@ func (e *Env) planRest(cfg pcapp.Config, haveKey bool) {
 		e.done("would ask the Mac for an API token and fetch it")
 	}
 	e.done(fmt.Sprintf("would test the connection to %s, UI port %d", cfg.SSHAddr(), cfg.UIPort))
-	e.done("would set the Run entry, the protocol tidysafe:, the shortcuts and show a test notification")
+	e.done("would set the Run entry, the protocols tidysafe:, tidysafe-edit-rules: and tidysafe-edit-settings:, the shortcuts and show a test notification")
 	e.done("would start " + e.exe())
 }

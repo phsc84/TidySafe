@@ -9,13 +9,13 @@
     {{end}}</tbody>
   </table></div>
   <h3>Change the mode or another setting</h3>
+  <div class="bar"><a class="button primary" href="tidysafe-edit-settings:">Edit settings…</a><span class="info">Opens the TidySafe app on this PC. The browser may ask first.</span></div>
   <ol class="steps">
-    <li>On the PC, open the TidySafe menu in the taskbar (the icon by the clock) and choose <strong>Edit settings…</strong></li>
     <li>A TidySafe window asks for the Mac password.</li>
     <li>Notepad opens the settings in force. Change the line <code>mode: {{.Mode}}</code> (or another setting), save and close Notepad, and press Enter in the TidySafe window.</li>
     <li>The installer checks the settings and shows what it will do; confirm with <code>yes</code>. It gives TidySafe write access to the archive, or takes it away again.</li>
   </ol>
-  <p class="note">Within about a minute this page shows the new settings. If a setting is not valid, the old ones stay in force and this page says why. Before <code>supervised</code>: INSTALL-MAC, B5.</p>
+  <p class="note">If the button does nothing: the TidySafe menu in the taskbar (the icon by the clock) has <strong>Edit settings…</strong>, too. Within about a minute this page shows the new settings. If a setting is not valid, the old ones stay in force and this page says why. Before <code>supervised</code>: INSTALL-MAC, B5.</p>
   <dl class="health"><dt>File on the Mac</dt><dd>{{template "copy" .PolicyPath}}</dd></dl>
 </section>
 <section class="card panel" aria-labelledby="h-categories">
