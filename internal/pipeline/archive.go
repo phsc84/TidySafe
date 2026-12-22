@@ -35,6 +35,9 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 		if err := rows.Scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
 			return nil, err
 		}
+		if b := d.before(); b != "" && (r.docDate == "" || r.docDate >= b) {
+			continue
+		}
 		r.dirPattern = yearlyDir(r.dirPattern, r.docDate)
 		out = append(out, r)
 	}

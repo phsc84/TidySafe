@@ -27,7 +27,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/rules"
 )
 
-const evalUsage = "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--json OUT] [--policy PATH]"
+const evalUsage = "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--json OUT] [--policy PATH] | tidysafe eval --archive [--from YEAR] [--json OUT] [--policy PATH]"
 
 // evalLabel is one line of DIR/labels.yaml: the right answer for a document. Category "unknown"
 // marks a document that fits none.
@@ -82,6 +82,8 @@ func cmdEval(args []string, stdout, stderr io.Writer) int {
 	rulesFile := fl.String("rules", "", "rules.yaml to apply first")
 	jsonOut := fl.String("json", "", "write the report as JSON")
 	list := fl.Bool("list", false, "name the documents with a wrong category")
+	archive := fl.Bool("archive", false, "decide the archived documents again, knowing only older ones")
+	from := fl.Int("from", 0, "with --archive: documents of this year and later")
 	bad := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "tidysafe eval: "+format+"\n", a...)
 		return usageErr(stderr, evalUsage)
@@ -91,6 +93,12 @@ func cmdEval(args []string, stdout, stderr io.Writer) int {
 		return bad("%v", err)
 	case fl.NArg() != 0:
 		return bad("unexpected arguments %v", fl.Args())
+	case *archive && (*testset != "" || *model != "" || *thinking != "" || *maxTokens != 0 || *rulesFile != "" || *list || *from < 0):
+		return bad("--archive takes only --from and --json")
+	case !*archive && *from != 0:
+		return bad("--from belongs to --archive")
+	case *archive:
+		return cmdEvalArchive(*policy, *jsonOut, *from, stdout, stderr)
 	case *testset == "":
 		return bad("--testset is required")
 	case *thinking != "" && *thinking != "on" && *thinking != "off":

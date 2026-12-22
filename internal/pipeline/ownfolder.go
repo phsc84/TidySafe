@@ -79,12 +79,17 @@ func containsNumber(text, number string) bool {
 // client is new, or the document does not name exactly one. Only a reference whose folder was
 // learned counts, because the category's own folder says nothing about the account.
 func OwnSchemes(db *sql.DB, p *config.Policy, fileID string) (map[string]Scheme, error) {
+	return ownSchemes(db, p, fileID, "")
+}
+
+// ownSchemes looks only at references dated before the day, if one is given (self-test, C127).
+func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string]Scheme, error) {
 	out := map[string]Scheme{}
 	for id, c := range p.Categories {
 		if c.SeparateBy == "" {
 			continue
 		}
-		s, err := ownScheme(db, fileID, id, c.SeparateBy)
+		s, err := ownScheme(db, fileID, id, c.SeparateBy, before)
 		if err != nil {
 			return nil, err
 		}
@@ -97,13 +102,13 @@ func OwnSchemes(db *sql.DB, p *config.Policy, fileID string) (map[string]Scheme,
 
 // ownScheme is the scheme of the latest reference with the same own account or client. If several
 // have that date (a certificate and its appendix), the more usual name counts.
-func ownScheme(db *sql.DB, fileID, category, kind string) (Scheme, error) {
+func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error) {
 	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
 			JOIN files f ON f.file_id = s.file_id
 			WHERE mine.file_id = ? AND mine.kind = ? AND f.file_id <> mine.file_id AND f.category = ?
-			AND COALESCE(f.dir_pattern, '') <> '' AND `+refWhere+`
-			ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, kind, category)
+			AND COALESCE(f.dir_pattern, '') <> '' AND `+refWhere+olderWhere+`
+			ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, kind, category, before, before)
 	if err != nil {
 		return Scheme{}, err
 	}
