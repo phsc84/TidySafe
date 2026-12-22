@@ -159,8 +159,8 @@ The installer fills in what the Mac knows, as long as the file still holds the e
 user number) and `ADMIN` in `ingest.source`. Leave `runtime.mode: dry_run`, `paths.state_dir`,
 `paths.rules_repo` and `secrets.file` as they are. Every key is described in SPEC-mac.md §7.1. The
 installer checks the file before it changes anything; if something is wrong, it stops and says what.
-Later changes: *Edit settings…* in the app (part C). The rules are edited in the web page
-(*Rules → Edit rules.yaml*) or made from a document (*Create a rule*).
+Later changes: *Edit settings…* (part C). The rules are changed the same way with *Edit rules…*, or
+made from a document (*Create a rule*).
 
 ### A9 Certificate for the signature
 
@@ -330,7 +330,7 @@ your last visit. *Mark as seen* there, and next time only what is new is listed.
 contain numbers only, never names. The tray icon is grey while the Mac cannot be reached, amber when
 something needs you, red when TidySafe stopped itself.
 
-**Tray menu:** *Edit settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
+**Tray menu:** *Edit rules…* and *Edit settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
 the Mac and runs the installer; also repairs an installation), *Open log*, *About*.
 
 **Update:** double-click the new `tidysafe-pc.exe`. It replaces the installed app and offers to
@@ -370,12 +370,13 @@ drive: switch **File Sharing** off (System Settings → General → Sharing) for
 
 ## Part C — later
 
-**Change settings:** tray menu of the app → **Edit settings…**: the Mac password, Notepad with the
+**Change settings:** in the window, *Settings →* **Edit settings…** (also in the tray menu): the Mac password, Notepad with the
 settings in force, save, close, Enter, then **yes** for the installer, which checks and installs
 them. If something in it is wrong, the installer says so and the old settings stay in force.
 
-**Change rules:** in the window, *Rules → Edit rules.yaml*: **Check** finds mistakes with their line,
-**Save** puts the rules in force at once and records the change in the local git repository in
+**Change rules:** in the window, *Rules →* **Edit rules…** (also in the tray menu): the Mac password, Notepad with
+the rules in force, save, close, Enter. TidySafe checks them; mistakes are listed with their line, and you
+can edit again. Correct rules are in force at once, and the change is recorded in the local git repository in
 `/Users/tidysafe/rules`. Most special cases need no editing at all: open the document under *Waiting
 for you* and choose *Create a rule*; the page shows what the rule would do before it is created.
 

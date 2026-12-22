@@ -34,8 +34,6 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | POST | `/documents/{file_id}/correct` | yes | `csrf`, `version`: archived file → review with current values pre-filled (§14.1); redirects to the review item |
 | POST | `/documents/{file_id}/confirm` | yes | `csrf`, `version`, `category`, `issuer`, `date`, `learn_scheme`: archived file that is only tracked → reference (§12.7) |
 | GET | `/rules`, `/rules/{id}` | yes | rules in force |
-| GET | `/rules/edit` | yes | editor with `rules.yaml` and its `version` (C107) |
-| POST | `/rules/edit` | yes | `csrf`, `version`, `text`, `action` (`check` or `save`); body up to 256 KiB (§14.5) |
 | GET | `/settings` | yes | Settings, read-only (the policy is not writable by the daemon, I6; C110) |
 | GET | `/anchor?seq=` | **no** | `{"seq","hash","ts"}` of the tail, or of record `seq` if given; rate limit 10/min |
 | GET | `/api/summary?after=` | **token** | counts and attention since `after` (§20.7.3); bearer token, rate-limited |
@@ -94,8 +92,8 @@ Wireframes are in Appendix J.2.
   - Filters: `from`/`to`, `category`, `q` (text in the summary); sorting by *Time* or *Category* as on *Documents*.
   - **Technical** (`view=technical`): every event with number and event name, filters `event` and `file` as the old *History* had (`event=all` included).
   - Only what TidySafe on the Mac records is listed; the PC app writes its own `app.log` (§20.3).
-- **Rules:** *Edit rules.yaml* opens `/rules/edit` (§14.5): a monospace editor with the file, the next free rule ID, **Check** and **Save**. Errors stand above the editor with their line, and the editor keeps the text. Saved: back to `/rules` with "Saved, commit <short hash>". Without script the same form works; `app.js` keeps the Tab key in the editor (two spaces) and warns before leaving with unsaved changes. The vim command stays below as the other way. *Settings* likewise names *Edit settings…* in the tray instead of the vim command (C113).
-- **Settings → Mode (C108):** the first section: the mode in force and what it does (the table of INSTALL-MAC B5), and the steps to change it (C113): (1) *Edit settings…* in the TidySafe tray menu on the PC, (2) type the Mac password, (3) change the line `mode: …` in Notepad, save, close it and press Enter, (4) confirm the installer's summary with `yes`; the installer grants or removes the write access. The mode badge in the menu links here. The page changes nothing (I6).
+- **Rules and Settings are edited the same way (C132):** each page has a button, *Edit rules…* and *Edit settings…*, the steps that follow, and the path of the file on the Mac. The buttons are the fixed links `tidysafe-edit-rules:` and `tidysafe-edit-settings:`, which start the same maintenance run as the tray items (§20.3, §20.3.1): Mac password, Notepad, check. The pages have no editor and no vim command, and change nothing. *Create a rule* from a document stays on the web page (§14.4). `/rules/edit` (C107) is removed and answers 404.
+- **Settings → Mode (C108):** the first section: the mode in force and what it does (the table of INSTALL-MAC B5), and the steps to change it (C113, C132): (1) the button *Edit settings…*, or the same item in the TidySafe tray menu on the PC, (2) type the Mac password, (3) change the line `mode: …` in Notepad, save, close it and press Enter, (4) confirm the installer's summary with `yes`; the installer grants or removes the write access. The mode badge in the menu links here. The page changes nothing (I6).
 - **Copy (C108):** every command and every folder shown on a page has a **Copy** button (`app.js`, `navigator.clipboard`; the page at `127.0.0.1` is a secure context). Without script the text stays selectable.
 - **Tables (C128):** the same in every table.
   - **Column widths:** the right edge of every column header (not the check boxes) is a grip: drag it, double-click it to fit the content (at most 700 px), or focus it and use `←`/`→` (16 px) and `Enter` (fit). At least 40 px. The widths are kept in the browser (`localStorage`, `tidysafe.columns.<table>`, by column name, nothing but numbers); *Reset column widths* below the table appears once a width was changed. The last column fills the table; wider tables scroll. `app.js` sets the widths through the CSSOM, because the CSP allows no inline style. Without script the usual widths apply.
@@ -109,7 +107,7 @@ Wireframes are in Appendix J.2.
   - *Settings* lists the narrow sections first, then *Paths*, *Reading documents* and *Fingerprint* over the full width. The rules editor is as high as the window allows, with *Check* and *Save* in sight.
 - **Words and paths (C130):**
   - The *Halted* banner says the reason of §12.6 in words, and what to do before `tidysafe resume`; the internal word is its tooltip.
-  - The rules editor and the refusal on *Rules* put the messages of the YAML decoder in words: an unknown field with the fields that can stand there, a value of the wrong kind with what is expected, a field given twice, invalid YAML.
+  - *Edit rules…* (C132) and the refusal on *Rules* put the messages of the YAML decoder in words: an unknown field with the fields that can stand there, a value of the wrong kind with what is expected, a field given twice, invalid YAML.
   - A folder is shown with the separator of `ui.archive_shown_as`, like the full path beside it (`\` for a Windows drive), on the Dashboard, *Documents* (CSV, too), the review item and *Who decided what*. The field *Folder* accepts both. The templates in *Settings* and the technical log show `/`, as `policy.yaml` and the journal have it.
   - Every message box has a border. In dry run the review item says once that nothing is filed.
 - **Settings easier to read (C109):** lists (own accounts, client numbers, payment methods, file types, archive folders, signal terms) show one entry per line. *Reading documents*, *Paths* and *Fingerprint* take the full width.
@@ -118,7 +116,7 @@ Details (M2.7):
 - Pages never wait for the worker. The state (mode, halted, health, deferred files) comes from a snapshot the worker publishes after every step, the kill switch is looked up per request, and the data comes from the read-only index. During a `reindex` pages answer 503.
 - The daemon opens `ui.bind` before anything else and does not start if the port is taken. If the web server fails later, the daemon stops with exit code 1 and launchd starts it again. `ui.bind` is read only at start (§7.4).
 - `secrets.yaml` is read for every login check and the cache is bound to the stored hash, so a new UI password works at once and the old one stops at once. Only one password check runs at a time, so parallel attempts do not avoid the 2 s delay; a remembered login is never delayed. A correct login resets the failure count.
-- The flash cookie is `HttpOnly`, `SameSite=Strict`, valid for one minute and removed when it is shown. Form bodies are limited to 64 KiB (256 KiB on `/rules/edit`, C107).
+- The flash cookie is `HttpOnly`, `SameSite=Strict`, valid for one minute and removed when it is shown. Form bodies are limited to 64 KiB.
 - **Since (M4.2, C57):** as §19.4. The count in the menu and the list contain what is about documents: `review_created`, `review_resolved`, results of moves except those into and out of review, `undo`, `retry`, changes in the archive, uploads, errors; in `dry_run` the last decision of each document. If more than 20 files were found in the archive, they are only counted, with a link to the history. *Mark as seen* posts the number of the last event on the page; later pages keep showing the same range.
 - **UX review (M2.11k, C52):**
   - **Dry run** is explained where it matters: in the description of dashboard and review and as the tooltip of the mode badge. The count in the menu and the dashboard include the virtual items the queue lists.
@@ -137,7 +135,7 @@ Details (M2.7):
   - **Result** (M2.11e, C45): the queue shows *Folder*, *File name* and *Please add*; the item shows the same above the form. A value that is not known yet stands as a marker in the folder or name, e.g. `Muster & Co_‹paid on›_Hausbank.pdf`. `app.js` updates it while typing. Printed due and invoice dates are shown at the date field. When a sender with the same payment method in its latest three invoices (§10.8) is chosen and no method is set, that method is filled in.
   - **Full path** (M2.11f, C46): the item shows the full path below the result. The file page starts with a summary: *Filed as* for an archived file, *Would be filed as* for one in the inbox or in review (target of the last decision, or of the review item with markers for open values and a link to it). Both use `ui.archive_shown_as` for `archive_root`.
   - **Audit trail** (M2.11i, C50) on the file page, linked from the review item (*Who decided what, and why*). *Who decided what*: one row each for category, sender, date, folder and file name with the value, who decided it (You, Rule `r-…`, Learned from your archive, Settings, Read from the document, Open) and the reason, with links to the documents it was learned from. *What happened*: the steps in plain words; the same check repeated with the same result is one step with its count. The events stand below, closed, as *Technical log*. Values from documents are text, never markup; IBANs are masked as everywhere.
-  - ***Rules* and *Config*** (M2.11h, C49) begin with *Change it*: the full path of `rules.yaml` or `policy.yaml` on the Mac and the command to edit it with vim from the PC (`ui.ssh_host`; rules as the user `tidysafe`, who owns them). The daemon reloads both files by itself (§7.4); the pages show a refused change.
+  - ***Rules* and *Config*** (M2.11h, C49) show the full path of `rules.yaml` or `policy.yaml` on the Mac and how to change it (C132). The daemon reloads both files by itself (§7.4); the pages show a refused change.
   - **Suffix** (M2.11h, C48): an optional field below the file name (§11.1). If another filed document already has the resulting name, the item says so.
   - **Dry run:** the form is shown for virtual items too. `app.js` sends it 0.4 s after the last input, once nothing is missing, and shows the errors per field and whether the name is taken (C53); without script the button *Show result* does the same. It is sent with GET to the item page, which checks the values as filing would (422 texts per field) and shows the result; nothing is stored, journaled or sent to the worker. In the other modes values in the address are ignored.
   - A learned file name without the date (§11.1) is filed, with a warning afterwards.
@@ -164,7 +162,7 @@ Details (M2.7):
 | Documents | filters; sortable table arrived/original name/category/sender/date/decided by/result/place; pagination; CSV (C105) |
 | Log | health now, last inbox check; filters; sortable table time/category/what/by whom; *Technical* view; pagination (C106) |
 | File detail | header; how it was classified (method, rule ID or reference file); timeline with expandable masked `data`; preview and download; *Correct* button for archived files; *Confirm* for files the user added via SMB that are not yet references (§12.7) |
-| Rules | *Edit rules.yaml* (C107); id, enabled, priority, category, issuer, conditions summary, hits, last hit, origin |
+| Rules | *Edit rules…* with the steps (C132); id, enabled, priority, category, issuer, conditions summary, hits, last hit, origin |
 | Settings | *Mode* with the steps to change it (C108); fingerprint components, mode, paths, categories, templates, LLM settings, attention thresholds |
 
 ### 18.6 Masking
@@ -340,19 +338,6 @@ Time ▼         Category   What happened                                   By
 11:02          Rules      rules.yaml edited: r-0008 added (commit 8e1f2a0) you
 ```
 
-**Rules editor (`/rules/edit`, C107)**
-
-```
-Edit rules.yaml                                     next free ID: r-0008
-(errors: "line 42: unknown field 'catgory'")
-┌──────────────────────────────────────────────────────────────────────┐
-│ rules:                                                               │
-│   - id: r-0001                                                       │
-│     …                                                (monospace)     │
-└──────────────────────────────────────────────────────────────────────┘
-[Check] [Save] [Cancel]      Or on the Mac: ssh -t tidysafe-admin "…vim…"  [Copy]
-```
-
 **Review item (`/waiting/{id}`)**
 
 ```
@@ -390,6 +375,6 @@ Dry-run: purple note "virtual review item — cannot be resolved"; actions hidde
 ```
 File:     name [status] · file_id · location (folder to copy, C104) · category · date · IBAN (masked) · timeline (expandable data) · Preview · Download
           [Correct]  → moves the file back to review with its values pre-filled; the corrected values teach the sender (§14.1)
-Rules:    [Edit rules.yaml] (C107) · id · on · prio · category · issuer · conditions summary · hits · last hit · origin
-Settings: Mode with the steps to change it (C108) · fingerprint + components · mode · categories table · templates · LLM · attention thresholds
+Rules:    [Edit rules…] with the steps (C132) · id · on · prio · category · issuer · conditions summary · hits · last hit · origin
+Settings: Mode, [Edit settings…] with the steps (C108, C132) · fingerprint + components · mode · categories table · templates · LLM · attention thresholds
 ```

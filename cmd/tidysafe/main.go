@@ -102,6 +102,7 @@ func usage(w io.Writer) {
   version
 
   rules check [FILE]                     validate rules.yaml (default: rules_repo/rules.yaml)
+  rules get | rules put                  read / save rules.yaml as JSON (used by the PC app)
   run --once [--dry-run]                 scan the inbox now
   retry <file_id>                        unblock a file blocked after repeated errors
   undo <seq|file_id>                     move an archived file back to review

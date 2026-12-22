@@ -50,7 +50,7 @@ func EditSettings(ctx context.Context, e *Env) error {
 	}
 	text := inForce
 	for {
-		edited, err := e.editCopy(text)
+		edited, err := e.editCopy("policy.yaml", "the settings", text)
 		if err != nil {
 			return err
 		}
@@ -74,25 +74,28 @@ func EditSettings(ctx context.Context, e *Env) error {
 	}
 }
 
-// editCopy writes text to %LOCALAPPDATA%\TidySafe\edit\policy.yaml, opens it in Notepad and
-// returns what the user saved. The copy is removed before it returns.
-func (e *Env) editCopy(text []byte) ([]byte, error) {
+// editCopy writes text to %LOCALAPPDATA%\TidySafe\edit\<name>, opens it in Notepad and returns what
+// the user saved. The copy is removed before it returns. what names it for the user.
+func (e *Env) editCopy(name, what string, text []byte) ([]byte, error) {
 	if e.Editor == nil {
 		return nil, errors.New("no editor")
 	}
 	dir := filepath.Join(e.Files.Dir, "edit")
-	path := filepath.Join(dir, "policy.yaml")
+	path := filepath.Join(dir, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		os.Remove(path)
+		os.Remove(dir) // stays while another run has its copy there
+	}()
 	if err := pcapp.WriteFileAtomic(path, text); err != nil {
 		return nil, err
 	}
 	if err := e.Editor.Open(path); err != nil {
 		return nil, fmt.Errorf("Notepad could not be opened: %w", err)
 	}
-	e.printf("\n   Notepad shows the settings. Change what you want, save the file (Ctrl+S) and close Notepad.\n")
+	e.printf("\n   Notepad shows %s. Change what you want, save the file (Ctrl+S) and close Notepad.\n", what)
 	e.printf("   Then press Enter here. ")
 	if _, err := e.Con.ReadLine(); err != nil {
 		return nil, err
@@ -118,7 +121,7 @@ func (e *Env) editNewPolicy(ctx context.Context, m Mac) error {
 	if err != nil {
 		return err
 	}
-	edited, err := e.editCopy(text)
+	edited, err := e.editCopy("policy.yaml", "the settings", text)
 	if err != nil || bytes.Equal(edited, text) {
 		return err
 	}

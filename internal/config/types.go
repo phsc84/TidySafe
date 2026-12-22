@@ -232,8 +232,8 @@ type UI struct {
 	// ArchiveShownAs is archive_root as the user sees it, e.g. a network drive on the PC; "": as
 	// on the Mac. Only for display.
 	ArchiveShownAs string `yaml:"archive_shown_as"`
-	// SSHHost is the Mac's name in the PC's SSH configuration, for the commands shown on the
-	// Rules and Config pages; "": commands for the Mac itself.
+	// SSHHost named the Mac in the vim commands the pages showed until C132. Not used any more, still
+	// accepted, so that existing settings stay valid.
 	SSHHost string `yaml:"ssh_host"`
 	Since   Since  `yaml:"since"`
 	API     API    `yaml:"api"`

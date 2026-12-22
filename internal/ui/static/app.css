@@ -309,10 +309,6 @@ th a.sort:hover { text-decoration: underline; }
 .w-decided { width: 110px; }
 .filters a.csv { margin-left: auto; }
 td.place .file { display: block; min-height: 0; color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
-/* Rules editor (C107) */
-.rules-edit { display: grid; gap: 8px; }
-textarea.code { width: 100%; height: max(280px, calc(100vh - 210px)); min-height: 200px; padding: 8px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); color: var(--text); font: 13px/1.45 Consolas, "Cascadia Mono", monospace; tab-size: 2; resize: vertical; }
-.problems { margin: 4px 0 0; padding-left: 18px; }
 a.button { display: inline-flex; align-items: center; justify-content: center; height: var(--btn-h); padding: 0 12px; border: 1px solid var(--lines); border-radius: var(--ctl-radius); background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap; }
 a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* Settings (C108, C109) */
@@ -391,8 +387,5 @@ a.button.primary:hover { background: var(--accent-text); }
 .nav-count + .nav-count { margin-left: -4px; }
 .filters label:has(.find) { grid-template-columns: minmax(0, 1fr); }
 .filters input.find { width: 100%; }
-.rules-edit:has(.flash) textarea.code { height: max(280px, calc(100vh - 290px)); }
-/* With a message box above, less room is left for the table and the editor (C130). */
+/* With a message box above, less room is left for the table (C130). */
 .page:has(> .banner, > .flash) .table-host { max-height: max(280px, calc(100vh - 335px)); }
-.page:has(> .banner) .rules-edit textarea.code { height: max(280px, calc(100vh - 285px)); }
-.page:has(> .banner) .rules-edit:has(.flash) textarea.code { height: max(280px, calc(100vh - 365px)); }

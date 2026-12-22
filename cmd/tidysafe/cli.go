@@ -26,7 +26,10 @@ func usageErr(stderr io.Writer, line string) int {
 // cmdRules: `tidysafe rules check [--policy PATH] [FILE]` validates a rules file against the
 // policy's categories (§7.2, §7.3 1–2). FILE defaults to rules_repo/rules.yaml.
 func cmdRules(args []string, stdout, stderr io.Writer) int {
-	const use = "tidysafe rules check [--policy PATH] [FILE]"
+	const use = "tidysafe rules check [--policy PATH] [FILE] | rules get | rules put"
+	if len(args) > 0 && (args[0] == "get" || args[0] == "put") {
+		return cmdRulesEdit(args[0], args[1:], os.Stdin, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "check" {
 		return usageErr(stderr, use)
 	}

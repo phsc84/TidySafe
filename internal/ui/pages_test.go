@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -140,31 +141,30 @@ func TestConfigPage(t *testing.T) {
 	}
 }
 
-// Rules and Settings say where their file is and how to edit it (C49, C108); the pages change nothing.
-func TestEditHints(t *testing.T) {
+// Rules and Settings say where their file is and have a button that opens it through the PC app (C49,
+// C113, C132): a fixed link without data. The pages change nothing themselves.
+func TestEditButtons(t *testing.T) {
 	u := newReviewUI(t)
 	p := u.backend.view.Policy
 	p.Paths.RulesRepo = "/Users/tidysafe/rules"
-	p.UI.SSHHost = "tidysafe-admin"
 	for page, want := range map[string][]string{
-		"/settings": {"/usr/local/etc/tidysafe/policy.yaml", "Edit settings…"}, // the tray, not vim (C113)
-		"/rules":    {"/Users/tidysafe/rules/rules.yaml", `ssh -t tidysafe-admin &#34;cd / &amp;&amp; sudo -H -u tidysafe env LANG=en_US.UTF-8 vim /Users/tidysafe/rules/rules.yaml&#34;`},
+		"/settings": {">/usr/local/etc/tidysafe/policy.yaml<", `href="tidysafe-edit-settings:">Edit settings…<`},
+		"/rules":    {">/Users/tidysafe/rules/rules.yaml<", `href="tidysafe-edit-rules:">Edit rules…<`},
 	} {
 		b := u.page(page).Body.String()
 		for _, w := range want {
-			if !strings.Contains(b, ">"+w+"<") {
+			if !strings.Contains(b, w) {
 				t.Errorf("%s lacks %s", page, w)
 			}
 		}
-		if strings.Contains(b, "<form") {
-			t.Errorf("%s has a form", page)
-		}
-		if page == "/settings" && strings.Contains(b, "vim ") {
-			t.Error("/settings still names vim")
+		if strings.Contains(b, "<form") || strings.Contains(b, "vim ") {
+			t.Errorf("%s has a form or names vim", page)
 		}
 	}
-	p.UI.SSHHost = ""
-	if got := newEditHint(p, "/a b/it's.yaml", "", "").Command; got != `LANG=en_US.UTF-8 vim '/a b/it'\''s.yaml'` {
-		t.Error(got)
+	if w := u.page("/rules/edit"); w.Code != 404 { // the editor of C107 is gone
+		t.Errorf("/rules/edit: %d", w.Code)
+	}
+	if w := u.submit("/rules/edit", url.Values{"action": {"save"}, "text": {"version: 1\nrules: []\n"}}); w.Code != 404 && w.Code != 405 {
+		t.Errorf("POST /rules/edit: %d", w.Code)
 	}
 }

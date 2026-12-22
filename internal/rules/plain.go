@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// The YAML decoder names Go types ("field catgory not found in type rules.Rule"). The rules editor
+// The YAML decoder names Go types ("field catgory not found in type rules.Rule"). Edit rules… (C132)
 // and the refusal on *Rules* show its messages to the user, so they are put in words here (C130).
 // "line N:" at the start of a message stays: the editor reads the line from it (§14.5).
 

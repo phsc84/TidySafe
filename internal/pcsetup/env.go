@@ -36,9 +36,9 @@ type System interface {
 	SetRunEntry(command string) error
 	RunEntry() string
 	DeleteRunEntry() error
-	SetProtocol(command, icon string) error
-	ProtocolCommand() string
-	DeleteProtocol() error
+	SetProtocol(name, command, icon string) error
+	ProtocolCommand(name string) string
+	DeleteProtocol(name string) error
 	Folders() (desktop, programs string, err error)
 	// CreateShortcut writes a shortcut; with toast it carries the app ID and the toast activator ID (§20.7.4).
 	CreateShortcut(lnk, target, args, description string, toast bool) error
@@ -70,7 +70,7 @@ type Env struct {
 	Login MacLogin
 	// Kit is the Mac kit; nil means the embedded one.
 	Kit Kit
-	// Editor opens the copy of policy.yaml (Notepad, C113).
+	// Editor opens the copy of policy.yaml or rules.yaml (Notepad, C113, C132).
 	Editor Editor
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration

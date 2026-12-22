@@ -24,16 +24,16 @@ import (
 	"github.com/phsc84/tidysafe/internal/rulesrepo"
 )
 
-// Edit by the user (§14.5, C107): the whole rules.yaml in the web page, checked as a reload checks
-// it, written and committed like a new rule.
+// Edit by the user (§14.5, C107, C132): the whole rules.yaml in Notepad on the PC, checked as a reload
+// checks it, written and committed like a new rule.
 
-// MaxRulesText is the largest rules.yaml the editor saves; the form allows 256 KiB (§18.4).
+// MaxRulesText is the largest rules.yaml that is saved; a request allows 512 KiB (§17.1).
 const MaxRulesText = 200 << 10
 
 // RulesProblem is one error of a rules file; Line is 0 if it is not known.
 type RulesProblem struct {
-	Line int
-	Text string
+	Line int    `json:"line"`
+	Text string `json:"text"`
 }
 
 // RulesCheck is the result of a check: the problems, or the number of rules. NextID is the next
@@ -46,11 +46,30 @@ type RulesCheck struct {
 
 // RulesSaved is the result of a save.
 type RulesSaved struct {
-	Check                   RulesCheck
-	Unchanged               bool
-	Commit                  string
-	CommitFailed            bool
-	Added, Removed, Changed []string
+	Problems     []RulesProblem `json:"problems"`
+	Rules        int            `json:"rules"`
+	Unchanged    bool           `json:"unchanged"`
+	Commit       string         `json:"commit"`
+	CommitFailed bool           `json:"commit_failed"`
+	Added        []string       `json:"added"`
+	Removed      []string       `json:"removed"`
+	Changed      []string       `json:"changed"`
+}
+
+// RulesRead is the answer of rules_read.
+type RulesRead struct {
+	Text    string `json:"text"`
+	Version string `json:"version"`
+	NextID  string `json:"next_id"`
+}
+
+func (d *Daemon) rulesRead() (any, error) {
+	b, version, err := ReadRules(d.cfg.Policy)
+	if err != nil {
+		d.log.Error("rules.yaml not readable", "error", err.Error())
+		return nil, control.Errorf(control.CodeInternal, "rules.yaml cannot be read; see the log on the Mac")
+	}
+	return RulesRead{Text: string(b), Version: version, NextID: CheckRulesText(d.cfg.Policy, b).NextID}, nil
 }
 
 // ReadRules reads rules.yaml as it is on disk, and its version (sha256).
@@ -191,17 +210,11 @@ func ruleDiff(old, next []byte) (added, removed, changed []string) {
 	return added, removed, changed
 }
 
-// SaveRules checks the text the user edited and puts it in force (§14.5). version is the sha256
-// of the file the editor was filled from.
-func (d *Daemon) SaveRules(ctx context.Context, text []byte, version, actorID string) (RulesSaved, error) {
-	v, err := d.submit(ctx, func() (any, error) { return d.saveRules(text, version, actorID) })
-	s, _ := v.(RulesSaved)
-	return s, err
-}
-
-// ErrRulesInvalid: the edited text did not pass the check; RulesSaved.Check has the problems.
+// ErrRulesInvalid: the edited text did not pass the check; RulesSaved has the problems.
 var ErrRulesInvalid = errors.New("pipeline: the rules do not pass the check")
 
+// saveRules checks the text the user edited and puts it in force (§14.5). version is the sha256 of
+// the file the edit started from.
 func (d *Daemon) saveRules(text []byte, version, actorID string) (RulesSaved, error) {
 	if err := d.gateErr(); err != nil {
 		return RulesSaved{}, err
@@ -212,12 +225,13 @@ func (d *Daemon) saveRules(text []byte, version, actorID string) (RulesSaved, er
 	if err != nil {
 		return RulesSaved{}, err
 	}
-	changedMeanwhile := control.Errorf(control.CodeConflict, "rules.yaml changed meanwhile; reload the page")
+	changedMeanwhile := control.Errorf(control.CodeConflict, "rules.yaml changed meanwhile, e.g. by a new rule on the web page; start again with the rules now in force")
 	if rulesVersion(old) != version {
 		return RulesSaved{}, changedMeanwhile
 	}
-	s := RulesSaved{Check: CheckRulesText(d.cfg.Policy, text)}
-	if len(s.Check.Problems) > 0 {
+	check := CheckRulesText(d.cfg.Policy, text)
+	s := RulesSaved{Problems: check.Problems, Rules: check.Rules}
+	if len(s.Problems) > 0 {
 		return s, ErrRulesInvalid
 	}
 	if bytes.Equal(old, text) {
@@ -234,7 +248,7 @@ func (d *Daemon) saveRules(text []byte, version, actorID string) (RulesSaved, er
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	s.Commit, err = rulesrepo.Commit(ctx, d.cfg.Policy.Paths.Tools.Git, d.cfg.Policy.Paths.RulesRepo, RulesFile, "rules edited in the web UI")
+	s.Commit, err = rulesrepo.Commit(ctx, d.cfg.Policy.Paths.Tools.Git, d.cfg.Policy.Paths.RulesRepo, RulesFile, "rules edited by the user")
 	s.CommitFailed = err != nil
 	d.ruleCommitted(err)
 	if err := d.loadRules(); err != nil {

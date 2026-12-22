@@ -1,3 +1,5 @@
+| `rules_read` | – | `text`, `version`, `next_id` (§14.5, C132) |
+| `rules_save` | `text`, `version` | `problems` [{line, text}], `rules`, `unchanged`, `commit`, `commit_failed`, `added`, `removed`, `changed` (§14.5, C132) |
 | `eval_archive` | `from?` (year), `after?` (file_id) | documents, not_readable, no_date, outcomes, by_known, by_category, `next` (§23.7, C127) |
 # TidySafe — Specification: Deployment, configuration, operations and CLI on the Mac
 
@@ -166,7 +168,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `ui.username` | string | `admin` | |
 | `ui.timezone` | IANA | `Europe/Zurich` | display, date window; `Local` is not accepted |
 | `ui.mask_sensitive` | bool | true | §18.6 |
-| `ui.ssh_host` | string | `tidysafe-admin` | the Mac in the PC's SSH configuration (§23.6); only for the commands shown on the *Rules* and *Config* pages; `""` = commands for the Mac itself |
+| `ui.ssh_host` | string | `tidysafe-admin` | no longer used since C132 (it named the Mac in the vim commands of the pages); still accepted, so that existing settings stay valid |
 | `ui.archive_shown_as` | string | `""` | `archive_root` as the user sees it, e.g. `M:\Archive` (then shown with `\`); only for display and the folder to copy (C104); `""` = the path on the Mac |
 | `ui.since.max_rows` | int | 500 | 50–5000 per page section |
 | `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; the Dashboard `/` loads itself again (§18.5) |
@@ -277,7 +279,7 @@ Precedence is applied in three places:
 
 ### 17.1 Protocol
 
-- Unix stream socket, NDJSON, ≤ 64 KiB, one request per connection.
+- Unix stream socket, NDJSON, ≤ 512 KiB (`rules_save` carries the whole `rules.yaml`, C132), one request per connection.
 - Peer UID from `LOCAL_PEERCRED`, checked against `allowed_uids`.
 
 ```json
@@ -327,6 +329,7 @@ tidysafe reindex
 tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sender keys, import references (§10.8)
 tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]   # journal: state_dir/audit, or --audit-dir
 tidysafe rules check [FILE]
+tidysafe rules get | rules put   # rules.yaml as JSON on stdout / from stdin, for Edit rules… of the PC app (C132)
 tidysafe secrets set ui-password | api-token [--policy PATH]
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]
 tidysafe eval --archive [--from YEAR] [--json OUT]   # self-test on the archive (§23.7, C127)
@@ -643,7 +646,6 @@ ui:
   username: admin
   timezone: Europe/Zurich
   mask_sensitive: true
-  ssh_host: tidysafe-admin         # the Mac in the PC's SSH configuration, for the commands shown on the pages
   archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
   since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
   api: { enabled: true, rate_limit_per_hour: 60 }   # GET /api/summary for the PC notifier (SPEC §20.7)

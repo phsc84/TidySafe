@@ -129,9 +129,9 @@ func WatchAddressChanges(fn func()) {
 // --- Registry (HKCU only, §20.3 step 9) ---
 
 const (
-	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runValue    = "TidySafe"
-	protocolKey = `Software\Classes\tidysafe`
+	runKey     = `Software\Microsoft\Windows\CurrentVersion\Run`
+	runValue   = "TidySafe"
+	classesKey = `Software\Classes\`
 )
 
 // SetRunEntry writes the Run entry that starts the app at logon.
@@ -168,9 +168,9 @@ func DeleteRunEntry() error {
 	return nil
 }
 
-// SetProtocol registers tidysafe: with the command (no %1: the URL is ignored, §20.3).
-func SetProtocol(command, icon string) error {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, protocolKey, registry.SET_VALUE)
+// SetProtocol registers name: with the command (no %1: the URL is ignored, §20.3).
+func SetProtocol(name, command, icon string) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, classesKey+name, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
@@ -181,13 +181,13 @@ func SetProtocol(command, icon string) error {
 	if err := k.SetStringValue("URL Protocol", ""); err != nil {
 		return err
 	}
-	ik, _, err := registry.CreateKey(registry.CURRENT_USER, protocolKey+`\DefaultIcon`, registry.SET_VALUE)
+	ik, _, err := registry.CreateKey(registry.CURRENT_USER, classesKey+name+`\DefaultIcon`, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	ik.SetStringValue("", icon)
 	ik.Close()
-	ck, _, err := registry.CreateKey(registry.CURRENT_USER, protocolKey+`\shell\open\command`, registry.SET_VALUE)
+	ck, _, err := registry.CreateKey(registry.CURRENT_USER, classesKey+name+`\shell\open\command`, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
@@ -195,9 +195,9 @@ func SetProtocol(command, icon string) error {
 	return ck.SetStringValue("", command)
 }
 
-// ProtocolCommand returns the registered command of tidysafe: ("" if none).
-func ProtocolCommand() string {
-	k, err := registry.OpenKey(registry.CURRENT_USER, protocolKey+`\shell\open\command`, registry.QUERY_VALUE)
+// ProtocolCommand returns the registered command of name: ("" if none).
+func ProtocolCommand(name string) string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, classesKey+name+`\shell\open\command`, registry.QUERY_VALUE)
 	if err != nil {
 		return ""
 	}
@@ -206,10 +206,10 @@ func ProtocolCommand() string {
 	return v
 }
 
-// DeleteProtocol removes tidysafe: and its subkeys.
-func DeleteProtocol() error {
+// DeleteProtocol removes name: and its subkeys.
+func DeleteProtocol(name string) error {
 	for _, sub := range []string{`\shell\open\command`, `\shell\open`, `\shell`, `\DefaultIcon`, ""} {
-		err := registry.DeleteKey(registry.CURRENT_USER, protocolKey+sub)
+		err := registry.DeleteKey(registry.CURRENT_USER, classesKey+name+sub)
 		if err != nil && !errors.Is(err, registry.ErrNotExist) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 			return err
 		}

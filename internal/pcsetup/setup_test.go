@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +45,7 @@ type fakeSys struct {
 	running   bool
 	quitAsked bool
 	run       string
-	protocol  string
+	protocols map[string]string
 	shortcuts []string
 	toastLnk  []string // shortcuts written with the app ID
 	balloons  int
@@ -55,20 +56,26 @@ type fakeSys struct {
 	programs  string
 }
 
-func (s *fakeSys) Elevated() bool                { return s.elevated }
-func (s *fakeSys) Protector() pcapp.Protector    { return fakeDPAPI{} }
-func (s *fakeSys) InstanceRunning() bool         { return s.running }
-func (s *fakeSys) AskQuit() bool                 { s.quitAsked = true; s.running = false; return true }
-func (s *fakeSys) WaitGone(time.Duration) bool   { return !s.running }
-func (s *fakeSys) SetRunEntry(c string) error    { s.run = c; return nil }
-func (s *fakeSys) RunEntry() string              { return s.run }
-func (s *fakeSys) DeleteRunEntry() error         { s.run = ""; return nil }
-func (s *fakeSys) SetProtocol(c, _ string) error { s.protocol = c; return nil }
-func (s *fakeSys) ProtocolCommand() string       { return s.protocol }
-func (s *fakeSys) DeleteProtocol() error         { s.protocol = ""; return nil }
-func (s *fakeSys) TestNotify() (string, error)   { s.balloons++; return "toast", nil }
-func (s *fakeSys) ClearNotifications() error     { s.cleared++; return nil }
-func (s *fakeSys) ChromeInstalled() bool         { return !s.noChrome }
+func (s *fakeSys) Elevated() bool              { return s.elevated }
+func (s *fakeSys) Protector() pcapp.Protector  { return fakeDPAPI{} }
+func (s *fakeSys) InstanceRunning() bool       { return s.running }
+func (s *fakeSys) AskQuit() bool               { s.quitAsked = true; s.running = false; return true }
+func (s *fakeSys) WaitGone(time.Duration) bool { return !s.running }
+func (s *fakeSys) SetRunEntry(c string) error  { s.run = c; return nil }
+func (s *fakeSys) RunEntry() string            { return s.run }
+func (s *fakeSys) DeleteRunEntry() error       { s.run = ""; return nil }
+func (s *fakeSys) SetProtocol(n, c, _ string) error {
+	if s.protocols == nil {
+		s.protocols = map[string]string{}
+	}
+	s.protocols[n] = c
+	return nil
+}
+func (s *fakeSys) ProtocolCommand(n string) string { return s.protocols[n] }
+func (s *fakeSys) DeleteProtocol(n string) error   { delete(s.protocols, n); return nil }
+func (s *fakeSys) TestNotify() (string, error)     { s.balloons++; return "toast", nil }
+func (s *fakeSys) ClearNotifications() error       { s.cleared++; return nil }
+func (s *fakeSys) ChromeInstalled() bool           { return !s.noChrome }
 func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))
 	return nil
@@ -96,6 +103,8 @@ type fakeMac struct {
 	password    string
 	logins      int
 	inForce     []byte // /usr/local/etc/tidysafe/policy.yaml, nil if not installed
+	rules       string // rules.yaml in force; put answers rulesPut
+	rulesPut    func(in rulesFile) (string, error)
 }
 
 func (m *fakeMac) login(_ context.Context, cfg pcapp.Config, pw []byte) (Mac, error) {
@@ -145,6 +154,20 @@ func (m *fakeMac) Output(_ context.Context, cmd string, stdin []byte) ([]byte, e
 			return nil, errors.New("exit status 1")
 		}
 		return slices.Clone(m.inForce), nil
+	case cmd == macRulesGetCmd:
+		m.calls = append(m.calls, "rules get")
+		if m.rules == "" {
+			return nil, errors.New("Process exited with status 2: usage: tidysafe rules check [--policy PATH] [FILE]")
+		}
+		return json.Marshal(rulesFile{Text: m.rules, Version: "v1", NextID: "r-0008"})
+	case cmd == macRulesPutCmd:
+		m.calls = append(m.calls, "rules put")
+		var in rulesFile
+		if err := json.Unmarshal(stdin, &in); err != nil {
+			return nil, err
+		}
+		s, err := m.rulesPut(in)
+		return []byte(s), err
 	case cmd == "/bin/cat "+kitToken:
 		m.calls = append(m.calls, "cat token")
 		return []byte(m.token + "\n"), nil
@@ -391,8 +414,8 @@ func TestSetupFreshPC(t *testing.T) {
 		t.Errorf("token %q %v", tok, err)
 	}
 	exe := p.env.exe()
-	if p.sys.run != `"`+exe+`" run --logon` || p.sys.protocol != `"`+exe+`" open` || len(p.sys.shortcuts) != 2 || p.sys.balloons != 1 {
-		t.Errorf("integration: run %q protocol %q shortcuts %v balloons %d", p.sys.run, p.sys.protocol, p.sys.shortcuts, p.sys.balloons)
+	if p.sys.run != `"`+exe+`" run --logon` || !maps.Equal(p.sys.protocols, map[string]string{"tidysafe": `"` + exe + `" open`, "tidysafe-edit-rules": `"` + exe + `" edit-rules`, "tidysafe-edit-settings": `"` + exe + `" edit-settings`}) || len(p.sys.shortcuts) != 2 || p.sys.balloons != 1 {
+		t.Errorf("integration: run %q protocols %q shortcuts %v balloons %d", p.sys.run, p.sys.protocols, p.sys.shortcuts, p.sys.balloons)
 	}
 	// Only the Start menu shortcut carries the app ID and the toast activator ID (C79).
 	if want := []string{filepath.Join(p.sys.programs, pcapp.ShortcutName)}; !slices.Equal(p.sys.toastLnk, want) {
@@ -628,7 +651,7 @@ func TestUninstall(t *testing.T) {
 	if err := Uninstall(p.env, false); err != nil {
 		t.Fatal(err)
 	}
-	if exists(p.env.exe()) || exists(p.env.ProgramDir) || p.sys.run != "" || p.sys.protocol != "" || exists(filepath.Join(p.sys.desktop, "TidySafe.lnk")) {
+	if exists(p.env.exe()) || exists(p.env.ProgramDir) || p.sys.run != "" || len(p.sys.protocols) != 0 || exists(filepath.Join(p.sys.desktop, "TidySafe.lnk")) {
 		t.Error("uninstall left program, folder, Run entry, protocol or shortcut")
 	}
 	if p.sys.cleared != 1 {
