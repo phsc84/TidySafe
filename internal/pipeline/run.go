@@ -604,6 +604,9 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 			s := d.ownScheme(res.Winner.Set.Category, fileID)
 			in.DirPattern, in.NamePattern, in.NewAccount = s.Dir, s.Name, s.Dir == ""
 			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = s.Dir, s.Name, s.Ref
+		} else if s := d.senderScheme(res.Winner.Set.Category, res.Winner.Set.Issuer, fileID); s != (Scheme{}) {
+			in.DirPattern, in.NamePattern = s.Dir, s.Name
+			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = s.Dir, s.Name, s.Ref
 		}
 		d.runEvent("classification", fileID, data)
 	} else if !res.Conflict {
@@ -629,6 +632,22 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 	case in.LLM != nil && in.LLM.Fail == "":
 		in.Payment = d.payment(in.LLM.Proposal.Category, in.LLM.Proposal.Issuer, f.Text, w)
 	}
+}
+
+// senderScheme is the learned scheme of the sender's latest reference of the category, for a document
+// a rule decided (§10.8, C116): the rule says what it is, the archive where such documents are.
+// Empty if that reference follows the category's defaults, or if there is none.
+func (d *Daemon) senderScheme(category, issuer, fileID string) Scheme {
+	refs, err := d.queryRefs(`FROM files f WHERE f.file_id != ? AND f.category = ? AND `+refWhere+`
+		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, category)
+	if err != nil {
+		d.log.Warn("scheme of the sender not looked up", "file_id", fileID, "error", errorCode(err))
+		return Scheme{}
+	}
+	if refs = ofIssuer(refs, foldCase.String(issuer)); len(refs) == 0 || refs[0].dirPattern == "" && refs[0].namePattern == "" {
+		return Scheme{}
+	}
+	return Scheme{Dir: refs[0].dirPattern, Name: refs[0].namePattern, Ref: refs[0].fileID}
 }
 
 // ownScheme is the scheme of the document's account or client in a category with separate_by;
