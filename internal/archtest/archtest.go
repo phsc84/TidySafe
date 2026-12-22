@@ -52,16 +52,16 @@ var (
 	execImporters   = set("extract", "rulesrepo")
 	httpPackages    = set("llm", "ui", "pcapp") // ui serves HTTP; llm and the PC app's pcapp are clients
 	httpClients     = set("llm", "pcapp")
-	pureInternal    = set("rules", "dates", "grounding", "decide", "naming")
+	pureInternal    = set("rules", "dates", "grounding", "decide", "naming", "version")
 	ingestInternal  = set("config", "fsx", "fsx/mutate", "control", "clock")
 	noExecutor      = set("ui", "control")
 )
 
 // PC side (§5.1, I17): cmd/tidysafe-pc, pcapp (with pcapp/win) and pcsetup import only the standard
-// library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, each other and the embedded icons.
+// library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, version, each other and the embedded icons.
 var (
 	pcPackages    = set("pcapp", "pcapp/win", "pcsetup")
-	pcInternal    = set("clock", "pcapp", "pcapp/win", "pcsetup")
+	pcInternal    = set("clock", "version", "pcapp", "pcapp/win", "pcsetup")
 	pcModulePaths = []string{"golang.org/x/sys/windows", "golang.org/x/crypto/ssh"}
 	// The program's own embedded files outside internal/ (App. I.4).
 	pcOwnPaths = set("deploy/pc/icons")

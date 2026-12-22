@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/version"
 )
 
 // Options of setup (§20.3).
@@ -107,9 +108,11 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 		return errors.New("the connection test failed; nothing after it was changed")
 	}
 	e.done(fmt.Sprintf("Connection OK (seq %d)", seq))
-	// The Mac runs another version: offer the update (§20.3 step 6, C111).
-	if !handedOver && macV != "" && macV != e.Version {
-		e.printf("\nThe Mac runs TidySafe %s, this app carries %s.\n", macV, e.Version)
+	// The Mac runs another version: offer the update (§20.3 step 6, C111); a newer one stays (C134).
+	if !handedOver && macV != "" && version.Compare(macV, e.Version) == version.Newer {
+		e.printf("\nWARNING: this app is older than TidySafe on the Mac (%s). Please use the newer tidysafe-pc.exe.\n", e.versionText(macV))
+	} else if !handedOver && macV != "" && macV != e.Version {
+		e.printf("\nThe Mac has another version of TidySafe than this app.\n")
 		if err := e.macUpdate(ctx, cfg); err != nil && !errors.Is(err, ErrStopped) {
 			return err
 		}
@@ -152,7 +155,7 @@ func (e *Env) install(o Options) error {
 	if err := copyFile(e.Self, e.exe()); err != nil {
 		return fmt.Errorf("the program could not be copied: %w", err)
 	}
-	e.done("installed version " + e.Version)
+	e.done("installed the version of " + e.versionText(e.Version))
 	return nil
 }
 
@@ -526,14 +529,12 @@ func (e *Env) kitIfNeeded(ctx context.Context, m Mac) error {
 	v := macVersion(ctx, m)
 	_, missing := m.Output(ctx, existsCmd("install.sh"), nil)
 	switch {
-	case v == "":
-		e.done("TidySafe is not installed on the Mac yet")
-	case v != e.Version:
-		e.done("the Mac has " + v + ", this app carries " + e.Version)
+	case v == "" || v != e.Version:
+		e.showUpdate(v)
 	case missing != nil:
 		e.done("the installer is missing in ~/" + kit)
 	default:
-		e.done("the Mac has " + v + ", like this app")
+		e.done("The Mac is up to date: " + e.versionText(v))
 		return nil
 	}
 	newPolicy, err := e.copyKit(ctx, m)
@@ -579,15 +580,7 @@ func (e *Env) macUpdate(ctx context.Context, cfg pcapp.Config) error {
 	}
 	defer m.Close()
 	defer clear(pw)
-	switch v := macVersion(ctx, m); v {
-	case "":
-		e.done("TidySafe is not installed on the Mac yet; this app carries " + e.Version)
-	case e.Version:
-		e.done("the Mac has " + v + ", like this app; installing it again repairs it")
-	default:
-		e.done("the Mac has " + v + ", this app carries " + e.Version)
-	}
-	if !e.ask("Install TidySafe " + e.Version + " on the Mac now?") {
+	if !e.ask(e.showUpdate(macVersion(ctx, m))) {
 		return ErrStopped
 	}
 	newPolicy, err := e.copyKit(ctx, m)

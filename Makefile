@@ -1,5 +1,5 @@
 # tidysafe — local quality gate (SPEC §23.6). No CI service.
-VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION := $(shell TZ=UTC git log -1 --abbrev=7 --date=format-local:%Y%m%dT%H%MZ --format=%cd.%h 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: hooks check test test-integration eval build install
