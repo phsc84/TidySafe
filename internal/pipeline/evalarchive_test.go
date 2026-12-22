@@ -69,3 +69,19 @@ func TestEvalArchiveFindsWrongFolder(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestArchivedDate(t *testing.T) {
+	for _, c := range []struct{ rel, indexed, want string }{
+		{"R/2024/2024-03-05_Muster.pdf", "2024-04-06", "2024-04-06"}, // the index first
+		{"R/2024/2023-11-30_Muster.pdf", "", "2023-11-30"},           // the name before the folder
+		{"R/2024/Muster_2024-03.pdf", "", "2024-03-28"},
+		{"R/2024/Muster 2023.pdf", "", "2023-12-31"},
+		{"R/2019/Garantie/Muster.pdf", "", "2019-12-31"},
+		{"R/Muster 2022_2022-07-01.pdf", "", "2022-07-01"}, // the most exact one
+		{"R/Muster 12345678.pdf", "", "0000-00-00"},
+	} {
+		if got := archivedDate(c.rel, c.indexed).String(); got != c.want {
+			t.Errorf("%s (%s): %s, want %s", c.rel, c.indexed, got, c.want)
+		}
+	}
+}

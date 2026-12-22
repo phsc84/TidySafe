@@ -5,6 +5,8 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"regexp"
+	"strconv"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
@@ -94,8 +96,8 @@ func (d *Daemon) evalDocument(e evalDoc, from int, res *EvalArchiveResult) {
 		res.NotReadable++
 		return
 	}
-	date, err := parseDate(e.date)
-	if err != nil {
+	date := archivedDate(e.rel, e.date)
+	if date == (dates.Date{}) {
 		g := dates.Generic(text, dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: 100, FutureDays: p.Extraction.DateWindow.FutureDays}, false)
 		if !g.Found {
 			res.NoDate++
@@ -237,3 +239,40 @@ func (d *Daemon) before() string {
 
 // olderWhere is the condition for before(), given twice as an argument.
 const olderWhere = ` AND (? = '' OR COALESCE(f.doc_date, '') <> '' AND f.doc_date < ?) `
+
+var nameDateRE = regexp.MustCompile(`(?:^|\D)((?:19|20)\d\d)(?:[-_.](0[1-9]|1[0-2])(?:[-_.](0[1-9]|[12]\d|3[01]))?)?(?:\D|$)`)
+
+// archivedDate is the date of an archived document: that of the index, else the one its name or its
+// folder shows. Without a day it is the last one of the month or year; the zero date if there is none.
+func archivedDate(rel, indexed string) dates.Date {
+	if date, err := parseDate(indexed); err == nil {
+		return date
+	}
+	best, parts := dates.Date{}, 0
+	for _, s := range []string{path.Base(rel), path.Dir(rel)} {
+		for m := nameDateRE.FindStringSubmatchIndex(s); m != nil; m = nameDateRE.FindStringSubmatchIndex(s) {
+			part := func(i int) int {
+				if m[2*i] < 0 {
+					return 0
+				}
+				n, _ := strconv.Atoi(s[m[2*i]:m[2*i+1]])
+				return n
+			}
+			date, n := dates.Date{Y: part(1), M: 12, D: 31}, 1
+			if month := part(2); month > 0 {
+				date.M, date.D, n = month, 28, 2
+			}
+			if day := part(3); day > 0 {
+				date.D, n = day, 3
+			}
+			if n > parts && date.Valid() {
+				best, parts = date, n
+			}
+			s = s[m[2]+4:] // the next one may share the separator
+		}
+		if parts > 0 {
+			break
+		}
+	}
+	return best
+}
