@@ -306,7 +306,7 @@ func TestStartStatusStop(t *testing.T) {
 	}
 	d.stop()
 	if e.count("daemon_started", nil) != 1 || e.count("config_loaded", dataIs("trigger", "start")) != 1 ||
-		e.count("daemon_stopped", dataIs("signal", "SIGTERM")) != 1 || e.count("health", dataIs("ok", true)) != 4 { // llm, archive, disk, egress
+		e.count("daemon_stopped", dataIs("signal", "SIGTERM")) != 1 || e.count("health", dataIs("ok", true)) != 5 { // llm, archive, disk, egress, llm_user
 		t.Errorf("events: %v", eventNames(e.events()))
 	}
 	// The digest learned at start is part of the fingerprint (§8.5).
