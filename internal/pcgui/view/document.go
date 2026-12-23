@@ -112,7 +112,7 @@ func Waiting(w wire.Waiting, sh wire.Shell, s WaitingState) Page {
 			text, label = "This sender sends documents of several kinds. A rule can tell them apart.", "Create a rule (recommended)"
 		}
 		right = append(right, Card{ID: "rule", Title: "Always the same?", Blocks: []Block{Text{ID: "rule", Text: text, Quiet: true},
-			Row{ID: "rule", Items: []Button{{ID: "rule", Text: label, Link: true, Act: Act{Name: ActRule}}}}}})
+			Row{ID: "rule", Items: []Button{{ID: "rule", Text: label, Link: true, Act: Go(wire.Target{Page: PageNewRule, ID: w.ID})}}}}})
 	}
 	p.Blocks = []Block{Split{Share: 44, Left: []Block{previewCard(w.FileID, w.Images, true, s.Running)}, Right: right}}
 	return p
@@ -237,9 +237,6 @@ func fileButtons(w wire.Waiting, sh wire.Shell, s WaitingState) Row {
 	return r
 }
 
-// ActRule leads to a new rule for the document on the screen.
-const ActRule = "rule"
-
 // factOf shows a fact of the Mac; one that leads somewhere gets a button.
 func factOf(f wire.Fact, id string) Fact {
 	out := Fact{Name: f.Name, Text: f.Text, Tone: f.Tone}
@@ -334,7 +331,7 @@ func documentCard(d wire.Document) Card {
 		}
 		folder, _, _ := cutLast(pl.Full, pl.File)
 		do.Items = append(do.Items, Button{ID: "open_folder", Text: "Open folder", Tip: "Show the document in Explorer", Offline: true, Disabled: !CanOpenFolder(pl),
-			Act: Act{Name: ActOpenFolder, Arg: pl.Full}}, Button{ID: "copy_folder", Text: "Copy folder", Offline: true, Act: Act{Name: ActCopy, Arg: folder}})
+			Act: Act{Name: ActOpenFolder, Arg: pl.Full, Root: pl.Root}}, Button{ID: "copy_folder", Text: "Copy folder", Offline: true, Act: Act{Name: ActCopy, Arg: folder}})
 	}
 	rows = append(rows, Fact{Name: "Status", Text: d.Status})
 	facts := factsOf("facts", wire.Fact{}, d.Facts)

@@ -32,13 +32,14 @@ type Act struct {
 	Name string
 	To   *wire.Target
 	Arg  string
+	Root string
 }
 
 // Actions every page knows. The others stand beside the page that handles them.
 const (
 	ActGo         = "go"          // To
 	ActCopy       = "copy"        // Arg
-	ActOpenFolder = "open_folder" // Arg: the full path
+	ActOpenFolder = "open_folder" // Arg: the full path, Root: the folder of the archive
 	ActReload     = "reload"
 	ActReconnect  = "reconnect"
 	ActSetup      = "setup"
@@ -141,9 +142,10 @@ type Field struct {
 	Note     string
 	Disabled bool
 	Tip      string
-	Width    int // in DIPs, 0 = the whole line
-	Weight   int // in a line with other fields
-	Max      int // characters
+	Width    int  // in DIPs, 0 = the whole line
+	Weight   int  // in a line with other fields
+	Max      int  // characters
+	Whole    bool // a check box over the whole line, without the column of the labels
 }
 
 // Form are fields below each other, labels at the left.
