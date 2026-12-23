@@ -229,6 +229,23 @@ Architecture, security, recognition and UI were reviewed on 2026-12-22 (based on
 
 The proposals behind C123–C127 are in [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md), all implemented; the specification counts.
 
+## M6 — Native interface (before the user's test of M5b)
+
+One set of windows on the PC instead of web pages, console and Notepad (C136, C137). Each step is a patch of its own; the web pages work until 6.9.
+
+| # | Task | Spec | Status |
+|---|---|---|---|
+| 6.1 | `tidysafe policy get/check/put/value`, table of the settings that need the installer; the scripts read `policy.yaml` through the program | C136, §7.4, §17.2 | done |
+| 6.2 | `install.sh --app`, protocol parser | C136, §20.3.2 | open |
+| 6.3 | `pcgui` with `win32` and `widget` from RestoreSafe; maintenance window; *Update the Mac…* | C136, D35, §20.3.1 | open |
+| 6.4 | `internal/wire`, `/v1/…` beside the pages, example files, `/preview`, `expect` | C137, SPEC-gui §18 | open |
+| 6.5 | client; window with bars, Dashboard, Documents | C137, SPEC-gui | open |
+| 6.6 | waiting document with live result and page images; document page | C137, SPEC-gui | open |
+| 6.7 | create a rule, Rules, Settings, Log, *Open folder* | C137, SPEC-gui | open |
+| 6.8 | editor for rules and settings; setup and uninstall in the window | C136, §20.3 | open |
+| 6.9 | a token per PC; local port, web pages, password and Chrome removed | C137, D36, §6.5 | open |
+| 6.10 | `SPEC-gui.md` replaces `SPEC-webui.md`; guides and checklist | C136, C137 | open |
+
 ## Open inputs from the user
 
 - None. SPEC §25 has no open question (checked at the start of M5).

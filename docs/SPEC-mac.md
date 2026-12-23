@@ -234,6 +234,16 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 - A change of `runtime.mode` to `supervised` or `live` without write access to the archive folders is rejected with the hint to run the installer (C51).
 - Every load logs `config_loaded`; a mode change also logs `mode_changed`.
 
+**Settings that need the installer** (C136). The daemon takes every other setting over by itself. The list is a table in `internal/config`; a test fails if a key of §7.1 is missing there.
+
+| Setting | Why |
+|---|---|
+| `runtime.mode` between `dry_run` and another mode | write access to the archive is given or taken away (C51) |
+| `paths.*`, `control.*`, `secrets.file`, `ui.bind` | read only at start; `ui.bind` also stands in the firewall and SSH rules |
+| `classification.llm.provider`, `.model`, `.model_digest` | the model must be in the folder of `tidysafe-llm` and is pinned there (C119, C123) |
+| `ui.api.enabled` to `true` | needs a token |
+| `ingest.source` | the folder may have to be created |
+
 ### 7.5 Categories
 
 **Initial set** (App. C):
@@ -331,6 +341,8 @@ tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sen
 tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]   # journal: state_dir/audit, or --audit-dir
 tidysafe rules check [FILE]
 tidysafe rules get | rules put   # rules.yaml as JSON on stdout / from stdin, for Edit rules… of the PC app (C132)
+tidysafe policy get | policy check | policy put   # policy.yaml as JSON, for Edit settings… of the PC app (C136)
+tidysafe policy value [--policy PATH] KEY   # one setting as text, for install.sh (C136)
 tidysafe secrets set ui-password | api-token [--policy PATH]
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]
 tidysafe eval --archive [--from YEAR] [--json OUT]   # self-test on the archive (§23.7, C127)
@@ -343,6 +355,17 @@ tidysafe internal-exec ...        # hidden
 `tidysafe stop` creates the kill-switch file (`O_EXCL`, 0640, timestamp and user) without needing the daemon. `tidysafe resume` removes it, then sends `resume`.
 
 Every command that needs the policy (socket path, kill-switch path, state directory) accepts `--policy PATH` (default `/usr/local/etc/tidysafe/policy.yaml`). Commands of later milestones parse their arguments as above and exit 2 with "not yet implemented (Mx)" until then. Answers of the daemon map to §17.3: not reachable → 3, `forbidden` → 4, `halted`, `kill_switch` and `conflict` → 6, `bad_request` and `not_implemented` → 2, others → 1.
+
+**`policy`** (C136) is run by the admin user, who owns `policy.yaml`; the daemon still cannot write it (I6). JSON on stdin and stdout, at most 512 KiB, unknown fields refused.
+
+| Command | In | Out |
+|---|---|---|
+| `policy get` | — | `text`, `version` (sha256 of the file) |
+| `policy check` | `text` | `problems` [{`line`, `key`, `text`}]; `line` is 0 if there is none, e.g. for a missing key |
+| `policy put` | `text`, `version` | `problems`, or `needs_installer` [keys], or `changed` [keys], `saved` and `applied` |
+| `policy value KEY` | — | the value as text; a list with one entry per line, a map its values |
+
+`policy put`: (1) the file is no longer `version` → `conflict`, exit 6. (2) Parse and validate as the daemon does, and the rules in force against the new categories; an unknown `runtime.mode` is a problem here, not `dry_run` (I8), because somebody can correct it. (3) A changed setting of the table in §7.4 → `needs_installer`; nothing is written. (4) Otherwise the old file is kept as `policy.yaml.<date>`, the new one replaces it atomically with the same owner, group and mode (§6.2), and `reload` is sent. (5) The daemon refuses → the old file is put back and the reason is a problem. The daemon does not answer → the file stays, `applied` is false.
 
 `eval --thinking` overrides `classification.llm.disable_thinking` (`on` = thinking enabled) and `--max-tokens` overrides `classification.llm.max_tokens` for that run only; both are recorded in the eval report.
 
