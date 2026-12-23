@@ -36,6 +36,7 @@ type cell struct {
 	wrap   bool
 	auto   bool
 	pad    int32 // added to auto
+	raw    bool  // auto: & is a character of the text
 	dip    int32
 	fill   bool
 	weight int32
@@ -112,7 +113,11 @@ func (s *stack) widths(width int32, cells []cell) []int32 {
 			fills += max(c.weight, 1)
 			continue
 		case c.auto:
-			w, _ := s.t.Fonts.Measure(plainText(win32.Text(c.hwnd)), c.style)
+			text := win32.Text(c.hwnd)
+			if !c.raw && win32.Class(c.hwnd) == "Button" {
+				text = plainText(text)
+			}
+			w, _ := s.t.Fonts.Measure(text, c.style)
 			out[i] = w + sc.Px(c.pad)
 		default:
 			out[i] = sc.Px(c.dip)

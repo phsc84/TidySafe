@@ -89,6 +89,19 @@ type State struct {
 	LastSummaryBalloon  time.Time            `json:"last_summary_balloon,omitzero"`
 	LastCriticalBalloon map[string]time.Time `json:"last_critical_balloon,omitempty"`
 	AuthWarned          bool                 `json:"auth_warned"`
+	// Window and Columns belong to the window (§18.4, §18.5): its place and the widths of the columns by
+	// table, in pixels at 96 dpi.
+	Window  *WindowPlace     `json:"window,omitempty"`
+	Columns map[string][]int `json:"columns,omitempty"`
+}
+
+// WindowPlace is the normal place of the window on the screen, in pixels, and its scale.
+type WindowPlace struct {
+	X         int  `json:"x"`
+	Y         int  `json:"y"`
+	Width     int  `json:"width"`
+	Height    int  `json:"height"`
+	Maximized bool `json:"maximized"`
 }
 
 // LoadState reads state.json; ok is false when it is missing or unreadable.

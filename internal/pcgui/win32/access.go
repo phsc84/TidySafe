@@ -26,7 +26,9 @@ const (
 // controls whose window text is their content (rich edits) or that have no
 // label (tree view, progress bar). Failures are ignored: the name is an
 // aid, not a requirement. COM must be initialized (InitCOM).
-func SetAccessibleName(hwnd HWND, name string) {
+func SetAccessibleName(hwnd HWND, name string) { setAccessible(hwnd, propidAccName, name) }
+
+func setAccessible(hwnd HWND, prop windows.GUID, text string) {
 	if accPropServices == 0 {
 		var svc comObject
 		hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidAccPropServices)), 0, clsctxInprocServer,
@@ -39,7 +41,6 @@ func SetAccessibleName(hwnd HWND, name string) {
 	}
 	// MSAAPROPID is a GUID passed by value, which the x64 calling
 	// convention passes as a pointer to a copy.
-	prop := propidAccName
 	accPropServices.call(vtSetHwndPropStr, uintptr(hwnd), objidClient, childidSelf,
-		uintptr(unsafe.Pointer(&prop)), uintptr(unsafe.Pointer(UTF16(name))))
+		uintptr(unsafe.Pointer(&prop)), uintptr(unsafe.Pointer(UTF16(text))))
 }

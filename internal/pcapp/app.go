@@ -107,6 +107,8 @@ type App struct {
 	shownTip        string
 	shownOnce       bool
 	notifyOffLogged bool // ErrNotificationsOff was logged; reset by any other answer
+	watch           func()
+	shownLink       Link
 }
 
 // Init loads state.json and sets the start time; call it before Run.
@@ -651,7 +653,12 @@ func (a *App) refresh() {
 	}
 	changed := !a.shownOnce || v.Icon != a.shownIcon || v.Tooltip != a.shownTip
 	a.shownOnce, a.shownIcon, a.shownTip = true, v.Icon, v.Tooltip
+	watch := a.watch
 	a.mu.Unlock()
+	if l := a.Link(); watch != nil && l != a.shownLink { // shownLink: guarded by refreshMu
+		a.shownLink = l
+		watch()
+	}
 	if changed {
 		a.Log.Info("state", "state", v.Name, "cause", v.Cause)
 		a.Shell.SetIcon(v.Icon, v.Tooltip)

@@ -115,10 +115,14 @@ func run(args []string) int {
 		win.PostCommand(win.CmdQuit)
 		return 0
 	case "open":
-		if win.PostCommand(win.CmdOpen) {
+		cmd := win.CmdOpen
+		if len(args) == 1 && args[0] == "--native" { // for trying, until M6 6.9
+			cmd = win.CmdOpenNative
+		}
+		if win.PostCommand(cmd) {
 			return 0
 		}
-		return runApp(files, false, true)
+		return runApp(files, false, cmd)
 	case "run":
 		fs := flag.NewFlagSet("run", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -127,7 +131,7 @@ func run(args []string) int {
 			win.MessageBox(usage, true)
 			return 2
 		}
-		return runApp(files, *logon, false)
+		return runApp(files, *logon, 0)
 	}
 	win.MessageBox("TidySafe: unknown command "+cmd+"\n\n"+usage, true)
 	return 2
@@ -237,6 +241,10 @@ func windowCommand(r pcgui.Request, files pcapp.Files, args []string, f func(con
 	return 0
 }
 
+// maintenanceCommands start the maintenance window for each request.
+var maintenanceCommands = map[pcgui.Request]string{pcgui.RequestMacUpdate: "mac-update", pcgui.RequestEditRules: "edit-rules",
+	pcgui.RequestEditSettings: "edit-settings", pcgui.RequestSetup: "setup", pcgui.RequestUninstall: "uninstall"}
+
 func waitEnter(con *win.Console) {
 	fmt.Fprint(con, "Press Enter to close this window.")
 	con.ReadLine()
@@ -308,17 +316,17 @@ func (s shell) Toast(k pcapp.Kind, title, text string) error { return win.ShowTo
 func (s shell) OpenWindow(url string) error                  { return win.OpenWindow(url, s.dataDir) }
 func (s shell) PortOwner(port int) string                    { return win.PortOwner(port) }
 
-// runApp is the resident app (§20.4.2).
-func runApp(files pcapp.Files, logon, openNow bool) int {
+// runApp is the resident app (§20.4.2); open is the command to start with, 0 = none.
+func runApp(files pcapp.Files, logon bool, open int) int {
 	running, err := win.AcquireInstance()
 	if err != nil {
 		win.MessageBox("TidySafe could not start: "+err.Error(), true)
 		return 1
 	}
 	if running {
-		if openNow {
+		if open != 0 {
 			for range 20 { // the other instance may still be creating its window
-				if win.PostCommand(win.CmdOpen) {
+				if win.PostCommand(open) {
 					break
 				}
 				time.Sleep(250 * time.Millisecond)
@@ -354,12 +362,20 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 		OnListen: app.OnListen, OnRefused: app.OnRefused}
 	app.Tunnel, app.Reconnect = sup.Current, sup.Reconnect
 
+	maintain := func(r pcgui.Request) {
+		if err := win.StartProgram(selfPath(), maintenanceCommands[r]); err != nil {
+			log.Error("maintenance window", "command", maintenanceCommands[r], "error", err.Error())
+		}
+	}
+	window := pcgui.NewWindow(pcgui.Options{App: app, Mac: pcapp.NewClient(sup.Current, cfg.UIAddr(), app.Token),
+		Reconnect: sup.Reconnect, Maintain: maintain, Log: log})
 	var tray *win.Tray
 	tray = win.NewTray(win.Handlers{
-		Open:      func() { app.Open(ctx) },
-		Quit:      func() { log.Info("quit"); cancel(); tray.Close() },
-		Reconnect: sup.Reconnect,
-		Resume:    app.Resume,
+		OpenNative: window.Open,
+		Open:       func() { app.Open(ctx) },
+		Quit:       func() { log.Info("quit"); cancel(); tray.Close() },
+		Reconnect:  sup.Reconnect,
+		Resume:     app.Resume,
 		SetShowNotifications: func(on bool) {
 			if err := app.SetShowNotifications(on); err != nil {
 				log.Warn("config.json not written", "error", err.Error())
@@ -370,24 +386,12 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 				log.Warn("config.json not written", "error", err.Error())
 			}
 		},
-		Settings: app.Settings,
-		Status:   func() string { return app.View().Status },
-		OpenLog:  func() { win.ShellOpen(files.Log()) },
-		EditRules: func() {
-			if err := win.StartProgram(selfPath(), "edit-rules"); err != nil {
-				log.Error("edit rules", "error", err.Error())
-			}
-		},
-		EditSettings: func() {
-			if err := win.StartProgram(selfPath(), "edit-settings"); err != nil {
-				log.Error("edit settings", "error", err.Error())
-			}
-		},
-		UpdateMac: func() {
-			if err := win.StartProgram(selfPath(), "mac-update"); err != nil {
-				log.Error("update the Mac", "error", err.Error())
-			}
-		},
+		Settings:     app.Settings,
+		Status:       func() string { return app.View().Status },
+		OpenLog:      func() { win.ShellOpen(files.Log()) },
+		EditRules:    func() { maintain(pcgui.RequestEditRules) },
+		EditSettings: func() { maintain(pcgui.RequestEditSettings) },
+		UpdateMac:    func() { maintain(pcgui.RequestMacUpdate) },
 		About: func() {
 			mac := app.MacVersion()
 			if mac == "" {
@@ -415,8 +419,11 @@ func runApp(files pcapp.Files, logon, openNow bool) int {
 	err = tray.Run(func() {
 		win.WatchAddressChanges(app.AddressChanged)
 		go app.Run(ctx, sup, lp, logon)
-		if openNow {
+		switch open {
+		case win.CmdOpen:
 			go app.Open(ctx)
+		case win.CmdOpenNative:
+			window.Open()
 		}
 	})
 	if err != nil {

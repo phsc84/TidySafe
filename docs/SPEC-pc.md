@@ -345,7 +345,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 
 ### I.2 `state.json`
 
-`{"last_seq": 1046, "attention": ["review_open"], "last_summary_balloon": "<time>", "last_critical_balloon": {"<kind>": "<time>"}, "auth_warned": false}`. Rebuildable; without it the next poll is a first run.
+`{"last_seq": 1046, "attention": ["review_open"], "last_summary_balloon": "<time>", "last_critical_balloon": {"<kind>": "<time>"}, "auth_warned": false, "window": {"x": 100, "y": 80, "width": 1000, "height": 900, "maximized": false}, "columns": {"documents": [130, 180]}}`. `window` and `columns` are the place of the window and the column widths of its tables (SPEC-gui §18.4, §18.5; numbers only). Rebuildable; without it the next poll is a first run and the window opens at its usual size.
 
 ### I.3 Commands
 
@@ -356,6 +356,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `mac-update` | *Update the Mac…*: a maintenance run in the maintenance window (§20.3.1) |
 | `run [--logon]` | the resident app (Run entry) |
 | `open`, `quit` | §20.4.1 |
+| `open --native` | the new window, for trying until it replaces the web pages (M6 6.9) |
 | `status` | what is installed and whether it runs, the configuration with the host key's fingerprint, whether key and token can be read, the poller's `last_seq` and active kinds, and the last lines of `app.log` (the running app's states); no secrets |
 | `diag` | the checks of the connection test (§20.3 step 8) with the exact cause, over its own SSH connection; works while the app runs |
 | `test-notify` | one test notification as a toast; `test-notify --balloon` as a tray balloon (the fallback, §20.7.4) |
