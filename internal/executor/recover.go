@@ -134,7 +134,7 @@ func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 		if in.Op == OpPurge {
 			data["src"], data["dst"] = in.Src, nil
 		}
-		if _, err := x.Append(journal.Event{Event: "action_result", Actor: journal.ActorDaemon, FileID: in.FileID, Data: data}); err != nil {
+		if err := x.done(journal.Event{Actor: journal.ActorDaemon, FileID: in.FileID, Data: data}); err != nil {
 			return out, err
 		}
 		out = append(out, RecoveryResult{Intent: in, Status: status})

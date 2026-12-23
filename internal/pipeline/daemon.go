@@ -299,7 +299,7 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 			case jb := <-d.quick:
 				d.runJob(jb)
 			case <-tick.C:
-				d.tick()
+				d.guarded("scan", d.tick)
 			case <-d.again:
 				for waiting := true; waiting; { // first what the user asked for
 					select {
@@ -309,9 +309,11 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 						waiting = false
 					}
 				}
-				d.runScan("timer", false)
-				d.attentionTick()
-				d.publish()
+				d.guarded("scan", func() {
+					d.runScan("timer", false)
+					d.attentionTick()
+					d.publish()
+				})
 			}
 		}
 	}()
@@ -337,7 +339,7 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 func (d *Daemon) runJob(jb job) {
 	defer func() {
 		if r := recover(); r != nil {
-			d.log.Error("command panicked", "panic", fmt.Sprint(r))
+			d.panicked("command", r)
 			jb.reply <- jobResult{err: control.Errorf(control.CodeInternal, "command failed")}
 		}
 	}()
@@ -405,9 +407,17 @@ func (d *Daemon) tick() {
 func (d *Daemon) healthLoop(ctx context.Context) {
 	t := time.NewTicker(d.opts.HealthInterval)
 	defer t.Stop()
-	for {
+	probe := func() {
+		defer func() { // tried again at the next interval; the last result stays
+			if r := recover(); r != nil {
+				d.log.Error("health probe panicked", "reason", fmt.Sprintf("%T", r))
+			}
+		}()
 		r := runProbes(ctx, d.prober)
 		d.submit(ctx, func() (any, error) { d.applyHealth(r); return nil, nil })
+	}
+	for {
+		probe()
 		select {
 		case <-ctx.Done():
 			return

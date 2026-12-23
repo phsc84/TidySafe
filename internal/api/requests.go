@@ -85,7 +85,14 @@ func (s *Server) v1() http.Handler {
 
 // answer sends a page or the result of an action in its envelope.
 func answer[T any](s *Server, w http.ResponseWriter, page T) error {
-	return sendJSON(w, http.StatusOK, wire.Envelope[T]{API: wire.API, Shell: s.shell(), Page: page})
+	shell, err := s.shell()
+	if err != nil {
+		if _, done := any(page).(wire.Done); !done {
+			return readError(err, "")
+		}
+		s.log.Warn("counts not read", "error", err.Error()) // the action is done: say so all the same
+	}
+	return sendJSON(w, http.StatusOK, wire.Envelope[T]{API: wire.API, Shell: shell, Page: page})
 }
 
 func sendJSON(w http.ResponseWriter, status int, v any) error {
@@ -175,17 +182,23 @@ func commandContext(r *http.Request) (context.Context, context.CancelFunc) {
 }
 
 // shell is what stands around every page (§18.4).
-func (s *Server) shell() wire.Shell {
+func (s *Server) shell() (wire.Shell, error) {
 	v := s.b.View()
 	out := wire.Shell{Mode: v.Policy.Runtime.Mode, ModeText: modeTexts[v.Policy.Runtime.Mode], Version: s.version, Refresh: v.Policy.UI.Since.RefreshSeconds}
 	if text, why, code := stopped(v); text != "" {
 		out.Stopped = &wire.Stop{Text: text, Why: strings.TrimSpace(why + " Resume on the Mac with tidysafe resume."), Code: code}
 	}
-	out.Waiting, out.New = s.counts(v)
-	s.b.Read(func(db *sql.DB) error {
+	var err error
+	if out.Waiting, out.New, err = s.counts(v); err != nil {
+		return out, err
+	}
+	err = s.b.Read(func(db *sql.DB) error {
 		return db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&out.Tail)
 	})
-	return out
+	if errors.Is(err, pipeline.ErrNoIndex) {
+		err = nil
+	}
+	return out, err
 }
 
 // noTime is the time http.ServeContent gets: a document has no date of its own here.

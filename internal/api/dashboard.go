@@ -115,7 +115,10 @@ func pageParam(q url.Values, key string) int {
 
 // loadWaiting reads the open review items of one page, oldest first.
 func loadWaiting(db *sql.DB, p *config.Policy, dry bool, b *waitingBody) ([]reviewItem, error) {
-	b.Total = count(db, openReview, dry)
+	var err error
+	if b.Total, err = count(db, openReview, dry); err != nil {
+		return nil, err
+	}
 	b.Pages = pagesOf(b.Total, waitingPageSize)
 	b.Page = min(b.Page, b.Pages)
 	var items []reviewItem
@@ -143,18 +146,29 @@ func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]doc
 		return nil, nil, err
 	}
 	b.Since = localTime(seenAt, v.Policy.Location)
-	b.From = pipeline.SeenSeq(db)
+	var err error
+	if b.From, err = pipeline.SeenSeq(db); err != nil {
+		return nil, nil, err
+	}
 	if to > b.From && to < b.To {
 		b.To, b.Hash = to, ""
 	}
-	added := count(db, `SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ? AND seq <= ? AND event = 'archive_added'`, b.From, b.To)
+	added, err := count(db, `SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ? AND seq <= ? AND event = 'archive_added'`, b.From, b.To)
+	if err != nil {
+		return nil, nil, err
+	}
 	listAdded := added <= maxAddedListed
 	if !listAdded {
 		b.added = added
 	}
-	b.Changes = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceChanges, b.From, b.To)
+	if b.Changes, err = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceChanges, b.From, b.To); err != nil {
+		return nil, nil, err
+	}
 	size := max(v.Policy.UI.Since.MaxRows, 1)
-	total := count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity, b.From, b.To, listAdded)
+	total, err := count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity, b.From, b.To, listAdded)
+	if err != nil {
+		return nil, nil, err
+	}
 	b.total = total
 	b.Pages = pagesOf(total, size)
 	b.Page = min(b.Page, b.Pages)

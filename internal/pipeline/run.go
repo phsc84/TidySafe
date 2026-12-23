@@ -179,24 +179,20 @@ func (d *Daemon) appendForExecutor(ev journal.Event) (journal.Record, error) {
 }
 
 // recentMoves seeds the rate limiter: ok results of rate-limited ops within the last hour (§12.4).
-func (d *Daemon) recentMoves() []time.Time {
+func (d *Daemon) recentMoves() ([]time.Time, error) {
 	since := d.clk.Now().Add(-time.Hour).UTC().Format(journal.TimeLayout)
-	rows, err := d.ix.DB().Query(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ?
-		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, since)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
 	var out []time.Time
-	for rows.Next() {
+	err := d.rows(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ?
+		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, []any{since}, func(scan func(...any) error) error {
 		var ts string
-		if rows.Scan(&ts) == nil {
-			if t, err := time.Parse(journal.TimeLayout, ts); err == nil {
-				out = append(out, t)
-			}
+		if err := scan(&ts); err != nil {
+			return err
 		}
-	}
-	return out
+		t, err := time.Parse(journal.TimeLayout, ts)
+		out = append(out, t)
+		return err
+	})
+	return out, err
 }
 
 // startRecovery seeds the rate limiter and runs crash recovery after config_loaded (§8.1).
@@ -204,48 +200,63 @@ func (d *Daemon) startRecovery() {
 	if d.indexBroken || d.journalBroken {
 		return // halted already; recovery runs after reindex and restart
 	}
-	d.run.exec.Rate.Seed(d.recentMoves())
+	moves, err := d.recentMoves()
+	if err != nil {
+		return // halted
+	}
+	d.run.exec.Rate.Seed(moves)
 	d.recover()
 }
 
-// recover runs §12.5 for every intent without a result (read from the index).
-func (d *Daemon) recover() {
-	rows, err := d.ix.DB().Query(`SELECT seq, actor, COALESCE(actor_id, ''), COALESCE(file_id, ''), data FROM events
-		WHERE event = 'action_intent' AND seq NOT IN (
-			SELECT CAST(json_extract(data, '$.intent_seq') AS INTEGER) FROM events WHERE event = 'action_result')`)
-	if err != nil {
-		d.log.Error("recovery query failed", "error", err.Error())
-		return
-	}
+// unfinishedMoves are the intents without a result (§12.5).
+func (d *Daemon) unfinishedMoves() ([]executor.Intent, error) {
 	var recs []journal.Record
-	for rows.Next() {
-		var r journal.Record
-		var actorID, fileID, data string
-		if rows.Scan(&r.Seq, &r.Actor, &actorID, &fileID, &data) != nil {
-			continue
+	err := d.rows(`SELECT seq, actor, COALESCE(actor_id, ''), COALESCE(file_id, ''), data FROM events
+		WHERE event = 'action_intent' AND seq NOT IN (SELECT CAST(json_extract(data, '$.intent_seq') AS INTEGER) FROM events
+			WHERE event = 'action_result' AND json_extract(data, '$.intent_seq') IS NOT NULL) ORDER BY seq`, nil, func(scan func(...any) error) error {
+		r := journal.Record{Event: "action_intent", FileID: new(string), ActorID: new(string)}
+		var data string
+		if err := scan(&r.Seq, &r.Actor, r.ActorID, r.FileID, &data); err != nil {
+			return err
 		}
-		r.Event = "action_intent"
-		r.FileID, r.ActorID = &fileID, &actorID
 		dec := json.NewDecoder(strings.NewReader(data))
 		dec.UseNumber()
-		dec.Decode(&r.Data)
 		recs = append(recs, r)
+		return dec.Decode(&recs[len(recs)-1].Data)
+	})
+	if err != nil {
+		return nil, err
 	}
-	rows.Close()
-	pending, err := executor.PendingIntents(recs)
-	if err != nil || len(pending) == 0 {
+	return executor.PendingIntents(recs)
+}
+
+// recover runs §12.5 for every intent without a result (read from the index). If it cannot tell what
+// became of one, the daemon halts: nothing moves while a move is unfinished (I7).
+func (d *Daemon) recover() {
+	pending, err := d.unfinishedMoves()
+	if err != nil {
+		d.halt(HaltRecoveryFailed, errorCode(err))
+		return
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if err := d.run.exec.CheckVolume(); err != nil { // without the disk every file is missing
+		d.halt(HaltRecoveryFailed, "archive_unavailable")
 		return
 	}
 	results, err := d.run.exec.Recover(pending)
 	for _, r := range results {
 		d.log.Info("recovered intent", "intent_seq", r.Intent.Seq, "status", r.Status)
 	}
-	if errors.Is(err, executor.ErrRecoveryHalt) {
-		reason := HaltRecoveryMissing
-		if strings.Contains(err.Error(), executor.StatusRecoveredConflict) {
-			reason = HaltRecoveryConflict
-		}
-		d.halt(reason, err.Error())
+	switch {
+	case err == nil:
+	case !errors.Is(err, executor.ErrRecoveryHalt):
+		d.halt(HaltRecoveryFailed, errorCode(err))
+	case strings.Contains(err.Error(), executor.StatusRecoveredConflict):
+		d.halt(HaltRecoveryConflict, err.Error())
+	default:
+		d.halt(HaltRecoveryMissing, err.Error())
 	}
 }
 
@@ -344,8 +355,18 @@ func (d *Daemon) runEvent(event, fileID string, data map[string]any) (journal.Re
 	return d.appendAs(journal.Event{Event: event, Actor: journal.ActorDaemon, RunID: d.currentRun, FileID: fileID, Data: data})
 }
 
-// processFile is the per-file flow of §8.3. It returns the decision kind, "error" or "" (silent).
-func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) string {
+// errPanic: reading or deciding a document ended in a panic.
+var errPanic = errors.New("pipeline: panic")
+
+// processFile is the per-file flow of §8.3. It returns the decision kind, "error" or "" (silent). A
+// panic is an error of this document, which is blocked in the end like after any other (§12.6).
+func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) (outcome string) {
+	defer func() {
+		if r := recover(); r != nil {
+			d.panicked("document", r)
+			outcome = d.fileError(e, errPanic)
+		}
+	}()
 	p := d.cfg.Policy
 	now := d.clk.Now()
 	if f := d.run.failures[e.Name]; f != nil && (f.blocked || now.Before(f.next)) {
@@ -415,7 +436,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	}
 	in := decide.Input{Stable: true, Mode: p.Runtime.Mode, TooLarge: tooLarge,
 		TypeOK: ftype != "" && extract.ExtensionMatches(e.Name, ftype) && typeAllowed(p, ftype)}
-	status, _ := d.fileStatus(fileID)
+	status := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID)
 	in.Blocked = status == "blocked"
 	in.KnownIn = map[string]string{"archived": decide.InArchive, "review": decide.InReview, "duplicate": decide.InDuplicates}[status]
 	mode := d.moveMode(forceDryRun)
@@ -480,14 +501,11 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 // from a whole archive, the references change every minute; a document waiting in dry run would
 // otherwise be journaled each time (§8.3, C50).
 func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileType, in decide.Input, mode string) bool {
-	var refs sql.NullString
-	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'refs_version'`).Scan(&refs)
-	state := d.fingerprint + "|" + refs.String
+	state := d.decisionState()
 	if d.run.checked[fileID] == state {
 		return true
 	}
-	var n int
-	if d.ix.DB().QueryRow(`SELECT COUNT(*) FROM dryrun_memo WHERE file_id = ? AND fingerprint = ?`, fileID, d.fingerprint).Scan(&n) != nil || n == 0 {
+	if one[int](d, `SELECT COUNT(*) FROM dryrun_memo WHERE file_id = ? AND fingerprint = ?`, fileID, d.fingerprint) == 0 {
 		return false // not decided yet with these settings and this version
 	}
 	text := d.cachedText(fileID)
@@ -496,8 +514,8 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 	}
 	var seq int64
 	var kind, reason, fields, date string
-	if d.ix.DB().QueryRow(`SELECT seq, data->>'decision', data->>'reason', COALESCE(data->>'fields', '[]'), COALESCE(data->>'date', '') FROM events
-		WHERE file_id = ? AND event = 'decision' ORDER BY seq DESC LIMIT 1`, fileID).Scan(&seq, &kind, &reason, &fields, &date) != nil {
+	if !d.row(`SELECT seq, data->>'decision', data->>'reason', COALESCE(data->>'fields', '[]'), COALESCE(data->>'date', '') FROM events
+		WHERE file_id = ? AND event = 'decision' ORDER BY seq DESC LIMIT 1`, []any{fileID}, &seq, &kind, &reason, &fields, &date) {
 		return false
 	}
 
@@ -522,13 +540,13 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 	case decide.File:
 		req, err := d.moveRequest(e, fileID, ftype, dec, facts, mode)
 		var target string
-		if err != nil || len(req.Names) == 0 || d.ix.DB().QueryRow(`SELECT data->>'$.dst.path' FROM events WHERE file_id = ? AND event = 'action_intent' AND seq > ?
-			ORDER BY seq LIMIT 1`, fileID, seq).Scan(&target) != nil || target != req.DstDir+"/"+req.Names[0] {
+		if err != nil || len(req.Names) == 0 || !d.row(`SELECT data->>'$.dst.path' FROM events WHERE file_id = ? AND event = 'action_intent' AND seq > ?
+			ORDER BY seq LIMIT 1`, []any{fileID, seq}, &target) || target != req.DstDir+"/"+req.Names[0] {
 			return false
 		}
 	case decide.Review:
 		var stored sql.NullString
-		if d.ix.DB().QueryRow(`SELECT proposal_json FROM review_items WHERE file_id = ? AND created_seq > ? ORDER BY created_seq LIMIT 1`, fileID, seq).Scan(&stored) != nil {
+		if !d.row(`SELECT proposal_json FROM review_items WHERE file_id = ? AND created_seq > ? ORDER BY created_seq LIMIT 1`, []any{fileID, seq}, &stored) {
 			return false
 		}
 		var before *decide.Proposal
@@ -694,9 +712,7 @@ func (d *Daemon) senderScheme(category, issuer, fileID string) Scheme {
 // empty if there is none. The keys of the document are in the index since extraction_done.
 func (d *Daemon) ownScheme(category, fileID string) Scheme {
 	own, err := ownSchemes(d.ix.DB(), d.cfg.Policy, fileID, d.before())
-	if err != nil {
-		d.log.Warn("own folder not looked up", "file_id", fileID, "error", errorCode(err))
-	}
+	d.readOK(err)
 	return own[category]
 }
 
@@ -781,9 +797,11 @@ func (d *Daemon) execute(e scan.Entry, fileID string, ftype extract.FileType, de
 	return d.execute(e, fileID, ftype, decide.Decision{Kind: decide.Review, Reason: reason, Proposal: dec.Proposal}, f, mode)
 }
 
-// move runs the executor; a verification failure halts (§12.3 step 9) and yields an empty status.
+// move runs the executor. A verification failure halts (§12.3 step 9) and yields an empty status; a move
+// without a result halts, too (step 8).
 func (d *Daemon) move(req executor.MoveRequest) (executor.MoveResult, error) {
 	res, err := d.run.exec.Move(req)
+	d.checkMove()
 	if errors.Is(err, executor.ErrVerify) {
 		d.halt(HaltRecoveryConflict, "verify_failed")
 		return executor.MoveResult{}, nil
@@ -839,25 +857,15 @@ func (d *Daemon) reviewCreated(fileID string, dec decide.Decision, virtual bool)
 	return err
 }
 
-// fileStatus returns files.status for a file_id ("" if unknown).
-func (d *Daemon) fileStatus(fileID string) (string, error) {
-	var s string
-	err := d.ix.DB().QueryRow(`SELECT status FROM files WHERE file_id = ?`, fileID).Scan(&s)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return s, err
-}
-
 // memoized: a dry-run decision exists for this file, fingerprint and refs_version (§8.3, §10.8).
 func (d *Daemon) memoized(fileID string) bool {
-	var refs sql.NullString
-	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'refs_version'`).Scan(&refs)
-	rv, _ := strconv.ParseInt(refs.String, 10, 64)
-	var n int
-	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM dryrun_memo WHERE file_id = ? AND fingerprint = ? AND refs_version = ?`,
-		fileID, d.fingerprint, rv).Scan(&n)
-	return n > 0
+	refs, _ := strconv.ParseInt(d.refsVersion(), 10, 64)
+	return one[int](d, `SELECT COUNT(*) FROM dryrun_memo WHERE file_id = ? AND fingerprint = ? AND refs_version = ?`, fileID, d.fingerprint, refs) > 0
+}
+
+// refsVersion changes with the references of the archive match (§10.8).
+func (d *Daemon) refsVersion() string {
+	return one[string](d, `SELECT value FROM meta WHERE key = 'refs_version'`)
 }
 
 // senderKeys computes the IBAN sender key (§10.8): exactly one IBAN that is not an own account,

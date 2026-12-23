@@ -75,18 +75,22 @@ Acceptance: the same checks as before plus `deadcode`; time before and after in 
 **RF-10 (P1) Crash recovery fails closed.** Evidence: `Daemon.recover` (`pipeline/run.go`) looks for moves without a result. If the query fails, it logs and returns. A row that cannot be read is skipped (`Scan(…) != nil { continue }`), `rows.Err()` is not checked, an error of `PendingIntents` is dropped without a log line, and so is every error of `Recover` other than `ErrRecoveryHalt`. The daemon then scans as if nothing were open, against I7.
 Change: each of these halts the daemon. Spec: §12.5, §12.6 (which halt reason).
 Acceptance: a fault-injection test per case: halted, nothing moved.
+**Done** (C148), with two more findings: one `action_result` without `intent_seq` would have hidden every unfinished move (`NOT IN` with NULL), and without the archive's disk each of them was written off as missing.
 
 **RF-11 (P1) An error after the rename.** Evidence: if syncing a folder fails after the rename, `Executor.Move` (step 8) returns an error without an `action_result`. `fileError` counts it as an ordinary error of that document and the daemon goes on; only the next start looks at the open intent. Until then the index has the document in the inbox, and the comparison with the archive (§12.7) may take TidySafe's own move for one of the user's. A failing disk is the likely cause, and then the next document follows. No test covers the case; found by reading.
 Change: first the failing test (`SyncDir` replaceable in the executor). Then: after a rename, every way out writes a result or halts. Spec: §12.3 step 8.
 Acceptance: the tests for "source folder", "target folder" and "disk gone" end halted; after a restart the recovery puts it right.
+**Done** (C148): the executor knows its unfinished intent; `resume` runs the recovery, too.
 
 **RF-12 (P1) One document cannot stop the daemon for good.** Evidence: `runJob` catches a panic, but the scan by timer (`Daemon.tick`) does not: the process ends, launchd starts it again after 30 s, and the same document is next. Nothing is halted and nothing is reported. In `run_once` it is caught, but if it came from `sameAsBefore` (dry run), `d.run.trial` stays set: from then on `runEvent` journals nothing, while the executor goes on. The specification does not mention panics on the Mac.
 Change: a panic while a document is read or decided counts as an error of that document (§12.6: later blocked, with an attention item). A panic from the intent on halts. The trial flag goes with RF-40, until then it is reset by `defer`. The log has the place, never the text of a document. Spec: §12.6.
 Acceptance: tests with a reader that panics, by timer and by `run_once`: the next document is processed, the journal is complete.
+**Done** (C148). A panic outside of a document halts instead of ending the process.
 
 **RF-13 (P2) "Cannot read" is not "nothing there".** Evidence: about 15 single-value queries drop their error. Examples: `handleStable` ignores the error of `fileStatus` and treats a known document as new; `blockedInInbox` says "not blocked"; the counts in `attentionTick` become 0, which **ends** active attention items; the counts of the API show "0 waiting". `closeVanished` and `purgeTick` skip rows they cannot read.
 Change: one helper for single values that returns the error; the worker stops the step, the API answers 503. `staticcheck` does not see this, so `archtest` gets a rule against a dropped `Scan`.
 Acceptance: the rule is active without exceptions; a test with a broken index: no item ends, no document is decided.
+**Done** (C148), stricter than planned: a failed read halts like a failed write, instead of only ending the step. All reads that take part in a decision go through three functions (`pipeline/query.go`).
 
 ## 5. Performance
 

@@ -114,7 +114,7 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 	}
 	p := d.cfg.Policy
 	if in.Proposed { // the first look: what the item says
-		d.ix.DB().QueryRow(`SELECT COALESCE(category, ''), COALESCE(issuer, '') FROM files WHERE file_id = ? AND status = 'archived'`, it.fileID).Scan(&dr.Category, &dr.Issuer)
+		d.row(`SELECT COALESCE(category, ''), COALESCE(issuer, '') FROM files WHERE file_id = ? AND status = 'archived'`, []any{it.fileID}, &dr.Category, &dr.Issuer)
 		if pr := it.proposal; pr != nil && dr.Category == "" {
 			dr.Category, dr.Issuer = pr.Category, pr.Issuer
 		}
@@ -182,10 +182,8 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 // severalKinds: the archive knows the sender with documents of several kinds, or this one is of
 // another kind than usual (§14.2).
 func (d *Daemon) severalKinds(fileID string) bool {
-	var n int
-	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM events WHERE file_id = ? AND event = 'classification' AND
-		(json_extract(data, '$.archive_signal_conflict') = 1 OR COALESCE(json_array_length(data, '$.sender_categories'), 0) > 0)`, fileID).Scan(&n)
-	return n > 0
+	return one[int](d, `SELECT COUNT(*) FROM events WHERE file_id = ? AND event = 'classification' AND
+		(json_extract(data, '$.archive_signal_conflict') = 1 OR COALESCE(json_array_length(data, '$.sender_categories'), 0) > 0)`, fileID) > 0
 }
 
 // ruleConditions proposes conditions from the document (§14.2 steps 1–3).
@@ -376,8 +374,7 @@ func (d *Daemon) ruleCommitted(err error) {
 		return
 	}
 	for _, k := range []string{kind, "rules_repo_has_remote"} {
-		var n int
-		if d.ix.DB().QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, k).Scan(&n) == nil && n > 0 {
+		if d.attentionActive(k) {
 			d.setAttention(k, false, "warning", "")
 		}
 	}

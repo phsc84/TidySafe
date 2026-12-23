@@ -25,12 +25,8 @@ func (d *Daemon) attentionTick() {
 	if d.journalBroken || d.indexBroken {
 		return
 	}
-	now, db, a := d.clk.Now(), d.ix.DB(), d.cfg.Policy.Attention
-	count := func(q string, args ...any) int {
-		var n int
-		db.QueryRow(q, args...).Scan(&n)
-		return n
-	}
+	now, a := d.clk.Now(), d.cfg.Policy.Attention
+	count := func(q string, args ...any) int { return one[int](d, q, args...) }
 	stamp := func(t time.Time) string { return t.UTC().Format(journal.TimeLayout) }
 
 	waiting := 0
@@ -59,10 +55,12 @@ func (d *Daemon) attentionTick() {
 		{"ingest_failed", "warning", count(`SELECT COUNT(*) FROM (SELECT MAX(seq) AS last FROM events WHERE event = 'ingest_result' AND ts >= ? GROUP BY file_id)
 			JOIN events e ON e.seq = last WHERE json_extract(e.data, '$.status') = 'failed'`, stamp(now.AddDate(0, 0, -ingestFailedDays)))},
 	} {
-		d.attentionCounts[it.kind] = it.n
 		var severity string
-		err := db.QueryRow(`SELECT severity FROM attention WHERE kind = ?`, it.kind).Scan(&severity)
-		active := err == nil
+		active := d.row(`SELECT severity FROM attention WHERE kind = ?`, []any{it.kind}, &severity)
+		if d.indexBroken {
+			return // a count that could not be read ends no item
+		}
+		d.attentionCounts[it.kind] = it.n
 		switch {
 		case it.n > 0 && (!active || severity != it.severity):
 			d.setAttention(it.kind, true, it.severity, "")
@@ -98,8 +96,8 @@ func (d *Daemon) MarkSeen(ctx context.Context, to int64, actorID string) error {
 		if d.indexBroken {
 			return nil, control.Errorf(control.CodeHalted, "the index is not available")
 		}
-		if to <= SeenSeq(d.ix.DB()) {
-			return nil, nil // seen already, e.g. in another window
+		if seen, err := SeenSeq(d.ix.DB()); err != nil || to <= seen {
+			return nil, err // seen already, e.g. in another window
 		}
 		_, err := d.appendAs(journal.Event{Event: "seen", Actor: journal.ActorUser, ActorID: actorID, Data: map[string]any{"to_seq": to}})
 		return nil, err
@@ -108,10 +106,12 @@ func (d *Daemon) MarkSeen(ctx context.Context, to int64, actorID string) error {
 }
 
 // SeenSeq is the last event the user has seen; 0 at first.
-func SeenSeq(db *sql.DB) int64 {
-	var n int64
-	db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_seen_seq'`).Scan(&n)
-	return n
+func SeenSeq(db *sql.DB) (n int64, err error) {
+	err = db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_seen_seq'`).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
 }
 
 // RangeCounts are the numbers of a range of events. In dry run Filed and Review count documents that

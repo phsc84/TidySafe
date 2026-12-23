@@ -119,7 +119,8 @@ func (d *Daemon) openIngestIntents() ([]control.IngestOpen, error) {
 	rows, err := d.ix.DB().Query(`SELECT seq, COALESCE(file_id, ''), json_extract(data, '$.src_name'), json_extract(data, '$.dst_name'),
 		json_extract(data, '$.size'), json_extract(data, '$.known') FROM events
 		WHERE event = 'ingest_intent' AND seq NOT IN (
-			SELECT CAST(json_extract(data, '$.intent_seq') AS INTEGER) FROM events WHERE event = 'ingest_result')
+			SELECT CAST(json_extract(data, '$.intent_seq') AS INTEGER) FROM events WHERE event = 'ingest_result'
+				AND json_extract(data, '$.intent_seq') IS NOT NULL)
 		ORDER BY seq LIMIT 500`)
 	if err != nil {
 		return nil, err
@@ -265,9 +266,7 @@ func (d *Daemon) ingestTick() {
 	if active || now.Sub(d.ingest.lastSign) <= in.StaleAfter.D() {
 		return
 	}
-	var state string
-	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'ingest_state'`).Scan(&state)
-	if state == "running" {
+	if one[string](d, `SELECT value FROM meta WHERE key = 'ingest_state'`) == "running" {
 		d.appendEvent("ingest_stopped", "", map[string]any{"reason": "stale"})
 	}
 	d.ingest.hello = false

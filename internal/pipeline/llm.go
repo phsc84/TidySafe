@@ -232,9 +232,7 @@ func (d *Daemon) autoFile(p *decide.Proposal) bool {
 	for _, c := range af.Categories {
 		allowed = allowed || c == p.Category
 	}
-	var n int
-	d.ix.DB().QueryRow(`SELECT count FROM approvals WHERE issuer_cf = ? AND category = ?`, foldCase.String(p.Issuer), p.Category).Scan(&n)
-	return allowed && n >= af.MinPriorApprovals
+	return allowed && one[int](d, `SELECT count FROM approvals WHERE issuer_cf = ? AND category = ?`, foldCase.String(p.Issuer), p.Category) >= af.MinPriorApprovals
 }
 
 // legalForms are left out when two spellings of a sender are compared.
@@ -276,11 +274,7 @@ func (d *Daemon) knownSender(fileID, issuer string) (string, []reference) {
 }
 
 // decisionState changes when a document could be decided differently without the model.
-func (d *Daemon) decisionState() string {
-	var refs string
-	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'refs_version'`).Scan(&refs)
-	return d.fingerprint + "|" + refs
-}
+func (d *Daemon) decisionState() string { return d.fingerprint + "|" + d.refsVersion() }
 
 // waitForLLM remembers that a document waits for the model server. It is tried again after growing
 // pauses, if the server is back or if rules or references have changed meanwhile.

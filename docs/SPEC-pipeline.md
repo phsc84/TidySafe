@@ -578,7 +578,7 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 5. Append `action_intent` (fsync).
 6. **Dry-run:** append `action_result{status: dry_run}` and return.
 7. **Rename:** no-replace rename. `EEXIST` → `action_result{status: collision}`, back to step 4 (max 3 loops, then `action_failed`).
-8. Fsync the source and destination dirs.
+8. Fsync the source and destination dirs. If that fails, no result is written: it is not certain that the rename lasts. The daemon halts (`move_unfinished`), and the recovery (§12.5) finds out where the file is before anything else moves (C148).
 9. **Verify:** `Lstat(dst)` is regular with the same `(dev, ino, size)`, and a re-hash equals `file_id`. On failure, move the file on to review (`content_changed`) with its own intent and result.
 10. Append `action_result{status: ok}` and project it into the index.
 
@@ -609,17 +609,21 @@ The source has the same identity if inode and size are those of the intent and t
 
 A `purge` has no destination: without its source it was carried out (`recovered_ok`); with it, `recovered_not_moved`, and it is repeated later.
 
+The recovery runs at the start and, since C148, at every `resume` before the daemon goes on. It fails closed: if the intents cannot be read or examined, or if the archive volume is not there (then every file would be missing), nothing is recorded and the daemon halts with `recovery_failed`; `resume` tries again.
+
 ### 12.6 Errors and the halted state
 
 - **Environmental** (`archive_unavailable`, `disk_low`, `llm_unavailable`): defer. Not counted as errors. An attention item is raised after its threshold.
 - **Per-file errors:** backoff of 1 s, 5 s and 30 s. Then one `to_review` (`action_failed`). Then `blocked` with attention item `file_blocked`.
 - **Circuit breaker:** consecutive per-file errors ≥ threshold → halted.
+- **Panics** (C148): a panic while a document is read or decided is a per-file error of that document. In the middle of a move, i.e. with an intent and no result, it halts (`move_unfinished`). One in another step of the worker halts, too (`internal_error`): what the worker knows is no longer certain, and a restart by launchd would run into it again. The log names the place in the program, never a text of the document (§22.2).
+- **The index cannot be read** (C148): the daemon halts with `index_failure`, as after a failed write. "Cannot be read" is never taken for "not there": no document is decided, no attention item ends and no review item is closed because of it. The API answers 503 instead of a count of 0.
 - **Halted:**
   - The daemon writes `halt.json` (`reason`, `since`, `detail`, `seq`) atomically, logs `halted`, and raises a critical attention item.
   - The window shows a bar and disables its actions.
-  - `tidysafe resume` (socket) requires no kill switch; it removes `halt.json`, logs `resumed` and resets the counter.
+  - `tidysafe resume` (socket) requires no kill switch; it examines unfinished moves (§12.5), removes `halt.json`, logs `resumed` and resets the counter. If a move was found missing or in conflict, the daemon stays halted with that reason, and the user resumes once more after looking into it.
   - Details (M0.9): halting while halted changes nothing (the first reason stays). After `index_failure` or `chain_mismatch`, `resume` first re-checks journal and index (§15.4) and answers `conflict` ("run tidysafe reindex first") if they still disagree; `reindex` repairs the index but does not resume. After `journal_failure` the journal stays closed until the daemon is restarted (`resume` answers `conflict`); `halt.json` then has `seq: 0`. An unreadable `halt.json` still means halted (reason `unknown`).
-- **Halt reasons:** `circuit_breaker`, `journal_failure`, `index_failure`, `recovery_conflict`, `recovery_missing`, `chain_mismatch`, `config_tamper`.
+- **Halt reasons:** `circuit_breaker`, `journal_failure`, `index_failure`, `recovery_conflict`, `recovery_missing`, `recovery_failed`, `move_unfinished`, `internal_error`, `chain_mismatch`, `config_tamper`.
 
 
 ### 12.7 Archive reconciliation (changes made by the user)

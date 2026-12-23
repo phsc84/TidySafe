@@ -102,7 +102,7 @@ func TestSeenAndAnchor(t *testing.T) {
 	e := newEnv(t)
 	d := e.start()
 	ctx := context.Background()
-	seen := func() (n int64) { d.Read(func(db *sql.DB) error { n = SeenSeq(db); return nil }); return }
+	seen := func() (n int64) { d.Read(func(db *sql.DB) error { n, _ = SeenSeq(db); return nil }); return }
 	if seen() != 0 {
 		t.Error("at first")
 	}

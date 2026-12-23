@@ -594,9 +594,7 @@ func (d *Daemon) noteOf(fileID, category, base string) string {
 			return paid.Note
 		}
 	}
-	var note sql.NullString
-	d.ix.DB().QueryRow(`SELECT data->>'$.values.suffix' FROM events WHERE file_id = ? AND event = 'review_resolved' ORDER BY seq DESC LIMIT 1`, fileID).Scan(&note)
-	return note.String
+	return one[string](d, `SELECT data->>'$.values.suffix' FROM events WHERE file_id = ? AND event = 'review_resolved' ORDER BY seq DESC LIMIT 1`, fileID)
 }
 
 // nextReviewID continues after the highest review ID in the index (M1.10).

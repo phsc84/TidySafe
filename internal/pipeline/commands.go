@@ -3,12 +3,10 @@ package pipeline
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
-	"strconv"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
@@ -153,9 +151,13 @@ func (d *Daemon) status() (any, error) {
 		}
 		s.Attention = append(s.Attention, a)
 	}
-	var seen sql.NullString
-	db.QueryRow(`SELECT value FROM meta WHERE key = 'last_seen_seq'`).Scan(&seen)
-	lastSeen, _ := strconv.ParseInt(seen.String, 10, 64)
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	lastSeen, err := SeenSeq(db)
+	if err != nil {
+		return nil, err
+	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ?`, lastSeen).Scan(&s.UnseenNotable); err != nil {
 		return nil, err
 	}
@@ -172,7 +174,7 @@ func (d *Daemon) status() (any, error) {
 		}
 		s.Counts[st] = n
 	}
-	return s, nil
+	return s, rs.Err()
 }
 
 // resume leaves the halted state (§12.6): no kill switch; after journal or index problems the
@@ -195,6 +197,9 @@ func (d *Daemon) resume(peer control.Peer) (any, error) {
 		}
 		d.indexBroken = false
 	}
+	if err := d.finishMoves(); err != nil {
+		return nil, err
+	}
 	since := d.halted.Since
 	if err := removeHalt(d.stateDir); err != nil {
 		return nil, err
@@ -206,6 +211,23 @@ func (d *Daemon) resume(peer control.Peer) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"halted": false}, nil
+}
+
+// finishMoves examines the moves without a result before the daemon goes on (§12.5). If one cannot be
+// examined yet, the daemon stays halted with its reason. One that is found missing or in conflict gets its
+// result and a new reason, which the user has to resume once more after looking into it.
+func (d *Daemon) finishMoves() error {
+	if d.run == nil || d.indexBroken {
+		return nil
+	}
+	old := d.halted
+	d.halted = nil // so that recover can halt with its own reason
+	d.recover()
+	if d.halted == nil {
+		d.halted = old
+		return nil
+	}
+	return control.Errorf(control.CodeConflict, "still halted: %s; run tidysafe status", d.halted.Reason)
 }
 
 // reindex rebuilds the index from the journal (§16.3). The old database is kept as .bak-<ts>.
@@ -243,9 +265,7 @@ func (d *Daemon) reindex() (any, error) {
 }
 
 func (d *Daemon) attentionActive(kind string) bool {
-	var n int
-	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, kind).Scan(&n)
-	return n > 0
+	return one[int](d, `SELECT COUNT(*) FROM attention WHERE kind = ?`, kind) > 0
 }
 
 // reload re-reads the policy (§7.4). An invalid policy keeps the old one and logs

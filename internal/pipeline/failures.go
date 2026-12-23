@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -126,9 +125,7 @@ func extOf(name string) string {
 
 // blockedInInbox reports whether the index has a blocked file at inbox/<name>.
 func (d *Daemon) blockedInInbox(name string) bool {
-	var n int
-	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM files WHERE root = 'inbox' AND rel_path = ? AND status = 'blocked'`, name).Scan(&n)
-	return n > 0
+	return one[int](d, `SELECT COUNT(*) FROM files WHERE root = 'inbox' AND rel_path = ? AND status = 'blocked'`, name) > 0
 }
 
 // RetryResult answers `retry`.
@@ -168,31 +165,27 @@ func (d *Daemon) retry(fileID string, peer control.Peer) (any, error) {
 // closeVanished closes open review items whose file is no longer in review/ (§14.1, §8.4:
 // vanished → gone). Virtual items (dry run) have no file there and are left alone.
 func (d *Daemon) closeVanished() {
-	rows, err := d.ix.DB().QueryContext(context.Background(),
-		`SELECT id, file_id, rel_path, version FROM review_items WHERE status = 'open' AND virtual = 0 AND rel_path IS NOT NULL`)
-	if err != nil {
-		return
-	}
 	type item struct {
 		id, fileID, rel string
 		version         int64
 	}
 	var gone []item
 	review := d.cfg.Policy.Paths.Review
-	for rows.Next() {
+	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status = 'open' AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
 		var it item
-		if rows.Scan(&it.id, &it.fileID, &it.rel, &it.version) != nil {
-			continue
+		if err := scan(&it.id, &it.fileID, &it.rel, &it.version); err != nil {
+			return err
 		}
-		p, err := fsx.Join(review, it.rel)
-		if err != nil {
-			continue
+		if p, err := fsx.Join(review, it.rel); err == nil {
+			if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+				gone = append(gone, it)
+			}
 		}
-		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-			gone = append(gone, it)
-		}
+		return nil
+	})
+	if err != nil {
+		return
 	}
-	rows.Close()
 	for _, it := range gone {
 		d.runEvent("review_resolved", it.fileID, map[string]any{"review_id": it.id, "action": "vanished",
 			"values": map[string]any{}, "corrected": false, "version": it.version + 1})

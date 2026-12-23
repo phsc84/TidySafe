@@ -115,18 +115,17 @@ func (d *Daemon) purgeTick() {
 	}
 	var due []trashEntry
 	before := d.clk.Now().Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
-	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, before)
-	if err != nil {
-		d.log.Error("trash not read", "error", err.Error())
-		return
-	}
-	for rows.Next() {
+	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, []any{before}, func(scan func(...any) error) error {
 		var e trashEntry
-		if rows.Scan(&e.rel, &e.fileID) == nil && !d.run.keepTrash[e.rel] && len(due) < maxPurge {
+		err := scan(&e.rel, &e.fileID)
+		if !d.run.keepTrash[e.rel] && len(due) < maxPurge {
 			due = append(due, e)
 		}
+		return err
+	})
+	if err != nil {
+		return
 	}
-	rows.Close()
 	for _, e := range due {
 		gone, err := d.purge(e, journal.ActorDaemon, "")
 		if err != nil {
@@ -147,6 +146,7 @@ type trashEntry struct {
 // is not the document any more; an error ends the whole step.
 func (d *Daemon) purge(e trashEntry, actor, actorID string) (gone bool, err error) {
 	res, err := d.run.exec.Purge(e.fileID, e.rel, actor, actorID)
+	d.checkMove()
 	switch {
 	case err != nil:
 		d.log.Error("trash not emptied", "file_id", e.fileID, "error", err.Error())
@@ -263,17 +263,15 @@ func (d *Daemon) uploadsToDiscard() []control.IngestDiscard {
 	if !d.ingest.hello || d.gate() != "" || d.indexBroken {
 		return nil
 	}
-	rows, err := d.ix.DB().Query(`SELECT done_path, file_id FROM upload_discard ORDER BY done_path LIMIT 100`)
+	var out []control.IngestDiscard
+	err := d.rows(`SELECT done_path, file_id FROM upload_discard ORDER BY done_path LIMIT 100`, nil, func(scan func(...any) error) error {
+		var i control.IngestDiscard
+		err := scan(&i.DonePath, &i.FileID)
+		out = append(out, i)
+		return err
+	})
 	if err != nil {
 		return nil
-	}
-	defer rows.Close()
-	var out []control.IngestDiscard
-	for rows.Next() {
-		var i control.IngestDiscard
-		if rows.Scan(&i.DonePath, &i.FileID) == nil {
-			out = append(out, i)
-		}
 	}
 	return out
 }

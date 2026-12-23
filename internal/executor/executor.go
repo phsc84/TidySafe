@@ -143,12 +143,40 @@ type Executor struct {
 	// Volume checks before every move (S3, S4); replaceable in tests.
 	CheckVolume func() error
 	FreeMB      func() (uint64, error)
+	// SyncDir makes a rename durable (step 8); replaceable in tests.
+	SyncDir func(dir string) error
+
+	unfinished int64 // the intent without a result, 0 if there is none
+}
+
+// Unfinished is the number of the action_intent whose move or removal ended without a result, by an error
+// or a panic; 0 if there is none. It is not certain then where the document is (I7).
+func (x *Executor) Unfinished() int64 { return x.unfinished }
+
+// intend journals the action_intent of a move or removal; the intent is unfinished until done.
+func (x *Executor) intend(ev journal.Event) (journal.Record, error) {
+	ev.Event = "action_intent"
+	rec, err := x.Append(ev)
+	if err == nil {
+		x.unfinished = rec.Seq
+	}
+	return rec, err
+}
+
+// done journals the action_result.
+func (x *Executor) done(ev journal.Event) error {
+	ev.Event = "action_result"
+	_, err := x.Append(ev)
+	if err == nil {
+		x.unfinished = 0
+	}
+	return err
 }
 
 // New returns an executor with the real volume checks.
 func New(roots map[string]string, archiveID string, minFreeMB uint64, maxPerHour int, appendFn func(journal.Event) (journal.Record, error), gate Gate, clk clock.Clock) *Executor {
 	x := &Executor{Roots: roots, ArchiveRootID: archiveID, MinFreeMB: minFreeMB, Append: appendFn, Gate: gate, Clock: clk,
-		Rate: NewRateLimiter(maxPerHour)}
+		Rate: NewRateLimiter(maxPerHour), SyncDir: mutate.SyncDir}
 	x.CheckVolume = func() error {
 		if err := fsx.CheckMarker(roots[RootArchive], archiveID); err != nil {
 			return err
@@ -281,7 +309,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		}
 
 		// 5. Log before act (I7): the intent is fsynced by the journal.
-		intent, err := x.Append(journal.Event{Event: "action_intent", Actor: actor, ActorID: req.ActorID, FileID: req.FileID,
+		intent, err := x.intend(journal.Event{Actor: actor, ActorID: req.ActorID, FileID: req.FileID,
 			Data: map[string]any{"op": req.Op, "src": req.Src, "dst": dst, "mode": req.Mode, "expect": identityData(req.Expect)}})
 		if err != nil {
 			return MoveResult{}, err
@@ -292,8 +320,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 			for k, v := range extra {
 				data[k] = v
 			}
-			_, err := x.Append(journal.Event{Event: "action_result", Actor: actor, ActorID: req.ActorID, FileID: req.FileID, Data: data})
-			return err
+			return x.done(journal.Event{Actor: actor, ActorID: req.ActorID, FileID: req.FileID, Data: data})
 		}
 
 		// 6. Dry run: record and stop.
@@ -319,11 +346,12 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		}
 		crashAt("after_rename")
 
-		// 8. Make the rename durable.
-		if err := mutate.SyncDir(filepath.Dir(src)); err != nil {
+		// 8. Make the rename durable. If that fails, the intent stays without a result: the daemon halts, and
+		// the recovery finds out what is on the disk (§12.5).
+		if err := x.SyncDir(filepath.Dir(src)); err != nil {
 			return MoveResult{}, err
 		}
-		if err := mutate.SyncDir(dstDirPath); err != nil {
+		if err := x.SyncDir(dstDirPath); err != nil {
 			return MoveResult{}, err
 		}
 
@@ -376,7 +404,7 @@ func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error
 	if !missing && (err != nil || !info.Regular() || info.Nlink != 1 || !sameContent(p, fileID)) {
 		return MoveResult{Status: StatusRejected, Reason: ReasonContentChanged}, nil
 	}
-	intent, err := x.Append(journal.Event{Event: "action_intent", Actor: actor, ActorID: actorID, FileID: fileID,
+	intent, err := x.intend(journal.Event{Actor: actor, ActorID: actorID, FileID: fileID,
 		Data: map[string]any{"op": OpPurge, "src": src, "dst": nil, "mode": "", "expect": identityData(info.Identity)}})
 	if err != nil {
 		return MoveResult{}, err
@@ -389,7 +417,7 @@ func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error
 		}
 	}
 	crashAt("before_result")
-	if _, err := x.Append(journal.Event{Event: "action_result", Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
+	if err := x.done(journal.Event{Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
 		return MoveResult{}, err
 	}
 	return MoveResult{Status: data["status"].(string), IntentSeq: intent.Seq}, nil

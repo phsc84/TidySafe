@@ -23,25 +23,20 @@ type reference struct {
 }
 
 func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
-	rows, err := d.ix.DB().Query(`SELECT f.file_id, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.issuer_text, ''),
-		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0) `+q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []reference
-	for rows.Next() {
+	err := d.rows(`SELECT f.file_id, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.issuer_text, ''),
+		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0) `+q, args, func(scan func(...any) error) error {
 		var r reference
-		if err := rows.Scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
-			return nil, err
+		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
+			return err
 		}
-		if b := d.before(); b != "" && (r.docDate == "" || r.docDate >= b) {
-			continue
+		if b := d.before(); b == "" || r.docDate != "" && r.docDate < b {
+			r.dirPattern = yearlyDir(r.dirPattern, r.docDate)
+			out = append(out, r)
 		}
-		r.dirPattern = yearlyDir(r.dirPattern, r.docDate)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // yearlyDir reads a folder scheme that was learned with a fixed year ("Strom 2026", §11.1) as one

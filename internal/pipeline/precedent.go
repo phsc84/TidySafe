@@ -109,24 +109,18 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	for _, k := range d.senderKeys(f.IBANs) {
 		keys[k["hash"].(string)] = true
 	}
-	rows, err := d.ix.DB().Query(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.doc_date, ''),
-			COALESCE((SELECT GROUP_CONCAT(hash) FROM sender_keys s WHERE s.file_id = f.file_id AND s.kind = 'iban'), '')
-		FROM files f WHERE f.status = 'archived' AND f.rel_path IS NOT NULL AND f.file_id <> ?
-			AND (f.method IS NULL OR f.method IN ('rule', 'user', 'archive', 'imported'))`, fileID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	type row struct{ id, rel, category, date, hash string }
 	var all []row
-	for rows.Next() {
+	err := d.rows(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.doc_date, ''),
+			COALESCE((SELECT GROUP_CONCAT(hash) FROM sender_keys s WHERE s.file_id = f.file_id AND s.kind = 'iban'), '')
+		FROM files f WHERE f.status = 'archived' AND f.rel_path IS NOT NULL AND f.file_id <> ?
+			AND (f.method IS NULL OR f.method IN ('rule', 'user', 'archive', 'imported'))`, []any{fileID}, func(scan func(...any) error) error {
 		var r row
-		if err := rows.Scan(&r.id, &r.rel, &r.category, &r.date, &r.hash); err != nil {
-			return nil, err
-		}
+		err := scan(&r.id, &r.rel, &r.category, &r.date, &r.hash)
 		all = append(all, r)
-	}
-	if err := rows.Err(); err != nil {
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	fs := d.run.forms
