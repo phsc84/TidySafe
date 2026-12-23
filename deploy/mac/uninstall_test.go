@@ -16,13 +16,7 @@ import (
 // runRemove runs script after the functions of uninstall.sh, in dir.
 func runRemove(t *testing.T, dir, script string) (string, error) {
 	t.Helper()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		if runtime.GOOS == "darwin" {
-			t.Fatal("no bash on the Mac")
-		}
-		t.Skip("no bash on this PC; runs on the Mac")
-	}
+	bash := findBash(t)
 	cmd := exec.Command(bash, "-c", "set -u\n"+blockOf(t, uninstallSh, "fn")+"\n"+script+"\n")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()

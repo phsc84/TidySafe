@@ -37,10 +37,7 @@ chown() { :; }; chflags() { :; }; dseditgroup() { :; }; dscacheutil() { :; }; pk
 
 // The whole script in a folder of the test: what goes, what stays, and that a second run continues.
 func TestUninstallRun(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("no bash on this PC")
-	}
+	bash := findBash(t)
 	const kit = "Users/anna/tidysafe-install/"
 	installed := []string{kit + "policy.yaml", kit + "anchors.log", "usr/local/etc/tidysafe/policy.yaml", "usr/local/bin/tidysafe", "usr/local/var/tidysafe/sock", "usr/local/var/tidysafe-llm/models/m",
 		"usr/local/var/tidysafe-signing/k", "Users/tidysafe/state/audit/2026-12.jsonl", "Users/tidysafe/rules/rules.yaml", "Users/tidysafe-tunnel/.ssh/x", "etc/pf.anchors/tidysafe",

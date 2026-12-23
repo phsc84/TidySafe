@@ -252,7 +252,7 @@ func TestFormPage(t *testing.T) {
 		t.Error("Enter would uninstall")
 	}
 	m.command(idFirstButton+1, 0)
-	if v := wait(t, m, c); v["data"] != "yes" {
+	if v := wait(t, m, c); v["history"] != "yes" || v["tools"] != "" {
 		t.Errorf("box %v", v)
 	}
 }

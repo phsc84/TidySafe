@@ -190,13 +190,7 @@ func TestSettingsReadByProgram(t *testing.T) {
 // TestScriptsParse: the Mac scripts are valid bash (bash -n), so a typo cannot stop them half-way
 // on the Mac.
 func TestScriptsParse(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		if runtime.GOOS == "darwin" {
-			t.Fatal("no bash on the Mac")
-		}
-		t.Skip("no bash on this PC; runs on the Mac")
-	}
+	bash := findBash(t)
 	for name, src := range map[string]string{"install.sh": installSh, "uninstall.sh": uninstallSh, "golive-check.sh": goliveSh} {
 		cmd := exec.Command(bash, "-n")
 		cmd.Stdin = strings.NewReader(strings.ReplaceAll(src, "\r\n", "\n"))
@@ -356,13 +350,7 @@ func TestCopyModel(t *testing.T) {
 // runApp runs script after the installer's functions for the PC app.
 func runApp(t *testing.T, stdin, script string) (string, error) {
 	t.Helper()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		if runtime.GOOS == "darwin" {
-			t.Fatal("no bash on the Mac")
-		}
-		t.Skip("no bash on this PC; runs on the Mac")
-	}
+	bash := findBash(t)
 	cmd := exec.Command(bash, "-c", "set -eu\nAPP=\"\"; BEGUN=no; ENDED=no\n"+block(t, "app")+"\n"+script+"\n")
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.Output()
@@ -445,4 +433,29 @@ func TestPCName(t *testing.T) {
 			t.Errorf("%q: %q %v, want %q", c[0], out, err, c[2])
 		}
 	}
+}
+
+// findBash: the bash of the Mac; on the PC the one of Git, which check.ps1 needs anyway, also when only git
+// is in the PATH.
+func findBash(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if git, err := exec.LookPath("git"); err == nil {
+			for dir := filepath.Dir(git); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+				if bash := filepath.Join(dir, "bin", "bash.exe"); isFile(bash) {
+					return bash
+				}
+			}
+		}
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal("no bash")
+	}
+	return bash
+}
+
+func isFile(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
 }
