@@ -261,7 +261,7 @@ func InitCommonControls() error {
 // LoadRichEdit loads the rich edit control (MSFTEDIT_CLASS).
 func LoadRichEdit() error {
 	if _, err := windows.LoadLibrary("Msftedit.dll"); err != nil {
-		return fmt.Errorf("Loading Msftedit.dll failed: %w", err)
+		return fmt.Errorf("loading Msftedit.dll: %w", err)
 	}
 	return nil
 }

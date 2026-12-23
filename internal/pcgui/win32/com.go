@@ -21,8 +21,6 @@ const (
 	coinitDisableOLE1DDE    = 0x4
 	clsctxInprocServer      = 0x1
 	sFalse                  = 1
-
-	vtRelease = 2 // IUnknown
 )
 
 // InitCOM initializes COM for the calling (UI) thread.
@@ -48,10 +46,4 @@ func (o comObject) call(index int, args ...uintptr) uintptr {
 	vtbl := *(**[32]uintptr)(obj)
 	r, _, _ := syscall.SyscallN(vtbl[index], append([]uintptr{uintptr(o)}, args...)...)
 	return r
-}
-
-func (o comObject) release() {
-	if o != 0 {
-		o.call(vtRelease)
-	}
 }
