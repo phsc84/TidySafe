@@ -445,6 +445,7 @@ func TestWantedPlace(t *testing.T) {
 		t.Errorf("something was written: %q, asked for %v", got, asked)
 	}
 	// The name was free on the screen, but another document has it now.
+	os.MkdirAll(filepath.Join(e.roots[RootArchive], "Rechnungen", "2026"), 0o750)
 	e.put(RootArchive, "Rechnungen/2026/2026-11-03_Muster_Rechnung.pdf", "other")
 	req.Wanted = func(dst Loc) bool { return dst.Path == "Rechnungen/2026/2026-11-03_Muster_Rechnung.pdf" }
 	if r, err := e.x.Move(req); err != nil || r.Reason != ReasonNotWanted || len(e.events()) != 0 {
