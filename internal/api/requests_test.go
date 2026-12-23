@@ -287,6 +287,30 @@ func TestV1Preview(t *testing.T) {
 	if want := (wire.Place{Folder: `Privat\Amt`, File: "Brief.pdf", Full: `M:\Archiv\Privat\Amt\Brief.pdf`, Root: `M:\Archiv`}); pr.Place != want || pr.Folder != `Steuern\2026` || pr.File != "2026-03_Amt_Steuerdokument" {
 		t.Errorf("own folder: %+v", pr)
 	}
+	if !pr.NoDay {
+		t.Error("a name set by the user has no day")
+	}
+	// The box "Only month and year" changes nothing if the name has no day (C145).
+	month := wire.Values{Category: "steuern", Sender: "Amt", Date: "2026-03-31"}
+	if pr = get("rv-000004", month); pr.NoDay || pr.File != "2026-03-31_Amt_Steuerdokument" {
+		t.Errorf("name with a day: %+v", pr)
+	}
+	old := p.NameTemplates
+	p.NameTemplates = map[string]string{}
+	for k := range old {
+		p.NameTemplates[k] = "{year}-{month}_{label}"
+	}
+	for _, only := range []bool{false, true} {
+		month.MonthOnly = only
+		if pr = get("rv-000004", month); !pr.NoDay || pr.File != "2026-03_Steuerdokument" {
+			t.Errorf("name without a day, %v: %+v", only, pr)
+		}
+	}
+	month.Date = ""
+	if pr = get("rv-000004", month); pr.NoDay {
+		t.Errorf("no date yet: %+v", pr)
+	}
+	p.NameTemplates = old
 	// One folder per account: only the user knows it.
 	c := p.Categories["konto"]
 	c.SeparateBy = config.SeparateByAccount

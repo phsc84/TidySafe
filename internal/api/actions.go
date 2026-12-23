@@ -97,6 +97,7 @@ func (s *Server) previewValues(it reviewItem, v pipeline.ResolveValues, show fun
 	if dir, name, ok := it.computed(p, plain, text); ok {
 		out.Folder, out.File = show(shownDir(p, dir)), show(strings.TrimSuffix(name, "."+it.ext()))
 	}
+	out.NoDay = it.noDay(p, plain, text)
 	res := it.result(p, v, text)
 	out.Open = res.Open
 	toDir, toFile := res.Dir, res.File

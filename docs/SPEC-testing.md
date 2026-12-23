@@ -292,7 +292,7 @@ On the user's PC, with the Mac running. Notifications are checked where they app
 12. `key.dpapi` copied to another Windows account: unreadable, *Error: run setup again*.
 13. Do not disturb on: no notification on screen, states still change.
 14. **Versions** (C134): *Update the Mac…* shows the versions of the Mac and of the app as dates and says whether there is an update; right after an update it says that the Mac is up to date. The window (bottom left) and *About* (for the PC app and the Mac) show the same date. An older `tidysafe-pc.exe` warns that it is older than the Mac and setup offers no update; install the newest one again afterwards.
-15. **Document without a day** (C133): with a rule that reads the month and a document of this sender in the archive named by year and month, upload a new one, e.g. a payslip, that also mentions the full date of something else. The proposal has the folder of the right year and the archive's name with the new `YYYY-MM`; *Only month and year* is ticked. In `supervised` and `live`, the filed document has that name.
+15. **Document without a day** (C133): with a rule that reads the month and a document of this sender in the archive named by year and month, upload a new one, e.g. a payslip, that also mentions the full date of something else. The proposal has the folder of the right year and the archive's name with the new `YYYY-MM`; *Only month and year* is ticked. A bank statement named by year and month, with a full date, does not show the box (C145). In `supervised` and `live`, the filed document has that name.
 
 The windows for the Mac (C136):
 
