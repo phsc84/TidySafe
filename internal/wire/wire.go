@@ -240,6 +240,7 @@ type Preview struct {
 	Paid          bool              `json:"paid"`             // named by payment: "Paid on", "Paid with"
 	Payment       string            `json:"payment"`          // the usual one of this sender
 	OnlyUserKnows bool              `json:"only_user_knows"`  // the folder has to be entered
+	NoDay         bool              `json:"no_day,omitempty"` // folder and name are the same without the day of the date
 }
 
 // Images are the pages of a document that can be shown.

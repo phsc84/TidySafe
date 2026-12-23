@@ -230,6 +230,7 @@ type Preview struct {
 	Paid          bool              // named by payment: "Paid on", "Paid with"
 	Payment       string            // the usual one of this sender; the app fills it in if empty
 	OnlyUserKnows bool              // the folder has to be entered
+	NoDay         bool              // folder and name are the same without the day of the date (C145)
 }
 
 type Waiting struct {
@@ -343,7 +344,7 @@ Left the page images, right in this order: *File this document*, *What TidySafe 
 **File this document**
 
 - Reason in words, what to check, then the **result**: full path (of the folder, without the file name), file name, *please add* (C141). Values still missing stand as ‹…› and are highlighted.
-- **Fields:** category (by precedence), sender (suggestions: possible senders first, then known ones), date with *Only month and year* (C133), and for invoices named by payment *Paid on* and *Paid with* instead. *Other folder or file name, suffix* is folded away; it opens by itself if one of these has a value or an error, the name is taken, or only the user knows the folder. The computed folder and name are the cue texts of their fields. *Use this folder and name scheme for future documents from this sender*.
+- **Fields:** category (by precedence), sender (suggestions: possible senders first, then known ones), date with *Only month and year* (C133; not shown if folder and file name have no day anyway, unless it is ticked or was ticked in the proposal, C145), and for invoices named by payment *Paid on* and *Paid with* instead. *Other folder or file name, suffix* is folded away; it opens by itself if one of these has a value or an error, the name is taken, or only the user knows the folder. The computed folder and name are the cue texts of their fields. *Use this folder and name scheme for future documents from this sender*.
 - **Live result:** 200 ms after the last input the app sends the fields to `/preview` and shows the answer. One request at a time; a newer input cancels the older one. The result comes from the same code that files the document. The copy of these rules in `app.js` is gone.
 - **File now** is enabled when nothing is missing, no field has an error, and the result on the screen belongs to the present input. It sends the input, the item's version and `expect`, the full path and file name shown. If the Mac's own result differs from `expect`, it files nothing → 409: "The target has changed. Check it again."
 - While the action runs, the button says "Filing…" and nothing can be sent twice.
