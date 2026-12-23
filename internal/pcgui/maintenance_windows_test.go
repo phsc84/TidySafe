@@ -250,6 +250,33 @@ func TestMaintenancePages(t *testing.T) {
 	}
 }
 
+// A step whose text gets shorter moves the steps below it: nothing of their old places stays on the screen.
+func TestProgressLeavesNoTraces(t *testing.T) {
+	m := testWindow(t)
+	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
+	settle := func() {
+		end := time.Now().Add(150 * time.Millisecond)
+		pump(t, m, func() bool { return time.Now().After(end) })
+	}
+	before := m.page
+	p := pageUI{m}.Progress(testProgress(func() {}))
+	pump(t, m, func() bool { return m.page != before })
+	p.Begin("prepare")
+	for i, info := range []string{strings.Repeat("a long text that needs more than one line ", 4), "short", strings.Repeat("long again ", 12), "short"} {
+		p.Info(info)
+		settle()
+		got, width := guitest.Screen(m.w.hwnd)
+		win32.RedrawAll(m.w.hwnd)
+		want, _ := guitest.Screen(m.w.hwnd)
+		for j := range got {
+			if got[j] != want[j] {
+				t.Errorf("text %d: the screen differs from a new painting at (%d, %d)", i, j/4%width, j/4/width)
+				break
+			}
+		}
+	}
+}
+
 func TestPasswordIsReadOnce(t *testing.T) {
 	m := testWindow(t)
 	type result struct {

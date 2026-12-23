@@ -252,6 +252,12 @@ func RedrawAll(hwnd HWND) {
 	procRedrawWindow.Call(uintptr(hwnd), 0, 0, flags)
 }
 
+// InvalidateAll marks hwnd and all its descendants for repainting, with their backgrounds.
+func InvalidateAll(hwnd HWND) {
+	const flags = 0x0001 | 0x0004 | 0x0080 // INVALIDATE|ERASE|ALLCHILDREN
+	procRedrawWindow.Call(uintptr(hwnd), 0, 0, flags)
+}
+
 // RedrawNow repaints hwnd at once, without erasing its background.
 func RedrawNow(hwnd HWND) {
 	const flags = 0x0001 | 0x0100 // INVALIDATE|UPDATENOW
