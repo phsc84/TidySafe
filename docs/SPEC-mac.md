@@ -59,6 +59,8 @@ state/
   sender.key                         # HMAC key for IBAN sender keys (§10.8), 0600
 ```
 
+**What stays of a document that is gone** (C149): the text and the page images are as private as the document. They are deleted at once when it is purged from the bin (§12.8), and otherwise 30 days after the document has disappeared: deleted in the archive (§12.7), vanished from review, or taken out of the inbox. Until then it may only have been moved for a while. The daemon looks for such files at the start and once a day, in every mode; a text whose document the index does not know goes by its own age. If the inbox itself is missing, nothing is concluded from it.
+
 ### 6.4 LaunchDaemon
 
 See App. F. `SIGTERM` → finish the current step (max 30 s), log `daemon_stopped`, exit 0. `SIGHUP` → reload.
@@ -317,7 +319,7 @@ Precedence is applied in three places:
 | `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | `hello` (bool: say hello again), `discard[]` (`done_path`, `file_id`; at most 100, §22.4.7); not journaled, kept in memory |
 | `ingest_discarded` | `done_path`, `status` (`trashed`, `missing`, `changed`, `failed`) | — |
 
-Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`, `not_implemented` (a known command of a later milestone).
+Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`, `not_implemented` (a command this version does not know).
 
 Details (M0.8, `internal/control`):
 - The peer UID is checked **before** the request is interpreted; an unknown peer gets `forbidden` and learns nothing else. User commands are journaled with `actor_id: uid:<n>`.
@@ -355,7 +357,7 @@ tidysafe internal-exec ...        # hidden
 
 `tidysafe stop` creates the kill-switch file (`O_EXCL`, 0640, timestamp and user) without needing the daemon. `tidysafe resume` removes it, then sends `resume`.
 
-Every command that needs the policy (socket path, kill-switch path, state directory) accepts `--policy PATH` (default `/usr/local/etc/tidysafe/policy.yaml`). Commands of later milestones parse their arguments as above and exit 2 with "not yet implemented (Mx)" until then. Answers of the daemon map to §17.3: not reachable → 3, `forbidden` → 4, `halted`, `kill_switch` and `conflict` → 6, `bad_request` and `not_implemented` → 2, others → 1.
+Every command that needs the policy (socket path, kill-switch path, state directory) accepts `--policy PATH` (default `/usr/local/etc/tidysafe/policy.yaml`). Answers of the daemon map to §17.3: not reachable → 3, `forbidden` → 4, `halted`, `kill_switch` and `conflict` → 6, `bad_request` and `not_implemented` → 2, others → 1.
 
 **`policy`** (C136) is run by the admin user, who owns `policy.yaml`; the daemon still cannot write it (I6). JSON on stdin and stdout, at most 512 KiB, unknown fields refused.
 

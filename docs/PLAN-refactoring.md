@@ -113,6 +113,7 @@ Acceptance: numbers in the plan.
 **RF-30 (P2) Nothing stays of a document that is gone.** Evidence: text (`cache/text`) and page images (`cache/preview`) are deleted only when a document is removed from the bin for good (`dropCache`, one caller). If the user deletes a document in the archive, its complete text stays on the Mac. Known since the review of 2026-12-22 (task 5c.6), which this item takes over for this point.
 Change: also at `archive_removed`, after a period in which a file moved outside TidySafe can come back; a check at the start removes what has no document. Spec: §6.3, §12.7.
 Acceptance: tests for deleted, moved and returned documents; nothing private is left in the cache after the period.
+**Done** (C149), also for documents that vanish from review or are taken out of the inbox.
 
 **RF-31 (P3) Only modules in use are permitted.** Evidence: §4.5 and `archtest.AllowedModules` permit `gopkg.in/yaml.v3` and `github.com/makiuchi-d/gozxing`; nothing imports them.
 Change: remove both. A QR reader would then need its row again, as intended.
@@ -157,6 +158,7 @@ Acceptance: the list is complete; fixes missing here are taken over.
 **RF-50 (P2) The specification describes the code that exists.** Evidence: §4.2 names `internal/cli`, `review`, `attention`, `eval` and `testutil/fakellm`, which do not exist; the "normative" interfaces in §5.4 differ from the code (`Move`, `MoveRequest`, `Recover`); the header of `SPEC.md` still says v0.12 and C1–C73, §0 C1–C69; the comment at `newSheet` (`pcgui/session.go`) speaks of pages still to come.
 Change: correct them; §5.3 and §5.4 name the types and their file instead of repeating the code; `archtest` compares the packages of §4.2 with the folders.
 Acceptance: the test passes.
+**Done**, with the comments that spoke of coming milestones. The test found one more missing package (`clock`).
 
 **RF-51 (P3) A short work plan.** Evidence: `IMPLEMENTATION-PLAN.md` is 40 KB, nearly all of it finished milestones.
 Change: after 1.0, one line per finished milestone; open tasks stay; git has the rest.

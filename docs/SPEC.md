@@ -1,6 +1,6 @@
 # TidySafe — Specification
 
-Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C73 in `CHANGES.md`) · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
+Status: current with the last row of `CHANGES.md` · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
 Audience: implementers (Go). Language of UI, logs and code: English.
 Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
 
@@ -25,7 +25,7 @@ The specification is split into files by area (see "Documents" below). Together 
 
 ## 0. Changes
 
-The change log is in [CHANGES.md](CHANGES.md) (rows C1–C69; v0.12 = C62–C69: PC app `tidysafe-pc`, embedded SSH with DPAPI, tunnel supervision, tray balloons, `dist\` builds, backups, owner and change time on the Mac). The spec files describe the current state only.
+The change log is in [CHANGES.md](CHANGES.md). The spec files describe the current state only.
 
 ---
 
@@ -185,17 +185,18 @@ tidysafe/
 ├── cmd/tidysafe/main.go            # Mac binary (darwin/arm64)
 ├── cmd/tidysafe-pc/main.go         # PC app (windows/amd64, D29)
 ├── internal/
-│   ├── cli/          config/       fsx/ (+ fsx/mutate/)   scan/      extract/
-│   ├── rules/        dates/        llm/ (+ prompt/system.txt)         grounding/
-│   ├── decide/       naming/       executor/              journal/   index/
-│   ├── review/       rulesrepo/    control/               api/       attention/
-│   ├── secrets/      pipeline/     eval/                  clock/     archtest/     version/
+│   ├── config/       secrets/      clock/       version/    archtest/
+│   ├── fsx/          (+ mutate/)   scan/        extract/
+│   ├── dates/        rules/        llm/         (+ prompt/system.txt)
+│   ├── grounding/    decide/       naming/      executor/
+│   ├── journal/      index/        (+ migrations/)          rulesrepo/
+│   ├── pipeline/     control/      api/
 │   ├── ingest/       (iCloud upload → inbox agent)
-│   ├── pcapp/        (PC app: tunnel, client, poller, states; pcapp/win = Windows-only layer)
-│   ├── pcsetup/      (PC app setup, uninstall and maintenance runs)
-│   ├── pcgui/        (windows of the PC app; win32 and widget = toolkit from RestoreSafe)
 │   ├── wire/         (types of the API between both programs; testdata = one example answer per page)
-│   └── testutil/     (docgen, fakellm, fs fixtures)
+│   ├── pcapp/        (PC app: tunnel, client, poller, states; win/ = Windows-only layer)
+│   ├── pcsetup/      (PC app setup, uninstall and maintenance runs; kit/ = the installer for the Mac)
+│   ├── pcgui/        (windows of the PC app: view/, guitest/; win32/ and widget/ = toolkit from RestoreSafe)
+│   └── testutil/     (docgen/ = fictitious documents, corpus/ = a large fictitious archive)
 ├── configs/policy.example.yaml     # App. C
 ├── configs/rules.example.yaml      # App. D
 ├── configs/configs.go              # embeds both examples (tests run without the source tree, D28)
@@ -241,6 +242,7 @@ tidysafe/
 | `extract` | tool runner, PDF/OCR/HEIC, normalization, IBAN, QR |
 | `rules` | rule AST, evaluation, rule dates |
 | `dates` | generic date candidates |
+| `clock` | the current time, replaceable in tests; used by both programs |
 | `version` | reads and compares the version of a build (§4.4, C134); pure, used by both programs |
 | `wire` | the types of the API between the daemon and the PC app (SPEC-gui §18.3, C137); pure, the only package besides `version` and `clock` used by both programs |
 | `llm` | provider interface, backends (`ollama`, `openai_compat`), classifier, schema, prompt |
@@ -250,19 +252,19 @@ tidysafe/
 | `executor` | moves, recovery, rate limit |
 | `journal` | JSONL, JCS, chain, verify, torn tail |
 | `index` | SQLite schema, migrations, projection, rebuild |
-| `review` | review items, rule drafts, impact analysis |
 | `rulesrepo` | append and commit, remote check |
 | `control` | Unix socket |
-| `api` | the API `/v1/…` for the PC app: handlers, token check, limits, the data of each page (SPEC-gui §18.3) |
-| `attention` | since view, attention conditions |
+| `api` | the API `/v1/…` for the PC app: handlers, token check, limits, the data of each page (SPEC-gui §18.3), the since view (§19) |
 | `secrets` | the tokens of the PCs, `secrets.yaml` (§6.5) |
 | `ingest` | iCloud upload folder → inbox agent (§22.4) |
 | `pcapp` | PC app: supervisor, client of the API, poller, notification rules, state machine, anchor check; `pcapp/win`: tray, notifications, DPAPI, registry, shortcuts |
 | `pcsetup` | PC app setup, uninstall and maintenance runs (§20.3); it talks to an interface `UI`, not to a window |
 | `pcgui` | the windows of the PC app: the maintenance window (§20.3.1, D35) and the user interface (SPEC-gui); `pcgui/view`: its pages as data, without Windows, I/O or clock; `pcgui/win32` and `pcgui/widget`: the toolkit, copied from RestoreSafe (commit `c1e81bf`) |
-| `pipeline` | run loop, halted state, kill switch |
-| `eval` | evaluation runner |
-| `archtest` | dependency-rule tests |
+| `pipeline` | the worker: scan, decision, moves, halted state and kill switch; review items and rule drafts (§14); attention conditions (§19.3); archive reconciliation (§12.7); the bin (§12.8); the self-test with the archive (§23.7) |
+| `archtest` | tests of the dependency rules, the permitted modules and this table |
+| `testutil` | fictitious documents and archives for tests |
+
+The commands of `tidysafe` (§17) are in `cmd/tidysafe`.
 
 **Minimal `README.md`:** a one-paragraph description, links to `docs/SPEC.md`, the license (GPL-3.0), build and check commands (`make build`, `make check`), and a privacy notice: the repo contains code only, private files are ignored and checked, and the rules repo stays local. `LICENSE` is GPL-3.0, like DeskSafe and RestoreSafe; a `SECURITY.md` is added before the first push.
 
@@ -328,101 +330,37 @@ Adding a module requires updating this table, and a module nothing uses any more
 ### 5.2 Concurrency model
 
 - **Worker goroutine** (`pipeline`): owns the executor, the journal writer and index writes. It processes scan runs and commands (UI resolutions, `seen`, control commands) sequentially from one queue.
-- **API and control goroutines**: read via a read-only SQLite connection. They send `Command{Kind, Args, Actor, Reply chan Result}` to the worker and wait up to 60 s (HTTP 504 / socket `timeout`; the command still completes and is logged).
+- **API and control goroutines**: read via a read-only SQLite connection. They submit a function to the worker (`Daemon.Do`) and wait up to 60 s (HTTP 504 / socket `timeout`; the command still completes and is logged).
 - **Health goroutine**: probes the LLM endpoint (`Provider.Info`), the archive volume and the disk every 60 s. It submits `health` and `attention_changed` events to the worker on change.
 - At most one extractor child process and one LLM request run at a time.
 
-### 5.3 Core types (normative shape)
+### 5.3 Core types
 
-```go
-type FileID string                     // 64 lowercase hex
-type RootName string                   // "inbox","review","duplicates","archive_root"
-type Loc struct{ Root RootName; Path string }           // Path relative, slash-separated, NFC
-type Identity struct{ Dev, Ino uint64; Size int64; MTimeNs int64 }
-type FileType string                   // "pdf","jpeg","png","tiff","heic"
-type Date struct{ Y, M, D int }        // String() = "YYYY-MM-DD"; D = 0: only the month is known, "YYYY-MM" (C133)
+The code defines the types; this table says what they mean and where they are.
 
-type Facts struct {
-    Type      FileType
-    PageCount int
-    OCRUsed   bool
-    Encrypted bool
-    Text      string            // normalized (§9.4), capped at 1 MiB
-    TextHead  string
-    IBANs     []string          // sorted, unique, validated
-    QR        *QRBill
-    Tools     map[string]string // tool -> version
-}
-
-type Method string // "rule","archive","llm","user","imported"
-
-type Proposal struct {
-    Method     Method
-    RuleID     string
-    Category   string
-    Issuer     string
-    Date       *Date
-    DateSource string // "rule","generic","llm","user"
-    Account    string
-    LLM        *LLMInfo
-}
-
-type LLMInfo struct {
-    Model, ModelDigest, PromptHash string
-    ConfidencePM int             // 0..1000
-    Grounding    map[string]bool // issuer,date,amount
-    DocType      string
-}
-
-type DecisionKind string // "file","review","duplicate","defer","skip"
-type Decision struct {
-    Kind     DecisionKind
-    Reason   Reason   // §10.6
-    Proposal *Proposal
-    Fields   []string // failed grounding fields
-}
-
-type AttentionItem struct {
-    Kind     string     // §19.3
-    Severity string     // "critical","warning","info"
-    Since    time.Time
-    Detail   string     // codes only, no document content
-    Count    int        // e.g. open review items
-    Link     string     // page of the window
-}
-```
+| Type | File | Meaning |
+|---|---|---|
+| file ID | `string` | SHA-256 of the content, 64 lowercase hex characters |
+| root name | `executor/executor.go` | `inbox`, `review`, `duplicates`, `archive_root`, `trash` |
+| `executor.Loc` | `executor/executor.go` | root and path; the path is relative, slash-separated and NFC |
+| `fsx.Identity` | `fsx/fsx.go` | device, inode, size and modification time: the same file in the same state |
+| `dates.Date` | `dates/date.go` | `YYYY-MM-DD`; day 0: only the month is known, `YYYY-MM` (C133) |
+| `extract.FileType` | `extract/text.go` | `pdf`, `jpeg`, `png`, `tiff`, `heic` |
+| `extract.Facts` | `extract/extract.go` | what was read from a document; the text is normalized (§9.4) and at most 1 MiB |
+| `decide.Proposal` | `decide/decide.go` | category, issuer, date, account and the method behind them: `rule`, `archive`, `llm`, `user`, `imported` |
+| `decide.Decision` | `decide/decide.go` | `file`, `review`, `duplicate`, `defer` or `skip`, with a reason (§10.6) |
+| `pipeline.AttentionItem` | `pipeline/commands.go` | a condition for the user (§19.3); codes only, no text of a document |
 
 ### 5.4 Interfaces
 
-```go
-type Clock interface{ Now() time.Time }
-type Extractor interface{ Extract(ctx context.Context, src string, t FileType) (Facts, error) }
-type RuleEngine interface{ Evaluate(f Facts, filename string) RuleResult }
-type LLM interface {
-    Model(ctx context.Context) (ModelInfo, error)
-    Propose(ctx context.Context, in LLMInput) (LLMResult, error)
-}
-type Journal interface {
-    Append(ev Event) (Record, error) // assigns seq, ts, prev_hash, hash; fsyncs
-    Tail() (seq int64, hash string)
-    HashAt(seq int64) (string, error)
-}
-type Executor interface {
-    Move(ctx context.Context, req MoveRequest) (MoveResult, error)
-    Purge(fileID FileID, name string, actor Actor) (MoveResult, error) // the only removal (§12.8)
-    Recover(ctx context.Context) ([]RecoveryResult, error)
-}
-type MoveRequest struct {
-    Op            Op // file|to_review|to_duplicates|resolve|undo|delete|return|restore
-    FileID        FileID
-    Src           Loc
-    Expect        Identity
-    DstDir        Loc
-    BaseName, Ext string
-    Actor         Actor
-    UserInitiated bool
-}
-```
+| Interface | File | Contract |
+|---|---|---|
+| `clock.Clock` | `clock/clock.go` | the only source of the current time |
+| `extract.Extractor` | `extract/extract.go` | reads one file with the permitted tools; changes nothing |
+| `llm.Provider` | `llm/provider.go` | one model server (§10.2) |
+| `journal.Journal` | `journal/journal.go` | `Append` assigns number, time and hashes and syncs before it returns |
+| `executor.Executor` | `executor/executor.go` | the only code that moves documents: `Move`, `Purge` (the only removal, §12.8) and `Recover` (§12.5). Each writes an intent before and a result after |
+
 
 
 ---

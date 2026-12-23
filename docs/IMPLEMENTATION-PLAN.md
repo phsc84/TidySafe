@@ -225,7 +225,7 @@ Architecture, security, recognition and UI were reviewed on 2026-12-22 (based on
 | 5c.7 | Rules and settings edited the same way: buttons, Notepad, Mac password | C132, §14.5, §20.3.1 | coded: `pcsetup/rules.go`; the user tests with M5b |
 | 5c.8 | Dates without a day, e.g. payslips | C133, §10.4, §7.2 | coded: `dates/date.go`, `rules/eval.go`, forms; the user tests with M5b |
 | 5c.9 | Versions as dates, warning if the app is older than the Mac | C134, §4.4, §20.3.1 | coded: `version`, `pcsetup/version.go`, `scripts/version.ps1`; the user tests with M5b |
-| 5c.6 | Smaller findings: doctor checks that the archive volume is encrypted (§21.1); delete cached text and page images of removed documents; the PC app warns if no anchor check succeeded for 24 h; the installer copied again before every maintenance run; counts for the next notification lost when the PC app is closed | — | open: each needs a spec change first |
+| 5c.6 | Smaller findings: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; the installer copied again before every maintenance run; counts for the next notification lost when the PC app is closed | — | open: each needs a spec change first |
 
 C123–C127 are all implemented; their proposal is deleted (see [CHANGES.md](CHANGES.md)).
 

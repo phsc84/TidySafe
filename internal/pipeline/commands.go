@@ -98,7 +98,7 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 		}
 		return d.submitTo(ctx, d.quick, fn)
 	default:
-		return nil, control.Errorf(control.CodeNotImplemented, "%s comes with a later milestone", c.Name)
+		return nil, control.Errorf(control.CodeNotImplemented, "%s is not known to this version", c.Name)
 	}
 	return d.submit(ctx, fn)
 }

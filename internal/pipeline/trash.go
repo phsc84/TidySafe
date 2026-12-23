@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -241,19 +240,6 @@ func (d *Daemon) EmptyTrash(ctx context.Context, upTo int64, actorID string) (Em
 		return a.res, a.err
 	case <-ctx.Done():
 		return EmptyResult{}, ctx.Err()
-	}
-}
-
-// dropCache removes text and page images of a document that is gone for good.
-func (d *Daemon) dropCache(fileID string) {
-	var n int
-	if err := d.ix.DB().QueryRow(`SELECT (SELECT COUNT(*) FROM files WHERE file_id = ?1 AND root IS NOT NULL) + (SELECT COUNT(*) FROM trash WHERE file_id = ?1)`,
-		fileID).Scan(&n); err != nil || n > 0 || !fileIDRE.MatchString(fileID) {
-		return // it has arrived again
-	}
-	err := errors.Join(os.RemoveAll(filepath.Join(d.stateDir, "cache", "text", fileID+".txt.gz")), os.RemoveAll(d.previewDir(fileID)))
-	if err != nil {
-		d.log.Warn("cache not removed", "file_id", fileID)
 	}
 }
 

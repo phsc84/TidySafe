@@ -60,7 +60,7 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 	}
 	head := foldCase.String(f.TextHead)
 
-	// Steps 1–2: the strongest key kind with a matching reference (qr_iban comes with M4).
+	// Steps 1–2: the strongest key kind with a matching reference.
 	var group []reference
 	kind := ""
 	for _, k := range d.senderKeys(f.IBANs) {

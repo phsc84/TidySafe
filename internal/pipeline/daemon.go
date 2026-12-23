@@ -398,6 +398,7 @@ func (d *Daemon) tick() {
 	}
 	d.runScan("timer", false)
 	d.purgeTick()
+	d.cacheTick()
 	d.syncTick()
 	d.runQuick() // a waiting heartbeat counts before the check
 	d.ingestTick()

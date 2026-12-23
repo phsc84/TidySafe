@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -420,7 +419,7 @@ func (d *Daemon) cachedAccountLabel(fileID string) string {
 
 // cachedText reads the normalized text from the cache (§8.3); "" if there is none.
 func (d *Daemon) cachedText(fileID string) string {
-	f, err := os.Open(filepath.Join(d.stateDir, "cache", "text", fileID+".txt.gz"))
+	f, err := os.Open(d.textFile(fileID))
 	if err != nil {
 		return ""
 	}

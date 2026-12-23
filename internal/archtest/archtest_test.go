@@ -172,6 +172,37 @@ func TestAllowedModulesInUse(t *testing.T) {
 	}
 }
 
+// TestPackagesOfSpec: the table of §4.2 names every package below internal, and no other.
+func TestPackagesOfSpec(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..")
+	spec, err := os.ReadFile(filepath.Join(root, "docs", "SPEC.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(spec), "**Package responsibilities**")
+	table, _, _ = strings.Cut(table, "\n### ")
+	named := map[string]bool{}
+	for line := range strings.Lines(table) {
+		if cell, ok := strings.CutPrefix(line, "| `"); ok {
+			name, _, _ := strings.Cut(cell, "`")
+			named[name] = true
+			if fi, err := os.Stat(filepath.Join(root, "internal", filepath.FromSlash(name))); err != nil || !fi.IsDir() {
+				t.Errorf("§4.2 names internal/%s, which does not exist", name)
+			}
+		}
+	}
+	dirs, err := os.ReadDir(filepath.Join(root, "internal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dirs {
+		if d.IsDir() && !named[d.Name()] {
+			t.Errorf("internal/%s is missing in §4.2", d.Name())
+		}
+	}
+}
+
 // TestLibcMatchesSQLite: modernc.org/sqlite works only with the libc version of its own go.mod (§4.5).
 func TestLibcMatchesSQLite(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)

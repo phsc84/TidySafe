@@ -231,7 +231,7 @@ func (s *session) loadedAt() time.Time { return s.times[keyOf(s.at)] }
 
 func keyOf(t wire.Target) string { return t.Page + "/" + t.ID }
 
-// newSheet is replaced step by step by the pages of §18.6.
+// newSheet makes the page for a target (§18.6).
 func newSheet(t wire.Target) sheet {
 	switch t.Page {
 	case wire.PageDashboard:

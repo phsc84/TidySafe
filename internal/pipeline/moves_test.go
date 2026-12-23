@@ -264,3 +264,12 @@ func TestDecomposedInboxName(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+func (r *running) queryStr(t *testing.T, q string, args ...any) string {
+	t.Helper()
+	var s string
+	if err := r.ix.DB().QueryRow(q, args...).Scan(&s); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	return s
+}

@@ -39,29 +39,30 @@ var backoff = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
 
 // runner holds the worker-owned state of the run loop.
 type runner struct {
-	tracker    *scan.Tracker
-	skips      *scan.SkipLog
-	deferred   map[string]bool // name + reason already logged (file_deferred once, §15.5)
-	waiting    map[string]bool // names deferred in the last scan (dashboard)
-	failures   map[string]*failure
-	extractor  *extract.Extractor
-	exec       *executor.Executor
-	rules      *rules.Compiled
-	senderKey  []byte
-	profiles   map[string]textProfile // texts of the references (features.go)
-	forms      *forms                 // beginnings of the archived texts (precedent.go)
-	checked    map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
-	trial      bool                   // runEvent journals nothing
-	asOf       *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
-	noPreview  map[string]bool        // documents the tools cannot render (§18.6.3)
-	keepTrash  map[string]bool        // files in the trash that are not the document any more (§12.8)
-	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
-	answersFor string                 // policy, model and prompt they belong to
-	llmWait    map[string]*llmWait    // inbox name → waiting for the model server
-	timeouts   map[string]int         // of the model, like answers
-	waitSince  map[string]time.Time   // inbox name → deferred since
-	sync       syncState
-	n          int // per-file tmp dir counter
+	tracker      *scan.Tracker
+	skips        *scan.SkipLog
+	deferred     map[string]bool // name + reason already logged (file_deferred once, §15.5)
+	waiting      map[string]bool // names deferred in the last scan (dashboard)
+	failures     map[string]*failure
+	extractor    *extract.Extractor
+	exec         *executor.Executor
+	rules        *rules.Compiled
+	senderKey    []byte
+	profiles     map[string]textProfile // texts of the references (features.go)
+	forms        *forms                 // beginnings of the archived texts (precedent.go)
+	checked      map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
+	trial        bool                   // runEvent journals nothing
+	asOf         *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
+	noPreview    map[string]bool        // documents the tools cannot render (§18.6.3)
+	keepTrash    map[string]bool        // files in the trash that are not the document any more (§12.8)
+	cacheChecked time.Time              // last look for texts without a document (§12.7)
+	answers      map[string]llmAnswer   // of the language model, by document and hint (llm.go)
+	answersFor   string                 // policy, model and prompt they belong to
+	llmWait      map[string]*llmWait    // inbox name → waiting for the model server
+	timeouts     map[string]int         // of the model, like answers
+	waitSince    map[string]time.Time   // inbox name → deferred since
+	sync         syncState
+	n            int // per-file tmp dir counter
 }
 
 type failure struct {

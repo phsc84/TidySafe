@@ -485,7 +485,7 @@ func (d *Daemon) unread(fileID, rel string) bool {
 	if !slices.ContainsFunc(d.cfg.Policy.FileTypes, func(t string) bool { return extract.ExtensionMatches(rel, extract.FileType(t)) }) {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(d.stateDir, "cache", "text", fileID+".txt.gz"))
+	_, err := os.Lstat(d.textFile(fileID))
 	return errors.Is(err, fs.ErrNotExist)
 }
 
