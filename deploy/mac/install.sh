@@ -652,7 +652,7 @@ if [ $LLM_OK = yes ]; then
   if as_llm /usr/bin/curl -s -m 4 -o /dev/null https://example.com; then open="$open, the Internet"; fi
   if as_llm /usr/bin/nc -z -G 3 127.0.0.1 22 >/dev/null 2>&1; then open="$open, the SSH server"; fi
   ok "It answers TidySafe"
-  if [ -z "$open" ]; then ok "It can open no document, no settings and no network"
+  if [ -z "$open" ]; then ok "Isolated as intended: no access to documents, settings or the network"
   else
     warn "The language model can still reach: ${open#, }. For a folder: take the rights of all other users away in the Finder (Get Info), then install again."
   fi
