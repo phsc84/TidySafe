@@ -23,7 +23,7 @@ web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this 
    No cgo in the release build (`CGO_ENABLED=0`).
 4. **Single mover:** only `executor`, `rulesrepo`, `journal` and `ingest` may import
    `internal/fsx/mutate` (§5.1, enforced by `internal/archtest`). Only `extract` and `rulesrepo`
-   may use `os/exec` (on the PC also `pcsetup`, for the one-time hand-over, §5.1). No package except
+   may use `os/exec` (on the PC only the browser launcher in `pcapp/win`, §5.1). No package except
    `llm` (and `pcapp` in the PC binary) makes HTTP requests; nothing imports `net/smtp`. The PC
    packages (`pcapp`, `pcsetup`, `cmd/tidysafe-pc`) never import daemon packages (I17).
 5. **Log before act:** every move is preceded by a fsynced `action_intent` (I7). A journal or

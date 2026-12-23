@@ -24,7 +24,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/rulesrepo"
 )
 
-// Edit by the user (§14.5, C107, C132): the whole rules.yaml in Notepad on the PC, checked as a reload
+// Edit by the user (§14.5, C107, C132): the whole rules.yaml in the editor of the PC app, checked as a reload
 // checks it, written and committed like a new rule.
 
 // MaxRulesText is the largest rules.yaml that is saved; a request allows 512 KiB (§17.1).

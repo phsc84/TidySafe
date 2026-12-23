@@ -19,6 +19,11 @@ type UI interface {
 	Overview(ctx context.Context, p OverviewPage) error
 	// Progress shows the steps of a run until the next page.
 	Progress(p ProgressPage) Progress
+	// Form asks for values. It returns them by the ID of the field; a box that is ticked is "yes".
+	Form(ctx context.Context, p FormPage) (map[string]string, error)
+	// Edit shows a text to edit until Save has answered Done; ErrCancelled if the user closed it. Check,
+	// Save and Load are called in Edit and may show other pages: the text stays.
+	Edit(ctx context.Context, p EditPage) error
 	// Result shows how the run ended.
 	Result(ctx context.Context, p ResultPage) (Action, error)
 }
@@ -45,6 +50,8 @@ const (
 	BlockStep              // a numbered step
 	BlockCode              // monospaced, with Copy
 	BlockFact              // Name and Text
+	BlockBullet            // an item of a list
+	BlockMono              // monospaced, on lines of its own
 )
 
 // Block is a part of a page's text.
@@ -62,8 +69,58 @@ type ChoicePage struct {
 	// Primary is the index of the primary button, which Enter presses; -1: none, and Enter does
 	// nothing until the user has moved to a button.
 	Primary int
-	// Cancel is the index of the button that Esc and the close button stand for.
+	// Cancel is the index of the button that Esc and the close button stand for; -1: none, they end the
+	// run (ErrCancelled).
 	Cancel int
+}
+
+// FormPage asks for values.
+type FormPage struct {
+	Title, Text string
+	Blocks      []Block
+	Fields      []FormField
+	Note        string // below the fields
+	Button      string
+	// Careful: Enter does nothing until the user has moved to a button.
+	Careful bool
+}
+
+// FormField is a text field or, with Box, a check box.
+type FormField struct {
+	ID, Label string
+	Value     string // "yes" for a box that is ticked
+	Hint      string // below the field
+	Box       bool
+	// Check says what is wrong with a value, "" if nothing. The button works only without problems.
+	Check func(value string) string
+}
+
+// EditPage is a text to edit.
+type EditPage struct {
+	Title, Text string
+	Above       string // directly above the text
+	Content     string
+	Button      string // Save or Next
+	Check       func(ctx context.Context, text string) EditAnswer
+	Save        func(ctx context.Context, text string) EditAnswer
+	// Load reads the text again after a conflict; nil: there is no such button.
+	Load func(ctx context.Context) (string, EditAnswer)
+}
+
+// Problem is something wrong with an edited text; Line is 0 if it belongs to no line.
+type Problem struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// EditAnswer is what Check, Save and Load found.
+type EditAnswer struct {
+	Done     bool // the editor closes
+	Problems []Problem
+	Text     string
+	Good     bool // Text is good news
+	Conflict bool // changed meanwhile: Load again is offered
+	Loaded   bool // of Load: the text is new
 }
 
 // OverviewPage is what an installation would do (§20.3.1).
@@ -121,6 +178,7 @@ type ResultPage struct {
 	Notes   []string // warnings with what to do
 	Details string   // for Copy details
 	Again   string   // text of the button that runs it again; "" = none
+	Close   string   // text of the other button; "" = Close
 	Open    bool     // Open TidySafe instead of Close
 }
 

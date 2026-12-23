@@ -24,15 +24,61 @@ type scriptUI struct {
 	overviews []error
 	choices   []int
 	actions   []Action
+	forms     []map[string]string // {} takes what the fields hold
+	edits     []func(EditPage) error
 	onStep    func(id string, p ProgressPage)
 
-	mu       sync.Mutex
+	mu       *sync.Mutex
 	log      []string
 	pages    []PasswordPage
 	given    [][]byte
 	overview []OverviewPage
 	results  []ResultPage
 	choice   []ChoicePage
+	form     []FormPage
+}
+
+func (u *scriptUI) Form(_ context.Context, p FormPage) (map[string]string, error) {
+	u.form = append(u.form, p)
+	v, ok := take(&u.forms)
+	if !ok {
+		return nil, ErrCancelled
+	}
+	if len(v) == 0 {
+		v = map[string]string{}
+		for _, f := range p.Fields {
+			v[f.ID] = f.Value
+		}
+	}
+	for _, f := range p.Fields {
+		if f.Check != nil && f.Check(v[f.ID]) != "" {
+			u.t.Errorf("%s: %q is not valid", f.ID, v[f.ID])
+		}
+	}
+	return v, nil
+}
+
+func (u *scriptUI) Edit(_ context.Context, p EditPage) error {
+	f, ok := take(&u.edits)
+	if !ok {
+		return ErrCancelled
+	}
+	return f(p)
+}
+
+// cleared checks that every password was overwritten and is on no page.
+func (u *scriptUI) cleared() {
+	u.t.Helper()
+	for i, b := range u.given {
+		if strings.Trim(string(b), "\x00") != "" {
+			u.t.Errorf("password %d was not cleared", i)
+		}
+	}
+	for _, r := range u.results {
+		if strings.Contains(r.Details+r.all(), "pw") {
+			u.t.Errorf("a password in the result: %+v", r)
+		}
+	}
 }
 
 func (u *scriptUI) add(format string, a ...any) {
@@ -64,7 +110,7 @@ func (u *scriptUI) Password(_ context.Context, p PasswordPage) ([]byte, error) {
 func (u *scriptUI) Choose(_ context.Context, p ChoicePage) (int, error) {
 	u.choice = append(u.choice, p)
 	i, ok := take(&u.choices)
-	if !ok {
+	if !ok || i < 0 {
 		return p.Cancel, ErrCancelled
 	}
 	return i, nil
@@ -131,6 +177,9 @@ func (m *fakeMac) Run(ctx context.Context, cmd string, pw []byte, t Terminal) er
 	go func() { done <- script(t, nonce) }()
 	select {
 	case err := <-done:
+		if err == nil {
+			m.installed(cmd)
+		}
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
@@ -175,16 +224,8 @@ var whole = append(append([]string{}, start...), "!Warning: noise", "ok\tReading
 // paired is a PC that is set up, with the window's UI.
 func paired(t *testing.T) (*pc, *scriptUI) {
 	t.Helper()
-	p := newPC(t)
-	if err := p.setup(Options{}, fresh("yes")...); err != nil {
-		t.Fatalf("%v\n%s", err, p.con.String())
-	}
-	u := &scriptUI{t: t}
-	p.env.UI, p.env.TestTimeout = u, 20*time.Millisecond
-	p.mac.calls = nil
-	p.mac.script = play(whole...)
-	p.con.Reset()
-	return p, u
+	p := ready(t)
+	return p, p.ui
 }
 
 func update(t *testing.T, p *pc) {
@@ -194,20 +235,7 @@ func update(t *testing.T, p *pc) {
 	if err := MacUpdate(ctx, p.env); err != nil {
 		t.Fatal(err)
 	}
-	u := p.env.UI.(*scriptUI)
-	for i, b := range u.given {
-		if strings.Trim(string(b), "\x00") != "" {
-			t.Errorf("password %d was not cleared", i)
-		}
-	}
-	for _, r := range u.results {
-		if strings.Contains(r.Details+r.all(), "pw") {
-			t.Errorf("a password in the result: %+v", r)
-		}
-	}
-	if p.con.Len() != 0 {
-		t.Errorf("console output: %s", p.con.String())
-	}
+	p.ui.cleared()
 }
 
 func TestMacUpdate(t *testing.T) {

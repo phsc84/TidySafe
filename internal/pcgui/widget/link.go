@@ -156,3 +156,13 @@ func (p *Panel) GlyphButton(g Glyph, name string, id uintptr) win32.HWND {
 func (p *Panel) List(id uintptr) win32.HWND {
 	return p.add(child{style: TextBody, styled: true}, "LISTBOX", "", win32.WS_VSCROLL|win32.LBS_NOTIFY|win32.LBS_NOINTEGRALHEIGHT, id)
 }
+
+// TextEdit creates a plain text editor: monospaced, no line wrap, at most limit characters.
+func (p *Panel) TextEdit(limit int, id uintptr) win32.HWND {
+	const style = win32.ES_MULTILINE | win32.ES_AUTOVSCROLL | win32.ES_AUTOHSCROLL | win32.ES_NOHIDESEL | win32.ES_WANTRETURN |
+		win32.WS_VSCROLL | win32.WS_HSCROLL | win32.WS_TABSTOP | win32.WS_BORDER
+	h := p.add(child{style: TextMono, styled: true}, win32.MSFTEDIT_CLASS, "", style, id)
+	win32.InitTextEdit(h, limit)
+	win32.SetTextEditColors(h, uint32(p.theme.Palette.Text), uint32(p.style.Back))
+	return h
+}

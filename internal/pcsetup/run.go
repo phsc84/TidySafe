@@ -2,6 +2,7 @@ package pcsetup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -41,6 +42,8 @@ type installRun struct {
 	title    string // of the progress page
 	// overview gets the lines of the script and returns the page.
 	overview func(plan []Event) OverviewPage
+	more     []InstallStep // after the connection test
+	back     string        // the button that leaves a failed run; "" = Close
 
 	began    bool // the script had begun to change something
 	stepped  bool // a step was seen
@@ -80,7 +83,7 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) (Progress,
 	nonce := newNonce()
 	r.parser = NewParser(nonce)
 	stop := make(chan struct{}, 1)
-	page := ProgressPage{Title: r.title, Steps: installSteps(), Details: r.details,
+	page := ProgressPage{Title: r.title, Steps: append(installSteps(), r.more...), Details: r.details,
 		StopText: "TidySafe on the Mac may stay stopped until you install again. Your documents are not affected.",
 		Stop: func() {
 			select {
@@ -300,8 +303,8 @@ func (e *Env) copyKitQuiet(ctx context.Context, m Mac) error {
 			return err
 		}
 		if err := macWrite(ctx, m, f.name, b); err != nil {
-			var ee *ssh.ExitError
-			if errors.As(err, &ee) {
+			var ce *CommandError
+			if errors.As(err, &ce) {
 				return fmt.Errorf("%w: %v", errKitWrite, err)
 			}
 			return err
@@ -359,9 +362,7 @@ func (e *Env) signIn(ctx context.Context, cfg pcapp.Config, why string) (Mac, []
 		case errors.Is(err, pcapp.ErrHostKey):
 			return nil, nil, e.stopPage(ctx, "The Mac's identity has changed", "The Mac at "+cfg.Host+" shows another key than the one this PC knows. That is expected after the Mac was reinstalled or replaced. Run setup: it shows both keys and asks which one is right. No password was sent.")
 		default:
-			a, rerr := e.UI.Result(ctx, ResultPage{Kind: ResultUnchanged, Title: "The Mac is not reachable", Again: "Try again",
-				Text: []string{"No connection to " + cfg.SSHAddr() + ". Is the Mac on, and are both on the same network? On the Mac, Remote Login has to be on (System Settings, General, Sharing)."}, Details: err.Error()})
-			if rerr == nil && a == ActionAgain {
+			if e.unreachablePage(ctx, cfg, err) {
 				try--
 				page.Problem = ""
 				continue
@@ -369,6 +370,13 @@ func (e *Env) signIn(ctx context.Context, cfg pcapp.Config, why string) (Mac, []
 			return nil, nil, errStop
 		}
 	}
+}
+
+// unreachablePage says that the Mac does not answer; again: the user wants to try again.
+func (e *Env) unreachablePage(ctx context.Context, cfg pcapp.Config, cause error) (again bool) {
+	a, err := e.UI.Result(ctx, ResultPage{Kind: ResultUnchanged, Title: "The Mac is not reachable", Again: "Try again",
+		Text: []string{"No connection to " + cfg.SSHAddr() + ". Is the Mac on, and are both on the same network? On the Mac, Remote Login has to be on (System Settings, General, Sharing)."}, Details: cause.Error()})
+	return err == nil && a == ActionAgain
 }
 
 func (e *Env) stopPage(ctx context.Context, title, text string) error {
@@ -470,46 +478,45 @@ func (e *Env) macUpdateOnce(ctx context.Context, cfg pcapp.Config) (again bool, 
 	if err != nil {
 		return e.failedPage(ctx, m, r)
 	}
-	r.testConnection(ctx, p, cfg)
+	r.noteConnection(ctx, p, cfg)
 	p.Done()
-	a, err := e.UI.Result(ctx, r.donePage("TidySafe is up to date"))
-	_ = a
+	_, err = e.UI.Result(ctx, r.donePage("TidySafe is up to date"))
 	return false, err
 }
 
-// testConnection is the last step: the app's own way to the Mac. The daemon has just started, so it
-// gets half a minute.
-func (r *installRun) testConnection(ctx context.Context, p Progress, cfg pcapp.Config) {
+// noteConnection is the last step of an update: a connection that does not work is a note.
+func (r *installRun) noteConnection(ctx context.Context, p Progress, cfg pcapp.Config) {
 	p.Begin(stepTest)
 	key, err := pcapp.LoadKey(r.e.Sys.Protector(), r.e.Files.Key())
 	var token string
 	if err == nil {
 		token, err = pcapp.LoadToken(r.e.Sys.Protector(), r.e.Files.Token())
 	}
-	if err != nil {
-		r.warnings = append(r.warnings, "This PC is not connected yet: run setup.")
-		p.Warn("This PC is not connected yet: run setup.")
-		return
-	}
-	wait := r.e.TestTimeout
-	if wait == 0 {
-		wait = 30 * time.Second
-	}
-	deadline := time.Now().Add(wait)
-	for {
-		_, _, err = ConnectionTest(ctx, r.e.dialer(cfg, key), cfg, token)
-		if err == nil {
+	w := "This PC is not connected yet: run setup."
+	if err == nil {
+		if _, err = r.e.waitConnection(ctx, cfg, key, token); err == nil {
 			p.OK("Connected")
 			return
 		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			break
-		}
-		time.Sleep(min(2*time.Second, wait/10))
+		w = "The connection from this PC does not work yet: " + sentence(err.Error())
 	}
-	w := "The connection from this PC does not work yet: " + sentence(err.Error())
 	r.warnings = append(r.warnings, w)
 	p.Warn(w)
+}
+
+// waitConnection tests the app's own way to the Mac and returns the Mac's version. The daemon has just
+// started, so it gets half a minute.
+func (e *Env) waitConnection(ctx context.Context, cfg pcapp.Config, key ed25519.PrivateKey, token string) (string, error) {
+	wait := e.TestTimeout
+	if wait == 0 {
+		wait = 30 * time.Second
+	}
+	for deadline := time.Now().Add(wait); ; time.Sleep(min(2*time.Second, wait/10)) {
+		_, v, err := ConnectionTest(ctx, e.dialer(cfg, key), cfg, token)
+		if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
+			return v, err
+		}
+	}
 }
 
 var modeText = map[string]string{
@@ -538,7 +545,7 @@ const macStatusCmd = "/usr/local/bin/tidysafe status"
 
 // failedPage says what is known about the Mac now; it does not guess.
 func (e *Env) failedPage(ctx context.Context, m Mac, r *installRun) (again bool, err error) {
-	p := ResultPage{Text: []string{r.reason}, Details: r.details(), Again: "Try again"}
+	p := ResultPage{Text: []string{r.reason}, Details: r.details(), Again: "Try again", Close: r.back}
 	switch {
 	case r.lost:
 		p.Kind, p.Title = ResultLost, "The connection to the Mac was lost"
@@ -555,11 +562,11 @@ func (e *Env) failedPage(ctx context.Context, m Mac, r *installRun) (again bool,
 		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		_, serr := m.Output(sctx, macStatusCmd, nil)
 		cancel()
-		var ee *ssh.ExitError
+		var ce *CommandError
 		switch {
 		case serr == nil:
 			p.Text = append(p.Text, "TidySafe runs on the Mac.")
-		case errors.As(serr, &ee):
+		case errors.As(serr, &ce):
 			p.Text = append(p.Text, "TidySafe does not run on the Mac at the moment.")
 		default:
 			p.Text = append(p.Text, "It is not known whether TidySafe runs on the Mac now.")

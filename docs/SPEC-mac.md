@@ -339,7 +339,7 @@ tidysafe retry <file_id>
 tidysafe reindex
 tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sender keys, import references (§10.8)
 tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]   # journal: state_dir/audit, or --audit-dir
-tidysafe rules check [FILE]
+tidysafe rules check [FILE | --json]
 tidysafe rules get | rules put   # rules.yaml as JSON on stdout / from stdin, for Edit rules… of the PC app (C132)
 tidysafe policy get | policy check | policy put   # policy.yaml as JSON, for Edit settings… of the PC app (C136)
 tidysafe policy value [--policy PATH] KEY   # one setting as text, for install.sh (C136)
@@ -361,11 +361,13 @@ Every command that needs the policy (socket path, kill-switch path, state direct
 | Command | In | Out |
 |---|---|---|
 | `policy get` | — | `text`, `version` (sha256 of the file) |
-| `policy check` | `text` | `problems` [{`line`, `key`, `text`}]; `line` is 0 if there is none, e.g. for a missing key |
+| `policy check` | `text` | `problems` [{`line`, `key`, `text`}]; `line` is 0 if there is none, e.g. for a missing key. Without problems also `mode` (`runtime.mode` of the text), `changed` and `needs_installer` [keys]: what a save would change. Writes nothing |
 | `policy put` | `text`, `version` | `problems`, or `needs_installer` [keys], or `changed` [keys], `saved` and `applied` |
 | `policy value KEY` | — | the value as text; a list with one entry per line, a map its values |
 
 `policy put`: (1) the file is no longer `version` → `conflict`, exit 6. (2) Parse and validate as the daemon does, and the rules in force against the new categories; an unknown `runtime.mode` is a problem here, not `dry_run` (I8), because somebody can correct it. (3) A changed setting of the table in §7.4 → `needs_installer`; nothing is written. (4) Otherwise the old file is kept as `policy.yaml.<date>`, the new one replaces it atomically with the same owner, group and mode (§6.2), and `reload` is sent. (5) The daemon refuses → the old file is put back and the reason is a problem. The daemon does not answer → the file stays, `applied` is false.
+
+**`rules check --json`** (C136) reads {`text`} and answers with `problems` [{`line`, `text`}], `rules` and `next_id`, as `rules put` checks (§14.5); it saves nothing and does not need the daemon.
 
 `eval --thinking` overrides `classification.llm.disable_thinking` (`on` = thinking enabled) and `--max-tokens` overrides `classification.llm.max_tokens` for that run only; both are recorded in the eval report.
 

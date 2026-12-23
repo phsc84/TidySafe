@@ -109,12 +109,51 @@ func testProgress(stop func()) pcsetup.ProgressPage {
 		Steps:   append([]pcsetup.InstallStep{{ID: "copy", Title: "Copy TidySafe to the Mac"}}, pcsetup.InstallSteps...)}
 }
 
+var testForm = pcsetup.FormPage{Title: "Your Mac", Text: "TidySafe connects to the Mac on which your documents are filed.", Button: "Next",
+	Note: "The address and the key of the Mac are saved on this PC once you have confirmed that it is your Mac.",
+	Fields: []pcsetup.FormField{{ID: "host", Label: "Address", Hint: "The IP address or the name of the Mac, e.g. 192.0.2.10"},
+		{ID: "user", Label: "User", Value: "A b", Hint: "The short name of your administrator on the Mac. Terminal on the Mac shows it with: whoami", Check: func(v string) string {
+			if v == "" || strings.Contains(v, " ") {
+				return "This is not a short name. It has small letters and digits, no spaces."
+			}
+			return ""
+		}}}}
+
+var testUninstall = pcsetup.FormPage{Title: "Remove TidySafe from this PC", Button: "Uninstall", Careful: true, Text: "TidySafe on the Mac and your documents stay as they are.",
+	Blocks: []pcsetup.Block{{Text: "This removes the program, its shortcuts, its links, the start at logon and its notifications."}, {Kind: pcsetup.BlockFact, Name: "Settings", Text: `C:\Users\me\AppData\Local\TidySafe`}},
+	Fields: []pcsetup.FormField{{ID: "data", Label: "Also delete the settings and keys of this PC", Box: true}}}
+
+var testFingerprint = pcsetup.ChoicePage{Title: "The Mac's identity has changed", Primary: -1, Cancel: -1, Buttons: []string{"They differ", "Both are the same"}, Blocks: []pcsetup.Block{
+	{Kind: pcsetup.BlockWarning, Text: "The Mac at 192.0.2.10 shows another key than the one this PC knows. That is expected after the Mac was reinstalled or replaced. Otherwise somebody may be between this PC and the Mac."},
+	{Text: "Shown by the Mac now:"}, {Kind: pcsetup.BlockMono, Text: "SHA256: abcd efgh ijkl mnop qrst uvwx yzAB CDEF GHIJ KLMN OPQ"},
+	{Text: "Compare it with the fingerprint at the Mac itself, not over the network. Open Terminal there and enter:"},
+	{Kind: pcsetup.BlockCode, Text: "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"}, {Kind: pcsetup.BlockBullet, Text: "runtime.mode"}}}
+
+var testEdit = pcsetup.EditPage{Title: "Rules", Text: "These are the rules in force. TidySafe checks them before it saves them, and records every change.",
+	Above: "The next free rule ID is r-0008.", Content: strings.Repeat("version: 1\nrules:\n  - id: r-0001\n    enabled: true\n", 20), Button: "Save",
+	Check: func(_ context.Context, text string) pcsetup.EditAnswer {
+		return pcsetup.EditAnswer{Problems: []pcsetup.Problem{{Line: 70, Text: "rules[3].category: the category rechnugen is not in the settings. Possible are the categories that stand there under categories"}, {Text: "no rules"}}}
+	},
+	Save: func(_ context.Context, text string) pcsetup.EditAnswer {
+		return pcsetup.EditAnswer{Conflict: true, Text: "The rules were changed on the Mac while you were editing. Nothing was saved."}
+	},
+	Load: func(context.Context) (string, pcsetup.EditAnswer) {
+		return "new\n", pcsetup.EditAnswer{Loaded: true, Good: true, Text: "This is the text on the Mac now."}
+	}}
+
 // checkPage finds text that is cut off, controls outside the window and controls Tab does not reach.
 func checkPage(t *testing.T, m *maintenance) {
 	t.Helper()
 	f := m.w.theme.Fonts
 	stops := guitest.TabStops(m.w.hwnd)
-	for _, st := range []*stack{m.headSt, m.bodySt, m.footSt} {
+	stacks := []*stack{m.headSt, m.bodySt, m.footSt}
+	if e := m.page.editor; e != nil {
+		stacks = append(stacks, e.top, e.pos, e.low)
+		if r := win32.ClientRect(e.field); r.Height() < m.w.theme.Scale.Px(60) || !slices.Contains(stops, e.field) {
+			t.Errorf("the text field is %d px high; reached with Tab: %v", r.Height(), slices.Contains(stops, e.field))
+		}
+	}
+	for _, st := range stacks {
 		for _, r := range st.rows {
 			if r.hidden {
 				continue
@@ -171,6 +210,9 @@ func TestMaintenancePages(t *testing.T) {
 		name string
 		show func(ui pcsetup.UI)
 	}{
+		{"form", func(ui pcsetup.UI) { ui.Form(ctx, testForm) }},
+		{"uninstall", func(ui pcsetup.UI) { ui.Form(ctx, testUninstall) }},
+		{"fingerprint", func(ui pcsetup.UI) { ui.Choose(ctx, testFingerprint) }},
 		{"password", func(ui pcsetup.UI) { ui.Password(ctx, testPassword) }},
 		{"overview", func(ui pcsetup.UI) { ui.Overview(ctx, testOverview) }},
 		{"disk", func(ui pcsetup.UI) { ui.Choose(ctx, testDisk) }},
@@ -338,7 +380,7 @@ func TestProgressSteps(t *testing.T) {
 	settle()
 	expect(map[string]string{"program": "Warning|A note", "access": "Running|"})
 
-	m.confirm = func(string) bool { return false }
+	m.confirm = func(question) bool { return false }
 	m.w.onClose()
 	if stopped != 0 {
 		t.Error("stopped without the user's yes")
@@ -346,7 +388,7 @@ func TestProgressSteps(t *testing.T) {
 	if win32.SendMessage(m.w.hwnd, win32.WM_QUERYENDSESSION, 0, 0) != 0 {
 		t.Error("Windows may end the session during the installation")
 	}
-	m.confirm = func(string) bool { return true }
+	m.confirm = func(question) bool { return true }
 	m.w.onClose()
 	if stopped != 1 {
 		t.Errorf("stopped %d times", stopped)

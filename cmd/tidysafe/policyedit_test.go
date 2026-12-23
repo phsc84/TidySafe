@@ -175,6 +175,22 @@ func TestPolicyCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &ans); rc != exitOK || err != nil || len(ans.Problems) == 0 || ans.Problems[0].Line != 1 {
 		t.Errorf("check: %d %v %s", rc, err, out)
 	}
+	// What a save would change, without saving.
+	for change, want := range map[string]policyAnswer{
+		"mode: live":       {Mode: "live", Changed: []string{"runtime.mode"}, NeedsInstaller: []string{"runtime.mode"}},
+		"mode: dry_run ":   {Mode: "dry_run"},
+		"mode: supervized": {},
+	} {
+		in, _ := json.Marshal(policyText{Text: strings.Replace(text, "mode: dry_run", change, 1)})
+		rc, out, _ := do(string(in), "check")
+		var ans policyAnswer
+		if err := json.Unmarshal([]byte(out), &ans); rc != exitOK || err != nil || ans.Mode != want.Mode || !reflect.DeepEqual(ans.Changed, want.Changed) || !reflect.DeepEqual(ans.NeedsInstaller, want.NeedsInstaller) || (want.Mode == "") != (len(ans.Problems) > 0) || ans.Saved {
+			t.Errorf("check of %q: %d %v %s", change, rc, err, out)
+		}
+	}
+	if b, _ := os.ReadFile(e.path); string(b) != text {
+		t.Error("policy check wrote the file")
+	}
 	for _, bad := range []string{"", "x", `{"text":"", "mode":"live"}`, `{"text":"` + strings.Repeat("a", control.MaxRequestBytes) + `"}`} {
 		if rc, _, _ := do(bad, "put"); rc != exitUsage {
 			t.Errorf("put accepted %.40q", bad)
@@ -191,5 +207,31 @@ func TestPolicyCommand(t *testing.T) {
 	}
 	if rc, _, _ := do("", "get"); rc != exitError {
 		t.Errorf("no file: %d", rc)
+	}
+}
+
+// Check in the editor of the rules saves nothing and names the lines (§17.2, C136).
+func TestRulesCheckJSON(t *testing.T) {
+	p, err := config.ParseLoose(configs.PolicyExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		text string
+		rc   int
+		want string
+	}{
+		{string(configs.RulesExample), exitOK, `{"problems":[],"rules":`},
+		{"version: 1\nruls: []\n", exitOK, `"line":2`},
+	} {
+		in, _ := json.Marshal(policyText{Text: c.text})
+		var out, errb bytes.Buffer
+		if rc := rulesCheckJSON(p, bytes.NewReader(in), &out, &errb); rc != c.rc || !strings.Contains(out.String(), c.want) || !strings.Contains(out.String(), `"next_id":"r-`) {
+			t.Errorf("%.20q: %d %s %s", c.text, rc, out.String(), errb.String())
+		}
+	}
+	var out, errb bytes.Buffer
+	if rc := rulesCheckJSON(p, strings.NewReader(`{"text":"","x":1}`), &out, &errb); rc != exitUsage {
+		t.Errorf("unknown field: %d", rc)
 	}
 }
