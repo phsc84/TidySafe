@@ -10,8 +10,8 @@ DAEMON=local.tidysafe.daemon; PLIST="/Library/LaunchDaemons/$DAEMON.plist"
 [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || { echo "please run it with sudo from your admin account"; exit 1; }
 [ -x "$BIN" ] && [ -f "$POLICY" ] || { echo "TidySafe is not installed"; exit 1; }
 ADMIN=$SUDO_USER
-val() { sed -n "s/^  $1: *//p" "$POLICY" | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
-STATE=$(val state_dir); ARCHIVE=$(val archive_root); PORT=$(val bind); PORT=${PORT##*:}
+val() { (cd / && sudo -u "$ADMIN" -H "$BIN" policy value --policy "$POLICY" "$1"); } # SPEC 17.2, C136
+STATE=$(val paths.state_dir); ARCHIVE=$(val paths.archive_root); PORT=$(val ui.bind); PORT=${PORT##*:}
 DISK=$(df -P "$ARCHIVE" | awk 'NR==2{for(i=6;i<=NF;i++) printf "%s%s",$i,(i<NF?" ":"")}')
 # mount needs the device: the path under /Volumes is gone while the disk is unmounted
 DEV=$(diskutil info "$DISK" 2>/dev/null | awk -F: '/Device Identifier/{gsub(/ /,"",$2); print $2; exit}')
@@ -82,7 +82,7 @@ say "2. Kill switch: tidysafe stop, then resume"
 KILL_BY_US=yes; as_admin "$BIN" stop >/dev/null 2>&1
 if wait_for 10 kill_set; then pass "stop: the kill switch is SET"; else fail "stop: status does not show the kill switch"; fi
 as_admin "$BIN" resume >/dev/null 2>&1
-if ! kill_set && [ ! -e "$(val kill_switch_file)" ]; then pass "resume: the kill switch is gone"; KILL_BY_US=no
+if ! kill_set && [ ! -e "$(val runtime.kill_switch_file)" ]; then pass "resume: the kill switch is gone"; KILL_BY_US=no
 else fail "resume: the kill switch is still set"; fi
 
 say "3. Halted: survives a restart, only resume ends it"
@@ -134,8 +134,8 @@ else
   open=no
   while IFS= read -r d; do
     if as_llm ls "$ARCHIVE/$d" >/dev/null 2>&1; then open=yes; fail "it can open the archive folder $d"; fi
-  done < <(awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' "$POLICY")
-  for d in "$(val inbox)" "$(val review)" "$STATE" "$ETC" "$(dirname "$(val socket)")" "$(dscl . -read "/Users/$ADMIN" NFSHomeDirectory | awk '{print $2}')"; do
+  done < <(val paths.archive_folders)
+  for d in "$(val paths.inbox)" "$(val paths.review)" "$STATE" "$ETC" "$(dirname "$(val control.socket)")" "$(dscl . -read "/Users/$ADMIN" NFSHomeDirectory | awk '{print $2}')"; do
     if as_llm ls "$d" >/dev/null 2>&1; then open=yes; fail "it can open $d"; fi
   done
   [ $open = yes ] || pass "it can open no archive folder, inbox, state, settings or home folder"

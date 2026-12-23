@@ -9,8 +9,10 @@ set -u
 cd "$(dirname "$0")" || exit 1
 [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] || { echo "please run it with sudo from your admin account"; exit 1; }
 [ -f policy.yaml ] || { echo "policy.yaml is missing here"; exit 1; }
-val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
-ARCHIVE=$(val archive_root); WORK=$(dirname "$(val inbox)")
+[ -x bin/tidysafe ] || { echo "bin/tidysafe is missing here"; exit 1; }
+SRC=$(pwd)
+val() { sudo -u "$SUDO_USER" -H "$SRC/bin/tidysafe" policy value --policy "$SRC/policy.yaml" "$1"; } # SPEC 17.2, C136
+ARCHIVE=$(val paths.archive_root); WORK=$(dirname "$(val paths.inbox)")
 [ -d "$ARCHIVE" ] || { echo "the archive is not there (disk connected?): $ARCHIVE"; exit 1; }
 READ_ACL="group:tidysafe allow list,search,readattr,readextattr,readsecurity"
 WRITE_ACL="group:tidysafe allow list,add_file,search,delete,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity"
@@ -33,7 +35,7 @@ for p in sh.brew.ollama homebrew.mxcl.ollama; do
 done
 # The signing certificate of this Mac (C96)
 security delete-keychain /usr/local/var/tidysafe-signing/signing.keychain-db 2>/dev/null; rm -rf /usr/local/var/tidysafe-signing
-awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' policy.yaml |
+val paths.archive_folders |
   while IFS= read -r d; do for a in "$READ_ACL" "$WRITE_ACL"; do chmod -R -a "$a,file_inherit,directory_inherit" "$ARCHIVE/$d" 2>/dev/null; done; done
 chmod -a "$READ_ACL" "$ARCHIVE" 2>/dev/null
 left=$(ls -leR "$ARCHIVE" 2>/dev/null | grep -c 'group:tidysafe'); echo "access entries left in the archive: $left"

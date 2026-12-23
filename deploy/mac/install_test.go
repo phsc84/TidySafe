@@ -7,9 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/phsc84/tidysafe/configs"
+	"github.com/phsc84/tidysafe/internal/config"
 )
 
 //go:embed install.sh
@@ -149,6 +153,37 @@ func TestFillSettings(t *testing.T) {
 	}
 }
 
+// The scripts read policy.yaml only through the program (C136): reading YAML with sed and awk got valid
+// files wrong. Every key they ask for is a setting.
+func TestSettingsReadByProgram(t *testing.T) {
+	p, err := config.ParseLoose(configs.PolicyExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := regexp.MustCompile(`(?:\$\(|<\(|\b)(?:val|names|expect) "?([a-z_]+\.[a-z_.]*[a-z_]|accounts|clients|[a-z]+_[a-z_]+)\b`)
+	for name, src := range map[string]string{"install.sh": installSh, "uninstall.sh": uninstallSh, "golive-check.sh": goliveSh} {
+		n := 0
+		for _, m := range key.FindAllStringSubmatch(src, -1) {
+			k := m[1]
+			if strings.HasSuffix(k, "paths.tools") {
+				k += ".git"
+			}
+			if _, err := p.Value(k); err != nil {
+				t.Errorf("%s: %q: %v", name, m[0], err)
+			}
+			n++
+		}
+		if n < 3 {
+			t.Errorf("%s: only %d settings found", name, n)
+		}
+		for _, line := range strings.Split(src, "\n") {
+			if (strings.Contains(line, "sed -n") || strings.Contains(line, "awk '")) && (strings.Contains(line, "policy.yaml") || strings.Contains(line, "$POLICY")) {
+				t.Errorf("%s reads the settings itself: %s", name, line)
+			}
+		}
+	}
+}
+
 // TestScriptsParse: the Mac scripts are valid bash (bash -n), so a typo cannot stop them half-way
 // on the Mac.
 func TestScriptsParse(t *testing.T) {
@@ -204,17 +239,19 @@ func TestSetDigest(t *testing.T) {
 	file := func(model, digest string) string {
 		return "classification:\n  llm:\n    model: " + model + "\n    model_digest: \"" + digest + "\"   # optional\n    timeout: 60s\n"
 	}
-	for _, c := range []struct{ name, before, oldModel, oldDigest, want string }{
-		{"empty", file("m:1", ""), "", "", file("m:1", "new")},
-		{"pinned, same model", file("m:1", "pin"), "m:1", "pin", file("m:1", "pin")},
-		{"another model, its old pin", file("m:2", "pin"), "m:1", "pin", file("m:2", "new")},
-		{"another model with a pin of its own", file("m:2", "mine"), "m:1", "pin", file("m:2", "mine")},
+	for _, c := range []struct{ name, before, oldModel, oldDigest, model, digest, want string }{
+		{"empty", file("m:1", ""), "", "", "m:1", "", file("m:1", "new")},
+		{"pinned, same model", file("m:1", "pin"), "m:1", "pin", "m:1", "pin", file("m:1", "pin")},
+		{"another model, its old pin", file("m:2", "pin"), "m:1", "pin", "m:2", "pin", file("m:2", "new")},
+		{"another model with a pin of its own", file("m:2", "mine"), "m:1", "pin", "m:2", "mine", file("m:2", "mine")},
+		{"indented by more", strings.ReplaceAll(file("m:1", ""), "    ", "        "), "", "", "m:1", "", strings.ReplaceAll(file("m:1", "new"), "    ", "        ")},
 	} {
 		p := filepath.Join(t.TempDir(), "policy.yaml")
 		if err := os.WriteFile(p, []byte(c.before), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if out, err := runLLM(t, `set_digest "$F" new "$OM" "$OD"`, "F="+filepath.ToSlash(p), "OM="+c.oldModel, "OD="+c.oldDigest); err != nil {
+		if out, err := runLLM(t, `set_digest "$F" new "$OM" "$OD" "$M" "$D"`, "F="+filepath.ToSlash(p), "OM="+c.oldModel, "OD="+c.oldDigest,
+			"M="+c.model, "D="+c.digest); err != nil {
 			t.Fatalf("%s: %v: %s", c.name, err, out)
 		}
 		if b, _ := os.ReadFile(p); strings.ReplaceAll(string(b), "\r\n", "\n") != c.want {

@@ -40,7 +40,12 @@ SRC="$(cd "$(dirname "$0")" && pwd)"; cd "$SRC"
 for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plist tidysafe-pf.plist tidysafe-llm.plist tidysafe.anchor; do [ -f "$f" ] || die "$f is missing in $SRC"; done
 as_admin() { sudo -u "$ADMIN" -H "$@"; }
 as_ts()    { (cd / && sudo -u tidysafe -H "$@"); }
-val() { sed -n "s/^  $1: *//p" policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
+# --- val begin (tested by deploy/mac/install_test.go) ---
+# val KEY [FILE]: one setting, read by the program itself (SPEC 17.2, C136); a list has one entry per line.
+val() { as_admin "$SRC/bin/tidysafe" policy value --policy "${2:-$SRC/policy.yaml}" "$1"; }
+# expect KEY VALUE: a value this script entered into policy.yaml really counts there.
+expect() { [ "$(val "$1")" = "$2" ] || die "$1 could not be entered in policy.yaml; write the line as in the example, then run this again"; }
+# --- val end ---
 BREW=/opt/homebrew/bin/brew; OLLAMA=/opt/homebrew/bin/ollama
 SIGN_DIR=/usr/local/var/tidysafe-signing; KC="$SIGN_DIR/signing.keychain-db"; KC_PASS="$SIGN_DIR/keychain-password"
 PF_LABEL=local.tidysafe.pf; PF_ANCHOR=/etc/pf.anchors/tidysafe
@@ -79,8 +84,8 @@ put_key_line() {
 fill_settings() {
   fs_tmp=$(mktemp)
   awk -v uid="$2" -v home="$3" -v id="$4" '
-    /^  archive_root_id: *"00000000-0000-4000-8000-000000000000"/ { sub(/"00000000-0000-4000-8000-000000000000"/, "\"" id "\""); print "archive_root_id" > "/dev/stderr" }
-    /^  allowed_uids: *\[501\]/ && uid != "501" { sub(/\[501\]/, "[" uid "]"); print "allowed_uids" > "/dev/stderr" }
+    /^ +archive_root_id: *"00000000-0000-4000-8000-000000000000"/ { sub(/"00000000-0000-4000-8000-000000000000"/, "\"" id "\""); print "archive_root_id" > "/dev/stderr" }
+    /^ +allowed_uids: *\[501\]/ && uid != "501" { sub(/\[501\]/, "[" uid "]"); print "allowed_uids" > "/dev/stderr" }
     index($0, "/Users/ADMIN/") { gsub(/\/Users\/ADMIN\//, home "/"); print "ingest.source" > "/dev/stderr" }
     { print }' "$1" 2>"$fs_tmp.what" >"$fs_tmp"
   cat "$fs_tmp" >"$1"
@@ -146,14 +151,13 @@ digest_from() {
   case "$1" in *:*) df_name=$1 ;; *) df_name=$1:latest ;; esac
   tr '{' '\n' | grep -F "\"name\":\"$df_name\"" | sed -nE 's/.*"digest":"(sha256:)?([0-9a-f]{64})".*/\2/p' | head -1
 }
-# set_digest FILE DIGEST OLDMODEL OLDDIGEST: pins the model in policy.yaml (C119) if no digest is there, or
-# still the one that belonged to another model.
+# set_digest FILE DIGEST OLDMODEL OLDDIGEST MODEL NOWDIGEST: pins MODEL in policy.yaml (C119) if no digest is
+# there, or still the one that belonged to another model.
 set_digest() {
-  sd_now=$(sed -nE 's/^    model_digest: *"?([^" #]*)"?.*/\1/p' "$1" | head -1)
-  sd_model=$(sed -nE 's/^    model: *"?([^" #]*)"?.*/\1/p' "$1" | head -1)
-  if [ -n "$sd_now" ] && { [ "$sd_now" != "$4" ] || [ "$sd_model" = "$3" ]; }; then return 0; fi
-  [ "$sd_now" != "$2" ] || return 0
-  sd_tmp=$(mktemp); sed -E "s/^(    model_digest: *)(\"[^\"]*\"|[^ #]*)/\1\"$2\"/" "$1" >"$sd_tmp"; cat "$sd_tmp" >"$1"; rm -f "$sd_tmp"
+  SD_SET=no
+  if [ -n "$6" ] && { [ "$6" != "$4" ] || [ "$5" = "$3" ]; }; then return 0; fi
+  [ "$6" != "$2" ] || return 0
+  SD_SET=yes; sd_tmp=$(mktemp); sed -E "s/^( +model_digest: *)(\"[^\"]*\"|[^ #]*)/\1\"$2\"/" "$1" >"$sd_tmp"; cat "$sd_tmp" >"$1"; rm -f "$sd_tmp"
 }
 # version_ok HAVE NEED: 0.40.21 is not older than 0.40.3.
 version_ok() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]; }
@@ -175,7 +179,7 @@ same_or_ask() { # file here, installed file, policy|rules
   install -o "$ADMIN" -m 0600 "$1" "$1.other"; install -o "$ADMIN" -m 0600 "$2" "$1"; echo "  using the one in force"
 }
 if [ ! -f "$ETC/policy.yaml" ]; then # first installation: what the Mac knows (C96)
-  A=$(val archive_root); NEW_ID=""
+  A=$(val paths.archive_root); NEW_ID=""
   if [ -n "$A" ] && [ -f "$A/.tidysafe-root" ]; then NEW_ID=$(tr -d '[:space:]' <"$A/.tidysafe-root"); fi
   [ -n "$NEW_ID" ] || NEW_ID=$(uuidgen)
   fill_settings policy.yaml "$ADMIN_UID" "$AHOME" "$NEW_ID"
@@ -188,20 +192,22 @@ PC_KEY=""; API=no
 if [ -f pc-tunnel.pub ]; then
   PC_KEY=$(cat pc-tunnel.pub)
   printf '%s\n' "$PC_KEY" | grep -qE '^ssh-ed25519 [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$' || die "pc-tunnel.pub is not a public ed25519 key"
-  if grep -qE '^  api: *\{ *enabled: *false' policy.yaml; then API=switch; sed -i '' -E 's/^(  api: *\{ *enabled: *)false/\1true/' policy.yaml; fi
+  if [ "$(val ui.api.enabled)" = false ]; then
+    API=switch; sed -i '' -E 's/^( +api: *\{ *enabled: *)false/\1true/' policy.yaml; expect ui.api.enabled true
+  fi
 fi
-grep -qE '^  api: *\{ *enabled: *true' policy.yaml && [ "$API" = no ] && API=on
+[ "$API" = switch ] || [ "$(val ui.api.enabled)" = false ] || API=on
 
 as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "policy.yaml or rules.yaml is not valid (see above); nothing was changed"
-ARCHIVE=$(val archive_root); ID=$(val archive_root_id); INBOX=$(val inbox); REVIEW=$(val review); DUPS=$(val duplicates)
-UPLOAD=$(val source); SOCKET=$(val socket); RUN=$(dirname "$SOCKET"); WORK=$(dirname "$INBOX"); MODE=$(val mode)
-FOLDERS=(); while IFS= read -r f; do FOLDERS+=("$f"); done < <(awk '/^  archive_folders:/{on=1;next} on&&/^    - /{sub(/^    - */,""); sub(/[ \t]+#.*$/,""); gsub(/^"|"$/,""); print; next} {on=0}' policy.yaml)
+ARCHIVE=$(val paths.archive_root); ID=$(val paths.archive_root_id); INBOX=$(val paths.inbox); REVIEW=$(val paths.review); DUPS=$(val paths.duplicates)
+UPLOAD=$(val ingest.source); SOCKET=$(val control.socket); RUN=$(dirname "$SOCKET"); WORK=$(dirname "$INBOX"); MODE=$(val runtime.mode)
+FOLDERS=(); while IFS= read -r f; do FOLDERS+=("$f"); done < <(val paths.archive_folders)
 for v in "$ARCHIVE" "$ID" "$INBOX" "$REVIEW" "$DUPS" "$UPLOAD" "$SOCKET"; do [ -n "$v" ] || die "a path is missing in policy.yaml"; done
-[ "${#FOLDERS[@]}" -gt 0 ] || die "paths.archive_folders in policy.yaml must list the folders, one per line (    - \"Name\")"
+[ "${#FOLDERS[@]}" -gt 0 ] || die "paths.archive_folders in policy.yaml must list the folders TidySafe may use"
 [ "$ID" != "00000000-0000-4000-8000-000000000000" ] || die "paths.archive_root_id is still the example; create one with: uuidgen"
 [ "$(dirname "$REVIEW")" = "$WORK" ] && [ "$(dirname "$DUPS")" = "$WORK" ] || die "inbox, review and duplicates must be in one folder"
-[ "$(val state_dir)" = "$HOME_TS/state" ] && [ "$(val rules_repo)" = "$HOME_TS/rules" ] || die "state_dir and rules_repo must be in $HOME_TS"
-grep -qE "allowed_uids: *\[ *$ADMIN_UID *\]" policy.yaml || die "control.allowed_uids in policy.yaml must be [$ADMIN_UID] (your user)"
+[ "$(val paths.state_dir)" = "$HOME_TS/state" ] && [ "$(val paths.rules_repo)" = "$HOME_TS/rules" ] || die "state_dir and rules_repo must be in $HOME_TS"
+[ "$(val control.allowed_uids)" = "$ADMIN_UID" ] || die "control.allowed_uids in policy.yaml must be [$ADMIN_UID] (your user)"
 
 # --- what has to be there before (INSTALL-MAC.md, part A) ---
 [ -d "$ARCHIVE" ] || die "the archive folder is missing (disk connected?): $ARCHIVE"
@@ -216,14 +222,16 @@ if [ ! -d "$UPLOAD" ]; then
 fi
 [ -x "$BREW" ] || die "Homebrew is missing (INSTALL-MAC.md, A3): it is installed with one command, then run this again"
 PKGS=(); for p in poppler tesseract tesseract-lang ollama; do as_admin "$BREW" list --formula "$p" >/dev/null 2>&1 || PKGS+=("$p"); done
-MODEL=$(sed -n 's/^    model: *//p' policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//')
+MODEL=$(val classification.llm.model)
 ollama_up() { curl -s -m 3 -o /dev/null http://127.0.0.1:11434/api/version; }
-PROVIDER=$(sed -n 's/^    provider: *//p' policy.yaml | head -1 | sed -E 's/[[:space:]]+#.*$//; s/"//g; s/[[:space:]]+$//')
+PROVIDER=$(val classification.llm.provider)
 [ "$PROVIDER" = ollama ] || die "this installer sets up the model server Ollama; classification.llm.provider is $PROVIDER"
 OLLAMA_MIN=0.40.21 # the oldest version this was tested with
 OLD_MODELS="$AHOME/.ollama/models"
-OLD_MODEL=$(sed -nE 's/^    model: *"?([^" #]*)"?.*/\1/p' "$ETC/policy.yaml" 2>/dev/null | head -1)
-OLD_DIGEST=$(sed -nE 's/^    model_digest: *"?([^" #]*)"?.*/\1/p' "$ETC/policy.yaml" 2>/dev/null | head -1)
+OLD_MODEL=""; OLD_DIGEST=""
+if [ -f "$ETC/policy.yaml" ]; then
+  OLD_MODEL=$(val classification.llm.model "$ETC/policy.yaml" || true); OLD_DIGEST=$(val classification.llm.model_digest "$ETC/policy.yaml" || true)
+fi
 PULL=yes; if has_model "$LLM_HOME/models" "$MODEL" || has_model "$OLD_MODELS" "$MODEL"; then PULL=no; fi
 ENERGY=no # desktop Macs only (they have autorestart): no sleep, start after a power failure (A1)
 if pmset -g | grep -qE '^ *autorestart '; then
@@ -237,7 +245,7 @@ case "$MODE" in
 esac
 case "$DISK" in /Volumes/*) OWN="$DISK" ;; *) OWN="$ARCHIVE" ;; esac   # an external disk as a whole
 
-names() { awk -v k="$1:" '$0 ~ "^"k {on=1; next} /^[^ #]/ {on=0} on && /^ +"/ {sub(/^[^:]*: */,""); sub(/ +#.*/,""); gsub(/"/,""); print "    " $0}' policy.yaml; }
+names() { val "$1" | sed 's/^/    /'; }
 echo; echo "Names of your accounts:"; names accounts; echo "Names of your client numbers:"; names clients
 cat <<T
 
@@ -272,7 +280,7 @@ read -r -p 'Continue? Type yes: ' a; [ "$a" = yes ] || die "not confirmed"
 
 say "Before the installation"
 if [ ${#PKGS[@]} != 0 ]; then as_admin "$BREW" install "${PKGS[@]}" || die "brew install ${PKGS[*]} failed (see above)"; fi
-for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(sed -n "s/^    $t: *//p" policy.yaml | head -1)" ] || die "$t is missing at the path in policy.yaml (paths.tools)"; done
+for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(val "paths.tools.$t")" ] || die "$t is missing at the path in policy.yaml (paths.tools)"; done
 if ! version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN"; then
   as_admin "$BREW" upgrade ollama || true
   version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN" || die "Ollama is older than $OLLAMA_MIN: run 'brew upgrade ollama', then this again"
@@ -493,7 +501,7 @@ fi
 
 say "Password for the web page"
 if [ -f "$HOME_TS/state/secrets.yaml" ]; then echo "kept as it is"
-else echo "Choose a password for TidySafe (at least 12 characters, user name: $(val username))."; as_ts "$BIN" secrets set ui-password; fi
+else echo "Choose a password for TidySafe (at least 12 characters, user name: $(val ui.username))."; as_ts "$BIN" secrets set ui-password; fi
 
 if [ $API != no ]; then
   say "Access for notifications on the PC"
@@ -509,7 +517,7 @@ fi
 say "Firewall for TidySafe (pf)"
 # SPEC App. G (C93): the anchor with the port of ui.bind, loaded as com.apple/tidysafe by its own
 # LaunchDaemon at boot and every 5 minutes; /etc/pf.conf is not changed.
-PORT=$(val bind); PORT=${PORT##*:}
+PORT=$(val ui.bind); PORT=${PORT##*:}
 sed -E "s/port 8484 to/port $PORT to/; s/( 5900) 8484 /\1 $PORT /" tidysafe.anchor >"$PF_ANCHOR.new"; chown root:wheel "$PF_ANCHOR.new"; chmod 0644 "$PF_ANCHOR.new"
 pf_err=$(pfctl -q -n -a com.apple/tidysafe -f "$PF_ANCHOR.new" 2>&1) || { printf '%s\n' "$pf_err"; rm -f "$PF_ANCHOR.new"; die "the firewall rules are not valid (see above)"; }
 mv "$PF_ANCHOR.new" "$PF_ANCHOR"
@@ -590,7 +598,9 @@ else
 fi
 DIGEST=$(curl -s -m 10 http://127.0.0.1:11434/api/tags | digest_from "$MODEL")
 [ -n "$DIGEST" ] || die "the model server does not list $MODEL"
-set_digest policy.yaml "$DIGEST" "$OLD_MODEL" "$OLD_DIGEST"
+NOW_DIGEST=$(val classification.llm.model_digest)
+set_digest policy.yaml "$DIGEST" "$OLD_MODEL" "$OLD_DIGEST" "$MODEL" "$NOW_DIGEST"
+[ $SD_SET = no ] || expect classification.llm.model_digest "$DIGEST"
 if ! cmp -s policy.yaml "$ETC/policy.yaml"; then install -o "$ADMIN" -g tidysafe -m 0640 policy.yaml "$ETC/policy.yaml"; echo "  ok: the model is pinned (model_digest in policy.yaml)"; fi
 
 say "Startup checks"
@@ -656,7 +666,7 @@ if [ -n "$PC_KEY" ]; then
   dir "$TH" root:wheel 0755; dir "$TH/.ssh" root:wheel 0755 # the user itself can change nothing here
   K="$TH/.ssh/authorized_keys"; [ ! -L "$K" ] || die "$K is a symlink"
   touch "$K"; chown root:wheel "$K"; chmod 0644 "$K"
-  PORT=$(val bind); PORT=${PORT##*:}
+  PORT=$(val ui.bind); PORT=${PORT##*:}
   put_key_line "$K" "restrict,port-forwarding,permitopen=\"127.0.0.1:$PORT\",command=\"/usr/bin/false\"" "$PC_KEY"
   C=/etc/ssh/sshd_config.d/tidysafe.conf
   sed "s/127\.0\.0\.1:8484/127.0.0.1:$PORT/" tidysafe-sshd.conf >"$C.new"; chown root:wheel "$C.new"; chmod 0644 "$C.new"; mv "$C.new" "$C"

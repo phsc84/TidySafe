@@ -73,6 +73,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdEval(args[1:], stdout, stderr)
 	case "rules":
 		return cmdRules(args[1:], stdout, stderr)
+	case "policy":
+		return cmdPolicy(args[1:], os.Stdin, stdout, stderr)
 	case "internal-exec":
 		return cmdInternalExec(args[1:], stderr)
 	case "help", "-h", "--help":
@@ -103,6 +105,8 @@ func usage(w io.Writer) {
 
   rules check [FILE]                     validate rules.yaml (default: rules_repo/rules.yaml)
   rules get | rules put                  read / save rules.yaml as JSON (used by the PC app)
+  policy get | check | put               read / check / save policy.yaml as JSON (used by the PC app)
+  policy value [--policy PATH] KEY       one setting, e.g. paths.inbox (used by install.sh)
   run --once [--dry-run]                 scan the inbox now
   retry <file_id>                        unblock a file blocked after repeated errors
   undo <seq|file_id>                     move an archived file back to review
