@@ -180,8 +180,9 @@ func form(w wire.Waiting, s WaitingState) []Block {
 	} else if len(s.Preview.Fields)+len(s.Errors) > 0 {
 		add, tone = "Please correct the marked fields.", wire.ToneWarning
 	}
-	result := Facts{ID: "result", Rows: []Fact{{Name: "Folder", Text: pl.Folder, Tone: open(pl.Folder)}, {Name: "File name", Text: pl.File, Tone: open(pl.File), Strong: true},
-		{Name: "Please add", Text: add, Tone: tone}, {Name: "Full path", Text: pl.Full, Tone: open(pl.Full)}}}
+	path, _, _ := cutLast(pl.Full, pl.File)
+	result := Facts{ID: "result", Rows: []Fact{{Name: "Full path", Text: path, Tone: open(path)}, {Name: "File name", Text: pl.File, Tone: open(pl.File), Strong: true},
+		{Name: "Please add", Text: add, Tone: tone}}}
 	taken := Text{ID: "taken", Tone: wire.ToneWarning}
 	if s.Preview.Taken {
 		taken.Text = "There is already a document with this name. Add a suffix to tell them apart; otherwise TidySafe adds _2."
@@ -219,7 +220,7 @@ func form(w wire.Waiting, s WaitingState) []Block {
 }
 
 func fileButtons(w wire.Waiting, sh wire.Shell, s WaitingState) Row {
-	b := Button{ID: "file", Text: "File now", Primary: true, Act: Act{Name: ActFile}, Disabled: !s.CanFile(w, sh), Tip: "Files the document exactly as Full path shows (Ctrl+Enter)"}
+	b := Button{ID: "file", Text: "File now", Primary: true, Act: Act{Name: ActFile}, Disabled: !s.CanFile(w, sh), Tip: "Files the document exactly as Full path and File name show (Ctrl+Enter)"}
 	if s.Running == ActFile {
 		b.Text = "Filing…"
 	}

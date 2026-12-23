@@ -306,3 +306,35 @@ func TestPicture(t *testing.T) {
 		t.Error("an image of a page that was left")
 	}
 }
+
+// The result shows the path without the file name, then the name (C141).
+func TestResultRows(t *testing.T) {
+	const windows = `{"api":1,"shell":{"mode":"supervised"},"page":{"place":{"folder":"Bank\\2026","file":"x.pdf","full":"M:\\Archiv\\Bank\\2026\\x.pdf"},"date":"2026-12-03"}}`
+	for _, c := range []struct{ answer, path string }{{previewOK, "/Volumes/Archiv/Rechnungen/2026"}, {windows, `M:\Archiv\Bank\2026`}} {
+		s, m, _, f, p := waitingShown(t, "waiting")
+		m.set(func() { m.answer[rv1+"/preview"] = c.answer })
+		s.input("sender", "Musterhaus", false)
+		f.until(t, "the result", func() bool { return p.st.Fresh })
+		var rows []view.Fact
+		var walk func([]view.Block)
+		walk = func(list []view.Block) {
+			for _, b := range list {
+				switch b := b.(type) {
+				case view.Split:
+					walk(b.Left)
+					walk(b.Right)
+				case view.Card:
+					walk(b.Blocks)
+				case view.Facts:
+					if b.ID == "result" {
+						rows = b.Rows
+					}
+				}
+			}
+		}
+		walk(s.screen().page.Blocks)
+		if len(rows) != 3 || rows[0].Name != "Full path" || rows[0].Text != c.path || rows[1].Name != "File name" || rows[1].Text != "x.pdf" || rows[2].Name != "Please add" {
+			t.Errorf("%+v", rows)
+		}
+	}
+}
