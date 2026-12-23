@@ -88,7 +88,8 @@ strip_acl() {
       for i in $(ls -ldeq "$f" | sed -nE "s/^ *([0-9]+): group:$g .*/\1/p" | sort -rn); do chmod "-a#" "$i" "$f"; done
     done' bash "$1" {} +
 }
-acl_count() { ls -leRq "$2" 2>/dev/null | grep -cE "^ +[0-9]+: group:$1 "; } # GROUP DIR
+# acl_count GROUP PATH: how many entries of GROUP are left; ls -R does not show those of the folder itself.
+acl_count() { { ls -ldeq "$2"; [ ! -d "$2" ] || ls -leRq "$2"; } 2>/dev/null | grep -cE "^ +[0-9]+: group:$1 "; }
 # --- fn end ---
 
 stopped() { die "You stopped the removal. Run it again to continue."; }
