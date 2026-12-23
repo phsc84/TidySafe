@@ -76,6 +76,18 @@ func TestNewSinceLastVisit(t *testing.T) {
 	}
 }
 
+// An upload is logged before its document is known: the Dashboard still comes, without it.
+func TestNewUploadNotDetected(t *testing.T) {
+	u := newReviewUI(t)
+	u.event(101, "2026-12-07T08:00:00.000Z", "action_result", fileC, `{"op":"file","status":"ok"}`)
+	u.event(102, "2026-12-07T08:01:00.000Z", "ingest_result", strings.Repeat("9", 64), `{"status":"ok","dst_name":"scan.pdf"}`)
+	u.meta("last_seq", "102")
+	b := get[wire.Dashboard](u, "/v1/dashboard")
+	if len(b.New) != 1 || b.New[0].FileID != fileC || b.NewAt.Total != 1 || b.To != 102 || u.shellNow().New != 1 {
+		t.Errorf("%+v", b)
+	}
+}
+
 // Many files found in the archive are only counted; a document decided again in dry run is one row.
 func TestNewDryRun(t *testing.T) {
 	u := newReviewUI(t)

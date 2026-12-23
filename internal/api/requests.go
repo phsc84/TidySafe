@@ -111,12 +111,13 @@ func (s *Server) refused(w http.ResponseWriter, r *http.Request, err error) {
 	sendJSON(w, no.status, wire.Failure{API: wire.API, Error: no.body})
 }
 
-// readError is the answer when a page cannot be read.
+// readError is the answer when a page cannot be read. notFound is "" for a page that always exists: then
+// a missing row is an error of TidySafe, not of the address.
 func readError(err error, notFound string) error {
 	if no := (*refusal)(nil); errors.As(err, &no) {
 		return no
 	}
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) && notFound != "" {
 		return refuse(http.StatusNotFound, wire.CodeNotFound, notFound)
 	}
 	return &refusal{status: http.StatusServiceUnavailable, body: wire.Error{Code: wire.CodeUnavailable, Message: retryText}}

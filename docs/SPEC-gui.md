@@ -108,7 +108,7 @@ A refused request answers `{"api": n, "error": {"code", "message", "fields"}}`. 
 |---|---|---|
 | 400 | `bad_request` | "The app and the Mac do not understand each other", *Copy details* |
 | 401 | `token` | state *Error*: *Run setup* |
-| 404 | `not_found` | "This document no longer exists" and back to the list |
+| 404 | `not_found` | "This document no longer exists" and back to the list. Only for an address with an ID; a page that always exists answers 503 instead |
 | 409 | `conflict` | the item is loaded again, the input stays, the message stands above it |
 | 422 | `fields` | each message at its field; focus on the first one |
 | 423 | `stopped` | "Nothing was changed. TidySafe is stopped on the Mac." |

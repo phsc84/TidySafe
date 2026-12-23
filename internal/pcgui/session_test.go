@@ -154,6 +154,10 @@ func TestLoadFailures(t *testing.T) {
 	fails(pcapp.ErrMacNewer, "This app is older than TidySafe on the Mac.")
 	fails(refusedWith(wire.CodeUnavailable, ""), "Try again in a moment.")
 	fails(refusedWith(wire.CodeBadRequest, "x"), strange)
+	fails(refusedWith(wire.CodeNotFound, ""), "This page could not be loaded.")
+	m.set(func() { m.fail = map[string]error{} })
+	s.reload() // by itself: the message goes with its cause
+	f.until(t, "the page", func() bool { return bar(s) == "" })
 	fails(errors.New("reset"), "The Mac is not reachable")
 	if a.asked == 0 {
 		t.Error("the poller was not told")
