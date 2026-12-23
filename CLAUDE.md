@@ -11,6 +11,7 @@ decides, the PC draws (D36). Read this file before changing anything.
 - Implement what the spec says. If the code needs something the spec does not cover, or
   the spec looks wrong, **stop and propose a spec change** (with a new row in `docs/CHANGES.md`) before coding.
 - The current work plan is `docs/IMPLEMENTATION-PLAN.md`. Work milestone by milestone, task by task.
+- Refactoring follows `docs/SPEC-refactoring.md`; findings and state are in `docs/PLAN-refactoring.md` (`RF-n`).
 
 ## Non-negotiable rules
 

@@ -4,6 +4,8 @@ Change log of the specification. Each row says what changed against the earlier 
 
 **Adding a change:** a new row at the end, with the next free ID, before the code changes (`CLAUDE.md`). Decisions go to `SPEC.md` §1.4, invariants to §2.
 
+**Proposals:** a larger change may start as `docs/PROPOSAL-C<n>.md`. When it is implemented, what still counts (also reasons and what was left out) is in the specification, and the proposal is deleted.
+
 ## v0.10 and later
 
 v0.10 makes the system **learn from the user's approvals**: documents are matched against confirmed documents already in the archive before the LLM is asked. C9–C61 are the details and changes found while implementing M0–M4 (the spec stayed labeled v0.10). v0.12 (C62–C68) replaces the PC scripts with the PC app and settles backups.
@@ -156,7 +158,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C144 | **The bin** (asked for by the user 2026-12-23): the window has a page *Bin* with what is in the trash of C143, *Restore* for the selected document, and *Empty bin…*, which removes everything the user saw there for good, without waiting for the 30 days. The user's action is journaled with the PC's name (`purge`, actor `user`). The window says "bin", because the Mac has a Trash of its own; inside, it stays `trash`. SPEC I1 (g), I2; SPEC-pipeline §12.1, §12.8; SPEC-gui §18.3, §18.4, §18.5, §18.6.7; SPEC-testing §23.4, §23.9. |
 | C145 | **No box that changes nothing** (asked for by the user 2026-12-23: a bank statement named `2026-11_Kontoauszug.pdf` still offered *Only month and year*): the page of a waiting document shows the box only if the day stands in the folder or the file name. It stays if it is ticked or was ticked in the proposal, because the date field then shows a day that is not in the document. The preview says so with `no_day`. SPEC-gui §18.3, §18.6.3. |
 
-The proposals behind C123–C127: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md). Those behind C136 and C137: [PROPOSAL-C136.md](PROPOSAL-C136.md), [PROPOSAL-C137.md](PROPOSAL-C137.md).
+The proposals behind C123–C127, C136 and C137 are implemented and deleted; git has them, e.g. `git show 7f622e1:docs/PROPOSAL-C136.md` (also `PROPOSAL-C123-C127.md`, `PROPOSAL-C137.md`).
 
 ## Before v0.10
 
