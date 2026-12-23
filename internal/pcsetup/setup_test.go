@@ -54,6 +54,9 @@ type fakeSys struct {
 	balloons  int
 	cleared   int
 	stays     bool // does not quit
+	noAdmin   bool // the user says No when Windows asks
+	asked     int  // how often Windows asked
+	self, dir string
 	started   []string
 	desktop   string
 	programs  string
@@ -76,8 +79,21 @@ func (s *fakeSys) SetProtocol(n, c, _ string) error {
 }
 func (s *fakeSys) ProtocolCommand(n string) string { return s.protocols[n] }
 func (s *fakeSys) DeleteProtocol(n string) error   { delete(s.protocols, n); return nil }
-func (s *fakeSys) TestNotify() (string, error)     { s.balloons++; return "toast", nil }
-func (s *fakeSys) ClearNotifications() error       { s.cleared++; return nil }
+func (s *fakeSys) InstallProgram() error {
+	if s.asked++; s.noAdmin {
+		return ErrNoAdmin
+	}
+	return CopyProgram(s.self, s.dir)
+}
+func (s *fakeSys) RemoveProgram() error {
+	if s.asked++; s.noAdmin {
+		return ErrNoAdmin
+	}
+	_, err := DeleteProgram(s.dir, filepath.Dir(s.dir))
+	return err
+}
+func (s *fakeSys) TestNotify() (string, error) { s.balloons++; return "toast", nil }
+func (s *fakeSys) ClearNotifications() error   { s.cleared++; return nil }
 func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))
 	return nil
@@ -420,14 +436,15 @@ func newPC(t *testing.T) *pc {
 	}))
 	t.Cleanup(daemon.Close)
 	p.tunnel = &fakeTunnel{authorized: map[string]bool{}, hostKey: hk, ui: daemon.Listener.Addr().String()}
-	p.sys = &fakeSys{desktop: filepath.Join(home, "Desktop"), programs: filepath.Join(home, "Programs")}
+	programDir := filepath.Join(root, "Program Files", "TidySafe")
+	p.sys = &fakeSys{self: self, dir: programDir, desktop: filepath.Join(home, "Desktop"), programs: filepath.Join(home, "Programs")}
 	p.mac = &fakeMac{password: "pw", files: map[string][]byte{}, script: play(whole...)}
 	files := pcapp.Files{Dir: filepath.Join(local, "TidySafe")}
 	p.mac.authorize = func() {
 		b, _ := os.ReadFile(files.PubKey())
 		p.tunnel.authorize(strings.TrimSpace(string(b)))
 	}
-	p.env = &Env{Files: files, ProgramDir: filepath.Join(local, "Programs", "TidySafe"), Self: self, Home: home, Computer: "PC1", Version: "v-test",
+	p.env = &Env{Files: files, ProgramDir: programDir, OldProgramDir: filepath.Join(local, "Programs", "TidySafe"), Self: self, Home: home, Computer: "PC1", Version: "v-test",
 		Sys: p.sys, Out: &p.out, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond, TestTimeout: 20 * time.Millisecond}
 	p.script(scriptUI{})
 	return p
@@ -582,6 +599,68 @@ func TestSetupUpdatesProgram(t *testing.T) {
 	r = p.setup(Options{}, scriptUI{choices: []int{1}})
 	if r.Kind != ResultIncomplete || r.Again == "" || !slices.Equal(p.sys.started, []string{p.env.exe() + " run"}) {
 		t.Errorf("%+v, started %v", r, p.sys.started)
+	}
+}
+
+// installedOld is a PC with the program in the folder from before C138, running.
+func installedOld(t *testing.T) (p *pc, old string) {
+	t.Helper()
+	p = ready(t)
+	old = filepath.Join(p.env.OldProgramDir, pcapp.ExeName)
+	os.MkdirAll(p.env.OldProgramDir, 0o755)
+	if err := os.Rename(p.env.exe(), old); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(p.env.ProgramDir)
+	p.sys.run, p.sys.asked = `"`+old+`" run --logon`, 0
+	return p, old
+}
+
+// The program moves to C:\Program Files\TidySafe (C138): Windows points to the new one, the old one goes.
+func TestSetupMovesProgram(t *testing.T) {
+	p, old := installedOld(t)
+	// No to the question of Windows: nothing changed, and the old program runs again.
+	p.sys.noAdmin = true
+	r := p.setup(Options{}, scriptUI{choices: []int{1}})
+	if r.Kind != ResultUnchanged || r.Again == "" || !exists(old) || exists(p.env.exe()) || !strings.Contains(p.sys.run, old) || !slices.Equal(p.sys.started, []string{old + " run"}) {
+		t.Errorf("no permission: %+v, started %v, run %s", r, p.sys.started, p.sys.run)
+	}
+	// Stopped after the copy: the old program stays, because Windows still points to it.
+	p.sys.noAdmin, p.sys.started = false, nil
+	ui := p.tunnel.ui
+	p.tunnel.ui = "127.0.0.1:1"
+	if p.setup(Options{}, scriptUI{choices: []int{1}}); !exists(old) || !exists(p.env.exe()) {
+		t.Error("setup did not end: the old program is gone or the new one is missing")
+	}
+	p.tunnel.ui = ui
+	r = p.setup(Options{}, scriptUI{})
+	if r.Kind != ResultDone || exists(p.env.OldProgramDir) || !exists(p.env.exe()) || p.sys.run != `"`+p.env.exe()+`" run --logon` || !strings.Contains(p.sys.protocols[pcapp.ProtocolOpen], p.env.exe()) {
+		t.Errorf("%+v, run %s", r, p.sys.run)
+	}
+	// Nothing to replace: Windows does not ask.
+	p.sys.asked = 0
+	if p.setup(Options{}, scriptUI{}); p.sys.asked != 0 {
+		t.Error("asked for the permission without need")
+	}
+}
+
+// DeleteProgram moves a program that cannot be deleted, and leaves a folder that holds something else.
+func TestDeleteProgram(t *testing.T) {
+	dir, parking := filepath.Join(t.TempDir(), "TidySafe"), t.TempDir()
+	exe := filepath.Join(dir, pcapp.ExeName)
+	if _, err := DeleteProgram(dir, parking); err != nil {
+		t.Errorf("nothing there: %v", err)
+	}
+	os.MkdirAll(filepath.Join(exe, "in use"), 0o755) // os.Remove fails, os.Rename works
+	parked, err := DeleteProgram(dir, parking)
+	if err != nil || filepath.Dir(parked) != parking || !exists(parked) || exists(dir) {
+		t.Errorf("in use: %q %v", parked, err)
+	}
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(exe, nil, 0o755)
+	os.WriteFile(filepath.Join(dir, "other"), nil, 0o644)
+	if parked, err := DeleteProgram(dir, parking); err != nil || parked != "" || exists(exe) || !exists(dir) {
+		t.Errorf("%q %v", parked, err)
 	}
 }
 
@@ -787,12 +866,18 @@ func TestUninstall(t *testing.T) {
 	if r := uninstall(p, false, scriptUI{forms: []map[string]string{no}}); r.Kind != ResultIncomplete || !exists(p.env.exe()) {
 		t.Errorf("the app stays open: %+v", r)
 	}
-	p.sys.stays = false
+	p.sys.stays, p.sys.noAdmin = false, true
+	if r := uninstall(p, false, scriptUI{forms: []map[string]string{no}}); r.Kind != ResultIncomplete || !exists(p.env.exe()) || p.sys.run == "" {
+		t.Errorf("no permission: %+v", r)
+	}
+	p.sys.noAdmin = false
+	os.MkdirAll(p.env.OldProgramDir, 0o755)
+	os.WriteFile(filepath.Join(p.env.OldProgramDir, pcapp.ExeName), nil, 0o755)
 	r := uninstall(p, false, scriptUI{forms: []map[string]string{no}})
 	if r.Kind != ResultDone || !strings.Contains(r.all(), "Part E") {
 		t.Errorf("%+v", r)
 	}
-	if exists(p.env.exe()) || exists(p.env.ProgramDir) || p.sys.run != "" || len(p.sys.protocols) != 0 || exists(filepath.Join(p.sys.desktop, "TidySafe.lnk")) {
+	if exists(p.env.exe()) || exists(p.env.ProgramDir) || exists(p.env.OldProgramDir) || p.sys.run != "" || len(p.sys.protocols) != 0 || exists(filepath.Join(p.sys.desktop, "TidySafe.lnk")) {
 		t.Error("uninstall left program, folder, Run entry, protocol or shortcut")
 	}
 	if p.sys.cleared != 1 {

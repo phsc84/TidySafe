@@ -187,7 +187,7 @@ installer. It installs both, the first time and for every update. It needs nothi
 
 1. **Get `tidysafe-pc.exe`:** from a release, or build it in the folder of the repository with
    `powershell -ExecutionPolicy Bypass -File scripts\build.ps1` (it is then in `dist\`).
-2. **Double-click it.** It installs itself for your Windows user and asks, page by page, in its own
+2. **Double-click it.** Windows asks once whether it may copy the program to `C:\Program Files\TidySafe`: choose *Yes*. Then it asks, page by page, in its own
    window:
 
 | Page | Answer |
@@ -337,7 +337,7 @@ older than the app, the window says so and offers the update too.
 | If | Then |
 |---|---|
 | no test notification | Windows *Settings → System → Notifications*: on, also for *TidySafe* |
-| grey icon (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `%LOCALAPPDATA%\Programs\TidySafe`) names the cause |
+| grey icon (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `C:\Program Files\TidySafe`) names the cause |
 | *the key is not accepted* | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list; then double-click `tidysafe-pc.exe` again |
 | *the Mac's identity has changed* | the app stops on purpose. If the Mac was reinstalled or replaced, run `tidysafe-pc.exe setup`: it shows the old and the new fingerprint; compare with A2, 3 and press *Both are the same* only if they match. Otherwise do not connect |
 | *the Mac refused the password* | the password of `ADMIN` on the Mac; after three tries the run ends, start it again |

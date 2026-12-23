@@ -1,6 +1,8 @@
 package pcgui
 
 import (
+	"slices"
+
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
 	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 )
@@ -18,6 +20,8 @@ type stack struct {
 	t     *widget.Theme
 	panel *widget.Panel
 	rows  []*row
+	// placed is where the last place has put the cells.
+	placed []win32.Rect
 }
 
 // row is a line of cells at least min DIPs high, with a gap above it.
@@ -163,9 +167,12 @@ func (s *stack) height(width int32) int32 {
 	return h
 }
 
-// place lays the rows out from (left, top) at width and returns the height.
+// place lays the rows out from (left, top) at width and returns the height. When a control has moved,
+// the panel is painted anew: Windows copies the old pixels of a control that moves, and while the rows
+// move one after the other they overlap, so parts of a neighbor would stay on the screen.
 func (s *stack) place(left, top, width int32) int32 {
 	sc, y := s.t.Scale, top
+	var placed []win32.Rect
 	for _, r := range s.rows {
 		if r.hidden {
 			continue
@@ -182,6 +189,7 @@ func (s *stack) place(left, top, width int32) int32 {
 				}
 				cr.Bottom = cr.Top + ch
 			}
+			placed = append(placed, cr)
 			switch {
 			case c.place != nil:
 				c.place(cr)
@@ -191,6 +199,10 @@ func (s *stack) place(left, top, width int32) int32 {
 			x += ws[i] + sc.Px(cellGap)
 		}
 		y += h
+	}
+	if !slices.Equal(placed, s.placed) {
+		s.placed = placed
+		win32.InvalidateAll(s.panel.HWND())
 	}
 	return y - top
 }

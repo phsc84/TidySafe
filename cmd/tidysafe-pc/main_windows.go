@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcapp/win"
@@ -42,6 +44,9 @@ const usage = `usage: tidysafe-pc [command]
   uninstall [--remove-data]`
 
 func run(args []string) int {
+	if len(args) == 1 && (args[0] == cmdInstallProgram || args[0] == cmdRemoveProgram) {
+		return win.ExitCode(elevatedStep(args[0]))
+	}
 	files, err := pcapp.DataFiles()
 	if err != nil {
 		win.MessageBox("TidySafe: no data folder: "+err.Error(), true)
@@ -145,6 +150,41 @@ func run(args []string) int {
 	return 2
 }
 
+// The two steps setup and uninstall run with administrator rights (C138), in a process of their own that
+// does nothing else. They take no paths: the source is this program, the folder comes from Windows.
+const (
+	cmdInstallProgram = "install-program"
+	cmdRemoveProgram  = "remove-program"
+)
+
+func elevatedStep(cmd string) error {
+	dir, err := win.ProgramDir()
+	if err != nil {
+		return err
+	}
+	if cmd == cmdInstallProgram {
+		return pcsetup.CopyProgram(selfPath(), dir)
+	}
+	temp, err := win.SystemTemp()
+	if err != nil {
+		return err
+	}
+	parked, err := pcsetup.DeleteProgram(dir, temp)
+	if parked != "" {
+		win.DeleteAtRestart(parked) //nolint:errcheck // then it stays in the TEMP folder of Windows
+	}
+	return err
+}
+
+// elevate runs one of the steps; Windows asks the user.
+func elevate(cmd string) error {
+	err := win.RunElevated(selfPath(), cmd)
+	if errors.Is(err, windows.ERROR_CANCELLED) {
+		return pcsetup.ErrNoAdmin
+	}
+	return err
+}
+
 func newFlags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -181,7 +221,7 @@ func selfPath() string {
 }
 
 func inInstallFolder() bool {
-	dir, err := pcapp.ProgramDir()
+	dir, err := win.ProgramDir()
 	if err != nil {
 		return false
 	}
@@ -217,8 +257,8 @@ func consoleCommand(files pcapp.Files, f func(context.Context, *pcsetup.Env) err
 }
 
 func setupEnv(files pcapp.Files) *pcsetup.Env {
-	progDir, _ := pcapp.ProgramDir()
-	return &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
+	progDir, _ := win.ProgramDir()
+	return &pcsetup.Env{Files: files, ProgramDir: progDir, OldProgramDir: pcapp.OldProgramDir(), Self: selfPath(), Home: os.Getenv("USERPROFILE"),
 		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}}
 }
 
@@ -257,6 +297,8 @@ func (system) DeleteProtocol(n string) error    { return win.DeleteProtocol(n) }
 func (system) CreateShortcut(l, t, a, d string, toast bool) error {
 	return win.CreateShortcut(l, t, a, d, toast)
 }
+func (system) InstallProgram() error                  { return elevate(cmdInstallProgram) }
+func (system) RemoveProgram() error                   { return elevate(cmdRemoveProgram) }
 func (system) TestNotify() (string, error)            { return testNotify() }
 func (system) ClearNotifications() error              { return win.ClearToasts() }
 func (system) Start(exe string, args ...string) error { return win.StartProgram(exe, args...) }

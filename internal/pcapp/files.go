@@ -54,14 +54,14 @@ func (f Files) DeleteProfiles() error {
 	return errors.Join(errs...)
 }
 
-// ProgramDir is %LOCALAPPDATA%\Programs\TidySafe, the install folder (§20.3 step 1). It does
-// not follow DataEnv.
-func ProgramDir() (string, error) {
+// OldProgramDir is %LOCALAPPDATA%\Programs\TidySafe, the install folder before C138; setup and uninstall
+// clear it. "" if it is not known. It does not follow DataEnv.
+func OldProgramDir() string {
 	dir := os.Getenv("LOCALAPPDATA")
 	if dir == "" {
-		return "", errors.New("LOCALAPPDATA is not set")
+		return ""
 	}
-	return filepath.Join(dir, "Programs", "TidySafe"), nil
+	return filepath.Join(dir, "Programs", "TidySafe")
 }
 
 // ExeName is the program's file name.
