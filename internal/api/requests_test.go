@@ -195,7 +195,7 @@ func TestV1Errors(t *testing.T) {
 	n := len(u.backend.calls)
 	u.backend.view.KillSwitch = true
 	for _, path := range []string{"/v1/waiting/rv-000001/file", "/v1/waiting/rv-000001/unfile", "/v1/waiting/rv-000003/reopen", "/v1/waiting/approve",
-		"/v1/waiting/rv-000001/delete", "/v1/waiting/rv-000001/return", "/v1/documents/" + fileA + "/restore",
+		"/v1/bin/empty", "/v1/waiting/rv-000001/delete", "/v1/waiting/rv-000001/return", "/v1/documents/" + fileA + "/restore",
 		"/v1/waiting/rv-000001/rule", "/v1/documents/" + fileC + "/correct", "/v1/documents/" + fileC + "/confirm"} {
 		if w := u.v1("POST", path, "{}"); w.Code != 423 || failureOf(t, w).Code != wire.CodeStopped {
 			t.Errorf("stopped: %s: %d", path, w.Code)
@@ -467,6 +467,7 @@ var examples = []struct {
 	{"documents_problem", "GET", "/v1/documents?from=soon", new(wire.Envelope[wire.Documents]), newDocumentsUI, nil},
 	{"document", "GET", "/v1/documents/" + fileA, new(wire.Envelope[wire.Document]), trailUI, nil},
 	{"document_filed", "GET", "/v1/documents/" + fileC, new(wire.Envelope[wire.Document]), newDocumentsUI, nil},
+	{"bin", "GET", "/v1/bin", new(wire.Envelope[wire.Bin]), trashUI, nil},
 	{"document_trash", "GET", "/v1/documents/" + fileA, new(wire.Envelope[wire.Document]), trashUI, nil},
 	{"document_confirm", "GET", "/v1/documents/" + fileE, new(wire.Envelope[wire.Document]), newFileUI, nil},
 	{"rule_draft", "GET", "/v1/waiting/rv-000001/rule", new(wire.Envelope[wire.RuleDraft]), func(t *testing.T) *testUI {

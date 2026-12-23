@@ -232,7 +232,7 @@ func (p *waitingPage) act(s *session, a view.Act) {
 		s.run(action{name: a.Name, path: p.path("/reopen"), body: version, done: func(wire.Done) { s.reload() },
 			probe: p.became(s, "The document is open again.")})
 	case view.ActDelete:
-		if s.running != "" || !s.online() || !s.f.ask("Delete “"+p.w.Name+"”?", "The document goes to TidySafe's trash. You can restore it in Documents for 30 days; then it is removed for good. "+
+		if s.running != "" || !s.online() || !s.f.ask("Delete “"+p.w.Name+"”?", "The document goes to TidySafe's bin. You can restore it from there for 30 days; then it is removed for good. "+
 			"Its original in iCloud goes to the Trash of the Mac.", "Delete") {
 			return
 		}

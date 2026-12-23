@@ -14,7 +14,7 @@ CREATE INDEX idx_review_status ON review_items(status, created_at);
 -- Files in the trash. The files row of a document points there (status gone, root trash) until the same
 -- document arrives again; its file in the trash stays listed here until it is purged.
 CREATE TABLE trash (
-  rel_path TEXT PRIMARY KEY, file_id TEXT NOT NULL, review_id TEXT, at TEXT NOT NULL,
+  rel_path TEXT PRIMARY KEY, file_id TEXT NOT NULL, review_id TEXT, seq INTEGER NOT NULL, at TEXT NOT NULL,
   why TEXT NOT NULL CHECK (why IN ('delete','return')));
 CREATE INDEX idx_trash_at ON trash(at);
 -- Uploaded originals the ingest agent still has to put into the Mac's Trash.

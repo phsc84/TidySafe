@@ -119,8 +119,8 @@ Each invariant MUST be covered by automated tests (§23.4).
 
 | ID | Invariant |
 |---|---|
-| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml`, or save that file after a checked edit of the user (C107; since C132 only over the control socket), and commit it; (g) move review → trash and back, on a user action only, and remove a file from the trash 30 days later (§12.8, C143). No model- or document-derived string is ever executed. |
-| I2 | **No delete, no overwrite, no content modification** of user documents. The only exception is the purge of the trash (§12.8): a document the user has deleted or moved back, after 30 days, with its content checked. Moves use a no-replace rename, and extraction works on copies in `state_dir/tmp`. |
+| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml`, or save that file after a checked edit of the user (C107; since C132 only over the control socket), and commit it; (g) move review → trash and back, on a user action only, and remove a file from the trash 30 days later or when the user empties it (§12.8, C143, C144). No model- or document-derived string is ever executed. |
+| I2 | **No delete, no overwrite, no content modification** of user documents. The only exception is the purge of the trash (§12.8): a document the user has deleted or moved back, after 30 days or when the user empties the bin, with its content checked. Moves use a no-replace rename, and extraction works on copies in `state_dir/tmp`. |
 | I3 | **Path confinement.** Every source and destination resolves inside its root. Symlinks, hard links (`st_nlink > 1`), subdirectories and non-regular files in the inbox are skipped, never followed. The archive volume identity is checked before every move. |
 | I4 | **The LLM has no tools and no side effects.** Its output is strictly decoded, validated and grounded data (§10.5). |
 | I5 | **Document content is untrusted input.** It never reaches code that executes commands, builds paths (except via the sanitizer, §11) or alters configuration. Untrusted-input parsers run as limited child processes. |
@@ -406,7 +406,7 @@ type Journal interface {
 }
 type Executor interface {
     Move(ctx context.Context, req MoveRequest) (MoveResult, error)
-    Purge(fileID FileID, name string) (MoveResult, error) // the only removal (§12.8)
+    Purge(fileID FileID, name string, actor Actor) (MoveResult, error) // the only removal (§12.8)
     Recover(ctx context.Context) ([]RecoveryResult, error)
 }
 type MoveRequest struct {

@@ -249,9 +249,11 @@ func (t *trail) add(e trailEvent) {
 		case d.str("op") == "return":
 			t.step(e, byYou, "You moved it back to Downloads")
 		case d.str("op") == "restore":
-			t.step(e, byYou, "You restored it from the trash")
+			t.step(e, byYou, "You restored it from the bin")
+		case d.str("op") == "purge" && e.actor == journal.ActorUser:
+			t.step(e, byYou, "You emptied the bin", "It is removed for good.")
 		case d.str("op") == "purge":
-			t.step(e, "TidySafe", "Removed from the trash for good")
+			t.step(e, "TidySafe", "Removed from the bin for good")
 		}
 	case "review_created":
 		var r struct {

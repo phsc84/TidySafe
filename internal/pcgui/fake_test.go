@@ -30,7 +30,7 @@ type fakeMac struct {
 }
 
 func newFakeMac() *fakeMac {
-	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents", "/v1/rules": "rules", "/v1/settings": "settings",
+	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents", "/v1/bin": "bin", "/v1/rules": "rules", "/v1/settings": "settings",
 		"/v1/log": "log", "/v1/log/technical": "technical"}, fail: map[string]error{}}
 }
 

@@ -93,6 +93,8 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | POST | `/v1/documents/{file_id}/correct` | `{version}` → `{review_id}` |
 | POST | `/v1/documents/{file_id}/confirm` | `{version, values}` |
 | POST | `/v1/documents/{file_id}/restore` | `{version}` → out of the trash; it waits again |
+| GET | `/v1/bin?page=` | *Bin*: what is in the trash, `from` and `up_to` (first and last event of the whole list) |
+| POST | `/v1/bin/empty` | `{up_to}` → removes everything up to this event for good (§12.8) |
 | GET | `/v1/rules?sort=&desc=&reveal=`, `/v1/rules/{id}?reveal=` | rules in force |
 | GET | `/v1/settings?sort=&desc=&reveal=` | settings in force, read-only (I6); `sort` and `desc` order the categories |
 | GET | `/v1/log?from=&to=&category=&q=&sort=&desc=&page=` | *Log* |
@@ -273,7 +275,7 @@ Conventions:
 - **Colors, fonts and sizes:** the theme of RestoreSafe (SPEC-gui §3.3 there), the source of today's `app.css`: surface, sidebar 160, cards with 8 px corners, Segoe UI Variable, Segoe Fluent Icons, accent `#0F6CBD`. Light only; high contrast uses the system colors.
 - **Mode colors** as before: dry run purple, supervised amber, live green. A state always has a word, never only a color.
 
-**Shell:** sidebar with TidySafe, the five pages, and at the foot the mode (click: *Settings → Mode*) and the Mac's version (tooltip: commit). *Dashboard* carries two counts, *Waiting for you* and *New*, each with a tooltip. Above the content: breadcrumb, title, one line of description. Between them and the page the **bar**, one at a time:
+**Shell:** sidebar with TidySafe, the six pages, and at the foot the mode (click: *Settings → Mode*) and the Mac's version (tooltip: commit). *Dashboard* carries two counts, *Waiting for you* and *New*, each with a tooltip. Above the content: breadcrumb, title, one line of description. Between them and the page the **bar**, one at a time:
 
 | Bar | When | Text and button |
 |---|---|---|
@@ -307,7 +309,7 @@ Conventions:
 
 | Key | Does |
 |---|---|
-| `Alt+1` … `Alt+5` | Dashboard, Documents, Rules, Settings, Log |
+| `Alt+1` … `Alt+6` | Dashboard, Documents, Bin, Rules, Settings, Log |
 | `F5` | load again |
 | `Ctrl+F`, `/` | text filter (*Documents*, *Log*); `/` not while typing |
 | `Alt+Left` | back |
@@ -332,7 +334,7 @@ Wireframes: Appendix J.2.
 
 #### 18.6.2 Documents
 
-Filters *From*, *To*, *Result*, *Decided by*, *Category*, *Text*; they apply when a choice is made, in text fields after 400 ms or Enter. *Clear* appears once a filter is set. *Result* also has *In the trash* and *Moved to Downloads* (C143). Table and content as C105: arrived, original name, category, sender, date, decided by, result, place. Under it: page, number of documents, *Save as CSV…*. A filter that cannot be read shows its message and no rows.
+Filters *From*, *To*, *Result*, *Decided by*, *Category*, *Text*; they apply when a choice is made, in text fields after 400 ms or Enter. *Clear* appears once a filter is set. *Result* also has *In the bin* and *Moved to Downloads* (C143). Table and content as C105: arrived, original name, category, sender, date, decided by, result, place. Under it: page, number of documents, *Save as CSV…*. A filter that cannot be read shows its message and no rows.
 
 #### 18.6.3 A document that waits for you
 
@@ -357,7 +359,7 @@ Left the page images, right in this order: *File this document*, *What TidySafe 
 **Does not belong here?** (C143; for an open or unfiled document, not in `dry_run`)
 
 - *Move back to Downloads* saves the document in the Downloads folder of this PC and takes it out of TidySafe (§18.7). The message says where it is.
-- *Delete…* asks first, then puts it into the trash. The message says until when it can be restored.
+- *Delete…* asks first, then puts it into the bin. The message says until when it can be restored.
 - Both open the next waiting document, like *File now*. A stopped daemon disables both.
 
 *Previous*, *n of m* and *Next* follow the order of the Dashboard.
@@ -372,13 +374,22 @@ Images and *Save original…* · *Document*: filed as / would be filed as, folde
 
 *Correct* opens the document as waiting (§18.6.3) with its values filled in. To delete a filed document, correct it first.
 
-A document in the trash has the card *In the trash*: when it was deleted or moved back, until when it is kept, and *Restore*, which opens it as waiting. Its history also says what became of the uploaded original (§22.4.7).
+A document in the bin has the card *In the bin*: when it was deleted or moved back, until when it is kept, and *Restore*, which opens it as waiting. Its history also says what became of the uploaded original (§22.4.7).
 
 #### 18.6.6 Rules, Settings, Log
 
 - **Rules:** *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. Every column sorts (C139); it opens in the order of evaluation, and rows that are equal in the chosen column stay in it. A rule's page: conditions, date rule, note, origin, last 10 documents.
 - **Settings:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*.
 - **Log:** *Overview* and *Technical*. Overview: *Health now*, *Last check of the inbox*, then the list with filters *From*, *To*, *Category*, *Text* (C106). Technical: every event with number, filters *Event* and *Document*.
+
+#### 18.6.7 Bin
+
+What the user deleted or moved back to Downloads (C143, C144), newest first: when, original name, why, kept until. 50 per page.
+
+- *Restore* for the selected row: the document waits for the user again. The page stays, so that several can be restored one after the other. Disabled if the same document has arrived again meanwhile.
+- *Open* leads to the document's page (§18.6.5), with its images and *Restore*.
+- *Empty bin…* asks first, with the number of documents, then removes all of them for good. What was put into the bin after the page was loaded stays. The message says how many were removed, and whether some had to stay.
+- Both are disabled in `dry_run` and while the daemon is stopped.
 
 ### 18.7 Files and folders on the PC
 

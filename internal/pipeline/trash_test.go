@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,5 +186,54 @@ func TestTrashDiscardsUpload(t *testing.T) {
 	}
 	if u := e.files("upload"); strings.Join(u, " ") != "_ingested/2026-12/nochmal.pdf" {
 		t.Errorf("upload folder: %v", u)
+	}
+}
+
+// Emptying removes what the user has seen, more than one step's worth, and nothing that came later (C144).
+func TestEmptyTrash(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	const n = maxPurge + 2
+	for i := range n {
+		e.inbox(fmt.Sprintf("scan%02d.pdf", i), docgen.TextPDF(fmt.Sprintf("%s\nNr. %d", invoiceText, i)))
+	}
+	d.settle(t, e)
+	its := d.items(t)
+	if len(its) != n {
+		t.Fatalf("%d items", len(its))
+	}
+	for _, it := range its[1:] {
+		if err := d.trash(executor.OpDelete, it.id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := int64(d.queryInt(t, `SELECT MAX(seq) FROM trash`))
+	if err := d.trash(executor.OpDelete, its[0].id, 1); err != nil {
+		t.Fatal(err)
+	}
+	var changed string
+	d.ix.DB().QueryRow(`SELECT rel_path FROM trash WHERE file_id = ?`, its[1].fileID).Scan(&changed)
+	os.WriteFile(filepath.Join(e.root, "review", ".trash", changed), []byte("another document"), 0o640)
+
+	e.setKillSwitch(true)
+	if _, err := d.EmptyTrash(context.Background(), seen, "pc:TEST"); code(err) != control.CodeKillSwitch {
+		t.Errorf("kill switch: %v", err)
+	}
+	e.setKillSwitch(false)
+	res, err := d.EmptyTrash(context.Background(), seen, "pc:TEST")
+	if err != nil || res.Removed != n-2 || res.Kept != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if left := e.files("review"); len(left) != 2 {
+		t.Errorf("left: %v", left)
+	}
+	if err := d.restore(its[0].fileID, d.seqOf(t, its[0].fileID)); err != nil {
+		t.Errorf("the later one: %v", err)
+	}
+	for _, r := range eventsNamed(e.events(), "action_result") {
+		if r.Data["op"] == "purge" && (r.Actor != journal.ActorUser || r.ActorID == nil || *r.ActorID != "pc:TEST") {
+			t.Errorf("actor %s (I13)", r.Actor)
+		}
 	}
 }

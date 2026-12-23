@@ -110,7 +110,7 @@ func (s *Server) loadItemBody(id string, q url.Values) (itemBody, reviewItem, er
 	case it.Status == "resolved":
 		b.Note = "This item is resolved."
 	case it.Status == "trashed" && it.Root == "trash":
-		b.Note = "The document is in the trash. It can be restored on its page in Documents."
+		b.Note = "The document is in the bin. It can be restored there."
 	case it.Status == "trashed":
 		b.Note = "The document was removed."
 	case it.Status == "vanished":

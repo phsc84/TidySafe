@@ -113,8 +113,7 @@ func (d *Daemon) purgeTick() {
 	if d.gate() != "" || d.journalBroken || d.indexBroken || d.cfg.Policy.Runtime.Mode == config.ModeDryRun {
 		return
 	}
-	type entry struct{ rel, fileID string }
-	var due []entry
+	var due []trashEntry
 	before := d.clk.Now().Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
 	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, before)
 	if err != nil {
@@ -122,26 +121,126 @@ func (d *Daemon) purgeTick() {
 		return
 	}
 	for rows.Next() {
-		var e entry
+		var e trashEntry
 		if rows.Scan(&e.rel, &e.fileID) == nil && !d.run.keepTrash[e.rel] && len(due) < maxPurge {
 			due = append(due, e)
 		}
 	}
 	rows.Close()
 	for _, e := range due {
-		res, err := d.run.exec.Purge(e.fileID, e.rel)
-		switch {
-		case err != nil:
-			d.log.Error("trash not emptied", "file_id", e.fileID, "error", err.Error())
+		gone, err := d.purge(e, journal.ActorDaemon, "")
+		if err != nil {
 			return
-		case res.Status == executor.StatusDeferred:
-			return
-		case res.Status != executor.StatusOK:
-			d.log.Warn("file in the trash not removed", "file_id", e.fileID, "status", res.Status, "reason", res.Reason)
-			d.run.keepTrash[e.rel] = true
-			continue
 		}
-		d.dropCache(e.fileID)
+		if !gone {
+			d.run.keepTrash[e.rel] = true
+		}
+	}
+}
+
+type trashEntry struct {
+	rel, fileID string
+	seq         int64
+}
+
+// purge removes one document from the trash for good. gone is false if the file has to stay, because it
+// is not the document any more; an error ends the whole step.
+func (d *Daemon) purge(e trashEntry, actor, actorID string) (gone bool, err error) {
+	res, err := d.run.exec.Purge(e.fileID, e.rel, actor, actorID)
+	switch {
+	case err != nil:
+		d.log.Error("trash not emptied", "file_id", e.fileID, "error", err.Error())
+		return false, err
+	case res.Status == executor.StatusDeferred:
+		return false, moveErr(res)
+	case res.Status != executor.StatusOK:
+		d.log.Warn("file in the trash not removed", "file_id", e.fileID, "status", res.Status, "reason", res.Reason)
+		return false, nil
+	}
+	d.dropCache(e.fileID)
+	return true, nil
+}
+
+// EmptyResult is what emptying the trash has done, also when it was broken off.
+type EmptyResult struct {
+	Removed int
+	Kept    int // not the documents any more: they stay
+}
+
+// emptyStep purges the next maxPurge documents put into the trash after event after and up to event
+// upTo. next is 0 when that was all.
+func (d *Daemon) emptyStep(after, upTo int64, res *EmptyResult, actorID string) (next int64, err error) {
+	if err := d.gateErr(); err != nil {
+		return 0, err
+	}
+	if d.cfg.Policy.Runtime.Mode == config.ModeDryRun {
+		return 0, control.Errorf(control.CodeConflict, "dry run: nothing is removed")
+	}
+	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id, seq FROM trash WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, after, upTo, maxPurge)
+	if err != nil {
+		return 0, err
+	}
+	var list []trashEntry
+	for rows.Next() {
+		var e trashEntry
+		if err := rows.Scan(&e.rel, &e.fileID, &e.seq); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		list = append(list, e)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	for _, e := range list {
+		gone, err := d.purge(e, journal.ActorUser, actorID)
+		if err != nil {
+			return 0, err
+		}
+		if gone {
+			res.Removed++
+		} else {
+			res.Kept++
+		}
+	}
+	if len(list) < maxPurge {
+		return 0, nil
+	}
+	return list[len(list)-1].seq, nil
+}
+
+// EmptyTrash removes everything from the trash that was put there up to event upTo, the newest the
+// user has seen (C144). It works in steps, so that other commands get their turn, and goes on to the
+// end when ctx is over.
+func (d *Daemon) EmptyTrash(ctx context.Context, upTo int64, actorID string) (EmptyResult, error) {
+	type answer struct {
+		res EmptyResult
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
+		defer cancel()
+		var sum EmptyResult
+		for after := int64(0); ; {
+			step := &EmptyResult{}
+			v, err := d.submit(work, func() (any, error) { return d.emptyStep(after, upTo, step, actorID) })
+			if work.Err() == nil { // otherwise the step may still be running
+				sum.Removed, sum.Kept = sum.Removed+step.Removed, sum.Kept+step.Kept
+			}
+			next, _ := v.(int64)
+			if err != nil || next == 0 {
+				done <- answer{sum, err}
+				return
+			}
+			after = next
+		}
+	}()
+	select {
+	case a := <-done:
+		return a.res, a.err
+	case <-ctx.Done():
+		return EmptyResult{}, ctx.Err()
 	}
 }
 

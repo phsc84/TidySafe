@@ -480,10 +480,10 @@ func (p *projector) trashed(id, why string, to loc) error {
 	if err := p.claimLoc(id, to); err != nil {
 		return err
 	}
-	if err := p.exec(`INSERT INTO trash(rel_path, file_id, review_id, at, why) VALUES (?1, ?2,
-		(SELECT id FROM review_items WHERE file_id = ?2 AND status IN ('open', 'unfiled') AND virtual = 0 ORDER BY created_seq DESC LIMIT 1), ?3, ?4)
-		ON CONFLICT(rel_path) DO UPDATE SET file_id = excluded.file_id, review_id = excluded.review_id, at = excluded.at, why = excluded.why`,
-		to.Path, id, p.rec.TS, why); err != nil {
+	if err := p.exec(`INSERT INTO trash(rel_path, file_id, review_id, at, why, seq) VALUES (?1, ?2,
+		(SELECT id FROM review_items WHERE file_id = ?2 AND status IN ('open', 'unfiled') AND virtual = 0 ORDER BY created_seq DESC LIMIT 1), ?3, ?4, ?5)
+		ON CONFLICT(rel_path) DO UPDATE SET file_id = excluded.file_id, review_id = excluded.review_id, at = excluded.at, why = excluded.why, seq = excluded.seq`,
+		to.Path, id, p.rec.TS, why, p.rec.Seq); err != nil {
 		return err
 	}
 	actorID := any(nil)

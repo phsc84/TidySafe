@@ -440,3 +440,37 @@ func TestRestore(t *testing.T) {
 		t.Error(m.called())
 	}
 }
+
+func TestBin(t *testing.T) {
+	s, m, _, f := started(t)
+	s.goTo(wire.Target{Page: wire.PageBin})
+	f.until(t, "the bin", s.page.loaded)
+	if !button(t, s, "restore").Disabled {
+		t.Error("nothing is selected")
+	}
+	s.input(inputSelect+"bin", "50", true) // has arrived again
+	if !button(t, s, "restore").Disabled {
+		t.Error("cannot be restored")
+	}
+	s.input(inputSelect+"bin", "60", true)
+	m.set(func() {
+		m.posted = `{"api":1,"shell":{},"page":{"message":"Back.","next":{"page":"waiting","id":"rv-000001"}}}`
+	})
+	path := "POST /v1/documents/" + strings.Repeat("a", 64) + "/restore"
+	s.act(button(t, s, "restore").Act)
+	f.until(t, "the bin again", func() bool { return m.count(path) == 1 && m.count("GET /v1/bin") == 2 && s.running == "" })
+	if s.at.Page != wire.PageBin || s.message == nil || s.message.Text != "Back." {
+		t.Errorf("%+v %+v", s.at, s.message)
+	}
+	f.yes = false
+	s.act(button(t, s, "empty").Act)
+	if m.count("POST /v1/bin/empty") != 0 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "All 2 documents") {
+		t.Errorf("asked: %v", f.asked)
+	}
+	f.yes = true
+	s.act(button(t, s, "empty").Act)
+	f.until(t, "emptied", func() bool { return m.count("GET /v1/bin") == 3 && s.running == "" })
+	if n := len(m.bodies); !strings.Contains(strings.Join(m.bodies[:n], "\n"), `{"up_to":60}`) {
+		t.Error(m.bodies)
+	}
+}

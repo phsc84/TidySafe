@@ -491,7 +491,7 @@ func TestTrash(t *testing.T) {
 
 	purge := func(name, id string) string {
 		t.Helper()
-		res, err := e.x.Purge(id, name)
+		res, err := e.x.Purge(id, name, journal.ActorUser, "pc:x")
 		if err != nil {
 			return "error"
 		}

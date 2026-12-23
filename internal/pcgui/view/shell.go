@@ -14,8 +14,8 @@ type NavItem struct {
 	Text string
 }
 
-// Nav is the sidebar, in the order of Alt+1 … Alt+5.
-var Nav = []NavItem{{wire.PageDashboard, "Dashboard"}, {wire.PageDocuments, "Documents"}, {wire.PageRules, "Rules"},
+// Nav is the sidebar, in the order of Alt+1 … Alt+6.
+var Nav = []NavItem{{wire.PageDashboard, "Dashboard"}, {wire.PageDocuments, "Documents"}, {wire.PageBin, "Bin"}, {wire.PageRules, "Rules"},
 	{wire.PageSettings, "Settings"}, {wire.PageLog, "Log"}}
 
 // NavOf returns the entry a page belongs to.
@@ -23,12 +23,14 @@ func NavOf(page string) int {
 	switch page {
 	case wire.PageDocument, wire.PageDocuments:
 		return 1
-	case wire.PageRule, wire.PageRules:
+	case wire.PageBin:
 		return 2
-	case wire.PageSettings:
+	case wire.PageRule, wire.PageRules:
 		return 3
-	case wire.PageLog, wire.PageTechnical:
+	case wire.PageSettings:
 		return 4
+	case wire.PageLog, wire.PageTechnical:
+		return 5
 	}
 	return 0
 }

@@ -36,7 +36,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | Invariant | Tests |
 |---|---|
 | I1 | `archtest`; fuzzed decisions yield only the §12.1 ops |
-| I2 | `EEXIST` race; file count per root never decreases; purge (§12.8): not before 30 days, not with other content, a symlink, a path, the kill switch, a missing volume or in `dry_run` |
+| I2 | `EEXIST` race; file count per root never decreases; purge (§12.8): not before 30 days, not with other content, a symlink, a path, the kill switch, a missing volume or in `dry_run`; emptying removes nothing that was put into the bin after the page was loaded |
 | I3 | `../`, symlinks, hard links, dirs, symlinked archive subdir, missing marker, foreign `st_dev`, swap between lstat and rename |
 | I4/I5 | injection corpus changes only proposal fields; delimiter spoofing |
 | I6 | start refuses a writable policy or dir; runtime `config_tamper` |
@@ -311,7 +311,7 @@ The native interface (C137):
 25. *Open folder* for a filed document: Explorer shows it selected. *Save original…*, open it in the PDF reader: protected view.
 26. 100, 150 and 200 %, a second screen, high contrast; Narrator reads a waiting document so that it can be filed.
 27. **Sorting** (C139): click each header in *Rules* and in *Settings → Categories*, twice: the rows and the arrow follow, a selected rule stays selected, and the order is still there after a look at another page.
-28. **Delete and move back** (C143), with unimportant documents: *Delete…*, then *Restore* in *Documents* (result *In the trash*): it waits again. *Move back to Downloads*: the file is in Downloads and opens; its original has left `_ingested/` within 10 minutes and is in the Trash of the Mac.
+28. **Delete and move back** (C143), with unimportant documents: *Delete…*, then *Restore* on the page *Bin*: it waits again. Delete two more, *Empty bin…*: the page is empty, and the documents' pages say so. *Move back to Downloads*: the file is in Downloads and opens; its original has left `_ingested/` within 10 minutes and is in the Trash of the Mac.
 29. A week of normal use. What was better in the web page?
 30. Last, because it removes the app: `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
 

@@ -553,7 +553,7 @@ When the archive match (§10.8) uses this document as reference, its patterns re
 | `delete` | review → trash | user | no |
 | `return` | review → trash | user, after the PC has saved and checked its copy | no |
 | `restore` | trash → review | user | no |
-| `purge` | removed from the trash | 30 days in the trash (§12.8) | no |
+| `purge` | removed from the trash | 30 days in the trash, or the user empties the bin (§12.8) | no |
 
 The halted state and the kill switch block **all** ops.
 
@@ -678,12 +678,13 @@ Details (M2.6):
 
 ### 12.8 Trash
 
-For documents that should never have been taken in (C143).
+For documents that should never have been taken in (C143). The window calls it the *Bin* (§18.6.7).
 
 - **Place:** the folder `.trash` in `paths.review` (root `trash`), made with the first document. It is on the same volume, so moving is a rename (§12.3). No scan looks into it.
 - **In:** only a document in `review/` whose item is `open` or `unfiled`: *Delete* (op `delete`) or *Move back to Downloads* (op `return`). A filed document is corrected first (§14.1). The checks are those of every user move (§14.1): version, gate, not in `dry_run`, content unchanged. The name stays; if it is taken, `_2`, `_3` …
 - **Out:** *Restore* (op `restore`) moves it back to `review/`; its item is `open` again with the same proposal.
 - **Purge:** after each scan interval the worker removes what has been in the trash for 30 days, at most 20 files at a time. Not in `dry_run`, while halted, with the kill switch, or while the archive volume is missing. The file must be regular, have one link and the SHA-256 `file_id`; otherwise it stays (log, looked at again after a restart). Intent and result are journaled as for a move (I7), `src` is the place in the trash and `dst` is null. A file that is already gone counts as removed. Then the cached text and page images of the document are removed, too.
+- **Empty** (C144): the user can purge everything in the trash at once (actor `user`). The command names the newest `action_result` the user has seen there; what was put into the trash later stays. The worker does it in steps of 20 files, so that other commands get their turn, and goes on when the PC no longer waits for the answer. The checks are those of the purge; a file that is not the document any more stays and is counted. Refused in `dry_run`, while halted and with the kill switch.
 - **What remains:** the journal, with the original name. Journals are never deleted (§15.6).
 - **The same document again:** it is a new document. The one in the trash stays there until it is purged.
 - **Nothing is learned** from these actions, and a document in the trash is no reference.
@@ -939,7 +940,7 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 
 -- migration 0003 (C143); it also adds the status 'trashed' to review_items
 CREATE TABLE trash (
-  rel_path TEXT PRIMARY KEY, file_id TEXT NOT NULL, review_id TEXT, at TEXT NOT NULL,
+  rel_path TEXT PRIMARY KEY, file_id TEXT NOT NULL, review_id TEXT, seq INTEGER NOT NULL, at TEXT NOT NULL,
   why TEXT NOT NULL CHECK (why IN ('delete','return')));
 CREATE INDEX idx_trash_at ON trash(at);
 CREATE TABLE upload_discard (done_path TEXT PRIMARY KEY, file_id TEXT NOT NULL);

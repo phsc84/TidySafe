@@ -27,8 +27,9 @@ import (
 // The tests run on the PC, too: the daemon is replaced by a snapshot and a hand-filled index.
 
 type fakeBackend struct {
-	view pipeline.View
-	db   *sql.DB
+	emptied pipeline.EmptyResult
+	view    pipeline.View
+	db      *sql.DB
 
 	// Review and documents (review_test.go).
 	texts     map[string]string

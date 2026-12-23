@@ -12,7 +12,7 @@
   "page": {
     "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "name": "scan LI78 •••• 3456.pdf",
-    "status": "In the trash",
+    "status": "In the bin",
     "available": true,
     "images": {
       "pages": 5,
@@ -25,7 +25,7 @@
       },
       {
         "name": "Location",
-        "text": "Trash"
+        "text": "Bin"
       },
       {
         "name": "Category",
@@ -62,7 +62,7 @@
     "archived": false,
     "can_correct": false,
     "trash": {
-      "text": "You deleted it on 2026-12-07 09:30. TidySafe keeps it in the trash until 2027-01-06, then it is removed for good.",
+      "text": "You deleted it on 2026-12-07 09:30. TidySafe keeps it in the bin until 2027-01-06, then it is removed for good.",
       "can_restore": true
     },
     "steps": [

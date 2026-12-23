@@ -28,6 +28,7 @@ func (s *Server) v1Pages(handle func(string, v1Handler)) {
 	handle("GET /v1/documents/{file_id}", s.v1Document)
 	handle("GET /v1/documents/{file_id}/pages/{n}", s.v1Image)
 	handle("GET /v1/documents/{file_id}/original", s.v1Original)
+	handle("GET /v1/bin", s.v1Bin)
 	handle("GET /v1/rules", s.v1Rules)
 	handle("GET /v1/rules/{id}", s.v1Rule)
 	handle("GET /v1/settings", s.v1Settings)

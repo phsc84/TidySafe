@@ -20,7 +20,7 @@ import (
 // docResults are the choices of the result filter (the words of docState.result).
 var docResults = []struct{ id, label string }{
 	{"waiting", "Waiting for you"}, {"filed", "Filed"}, {"would_file", "Would be filed"}, {"duplicate", "Duplicate"},
-	{"postponed", "Postponed"}, {"blocked", "Blocked"}, {"unfiled", "Left unfiled"}, {"trash", "In the trash"}, {"returned", "Moved to Downloads"},
+	{"postponed", "Postponed"}, {"blocked", "Blocked"}, {"unfiled", "Left unfiled"}, {"trash", "In the bin"}, {"returned", "Moved to Downloads"},
 	{"removed", "Removed"}, {"moved", "Moved by you"},
 }
 

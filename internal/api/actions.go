@@ -40,6 +40,7 @@ func (s *Server) v1Actions(handle func(string, v1Handler)) {
 	action("POST /v1/documents/{file_id}/correct", s.v1Correct)
 	action("POST /v1/documents/{file_id}/confirm", s.v1Confirm)
 	action("POST /v1/documents/{file_id}/restore", s.v1Restore)
+	action("POST /v1/bin/empty", s.v1EmptyBin)
 }
 
 // wireValues are the values as the form of the window shows them.
@@ -269,7 +270,7 @@ func (s *Server) v1Trash(w http.ResponseWriter, r *http.Request, back bool) erro
 	}
 	p := s.b.View().Policy
 	name := masker(p, url.Values{})(it.Name)
-	text := name + " was deleted. You can restore it in Documents until " + trashEnd(s.clk.Now(), p.Location) + "."
+	text := name + " was deleted. You can restore it from the Bin until " + trashEnd(s.clk.Now(), p.Location) + "."
 	if back {
 		text = name + " was moved back to Downloads."
 	}
@@ -291,7 +292,8 @@ func (s *Server) v1Restore(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return answer(s, w, wire.Done{Message: "The document waits for you again.", Tone: wire.ToneOK, Next: target("/waiting/" + res.ReviewID)})
+	name := masker(s.b.View().Policy, url.Values{})(f.name)
+	return answer(s, w, wire.Done{Message: name + " waits for you again.", Tone: wire.ToneOK, Next: target("/waiting/" + res.ReviewID)})
 }
 
 // trashEnd is the day a document put into the trash at t is removed for good.

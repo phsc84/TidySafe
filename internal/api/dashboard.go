@@ -231,8 +231,8 @@ func each(db *sql.DB, q string, fn func(*sql.Rows) error, args ...any) error {
 func actionText(op, status string) string {
 	done := map[string][2]string{"file": {"filed", "file"}, "resolve": {"filed", "file"}, "to_review": {"sent to review", "ask you"},
 		"to_duplicates": {"duplicate", "move to duplicates"}, "undo": {"back to review", "send back to review"},
-		"delete": {"deleted by you", "delete"}, "return": {"moved back to Downloads by you", "move back"}, "restore": {"restored from the trash", "restore"},
-		"purge": {"removed from the trash for good", "remove"}}[op]
+		"delete": {"deleted by you", "delete"}, "return": {"moved back to Downloads by you", "move back"}, "restore": {"restored from the bin", "restore"},
+		"purge": {"removed from the bin for good", "remove"}}[op]
 	switch status {
 	case "dry_run":
 		return "would " + done[1]

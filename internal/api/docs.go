@@ -32,7 +32,7 @@ type docState struct {
 }
 
 // trashResults name a document in the trash by the reason it is there (C143).
-var trashResults = map[string]string{"delete": "In the trash", "return": "Moved to Downloads"}
+var trashResults = map[string]string{"delete": "In the bin", "return": "Moved to Downloads"}
 
 const fileFields = `f.file_id, f.original_name, COALESCE(f.type, ''), f.status, COALESCE(f.root, ''), COALESCE(f.rel_path, ''),
 	COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.method, ''), f.last_seq`

@@ -202,7 +202,7 @@ func (n *native) panels() error {
 	return nil
 }
 
-var navGlyphs = []widget.Glyph{{Code: 0xE80F, Fallback: "⌂"}, {Code: 0xE8A5, Fallback: "☰"}, widget.GlyphSettings, widget.GlyphInfo, widget.GlyphHistory}
+var navGlyphs = []widget.Glyph{{Code: 0xE80F, Fallback: "⌂"}, {Code: 0xE8A5, Fallback: "☰"}, {Code: 0xE74D, Fallback: "×"}, widget.GlyphSettings, widget.GlyphInfo, widget.GlyphHistory}
 
 // remake builds everything anew, after the scale or the colors changed.
 func (n *native) remake() {
@@ -739,7 +739,7 @@ func (n *native) key(m *win32.Msg) bool {
 		return true
 	}
 	switch k := m.WParam; {
-	case alt && !ctrl && k >= '1' && k <= '5':
+	case alt && !ctrl && k >= '1' && k < '1'+uintptr(len(view.Nav)):
 		n.s.goTo(wire.Target{Page: view.Nav[k-'1'].Page})
 	case alt && !ctrl && k == win32.VK_LEFT:
 		n.s.goBack()

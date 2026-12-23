@@ -355,7 +355,8 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 // document of the user is removed, and it takes nothing but a file name in the trash. The file must be
 // a regular file with one link and the content fileID; otherwise it stays (StatusRejected). A file that
 // is already gone counts as removed.
-func (x *Executor) Purge(fileID, name string) (MoveResult, error) {
+// actor is the daemon after 30 days, or the user who empties the bin.
+func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error) {
 	if r := x.Gate(); r != "" {
 		return MoveResult{Status: StatusDeferred, Reason: r}, nil
 	}
@@ -375,7 +376,7 @@ func (x *Executor) Purge(fileID, name string) (MoveResult, error) {
 	if !missing && (err != nil || !info.Regular() || info.Nlink != 1 || !sameContent(p, fileID)) {
 		return MoveResult{Status: StatusRejected, Reason: ReasonContentChanged}, nil
 	}
-	intent, err := x.Append(journal.Event{Event: "action_intent", Actor: journal.ActorDaemon, FileID: fileID,
+	intent, err := x.Append(journal.Event{Event: "action_intent", Actor: actor, ActorID: actorID, FileID: fileID,
 		Data: map[string]any{"op": OpPurge, "src": src, "dst": nil, "mode": "", "expect": identityData(info.Identity)}})
 	if err != nil {
 		return MoveResult{}, err
@@ -388,7 +389,7 @@ func (x *Executor) Purge(fileID, name string) (MoveResult, error) {
 		}
 	}
 	crashAt("before_result")
-	if _, err := x.Append(journal.Event{Event: "action_result", Actor: journal.ActorDaemon, FileID: fileID, Data: data}); err != nil {
+	if _, err := x.Append(journal.Event{Event: "action_result", Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
 		return MoveResult{}, err
 	}
 	return MoveResult{Status: data["status"].(string), IntentSeq: intent.Seq}, nil

@@ -106,7 +106,7 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 		}
 	}
 	if f.root == "trash" {
-		where = "Trash"
+		where = "Bin"
 	}
 	category := f.category
 	if c, ok := p.Categories[f.category]; ok {
@@ -176,7 +176,7 @@ func (b *fileBody) loadTrash(db *sql.DB, p *config.Policy, f fileRow) error {
 	}
 	text += " on " + localTime(at, p.Location) + "."
 	if t, err := time.Parse(journal.TimeLayout, at); err == nil {
-		text += " TidySafe keeps it in the trash until " + trashEnd(t, p.Location) + ", then it is removed for good."
+		text += " TidySafe keeps it in the bin until " + trashEnd(t, p.Location) + ", then it is removed for good."
 	}
 	b.Trash = &wire.Trash{Text: text, CanRestore: !b.DryRun}
 	return nil

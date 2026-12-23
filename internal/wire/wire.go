@@ -74,6 +74,7 @@ const (
 	PageWaiting   = "waiting"
 	PageDocument  = "document"
 	PageDocuments = "documents"
+	PageBin       = "bin"
 	PageRule      = "rule"
 	PageRules     = "rules"
 	PageSettings  = "settings"
@@ -112,7 +113,7 @@ func (t Target) Valid() bool {
 		return FileID(t.ID)
 	case PageRule:
 		return RuleID(t.ID)
-	case PageDashboard, PageDocuments, PageRules, PageSettings, PageLog, PageTechnical:
+	case PageDashboard, PageDocuments, PageBin, PageRules, PageSettings, PageLog, PageTechnical:
 		return t.ID == ""
 	}
 	return false
@@ -416,6 +417,32 @@ type RuleChange struct {
 type Sorted struct {
 	Sort string `json:"sort,omitempty"`
 	Desc bool   `json:"desc"`
+}
+
+// Bin lists the documents that can be restored, newest first (§18.6.7).
+type Bin struct {
+	Rows     []BinRow `json:"rows"`
+	At       Pages    `json:"at"`
+	From     int64    `json:"from"`  // the first and the last event that put a document of the whole
+	UpTo     int64    `json:"up_to"` // list into the bin; both 0 if it is empty
+	CanEmpty bool     `json:"can_empty"`
+}
+
+// BinRow is a document in the bin.
+type BinRow struct {
+	Key        int64  `json:"key"` // its event: the same document can be there twice
+	FileID     string `json:"file_id"`
+	Name       string `json:"name"`
+	Time       string `json:"time"`
+	Why        string `json:"why"`
+	Until      string `json:"until"`
+	Version    int64  `json:"version"`
+	CanRestore bool   `json:"can_restore"` // not if the same document has arrived again
+}
+
+// EmptyRequest empties the bin of what the user has seen.
+type EmptyRequest struct {
+	UpTo int64 `json:"up_to"`
 }
 
 // Rules are the rules in force.

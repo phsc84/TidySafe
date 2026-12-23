@@ -238,6 +238,8 @@ func newSheet(t wire.Target) sheet {
 		return &dashboardPage{}
 	case wire.PageDocuments:
 		return newDocumentsPage()
+	case wire.PageBin:
+		return &binPage{}
 	case wire.PageWaiting:
 		return &waitingPage{id: t.ID}
 	case wire.PageDocument:

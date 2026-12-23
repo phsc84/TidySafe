@@ -115,7 +115,7 @@ const (
 func waitingAt(id string) wire.Target { return wire.Target{Page: wire.PageWaiting, ID: id} }
 
 func TestWindowPages(t *testing.T) {
-	testPages(t, map[string]wire.Target{"dashboard": {Page: wire.PageDashboard}, "documents": {Page: wire.PageDocuments}})
+	testPages(t, map[string]wire.Target{"dashboard": {Page: wire.PageDashboard}, "documents": {Page: wire.PageDocuments}, "bin": {Page: wire.PageBin}})
 }
 
 func TestWindowPagesWaiting(t *testing.T) {
