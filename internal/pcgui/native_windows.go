@@ -544,6 +544,7 @@ func (n *native) layout() {
 	sc := n.w.theme.Scale
 	area := widget.NewArea(sc, win32.ClientRect(n.w.hwnd))
 	side := area.Left(widget.SidebarWidth)
+	resized := win32.WindowRect(n.side.HWND()).Height() != side.Height()
 	win32.SetWindowPos(n.side.HWND(), side)
 	h := side.Height()
 	pad := sc.Px(12)
@@ -553,6 +554,10 @@ func (n *native) layout() {
 	mw, _ := n.w.theme.Fonts.Measure(win32.Text(n.mode), widget.TextCaption)
 	win32.SetWindowPos(n.mode, win32.Rect{Left: pad, Top: h - foot + sc.Px(8), Right: pad + mw + sc.Px(18), Bottom: h - foot + sc.Px(28)})
 	win32.SetWindowPos(n.build, win32.Rect{Left: pad, Top: h - foot + sc.Px(34), Right: side.Width() - sc.Px(4), Bottom: h - foot + sc.Px(52)})
+	if resized {
+		// As in stack.place: a control that moves takes along the pixels of the one that moved over it.
+		win32.InvalidateAll(n.side.HWND())
+	}
 
 	padX, padY := sc.Px(widget.ContentPaddingX), sc.Px(widget.ContentPaddingY)
 	width := area.Rest().Width() - 2*padX
