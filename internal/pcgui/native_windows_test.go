@@ -1,6 +1,7 @@
 package pcgui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -295,6 +296,46 @@ func TestWindowTabStops(t *testing.T) {
 			if win32.Class(h) == "Button" && win32.Text(h) == "" {
 				t.Errorf("%s: a button without a text", p)
 			}
+		}
+	}
+}
+
+// The mode and the version at the bottom of the sidebar move with the window's height, also by less than
+// their distance: nothing of their old places stays on the screen.
+func TestSidebarLeavesNoTraces(t *testing.T) {
+	n, _, _ := newTestNative(t)
+	n.shown(t)
+	settle := func() { // until the screen stays the same, which takes longer on a busy PC
+		var last []byte
+		for range 20 {
+			end := time.Now().Add(100 * time.Millisecond)
+			n.until(t, "a pause", func() bool { return time.Now().After(end) })
+			now, _ := guitest.Screen(n.w.hwnd)
+			if slices.Equal(now, last) {
+				return
+			}
+			last = now
+		}
+	}
+	h := int32(700)
+	for _, step := range []int32{0, 26, -26, 12, -12, 40, -40, 200, -200} {
+		h += step
+		win32.SetWindowPos(n.w.hwnd, win32.Rect{Left: 30, Top: 40, Right: 1030, Bottom: 40 + h})
+		settle()
+		got, width := guitest.Screen(n.w.hwnd)
+		win32.RedrawAll(n.w.hwnd)
+		want, _ := guitest.Screen(n.w.hwnd)
+		win, side := win32.WindowRect(n.w.hwnd), win32.WindowRect(n.side.HWND())
+		differ := 0
+		for y := int(side.Top - win.Top); y < int(side.Bottom-win.Top); y++ {
+			for i := (y*width + int(side.Left-win.Left)) * 4; i < (y*width+int(side.Right-win.Left))*4; i++ {
+				if got[i] != want[i] {
+					differ++
+				}
+			}
+		}
+		if differ > 0 {
+			t.Errorf("height changed by %d: the sidebar differs from a new painting in %d bytes", step, differ)
 		}
 	}
 }
