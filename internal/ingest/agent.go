@@ -1,6 +1,7 @@
 // Package ingest is the agent that brings uploads from the iCloud folder into the inbox (SPEC
 // §22.4). It runs as the admin user and has a closed action set (I16): copy a completed upload
-// into the inbox, rename the original into _ingested/YYYY-MM/, remove its own temp files. Every
+// into the inbox, rename the original into _ingested/YYYY-MM/, move it from there to the Mac's Trash
+// when the user has deleted the document or taken it back, remove its own temp files. Every
 // step is journaled by the daemon first (I7); without the daemon the agent does nothing.
 package ingest
 
@@ -34,6 +35,7 @@ type Options struct {
 	Call func(ctx context.Context, cmd string, args any) (json.RawMessage, error)
 	// Lstat is replaceable in tests (dataless files cannot be created there).
 	Lstat func(path string) (fsx.Info, error)
+	Trash string // "": ~/.Trash
 }
 
 // Agent is the ingest agent. It is used by one goroutine.
@@ -52,7 +54,8 @@ type Agent struct {
 	pending        int
 	notDownloaded  int
 
-	files map[string]*fileState // uploads in the folder, by name
+	files    map[string]*fileState // uploads in the folder, by name
+	discards map[string]*retry     // originals that could not be moved to the Trash, by path
 }
 
 // fileState is what the agent remembers about one upload.
@@ -92,7 +95,7 @@ func New(o Options) *Agent {
 		o.Lstat = fsx.Lstat
 	}
 	return &Agent{opts: o, p: o.Loaded.Policy, clk: o.Clock, log: o.Logger, stamp: stampOf(o.PolicyPath),
-		logged: map[string]string{}, needHello: true, files: map[string]*fileState{}}
+		logged: map[string]string{}, needHello: true, files: map[string]*fileState{}, discards: map[string]*retry{}}
 }
 
 // Run works until ctx is cancelled. A file in progress is finished first.
@@ -137,7 +140,7 @@ func (a *Agent) Round(ctx context.Context) {
 	if sourceOK && !a.needHello && !a.mismatch && a.inboxOK() {
 		a.scan(ctx)
 	}
-	a.heartbeat(ctx)
+	a.heartbeat(ctx, sourceOK && !a.mismatch)
 }
 
 // reloadPolicy follows changes of the policy file like the daemon (§7.4).
@@ -209,7 +212,9 @@ func (a *Agent) hello(ctx context.Context, sourceOK bool) {
 	}
 }
 
-func (a *Agent) heartbeat(ctx context.Context) {
+// heartbeat says that the agent is there; the answer names the originals to discard. canDiscard: the
+// upload folder is there and locked by this agent.
+func (a *Agent) heartbeat(ctx context.Context, canDiscard bool) {
 	now := a.clk.Now()
 	if !a.lastBeat.IsZero() && now.Sub(a.lastBeat) < a.p.Ingest.HeartbeatInterval.D() {
 		return
@@ -221,6 +226,8 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.lastBeat = now
 	if res.Hello {
 		a.needHello = true
+	} else if canDiscard {
+		a.discard(ctx, res.Discard)
 	}
 }
 

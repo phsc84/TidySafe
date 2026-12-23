@@ -23,6 +23,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
 | API (`internal/api`, `internal/wire`): token per PC, request guard, the data of every page, live result while typing (C137) | done, tested on the Mac |
 | Native window (`internal/pcgui`): Dashboard, waiting documents, documents, rules, settings, log; maintenance window with editor, setup and uninstall (C136, C137) | done, tested on the PC with example data |
+| Bin: delete a waiting document or move it back to Downloads, restore it for 30 days, empty the bin; its original leaves iCloud (C143, C144) | done, tested on the Mac; the original in the Mac's Trash still to be checked on the target |
 | PC app `tidysafe-pc` (`cmd/tidysafe-pc`, `internal/pcapp`, `pcsetup`): tray app with its own SSH tunnel, notifications, setup and uninstall; `scripts\build.ps1` | done, checklist passed on your PC (4b.8); findings of 4b.9 done |
 | **M0 foundations** | **done (2026-12-08)** |
 | **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |

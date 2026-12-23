@@ -43,7 +43,7 @@ The change log is in [CHANGES.md](CHANGES.md) (rows C1–C69; v0.12 = C62–C69:
 
 The following are out of scope for v1:
 
-- making backups itself (backups are Time Machine and RestoreSafe, §22.3, D33), deleting files, editing document content;
+- making backups itself (backups are Time Machine and RestoreSafe, §22.3, D33), deleting documents on its own (the user can, §12.8), editing document content;
 - e-mail or push notifications sent by the daemon, reading mail, internet access;
 - self-modification, or learning without explicit approval;
 - recursive inbox scanning, near-duplicate detection;
@@ -119,8 +119,8 @@ Each invariant MUST be covered by automated tests (§23.4).
 
 | ID | Invariant |
 |---|---|
-| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml`, or save that file after a checked edit of the user (C107; since C132 only over the control socket), and commit it. No model- or document-derived string is ever executed. |
-| I2 | **No delete, no overwrite, no content modification** of user documents. Moves use a no-replace rename, and extraction works on copies in `state_dir/tmp`. |
+| I1 | **Closed action set.** The daemon may only: (a) move inbox → archive subtree / review / duplicates; (b) move review → archive subtree, on a user resolution only; (c) move archive → review, on a user `undo` only; (d) mkdir below `archive_root`; (e) write inside `state_dir`; (f) append an approved rule to `rules_repo/rules.yaml`, or save that file after a checked edit of the user (C107; since C132 only over the control socket), and commit it; (g) move review → trash and back, on a user action only, and remove a file from the trash 30 days later or when the user empties it (§12.8, C143, C144). No model- or document-derived string is ever executed. |
+| I2 | **No delete, no overwrite, no content modification** of user documents. The only exception is the purge of the trash (§12.8): a document the user has deleted or moved back, after 30 days or when the user empties the bin, with its content checked. Moves use a no-replace rename, and extraction works on copies in `state_dir/tmp`. |
 | I3 | **Path confinement.** Every source and destination resolves inside its root. Symlinks, hard links (`st_nlink > 1`), subdirectories and non-regular files in the inbox are skipped, never followed. The archive volume identity is checked before every move. |
 | I4 | **The LLM has no tools and no side effects.** Its output is strictly decoded, validated and grounded data (§10.5). |
 | I5 | **Document content is untrusted input.** It never reaches code that executes commands, builds paths (except via the sanitizer, §11) or alters configuration. Untrusted-input parsers run as limited child processes. |
@@ -134,8 +134,8 @@ Each invariant MUST be covered by automated tests (§23.4).
 | I13 | **Attributed user actions.** Every user mutation is authenticated with the token of a paired PC or by the peer UID of the control socket, and logged with `actor: user` and an `actor_id`. |
 | I14 | **No private data in the source repo.** Policy, rules, state, secrets, journals, documents, evaluation sets, SSH keys and anchors are never tracked. This is enforced by `.gitignore` and the pre-commit privacy guard. The daemon refuses to commit rules into a repo that has a remote. |
 | I15 | **Remote access is tunnel-only.** The tunnel user can forward exclusively to `127.0.0.1:<ui port>` and cannot get a shell, a TTY, agent forwarding or other ports. Password authentication is disabled for it. |
-| I16 | **Closed ingest action set.** The ingest agent may only: (a) copy a completed file from the upload folder into the inbox (temp file, then no-replace rename); (b) rename the original within the upload folder into `_ingested/YYYY-MM/`; (c) remove its **own** temp files (`inbox/.tidysafe-ingest-*.part`). It never deletes or modifies user files and never parses document content. It acts only after the daemon has journaled its `ingest_intent`, and it stops while the daemon is halted or the kill switch is present. |
-| I17 | **PC app confinement.** `tidysafe-pc` connects only to the paired Mac (SSH, pinned host key, never trust on first use) and through the tunnel only to `127.0.0.1:<ui port>`; the resident app opens no SSH session channel; only the maintenance runs the user starts (setup, *Update the Mac*, *Edit rules*, *Edit settings*; §20.3.1, C111) log in as the admin user, with the password typed for that run in the maintenance window, and run only their fixed commands. **It opens no port.** It stores its token with DPAPI and sends it only through the tunnel. It starts no program with data from the Mac; Explorer is opened only below the folder the user has confirmed (§18.7). It writes only below its data and program folders, `HKCU`, its shortcuts and where the user saves a file. It imports no daemon package (§5.1); it carries the Mac kit as embedded data, which it never runs on the PC (C111). |
+| I16 | **Closed ingest action set.** The ingest agent may only: (a) copy a completed file from the upload folder into the inbox (temp file, then no-replace rename); (b) rename the original within the upload folder into `_ingested/YYYY-MM/`; (c) remove its **own** temp files (`inbox/.tidysafe-ingest-*.part`). (d) move an original below `_ingested/` whose document the user has deleted or moved back into the admin user's Trash, if its content is that document (§22.4.7). It never deletes or modifies user files and never parses document content. It acts only after the daemon has journaled its `ingest_intent`, and it stops while the daemon is halted or the kill switch is present. |
+| I17 | **PC app confinement.** `tidysafe-pc` connects only to the paired Mac (SSH, pinned host key, never trust on first use) and through the tunnel only to `127.0.0.1:<ui port>`; the resident app opens no SSH session channel; only the maintenance runs the user starts (setup, *Update the Mac*, *Edit rules*, *Edit settings*; §20.3.1, C111) log in as the admin user, with the password typed for that run in the maintenance window, and run only their fixed commands. **It opens no port.** It stores its token with DPAPI and sends it only through the tunnel. It starts no program with data from the Mac; Explorer is opened only below the folder the user has confirmed (§18.7). It writes only below its data and program folders, `HKCU`, its shortcuts, where the user saves a file, and in Downloads when the user moves a document back (§18.7). It imports no daemon package (§5.1); it carries the Mac kit as embedded data, which it never runs on the PC (C111). |
 
 
 ---
@@ -406,10 +406,11 @@ type Journal interface {
 }
 type Executor interface {
     Move(ctx context.Context, req MoveRequest) (MoveResult, error)
+    Purge(fileID FileID, name string, actor Actor) (MoveResult, error) // the only removal (§12.8)
     Recover(ctx context.Context) ([]RecoveryResult, error)
 }
 type MoveRequest struct {
-    Op            Op // file|to_review|to_duplicates|resolve|undo
+    Op            Op // file|to_review|to_duplicates|resolve|undo|delete|return|restore
     FileID        FileID
     Src           Loc
     Expect        Identity

@@ -1,0 +1,44 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 1,
+    "new": 1,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 60
+  },
+  "page": {
+    "rows": [
+      {
+        "key": 60,
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "scan LI78 •••• 3456.pdf",
+        "time": "2026-12-07 09:30",
+        "why": "Deleted",
+        "until": "2027-01-06",
+        "version": 60,
+        "can_restore": true
+      },
+      {
+        "key": 50,
+        "file_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "<i>brief</i>.pdf",
+        "time": "2026-12-06 09:30",
+        "why": "Moved to Downloads",
+        "until": "2027-01-05",
+        "version": 1,
+        "can_restore": false
+      }
+    ],
+    "at": {
+      "page": 1,
+      "pages": 1,
+      "total": 2
+    },
+    "from": 50,
+    "up_to": 60,
+    "can_empty": true
+  }
+}

@@ -2,6 +2,7 @@ package pcgui
 
 import (
 	"image"
+	"os"
 	"strings"
 	"testing"
 
@@ -336,5 +337,140 @@ func TestResultRows(t *testing.T) {
 		if len(rows) != 3 || rows[0].Name != "Full path" || rows[0].Text != c.path || rows[1].Name != "File name" || rows[1].Text != "x.pdf" || rows[2].Name != "Please add" {
 			t.Errorf("%+v", rows)
 		}
+	}
+}
+
+// trashable is the waiting example with the content the fake Mac sends.
+func trashable(t *testing.T) (s *session, m *fakeMac, f *fakeFront) {
+	t.Helper()
+	s, m, _, f, _ = waitingShown(t, "waiting")
+	const content = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73"
+	m.set(func() {
+		m.answer[rv1] = strings.ReplaceAll(exampleText(t, "waiting"), strings.Repeat("a", 64), content)
+	})
+	s.reload()
+	f.until(t, "the document", func() bool { return s.page.(*waitingPage).w.FileID == content })
+	f.down = t.TempDir()
+	m.set(func() {
+		m.posted = `{"api":1,"shell":{},"page":{"message":"Done on the Mac.","tone":"ok","next":{"page":"waiting","id":"rv-000002"}}}`
+	})
+	return s, m, f
+}
+
+func TestDelete(t *testing.T) {
+	s, m, f := trashable(t)
+	b := button(t, s, "delete")
+	f.yes = false
+	s.act(b.Act)
+	if s.running != "" || len(f.asked) != 1 || m.count("POST "+rv1+"/delete") != 0 {
+		t.Fatalf("canceled: %q %v", s.running, f.asked)
+	}
+	f.yes = true
+	s.act(b.Act)
+	f.until(t, "the next document", func() bool { return s.at.ID == "rv-000002" && s.page.loaded() })
+	if m.count("POST "+rv1+"/delete") != 1 || s.message == nil || s.message.Text != "Done on the Mac." {
+		t.Errorf("%v %+v", m.called(), s.message)
+	}
+	if files, _ := os.ReadDir(f.down); len(files) != 0 {
+		t.Error("Delete saves nothing")
+	}
+}
+
+// The Mac gives up its copy only after the whole document is in Downloads (C143).
+func TestMoveBack(t *testing.T) {
+	s, m, f := trashable(t)
+	s.act(button(t, s, "return").Act)
+	if b := button(t, s, "return"); !b.Disabled || !button(t, s, "delete").Disabled || !button(t, s, "file").Disabled {
+		t.Errorf("while it runs: %+v", b)
+	}
+	f.until(t, "the next document", func() bool { return s.at.ID == "rv-000002" && s.page.loaded() })
+	files, _ := os.ReadDir(f.down)
+	if len(files) != 1 || !strings.Contains(s.message.Text, files[0].Name()) {
+		t.Fatalf("%v %+v", files, s.message)
+	}
+	saved, given := -1, -1
+	for i, c := range m.called() {
+		if strings.HasPrefix(c, "FILE ") {
+			saved = i
+		} else if c == "POST "+rv1+"/return" {
+			given = i
+		}
+	}
+	if saved < 0 || given < saved {
+		t.Error(m.called())
+	}
+}
+
+func TestMoveBackFails(t *testing.T) {
+	// Another content than the Mac named: nothing is saved, and the Mac keeps the document.
+	s, m, _, f, p := waitingShown(t, "waiting")
+	f.down = t.TempDir()
+	s.act(view.Act{Name: view.ActReturn})
+	f.until(t, "the failure", func() bool { return s.running == "" })
+	files, _ := os.ReadDir(f.down)
+	if len(files) != 0 || m.count("POST "+rv1+"/return") != 0 || !strings.HasPrefix(s.message.Text, "Nothing was changed.") || s.page != sheet(p) {
+		t.Errorf("%v %+v", files, s.message)
+	}
+	// The Mac refuses: the copy stays, and the message says so.
+	s, m, f = trashable(t)
+	m.set(func() {
+		m.fail["POST "+rv1+"/return"] = &pcapp.Refused{Status: 409, Code: wire.CodeConflict, Message: "This item changed."}
+	})
+	s.act(view.Act{Name: view.ActReturn})
+	f.until(t, "the refusal", func() bool { return s.running == "" })
+	files, _ = os.ReadDir(f.down)
+	if len(files) != 1 || !strings.Contains(s.message.Text, "A copy is in Downloads") {
+		t.Errorf("%v %+v", files, s.message)
+	}
+}
+
+func TestRestore(t *testing.T) {
+	s, m, _, f := started(t)
+	id := strings.Repeat("a", 64)
+	path := "/v1/documents/" + id
+	m.set(func() {
+		m.answer[path], m.answer[rv1] = "document_trash", "waiting"
+		m.posted = `{"api":1,"shell":{},"page":{"message":"Back.","next":{"page":"waiting","id":"rv-000001"}}}`
+	})
+	s.goTo(wire.Target{Page: wire.PageDocument, ID: id})
+	f.until(t, "the document", s.page.loaded)
+	s.act(button(t, s, "restore").Act)
+	f.until(t, "the review", func() bool { return s.at.ID == "rv-000001" && s.page.loaded() })
+	if m.count("POST "+path+"/restore") != 1 {
+		t.Error(m.called())
+	}
+}
+
+func TestBin(t *testing.T) {
+	s, m, _, f := started(t)
+	s.goTo(wire.Target{Page: wire.PageBin})
+	f.until(t, "the bin", s.page.loaded)
+	if !button(t, s, "restore").Disabled {
+		t.Error("nothing is selected")
+	}
+	s.input(inputSelect+"bin", "50", true) // has arrived again
+	if !button(t, s, "restore").Disabled {
+		t.Error("cannot be restored")
+	}
+	s.input(inputSelect+"bin", "60", true)
+	m.set(func() {
+		m.posted = `{"api":1,"shell":{},"page":{"message":"Back.","next":{"page":"waiting","id":"rv-000001"}}}`
+	})
+	path := "POST /v1/documents/" + strings.Repeat("a", 64) + "/restore"
+	s.act(button(t, s, "restore").Act)
+	f.until(t, "the bin again", func() bool { return m.count(path) == 1 && m.count("GET /v1/bin") == 2 && s.running == "" })
+	if s.at.Page != wire.PageBin || s.message == nil || s.message.Text != "Back." {
+		t.Errorf("%+v %+v", s.at, s.message)
+	}
+	f.yes = false
+	s.act(button(t, s, "empty").Act)
+	if m.count("POST /v1/bin/empty") != 0 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "All 2 documents") {
+		t.Errorf("asked: %v", f.asked)
+	}
+	f.yes = true
+	s.act(button(t, s, "empty").Act)
+	f.until(t, "emptied", func() bool { return m.count("GET /v1/bin") == 3 && s.running == "" })
+	if n := len(m.bodies); !strings.Contains(strings.Join(m.bodies[:n], "\n"), `{"up_to":60}`) {
+		t.Error(m.bodies)
 	}
 }

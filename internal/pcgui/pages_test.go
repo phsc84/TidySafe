@@ -75,7 +75,7 @@ func TestRuleRefused(t *testing.T) {
 
 func TestPlainPages(t *testing.T) {
 	s, m, a, f := started(t)
-	for page, title := range map[string]string{wire.PageRules: "Rules", wire.PageSettings: "Settings", wire.PageLog: "Log", wire.PageTechnical: "Log"} {
+	for page, title := range map[string]string{wire.PageBin: "Bin", wire.PageRules: "Rules", wire.PageSettings: "Settings", wire.PageLog: "Log", wire.PageTechnical: "Log"} {
 		s.goTo(wire.Target{Page: page})
 		f.until(t, page, s.page.loaded)
 		if got := s.screen().page; got.Title != title || len(got.Blocks) < 2 {
@@ -89,7 +89,7 @@ func TestPlainPages(t *testing.T) {
 	}
 	s.goTo(wire.Target{Page: wire.PageTechnical, With: map[string]string{"event": "archive_added"}})
 	f.until(t, "the filter", func() bool { return m.count("GET /v1/log/technical?event=archive_added") == 1 })
-	if s.screen().nav != 4 {
+	if s.screen().nav != 5 {
 		t.Error("Technical belongs to Log")
 	}
 	s.goTo(wire.Target{Page: "http://evil.example"})

@@ -395,6 +395,7 @@ func (d *Daemon) tick() {
 		d.reload("file_change")
 	}
 	d.runScan("timer", false)
+	d.purgeTick()
 	d.syncTick()
 	d.runQuick() // a waiting heartbeat counts before the check
 	d.ingestTick()

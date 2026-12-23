@@ -30,7 +30,7 @@ type fakeMac struct {
 }
 
 func newFakeMac() *fakeMac {
-	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents", "/v1/rules": "rules", "/v1/settings": "settings",
+	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents", "/v1/bin": "bin", "/v1/rules": "rules", "/v1/settings": "settings",
 		"/v1/log": "log", "/v1/log/technical": "technical"}, fail: map[string]error{}}
 }
 
@@ -167,6 +167,7 @@ type fakeFront struct {
 	copied  string
 	yes     bool
 	saved   string
+	down    string // Downloads
 	opened  []string
 	asked   []string
 	focused string
@@ -183,6 +184,7 @@ func (f *fakeFront) ask(title, text, yes string) bool {
 	return f.yes
 }
 func (f *fakeFront) saveAs(name string) (string, bool) { return f.saved, f.saved != "" }
+func (f *fakeFront) downloads() (string, error)        { return f.down, nil }
 func (f *fakeFront) openFolder(p string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

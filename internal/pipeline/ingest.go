@@ -62,8 +62,10 @@ func (d *Daemon) ingestCommand(c control.Command) (func() (any, error), error) {
 				d.ingest.notDownloadedSince = d.clk.Now()
 			}
 			d.ingest.pending, d.ingest.notDownloaded = a.Pending, a.NotDownloaded
-			return control.IngestHeartbeatResult{Hello: !d.ingest.hello}, nil
+			return control.IngestHeartbeatResult{Hello: !d.ingest.hello, Discard: d.uploadsToDiscard()}, nil
 		}
+	case *control.IngestDiscardedArgs:
+		step = func() (any, error) { return nil, d.ingestDiscarded(a, c.Peer) }
 	default:
 		return nil, control.Errorf(control.CodeBadRequest, "%s needs arguments", c.Name)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -27,7 +28,11 @@ const (
 	RootReview     = "review"
 	RootDuplicates = "duplicates"
 	RootArchive    = "archive_root"
+	RootTrash      = "trash" // TrashDir below review (C143)
 )
+
+// TrashDir is the folder of the trash in the review folder: on the same volume, and of the daemon only.
+const TrashDir = ".trash"
 
 // Operations (§12.1).
 const (
@@ -36,6 +41,10 @@ const (
 	OpToDuplicates = "to_duplicates"
 	OpResolve      = "resolve"
 	OpUndo         = "undo"
+	OpDelete       = "delete"  // the user deleted a waiting document
+	OpReturn       = "return"  // the user has it back in Downloads
+	OpRestore      = "restore" // the user took it out of the trash
+	OpPurge        = "purge"   // its time in the trash is over: the only removal (I2)
 )
 
 // Result statuses (§15.5 action_result) and executor outcomes.
@@ -72,6 +81,9 @@ var allowed = map[string][2]string{
 	OpToDuplicates: {RootInbox, RootDuplicates},
 	OpResolve:      {RootReview, RootArchive},
 	OpUndo:         {RootArchive, RootReview},
+	OpDelete:       {RootReview, RootTrash},
+	OpReturn:       {RootReview, RootTrash},
+	OpRestore:      {RootTrash, RootReview},
 }
 
 // rateLimited ops count against max_moves_per_hour; user ops do not (§12.1).
@@ -231,6 +243,19 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		}
 	}
 
+	if dstRoot == RootTrash && req.Mode != "dry_run" { // made with the first document
+		created, err := mutate.Mkdir(x.Roots[RootReview], TrashDir)
+		for _, c := range created {
+			if _, aerr := x.Append(journal.Event{Event: "mkdir", Actor: journal.ActorDaemon,
+				Data: map[string]any{"dir": Loc{Root: RootReview, Path: c}}}); aerr != nil {
+				return MoveResult{}, aerr
+			}
+		}
+		if err != nil {
+			return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+		}
+	}
+
 	actor := req.Actor
 	if actor == "" {
 		actor = journal.ActorDaemon
@@ -324,6 +349,50 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		return MoveResult{Status: StatusOK, Dst: dst, IntentSeq: intent.Seq}, nil
 	}
 	return MoveResult{Status: StatusFailed, Reason: ReasonActionFailed}, nil // 3 collisions
+}
+
+// Purge removes a document from the trash for good (op purge, §12.8). It is the only place where a
+// document of the user is removed, and it takes nothing but a file name in the trash. The file must be
+// a regular file with one link and the content fileID; otherwise it stays (StatusRejected). A file that
+// is already gone counts as removed.
+// actor is the daemon after 30 days, or the user who empties the bin.
+func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error) {
+	if r := x.Gate(); r != "" {
+		return MoveResult{Status: StatusDeferred, Reason: r}, nil
+	}
+	if x.CheckVolume() != nil { // on a volume that is not there every file is missing
+		return MoveResult{Status: StatusDeferred, Reason: ReasonArchiveUnavailable}, nil
+	}
+	src := Loc{Root: RootTrash, Path: name}
+	p, err := x.abs(src)
+	if err != nil {
+		return MoveResult{}, err
+	}
+	if err := fsx.CheckDirChain(x.Roots[RootReview], TrashDir); err != nil {
+		return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+	}
+	info, err := fsx.Lstat(p)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if !missing && (err != nil || !info.Regular() || info.Nlink != 1 || !sameContent(p, fileID)) {
+		return MoveResult{Status: StatusRejected, Reason: ReasonContentChanged}, nil
+	}
+	intent, err := x.Append(journal.Event{Event: "action_intent", Actor: actor, ActorID: actorID, FileID: fileID,
+		Data: map[string]any{"op": OpPurge, "src": src, "dst": nil, "mode": "", "expect": identityData(info.Identity)}})
+	if err != nil {
+		return MoveResult{}, err
+	}
+	crashAt("after_intent")
+	data := map[string]any{"intent_seq": intent.Seq, "op": OpPurge, "status": StatusOK, "src": src, "dst": nil}
+	if !missing {
+		if err := mutate.RemoveTrashed(x.Roots[RootTrash], name); err != nil {
+			data["status"], data["error"] = StatusFailed, map[string]any{"code": "remove"}
+		}
+	}
+	crashAt("before_result")
+	if _, err := x.Append(journal.Event{Event: "action_result", Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
+		return MoveResult{}, err
+	}
+	return MoveResult{Status: data["status"].(string), IntentSeq: intent.Seq}, nil
 }
 
 var fold = cases.Fold()

@@ -41,6 +41,8 @@ type rig struct {
 	onIntent      func(control.IngestIntentArgs)           // before the answer
 	lstat         func(string, fsx.Info) (fsx.Info, error) // changes a stat result
 	beats         []control.IngestHeartbeatArgs
+	discard       []control.IngestDiscard // answer to the heartbeats
+	trash         string
 }
 
 func newRig(t *testing.T) *rig {
@@ -56,6 +58,8 @@ func newRig(t *testing.T) *rig {
 		clk: clock.NewFake(time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC))}
 	os.Mkdir(r.source, 0o755)
 	os.Mkdir(r.inbox, 0o770)
+	r.trash = filepath.Join(root, "Trash")
+	os.Mkdir(r.trash, 0o700)
 	p := &config.Policy{}
 	p.Paths.Inbox = r.inbox
 	p.Runtime.MaxFileSizeMB = 1
@@ -65,7 +69,7 @@ func newRig(t *testing.T) *rig {
 	p.Location = time.FixedZone("CET", 3600) // already January there
 	p.Ingest = config.Ingest{Enabled: true, Source: r.source, DoneSubdir: "_ingested", ScanInterval: config.Duration(30 * time.Second),
 		StableAfter: config.Duration(time.Minute), MaxFilesPerScan: 50, HeartbeatInterval: config.Duration(5 * time.Minute)}
-	r.a = New(Options{Loaded: &config.Loaded{Policy: p}, Version: "v", Clock: r.clk, Call: r.call, Lstat: func(path string) (fsx.Info, error) {
+	r.a = New(Options{Loaded: &config.Loaded{Policy: p}, Version: "v", Clock: r.clk, Call: r.call, Trash: r.trash, Lstat: func(path string) (fsx.Info, error) {
 		info, err := fsx.Lstat(path)
 		if err == nil && r.lstat != nil {
 			return r.lstat(path, info)
@@ -99,7 +103,7 @@ func (r *rig) call(_ context.Context, cmd string, args any) (json.RawMessage, er
 		r.seq++
 		res = control.IngestIntentResult{Accepted: true, IntentSeq: r.seq, Known: r.known[a.FileID]}
 	case "ingest_heartbeat":
-		res = control.IngestHeartbeatResult{}
+		res = control.IngestHeartbeatResult{Discard: r.discard}
 	}
 	b, _ := json.Marshal(res)
 	return b, nil

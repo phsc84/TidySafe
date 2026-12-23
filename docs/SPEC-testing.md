@@ -36,7 +36,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | Invariant | Tests |
 |---|---|
 | I1 | `archtest`; fuzzed decisions yield only the §12.1 ops |
-| I2 | `EEXIST` race; file count per root never decreases |
+| I2 | `EEXIST` race; file count per root never decreases; purge (§12.8): not before 30 days, not with other content, a symlink, a path, the kill switch, a missing volume or in `dry_run`; emptying removes nothing that was put into the bin after the page was loaded |
 | I3 | `../`, symlinks, hard links, dirs, symlinked archive subdir, missing marker, foreign `st_dev`, swap between lstat and rename |
 | I4/I5 | injection corpus changes only proposal fields; delimiter spoofing |
 | I6 | start refuses a writable policy or dir; runtime `config_tamper` |
@@ -49,7 +49,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | I13 | socket rejects foreign UIDs; API without a token, with a wrong one or that of a removed PC → 401; `Origin`, `Cookie` or `Sec-Fetch-*` with a right token → 403; wrong `Host` → 421; wrong version → 409; the journal names the PC (`pc:<name>`) |
 | I14 | privacy guard self-test with planted violations; rulesrepo refuses a remote |
 | I15 | `doctor` S14 on the target; manual: `ssh tidysafe-tunnel@mac` gives no shell; `-L` to another port is refused; PC app: only `direct-tcpip` to the UI port, never a session channel (fake dialer) |
-| I16 | `archtest` import limits for `ingest`. With a fake upload dir and an injectable stat function: dataless files deferred, unstable files skipped, intent refused → nothing touched, `known` → no copy, hash mismatch → own temp removed, inbox name collision → prefixed name, crash between copy and source move → `recovered_ok`, daemon unreachable → no action, no deletion of any non-temp file |
+| I16 | `archtest` import limits for `ingest`. With a fake upload dir and an injectable stat function: dataless files deferred, unstable files skipped, intent refused → nothing touched, `known` → no copy, hash mismatch → own temp removed, inbox name collision → prefixed name, crash between copy and source move → `recovered_ok`, daemon unreachable → no action, no deletion of any non-temp file; originals to discard: only `_ingested/YYYY-MM/<name>` with the right content, never over a file in the Trash |
 
 **Archive match tests** (§10.8): unique-category sender → file with the latest reference's category and label; a later correction changes the next outcome; several categories within the lookback → no match and category hint in the LLM message; signal term of another category → no match; `llm_auto` files are not references, confirmed ones are; undone files drop out; bank statement with many counterparty IBANs gets no `iban` key; `issuer_text` needs word boundaries and the minimum length, the longest text wins; IBANs never appear in journal or index (only HMAC hashes); a memo with an older `refs_version` is re-evaluated; `index-archive` imports only template-conforming files in category folders, changes nothing in the archive, adds no events when repeated, and an imported reference files the sender's next document; a duplicate leaves the archived file's row and reference in place; `--rekey` replaces the IBAN keys.
 
@@ -311,6 +311,7 @@ The native interface (C137):
 25. *Open folder* for a filed document: Explorer shows it selected. *Save original…*, open it in the PDF reader: protected view.
 26. 100, 150 and 200 %, a second screen, high contrast; Narrator reads a waiting document so that it can be filed.
 27. **Sorting** (C139): click each header in *Rules* and in *Settings → Categories*, twice: the rows and the arrow follow, a selected rule stays selected, and the order is still there after a look at another page.
-28. A week of normal use. What was better in the web page?
-29. Last, because it removes the app: `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
+28. **Delete and move back** (C143), with unimportant documents: *Delete…*, then *Restore* on the page *Bin*: it waits again. Delete two more, *Empty bin…*: the page is empty, and the documents' pages say so. *Move back to Downloads*: the file is in Downloads and opens; its original has left `_ingested/` within 10 minutes and is in the Trash of the Mac.
+29. A week of normal use. What was better in the web page?
+30. Last, because it removes the app: `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
 

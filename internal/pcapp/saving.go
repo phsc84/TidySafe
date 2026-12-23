@@ -1,8 +1,12 @@
 package pcapp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -105,6 +109,46 @@ func FileName(name string) string {
 	return s
 }
 
+// ErrContent: what arrived is not the document the Mac named.
+var ErrContent = errors.New("the content is not the expected document")
+
+// SaveNew saves a document under name in dir, or as "name (2)" … if that is taken; it replaces nothing.
+// The content must have the SHA-256 sum, otherwise nothing is left behind. It returns the path.
+func SaveNew(dir, name, sum string, get func(io.Writer) error) (string, error) {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for n := 1; n <= 99; n++ {
+		dst := filepath.Join(dir, name)
+		if n > 1 {
+			dst = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", stem, n, ext))
+		}
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // keeps the name; SaveFile replaces this empty file
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		f.Close()
+		h := sha256.New()
+		err = SaveFile(dst, true, func(w io.Writer) error {
+			if err := get(io.MultiWriter(w, h)); err != nil {
+				return err
+			}
+			if hex.EncodeToString(h.Sum(nil)) != sum {
+				return ErrContent
+			}
+			return nil
+		})
+		if err != nil {
+			os.Remove(dst) // still the empty file
+			return "", err
+		}
+		return dst, nil
+	}
+	return "", fs.ErrExist
+}
+
 // SaveFile writes what get gives into dst: into a temporary file beside it that is renamed at the end,
 // so dst is never half a file. untrusted gives it the mark of a file from the Internet, so that other
 // programs open it protected.
@@ -114,7 +158,9 @@ func SaveFile(dst string, untrusted bool, get func(io.Writer) error) error {
 		return err
 	}
 	tmp := f.Name()
-	err = get(f)
+	if err = get(f); err == nil {
+		err = f.Sync() // the Mac may give up its copy next
+	}
 	if err = errors.Join(err, f.Close()); err == nil && untrusted && runtime.GOOS == "windows" {
 		// A drive without streams (FAT) cannot keep the mark.
 		os.WriteFile(tmp+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600) //nolint:errcheck // see above

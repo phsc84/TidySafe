@@ -1,0 +1,126 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 1,
+    "new": 1,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 60
+  },
+  "page": {
+    "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "scan LI78 •••• 3456.pdf",
+    "status": "In the bin",
+    "available": true,
+    "images": {
+      "pages": 5,
+      "more": "First 5 of 7 pages"
+    },
+    "facts": [
+      {
+        "name": "Original name",
+        "text": "scan LI78 •••• 3456.pdf"
+      },
+      {
+        "name": "Location",
+        "text": "Bin"
+      },
+      {
+        "name": "Category",
+        "text": "Rechnung"
+      },
+      {
+        "name": "Sender",
+        "text": "Musterwerk"
+      },
+      {
+        "name": "Date",
+        "text": ""
+      },
+      {
+        "name": "Type",
+        "text": "pdf"
+      },
+      {
+        "name": "IBAN",
+        "text": "CH12 •••• 4321, LI78 •••• 3456 (Privat)"
+      }
+    ],
+    "recognized": {
+      "name": "Recognized",
+      "text": "By a rule",
+      "link": "r-0001",
+      "to": {
+        "page": "rule",
+        "id": "r-0001"
+      }
+    },
+    "masked": true,
+    "version": 60,
+    "archived": false,
+    "can_correct": false,
+    "trash": {
+      "text": "You deleted it on 2026-12-07 09:30. TidySafe keeps it in the bin until 2027-01-06, then it is removed for good.",
+      "can_restore": true
+    },
+    "steps": [
+      {
+        "time": "2026-12-07 08:00",
+        "who": "TidySafe",
+        "title": "Read",
+        "lines": [
+          "Text recognized in the image (OCR), 7 pages"
+        ]
+      },
+      {
+        "time": "2026-12-07 09:30",
+        "who": "You",
+        "title": "You deleted it"
+      }
+    ],
+    "events": [
+      {
+        "seq": 1,
+        "time": "2026-12-07 08:00:00",
+        "text": "text read, 7 pages, by OCR",
+        "by": "daemon",
+        "event": "extraction_done",
+        "name": "scan LI78 •••• 3456.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"ocr_used\": true,\n  \"page_count\": 7\n}"
+      },
+      {
+        "seq": 20,
+        "time": "2026-12-05 09:00:00",
+        "text": "new file scan.pdf",
+        "by": "daemon",
+        "event": "file_detected",
+        "name": "scan LI78 •••• 3456.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"original_name\": \"scan.pdf\"\n}"
+      },
+      {
+        "seq": 24,
+        "time": "2026-12-05 09:01:00",
+        "text": "rechnung (rule r-0001)",
+        "by": "daemon",
+        "event": "classification",
+        "name": "scan LI78 •••• 3456.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"category\": \"rechnung\",\n  \"method\": \"rule\",\n  \"rule_id\": \"r-0001\"\n}"
+      },
+      {
+        "seq": 60,
+        "time": "2026-12-07 09:30:00",
+        "text": "deleted by you",
+        "by": "daemon",
+        "event": "action_result",
+        "name": "scan LI78 •••• 3456.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"dst\": {\n    \"path\": \"aaaaaaaaaaaa_scan.pdf\",\n    \"root\": \"trash\"\n  },\n  \"op\": \"delete\",\n  \"status\": \"ok\"\n}"
+      }
+    ]
+  }
+}

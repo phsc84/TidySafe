@@ -397,7 +397,8 @@ func moveErr(res executor.MoveResult) error {
 // file with one link and the content fileID (§12.7: a file the user moved or changed is not
 // moved by a user op; reconciliation updates the location later).
 func (d *Daemon) checkedIdentity(loc executor.Loc, fileID string) (fsx.Identity, error) {
-	root := map[string]string{executor.RootReview: d.cfg.Policy.Paths.Review, executor.RootArchive: d.cfg.Policy.Paths.ArchiveRoot}[loc.Root]
+	root := map[string]string{executor.RootReview: d.cfg.Policy.Paths.Review, executor.RootArchive: d.cfg.Policy.Paths.ArchiveRoot,
+		executor.RootTrash: trashDir(d.cfg.Policy)}[loc.Root]
 	p, err := fsx.Join(root, loc.Path)
 	if err != nil {
 		return fsx.Identity{}, control.Errorf(control.CodeConflict, "the move failed (%s)", executor.ReasonActionFailed)

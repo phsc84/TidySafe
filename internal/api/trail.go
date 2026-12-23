@@ -171,6 +171,15 @@ func (t *trail) add(e trailEvent) {
 		case "duplicate_skipped":
 			t.step(e, "Upload", "Uploaded again", "TidySafe already has this document, so it was not copied.")
 		}
+	case "ingest_discarded":
+		switch d.str("status") {
+		case "trashed":
+			t.step(e, "Upload", "The original in iCloud is in the Mac's Trash")
+		case "failed":
+			t.step(e, "Upload", "The original in iCloud could not be moved to the Mac's Trash", "It is still at "+d.str("done_path")+" in the upload folder. TidySafe tries again.")
+		case "changed":
+			t.step(e, "Upload", "The original in iCloud stays", "The file at "+d.str("done_path")+" is not this document any more.")
+		}
 	case "file_detected":
 		if !t.read {
 			t.step(e, "TidySafe", "Found in the inbox", "Original name: "+d.str("original_name"))
@@ -234,6 +243,17 @@ func (t *trail) add(e trailEvent) {
 			t.step(e, "TidySafe", "Filed", place("dst"))
 		case status == "ok" && d.str("op") == "to_duplicates":
 			t.step(e, "TidySafe", "Put with the duplicates", place("dst"))
+		case status != "ok" && status != "recovered_ok":
+		case d.str("op") == "delete":
+			t.step(e, byYou, "You deleted it")
+		case d.str("op") == "return":
+			t.step(e, byYou, "You moved it back to Downloads")
+		case d.str("op") == "restore":
+			t.step(e, byYou, "You restored it from the bin")
+		case d.str("op") == "purge" && e.actor == journal.ActorUser:
+			t.step(e, byYou, "You emptied the bin", "It is removed for good.")
+		case d.str("op") == "purge":
+			t.step(e, "TidySafe", "Removed from the bin for good")
 		}
 	case "review_created":
 		var r struct {

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
@@ -200,7 +202,7 @@ func (n *native) panels() error {
 	return nil
 }
 
-var navGlyphs = []widget.Glyph{{Code: 0xE80F, Fallback: "⌂"}, {Code: 0xE8A5, Fallback: "☰"}, widget.GlyphSettings, widget.GlyphInfo, widget.GlyphHistory}
+var navGlyphs = []widget.Glyph{{Code: 0xE80F, Fallback: "⌂"}, {Code: 0xE8A5, Fallback: "☰"}, {Code: 0xE74D, Fallback: "×"}, widget.GlyphSettings, widget.GlyphInfo, widget.GlyphHistory}
 
 // remake builds everything anew, after the scale or the colors changed.
 func (n *native) remake() {
@@ -256,6 +258,10 @@ func (n *native) saveAs(name string) (string, bool) {
 		n.s.opt.Log.Error("window: save dialog", "error", err.Error())
 	}
 	return path, ok
+}
+
+func (n *native) downloads() (string, error) {
+	return windows.KnownFolderPath(windows.FOLDERID_Downloads, 0)
 }
 
 func (n *native) openFolder(path string) error { return win32.ShowInFolder(path) }
@@ -733,7 +739,7 @@ func (n *native) key(m *win32.Msg) bool {
 		return true
 	}
 	switch k := m.WParam; {
-	case alt && !ctrl && k >= '1' && k <= '5':
+	case alt && !ctrl && k >= '1' && k < '1'+uintptr(len(view.Nav)):
 		n.s.goTo(wire.Target{Page: view.Nav[k-'1'].Page})
 	case alt && !ctrl && k == win32.VK_LEFT:
 		n.s.goBack()

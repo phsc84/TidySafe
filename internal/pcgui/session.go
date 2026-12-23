@@ -67,6 +67,8 @@ type front interface {
 	copy(text string)
 	ask(title, text, yes string) bool
 	saveAs(name string) (path string, ok bool)
+	// downloads is the Downloads folder of the user.
+	downloads() (string, error)
 	// openFolder shows a file selected in Explorer. It runs beside the window's thread.
 	openFolder(path string) error
 	// focus goes to a field with the next render.
@@ -236,6 +238,8 @@ func newSheet(t wire.Target) sheet {
 		return &dashboardPage{}
 	case wire.PageDocuments:
 		return newDocumentsPage()
+	case wire.PageBin:
+		return &binPage{}
 	case wire.PageWaiting:
 		return &waitingPage{id: t.ID}
 	case wire.PageDocument:
@@ -463,6 +467,8 @@ type action struct {
 	// probe finds out what became of an action without an answer: whether it was carried out, and in
 	// which words. It runs in another goroutine.
 	probe func(ctx context.Context) (done bool, text string, err error)
+	// kept is added to the message when the action was not done: what is on this PC all the same.
+	kept string
 }
 
 // run sends an action, once (§18.3.4).
@@ -506,7 +512,7 @@ func (s *session) finished(a action, d wire.Done, sh wire.Shell, err error) {
 		}
 	default:
 		s.running = ""
-		s.message = &view.Message{Tone: wire.ToneWarning, Text: "Nothing was changed. The Mac could not be reached."}
+		s.message = &view.Message{Tone: wire.ToneWarning, Text: "Nothing was changed. The Mac could not be reached." + a.kept}
 		s.connection(err)
 	}
 	s.f.render()
@@ -531,6 +537,7 @@ func (s *session) refusal(no *pcapp.Refused, a action) {
 	default:
 		m.Tone, m.Text, m.Details = wire.ToneCritical, strange, no.Error()
 	}
+	m.Text += a.kept
 	s.message = m
 	s.opt.Log.Warn("window: refused", "action", a.name, "status", no.Status, "code", no.Code)
 }
@@ -565,7 +572,7 @@ func (s *session) probe(a action) {
 		}
 		s.f.post(func() {
 			s.running = ""
-			s.message = &view.Message{Tone: wire.ToneWarning, Text: "This was not done, as far as the Mac knows. Try again."}
+			s.message = &view.Message{Tone: wire.ToneWarning, Text: "This was not done, as far as the Mac knows. Try again." + a.kept}
 			s.reload()
 			s.f.render()
 		})

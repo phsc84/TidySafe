@@ -92,6 +92,8 @@ type RecoveryResult struct {
 //	yes              | yes                      | recovered_conflict → halt
 //	no               | no                       | recovered_missing → halt
 //
+// A purge has no destination: without its source it was carried out (recovered_ok).
+//
 // It returns ErrRecoveryHalt with the first halting status.
 func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 	var out []RecoveryResult
@@ -125,8 +127,13 @@ func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 			status = StatusRecoveredNotMoved
 		case srcSame && dstHas:
 			status = StatusRecoveredConflict
+		case in.Op == OpPurge:
+			status = StatusRecoveredOK
 		}
 		data := map[string]any{"intent_seq": in.Seq, "op": in.Op, "status": status, "dst": in.Dst}
+		if in.Op == OpPurge {
+			data["src"], data["dst"] = in.Src, nil
+		}
 		if _, err := x.Append(journal.Event{Event: "action_result", Actor: journal.ActorDaemon, FileID: in.FileID, Data: data}); err != nil {
 			return out, err
 		}

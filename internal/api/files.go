@@ -9,12 +9,15 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/pipeline"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // File detail: what a document is, how it was classified, its events, Correct and Confirm
@@ -57,6 +60,7 @@ type fileBody struct {
 	Version    int64
 	DryRun     bool
 	CanCorrect bool
+	Trash      *wire.Trash
 	Confirm    *pipeline.ConfirmValues // what folder and name say about a file TidySafe only knows
 	Events     []eventRow
 }
@@ -101,6 +105,9 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 			where = f.root + "/" + f.rel
 		}
 	}
+	if f.root == "trash" {
+		where = "Bin"
+	}
 	category := f.category
 	if c, ok := p.Categories[f.category]; ok {
 		category = c.Label
@@ -120,6 +127,11 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 	}
 	if len(ibans) > 0 {
 		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
+	}
+	if f.root == "trash" {
+		if err := s.b.Read(func(db *sql.DB) error { return b.loadTrash(db, p, f) }); err != nil {
+			return b, err
+		}
 	}
 	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, f) }); err != nil {
 		return b, err
@@ -145,6 +157,29 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 	}
 	b.Title = show(title)
 	return b, nil
+}
+
+// loadTrash says why the document is in the trash, and until when.
+func (b *fileBody) loadTrash(db *sql.DB, p *config.Policy, f fileRow) error {
+	var at, why string
+	err := db.QueryRow(`SELECT at, why FROM trash WHERE rel_path = ?`, f.rel).Scan(&at, &why)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	b.Status = trashResults[why]
+	text := "You deleted it"
+	if why == "return" {
+		text = "You moved it back to Downloads"
+	}
+	text += " on " + localTime(at, p.Location) + "."
+	if t, err := time.Parse(journal.TimeLayout, at); err == nil {
+		text += " TidySafe keeps it in the bin until " + trashEnd(t, p.Location) + ", then it is removed for good."
+	}
+	b.Trash = &wire.Trash{Text: text, CanRestore: !b.DryRun}
+	return nil
 }
 
 // load fills the timeline, the preview and how the document was classified.

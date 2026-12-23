@@ -314,7 +314,8 @@ Precedence is applied in three places:
 | `ingest_intent` | `src_name`, `size`, `file_id`, `dst_name` | `accepted` (bool), `intent_seq`, `known`; refused with `halted`/`kill_switch` |
 | `ingest_result` | `intent_seq`, `status`, `dst_name?`, `done_path?`, `error?` (a short code) | seq |
 | `ingest_deferred` | `src_name`, `reason` | — (deduplicated by the daemon) |
-| `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | `hello` (bool: say hello again); not journaled, kept in memory |
+| `ingest_heartbeat` | `pending`, `not_downloaded` (counts) | `hello` (bool: say hello again), `discard[]` (`done_path`, `file_id`; at most 100, §22.4.7); not journaled, kept in memory |
+| `ingest_discarded` | `done_path`, `status` (`trashed`, `missing`, `changed`, `failed`) | — |
 
 Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`, `not_implemented` (a known command of a later milestone).
 
@@ -431,7 +432,7 @@ PC / iPhone ── drop file ──► iCloud Drive/tidysafe-upload ── Apple
            ──► ingest_result ──► the daemon processes the inbox file as usual
 ```
 
-The user sees on the PC that a file has been taken: it disappears from the `tidysafe-upload` root and appears in `_ingested/YYYY-MM/`. tidysafe never deletes anything from iCloud. Emptying `_ingested/` occasionally (to free iCloud storage) is a manual user task.
+The user sees on the PC that a file has been taken: it disappears from the `tidysafe-upload` root and appears in `_ingested/YYYY-MM/`. tidysafe takes nothing out of iCloud, except the original of a document the user has deleted or moved back: it goes to the Mac's Trash (§22.4.7). Emptying `_ingested/` occasionally (to free iCloud storage) is a manual user task.
 
 Documents can still be dropped directly into the inbox on the Mac (Finder, admin user) when iCloud is not wanted.
 
@@ -513,6 +514,16 @@ every scan_interval (and heartbeat every heartbeat_interval):
 - Folders inside `tidysafe-upload` are skipped (except `_ingested`, which is never scanned). Upload files individually.
 - The same document uploaded twice is detected by its hash: the agent moves the second original to `_ingested/` without copying it (`duplicate_skipped`).
 - iCloud conflict copies (e.g. `scan 2.pdf`) are ordinary files and are handled by the hash check.
+
+#### 22.4.7 Originals of deleted documents
+
+When the user deletes a waiting document or moves it back to Downloads (§12.8), its original below `_ingested/` goes, too (I16 (d), C143).
+
+- The daemon names the originals in the answer to the heartbeat (`discard`), so it takes up to `ingest.heartbeat_interval`. The user's action is in the journal by then. It names none while halted or with the kill switch.
+- The agent takes only `<done_subdir>/YYYY-MM/<name>` in its own upload folder, without symlinks: a regular file with one link and the SHA-256 `file_id`. It moves it into `~/.Trash` of the admin user with a no-replace rename (`name (2).pdf` … if the name is taken). iCloud then removes it from the upload folder on every device. The user empties the Trash.
+- It reports `ingest_discarded`: `trashed`; `missing` (not there, or not such a path); `changed` (other content, it stays); `failed` (reported once, tried again after 1 min, 5 min, 30 min, then every 2 h). An original whose content is not on the Mac (dataless) waits; no download is forced.
+- A restored document keeps its original, unless that is in the Trash already.
+- *To verify on the target:* whether macOS lets the LaunchAgent write to `~/.Trash`. If not, the original stays, and the document's page says so.
 
 ### 22.5 Working on the archive from the PC (SMB)
 

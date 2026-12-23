@@ -492,12 +492,16 @@ func eventText(event string, data map[string]any) string {
 	case "mkdir":
 		return "folder created: " + d.place("dir")
 	case "action_intent":
+		if d.str("op") == "purge" {
+			return "about to remove " + d.place("src")
+		}
 		return "about to move" + arrow(d.place("dst"))
 	case "action_result":
 		switch st := d.str("status"); st {
 		case "ok", "recovered_ok", "dry_run":
-			if d.str("op") == "to_review" { // its place there says nothing
-				return actionText("to_review", st)
+			switch op := d.str("op"); op {
+			case "to_review", "delete", "return", "restore", "purge": // its place there says nothing
+				return actionText(op, st)
 			}
 			return actionText(d.str("op"), st) + arrow(d.place("dst"))
 		default:
@@ -589,6 +593,8 @@ func eventText(event string, data map[string]any) string {
 		return "upload " + d.str("src_name") + paren(d.str("reason"))
 	case "ingest_result":
 		return "upload " + d.str("status") + arrow(d.str("dst_name"))
+	case "ingest_discarded":
+		return "uploaded original " + d.str("done_path") + ": " + d.str("status")
 	}
 	return ""
 }

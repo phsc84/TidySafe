@@ -25,7 +25,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the highest migration this binary knows.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 var (
 	// ErrOutOfOrder: the record is not the successor of meta.last_seq/last_hash. The caller

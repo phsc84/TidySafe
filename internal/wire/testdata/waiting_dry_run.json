@@ -24,6 +24,7 @@
     "can_file": false,
     "can_try": true,
     "can_reopen": false,
+    "can_delete": false,
     "images": {
       "pages": 1
     },

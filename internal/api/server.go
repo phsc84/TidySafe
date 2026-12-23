@@ -32,6 +32,10 @@ type Backend interface {
 	// FileItem files to the place the user saw, or nowhere (C137).
 	FileItem(ctx context.Context, reviewID, action string, v *pipeline.ResolveValues, version int64, actorID string, wanted func(rel string) bool) (pipeline.ResolveResult, error)
 	ResolveItem(ctx context.Context, reviewID, action string, v *pipeline.ResolveValues, version int64, actorID string) (pipeline.ResolveResult, error)
+	// TrashItem puts a waiting document into the trash; back: the PC has it in Downloads (C143).
+	TrashItem(ctx context.Context, reviewID string, back bool, version int64, actorID string) error
+	RestoreFile(ctx context.Context, fileID string, version int64, actorID string) (pipeline.UndoResult, error)
+	EmptyTrash(ctx context.Context, upTo int64, actorID string) (pipeline.EmptyResult, error)
 	CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (pipeline.UndoResult, error)
 	ConfirmFile(ctx context.Context, fileID string, version int64, v pipeline.ConfirmValues, actorID string) (pipeline.ConfirmResult, error)
 	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)

@@ -65,6 +65,7 @@ type itemBody struct {
 	CanRule, SeveralKinds          bool   // a rule can be made; it is suggested
 
 	CanFile, CanReopen bool
+	CanDelete          bool // and moved back to Downloads
 	CanTry             bool // dry run: the form shows the result, nothing is filed
 	Printed            string
 	Note               string // the state, if there is no form
@@ -108,6 +109,10 @@ func (s *Server) loadItemBody(id string, q url.Values) (itemBody, reviewItem, er
 		b.Note = "Filed as " + show(it.Rel) + "."
 	case it.Status == "resolved":
 		b.Note = "This item is resolved."
+	case it.Status == "trashed" && it.Root == "trash":
+		b.Note = "The document is in the bin. It can be restored there."
+	case it.Status == "trashed":
+		b.Note = "The document was removed."
 	case it.Status == "vanished":
 		b.Note = "The file is no longer in the review folder."
 	case p.Runtime.Mode == config.ModeDryRun:
@@ -115,6 +120,7 @@ func (s *Server) loadItemBody(id string, q url.Values) (itemBody, reviewItem, er
 	default:
 		b.CanFile = true
 	}
+	b.CanDelete = !it.Virtual && (it.Status == "open" || it.Status == "unfiled") && it.FileStatus == "review" && p.Runtime.Mode != config.ModeDryRun
 	if pr := it.Proposal; pr != nil {
 		for _, i := range pr.Issuers {
 			b.Senders = append(b.Senders, show(i))

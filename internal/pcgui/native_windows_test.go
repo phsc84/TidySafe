@@ -109,12 +109,13 @@ func checkLayout(t *testing.T, n *native, where string) {
 const (
 	fileA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	fileE = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	fileT = "7777777777777777777777777777777777777777777777777777777777777777"
 )
 
 func waitingAt(id string) wire.Target { return wire.Target{Page: wire.PageWaiting, ID: id} }
 
 func TestWindowPages(t *testing.T) {
-	testPages(t, map[string]wire.Target{"dashboard": {Page: wire.PageDashboard}, "documents": {Page: wire.PageDocuments}})
+	testPages(t, map[string]wire.Target{"dashboard": {Page: wire.PageDashboard}, "documents": {Page: wire.PageDocuments}, "bin": {Page: wire.PageBin}})
 }
 
 func TestWindowPagesWaiting(t *testing.T) {
@@ -124,7 +125,7 @@ func TestWindowPagesWaiting(t *testing.T) {
 
 func TestWindowPagesDocument(t *testing.T) {
 	testPages(t, map[string]wire.Target{"waiting_unfiled": waitingAt("rv-000004"), "waiting_dry_run": waitingAt("rv-000005"),
-		"document": {Page: wire.PageDocument, ID: fileA}, "document_confirm": {Page: wire.PageDocument, ID: fileE}})
+		"document": {Page: wire.PageDocument, ID: fileA}, "document_confirm": {Page: wire.PageDocument, ID: fileE}, "document_trash": {Page: wire.PageDocument, ID: fileT}})
 }
 
 func TestWindowPagesRules(t *testing.T) {
