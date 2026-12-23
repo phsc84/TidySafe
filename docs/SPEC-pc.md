@@ -111,6 +111,29 @@ A **maintenance run** is a run of `tidysafe-pc.exe` in its own console that logs
 - **Edit rules…** (C132): reads the rules with `tidysafe rules get`, shows the next free rule ID and opens the copy `edit\rules.yaml` in Notepad in the same way. Changed → `tidysafe rules put`; the daemon checks, saves and records them (§14.5). Problems are listed with their line, and "Edit again? Type yes:" reopens the edited text. If the daemon refuses for another reason (the rules changed meanwhile, TidySafe is stopped or not reachable), the edited text is kept as `%LOCALAPPDATA%\TidySafe\rules-not-saved.yaml` and the console names it. No installer and no `sudo`: the admin user may use the control socket.
 - The console stays open at the end with "Press Enter to close", so the result can be read.
 
+#### 20.3.2 The installer's lines for the PC app (C136)
+
+`install.sh --app NONCE` reports to a program instead of a person; without the option it prints and asks as before, so it can be run by hand. `NONCE` is 32 random hex digits, new for every run; `--app` needs `--settings`.
+
+Lines for the app begin with `@NONCE`, then fields separated by a tab. All other output is raw and only for *Details*: text from other programs, file names or documents cannot imitate such a line, because it does not know the nonce. Control characters in fields become spaces.
+
+| Line | Fields | Meaning |
+|---|---|---|
+| `hello` | `1` | version of the protocol; another one → "Update the app" and stop |
+| `plan` | `new` \| `same` \| `warn` \| `name`, text | a line of the overview; `new` is only what is missing or different on the Mac, `name` a name of an account or client number |
+| `ask` | `confirm` \| `disk-access` \| `web-password` (until C137 step 9) | the script waits for one line |
+| `step` | ID | the step begins, the one before is done |
+| `ok`, `warn` | text | belongs to the current step |
+| `info` | text | short text beside the running step, e.g. "3.1 GB downloaded" |
+| `stop` | `no` \| `yes` (had it begun to change something?), reason | the run ends; the first `stop` counts |
+| `done` | mode, signed `yes` \| `no` | everything is installed |
+
+Answers are one line: `yes` to go on, or `stop`. An unknown `ask` is answered with `stop`. A run that ends without `done` or `stop` counts as stopped on the way if a `step` was seen, whatever its exit code is; exit code 0 without `done` is not a success. An error the script did not expect also ends with `stop` (traps `ERR` and, for errors inside functions, `EXIT`).
+
+Steps, in this order: `prepare` Prepare the Mac · `program` Install TidySafe · `access` Give access to your documents · `verify` Check the access · `protect` Firewall and access for this PC · `model` Start the language model · `start` Start TidySafe · `pc` Connect this PC (only with `pc-tunnel.pub`). The app adds *Copy TidySafe to the Mac* before them and *Test the connection* after them.
+
+The app's parser (`pcsetup/protocol.go`) has no I/O. It takes lines up to 4 KiB (a longer one is cut and never an event), keeps the last 4 MiB for *Details*, and removes control characters, ANSI sequences and characters that change the writing direction. Unknown lines are ignored.
+
 ### 20.4 Lifecycle and tunnel
 
 #### 20.4.1 Process

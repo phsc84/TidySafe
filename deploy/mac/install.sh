@@ -17,34 +17,72 @@ INHERIT=",file_inherit,directory_inherit"
 INBOX_ACL="group:tidysafe allow list,readattr,readextattr,readsecurity,file_inherit"
 FILE_ACL="group:tidysafe allow read,readattr,readextattr,readsecurity"
 
-say()  { printf '\n== %s\n' "$1"; }
-die()  { printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
-trap 'printf "\nSTOPPED in line %s. No document was changed. Nothing is lost: the script can be run again.\n" "$LINENO" >&2' ERR
+APP=""; BEGUN=no; ENDED=no
+# --- app begin (tested by deploy/mac/install_test.go) ---
+# mark TYPE [FIELD...]: one line for the PC app (SPEC-pc 20.3.2, C136); nothing when run by hand.
+mark() {
+  [ -n "$APP" ] || return 0
+  printf '\n@%s' "$APP"
+  for mk_f in "$@"; do printf '\t%s' "$(printf '%s' "$mk_f" | LC_ALL=C tr '\000-\037\177' ' ')"; done
+  printf '\n'
+}
+say()  { printf '\n-- %s\n' "$1"; }                                         # a part of a step, raw output only
+step() { mark step "$1"; [ -n "$APP" ] || printf '\n== %s\n' "$2"; }       # ID TITLE
+ok()   { mark ok "$1";   [ -n "$APP" ] || printf '  ok: %s\n' "$1"; }
+warn() { mark warn "$1"; [ -n "$APP" ] || printf '  WARNING: %s\n' "$1"; }
+info() { mark info "$1"; [ -n "$APP" ] || printf '  %s\n' "$1"; }
+# plan new|same|warn|name TEXT: one line of the overview before the question.
+plan() {
+  mark plan "$1" "$2"; [ -z "$APP" ] || return 0
+  case "$1" in new) printf '  - %s\n' "$2" ;; same) printf '    (as it is) %s\n' "$2" ;; name) printf '    %s\n' "$2" ;; *) printf '  WARNING: %s\n' "$2" ;; esac
+}
+die()  { ENDED=yes; mark stop "$BEGUN" "$1"; [ -n "$APP" ] || printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
+# ended CODE: at the end of the script. An error inside a function runs no ERR trap in bash, so without
+# this the app would get no reason.
+ended() { [ "$1" = 0 ] || [ $ENDED = yes ] || die "An unexpected error; the details show the last command. No document was changed; the installation can be run again."; }
+# ask ID PROMPT: one line from the app or the terminal, in ANSWER.
+ask() {
+  mark ask "$1"; [ -n "$APP" ] || printf '%s' "$2"
+  IFS= read -r ANSWER || die "The connection ended before the answer."
+}
+# --- app end ---
+trap 'die "An unexpected error (line $LINENO). No document was changed; the installation can be run again."' ERR
+trap 'ended $?' EXIT
 
 # --settings in-force|new answers the question below for the PC app (SPEC 20.3.1, C113): the settings
-# in force, or the ones here (Edit settings… copied them).
+# in force, or the ones here (Edit settings… copied them). --app NONCE: the PC app shows what happens.
 SETTINGS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --settings) SETTINGS="${2:-}"; shift 2 || die "--settings needs in-force or new" ;;
+    --app) APP="${2:-}"; shift 2 || die "--app needs a nonce" ;;
     *) die "unknown option $1 (sudo bash install.sh [--settings in-force|new])" ;;
   esac
 done
 case "$SETTINGS" in ""|in-force|new) ;; *) die "--settings is in-force or new, not $SETTINGS" ;; esac
+if [ -n "$APP" ]; then
+  case "$APP" in *[!0-9a-f]*) APP=""; die "--app needs 32 hex digits" ;; esac
+  [ "${#APP}" = 32 ] || { APP=""; die "--app needs 32 hex digits"; }
+  [ -n "$SETTINGS" ] || die "--app needs --settings"
+fi
+mark hello 1
+PULL_PID=""; GET_PID=""
+stopped() { for sp_p in $GET_PID $PULL_PID; do pkill -TERM -P "$sp_p" 2>/dev/null || true; kill "$sp_p" 2>/dev/null || true; done; die "You stopped the installation."; }
+trap stopped INT TERM HUP
 
 [ "$(id -u)" = 0 ] || die "please run it with sudo"
 ADMIN="${SUDO_USER:-}"; [ -n "$ADMIN" ] && [ "$ADMIN" != root ] || die "please run it with sudo from your admin account"
 ADMIN_UID=$(id -u "$ADMIN")
 AHOME=$(dscl . -read "/Users/$ADMIN" NFSHomeDirectory | awk '{print $2}')
 SRC="$(cd "$(dirname "$0")" && pwd)"; cd "$SRC"
-for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plist tidysafe-pf.plist tidysafe-llm.plist tidysafe.anchor; do [ -f "$f" ] || die "$f is missing in $SRC"; done
+for f in policy.yaml rules.yaml bin/tidysafe tidysafe.plist tidysafe-ingest.plist tidysafe-pf.plist tidysafe-llm.plist tidysafe.anchor; do [ -f "$f" ] || die "The file $f is missing in the installation folder on the Mac. Install again from the PC."; done
 as_admin() { sudo -u "$ADMIN" -H "$@"; }
 as_ts()    { (cd / && sudo -u tidysafe -H "$@"); }
 # --- val begin (tested by deploy/mac/install_test.go) ---
 # val KEY [FILE]: one setting, read by the program itself (SPEC 17.2, C136); a list has one entry per line.
 val() { as_admin "$SRC/bin/tidysafe" policy value --policy "${2:-$SRC/policy.yaml}" "$1"; }
 # expect KEY VALUE: a value this script entered into policy.yaml really counts there.
-expect() { [ "$(val "$1")" = "$2" ] || die "$1 could not be entered in policy.yaml; write the line as in the example, then run this again"; }
+expect() { [ "$(val "$1")" = "$2" ] || die "$1 could not be entered in the settings. Write this line as in the example, then install again."; }
 # --- val end ---
 BREW=/opt/homebrew/bin/brew; OLLAMA=/opt/homebrew/bin/ollama
 SIGN_DIR=/usr/local/var/tidysafe-signing; KC="$SIGN_DIR/signing.keychain-db"; KC_PASS="$SIGN_DIR/keychain-password"
@@ -54,7 +92,7 @@ PF_LABEL=local.tidysafe.pf; PF_ANCHOR=/etc/pf.anchors/tidysafe
 stop_service() { # domain/label
   launchctl bootout "$1" 2>/dev/null || true
   for _ in $(seq 1 60); do launchctl print "$1" >/dev/null 2>&1 || return 0; sleep 1; done
-  die "the running version does not stop ($1); please restart the Mac and run this script again"
+  die "The running version does not stop ($1). Restart the Mac, then install again."
 }
 start_service() { # domain, plist
   for _ in 1 2 3 4 5; do if launchctl bootstrap "$1" "$2"; then return 0; fi; echo "  macOS is not ready yet, trying again"; sleep 3; done
@@ -173,7 +211,7 @@ same_or_ask() { # file here, installed file, policy|rules
   case "$SETTINGS:$3" in
     new:policy) a=here ;;
     new:*|in-force:*) a="" ;; # rules.yaml: the rules in force, which the web page edits (C107)
-    *) read -r -p 'Use the one in force (Enter), or the one here (type here)? ' a ;;
+    *) ask settings 'Use the one in force (Enter), or the one here (type here)? '; a=$ANSWER ;;
   esac
   if [ "$a" = here ]; then echo "  using the one here"; return 0; fi
   install -o "$ADMIN" -m 0600 "$1" "$1.other"; install -o "$ADMIN" -m 0600 "$2" "$1"; echo "  using the one in force"
@@ -191,41 +229,41 @@ same_or_ask policy.yaml "$ETC/policy.yaml" policy; same_or_ask rules.yaml "$HOME
 PC_KEY=""; API=no
 if [ -f pc-tunnel.pub ]; then
   PC_KEY=$(cat pc-tunnel.pub)
-  printf '%s\n' "$PC_KEY" | grep -qE '^ssh-ed25519 [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$' || die "pc-tunnel.pub is not a public ed25519 key"
+  printf '%s\n' "$PC_KEY" | grep -qE '^ssh-ed25519 [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$' || die "The key of this PC is damaged. Run setup on the PC again."
   if [ "$(val ui.api.enabled)" = false ]; then
     API=switch; sed -i '' -E 's/^( +api: *\{ *enabled: *)false/\1true/' policy.yaml; expect ui.api.enabled true
   fi
 fi
 [ "$API" = switch ] || [ "$(val ui.api.enabled)" = false ] || API=on
 
-as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "policy.yaml or rules.yaml is not valid (see above); nothing was changed"
+as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "The settings or rules are not valid; the details say where."
 ARCHIVE=$(val paths.archive_root); ID=$(val paths.archive_root_id); INBOX=$(val paths.inbox); REVIEW=$(val paths.review); DUPS=$(val paths.duplicates)
 UPLOAD=$(val ingest.source); SOCKET=$(val control.socket); RUN=$(dirname "$SOCKET"); WORK=$(dirname "$INBOX"); MODE=$(val runtime.mode)
 FOLDERS=(); while IFS= read -r f; do FOLDERS+=("$f"); done < <(val paths.archive_folders)
-for v in "$ARCHIVE" "$ID" "$INBOX" "$REVIEW" "$DUPS" "$UPLOAD" "$SOCKET"; do [ -n "$v" ] || die "a path is missing in policy.yaml"; done
-[ "${#FOLDERS[@]}" -gt 0 ] || die "paths.archive_folders in policy.yaml must list the folders TidySafe may use"
-[ "$ID" != "00000000-0000-4000-8000-000000000000" ] || die "paths.archive_root_id is still the example; create one with: uuidgen"
-[ "$(dirname "$REVIEW")" = "$WORK" ] && [ "$(dirname "$DUPS")" = "$WORK" ] || die "inbox, review and duplicates must be in one folder"
-[ "$(val paths.state_dir)" = "$HOME_TS/state" ] && [ "$(val paths.rules_repo)" = "$HOME_TS/rules" ] || die "state_dir and rules_repo must be in $HOME_TS"
-[ "$(val control.allowed_uids)" = "$ADMIN_UID" ] || die "control.allowed_uids in policy.yaml must be [$ADMIN_UID] (your user)"
+for v in "$ARCHIVE" "$ID" "$INBOX" "$REVIEW" "$DUPS" "$UPLOAD" "$SOCKET"; do [ -n "$v" ] || die "A folder is missing in the settings (paths, ingest.source or control.socket)."; done
+[ "${#FOLDERS[@]}" -gt 0 ] || die "The settings do not say which folders of the archive TidySafe may use (paths.archive_folders)."
+[ "$ID" != "00000000-0000-4000-8000-000000000000" ] || die "The ID of the archive in the settings is still the one of the example (paths.archive_root_id)."
+[ "$(dirname "$REVIEW")" = "$WORK" ] && [ "$(dirname "$DUPS")" = "$WORK" ] || die "In the settings, inbox, review and duplicates must be in the same folder (paths)."
+[ "$(val paths.state_dir)" = "$HOME_TS/state" ] && [ "$(val paths.rules_repo)" = "$HOME_TS/rules" ] || die "In the settings, state_dir and rules_repo must be in $HOME_TS (paths)."
+[ "$(val control.allowed_uids)" = "$ADMIN_UID" ] || die "In the settings, control.allowed_uids must be [$ADMIN_UID], the number of your user."
 
 # --- what has to be there before (INSTALL-MAC.md, part A) ---
-[ -d "$ARCHIVE" ] || die "the archive folder is missing (disk connected?): $ARCHIVE"
-for d in "${FOLDERS[@]}"; do [ -d "$ARCHIVE/$d" ] && [ ! -L "$ARCHIVE/$d" ] || die "folder missing: $ARCHIVE/$d"; done
+[ -d "$ARCHIVE" ] || die "The archive folder $ARCHIVE is missing. Is the disk connected?"
+for d in "${FOLDERS[@]}"; do [ -d "$ARCHIVE/$d" ] && [ ! -L "$ARCHIVE/$d" ] || die "The folder $ARCHIVE/$d is missing. Create it, or take it out of the settings (paths.archive_folders)."; done
 DISK=$(df -P "$ARCHIVE" | awk 'NR==2{for(i=6;i<=NF;i++) printf "%s%s",$i,(i<NF?" ":"")}')
 # What the installer sets up itself (C96); each is listed before the "yes".
 OWNERS=on; diskutil info "$DISK" | grep -qE 'Owners: +Enabled' || OWNERS=off
 MAKE_UPLOAD=no
 if [ ! -d "$UPLOAD" ]; then
-  [ -d "$(dirname "$UPLOAD")" ] || die "iCloud Drive is off, or ingest.source is wrong: $(dirname "$UPLOAD") is missing (INSTALL-MAC.md, A7)"
+  [ -d "$(dirname "$UPLOAD")" ] || die "iCloud Drive is off on the Mac, or the upload folder in the settings is wrong (ingest.source): $(dirname "$UPLOAD") is missing."
   MAKE_UPLOAD=yes
 fi
-[ -x "$BREW" ] || die "Homebrew is missing (INSTALL-MAC.md, A3): it is installed with one command, then run this again"
+[ -x "$BREW" ] || die "Homebrew is missing on the Mac. Install it (brew.sh shows how), then install again."
 PKGS=(); for p in poppler tesseract tesseract-lang ollama; do as_admin "$BREW" list --formula "$p" >/dev/null 2>&1 || PKGS+=("$p"); done
 MODEL=$(val classification.llm.model)
 ollama_up() { curl -s -m 3 -o /dev/null http://127.0.0.1:11434/api/version; }
 PROVIDER=$(val classification.llm.provider)
-[ "$PROVIDER" = ollama ] || die "this installer sets up the model server Ollama; classification.llm.provider is $PROVIDER"
+[ "$PROVIDER" = ollama ] || die "The installer sets up Ollama for the language model, but the settings name $PROVIDER (classification.llm.provider)."
 OLLAMA_MIN=0.40.21 # the oldest version this was tested with
 OLD_MODELS="$AHOME/.ollama/models"
 OLD_MODEL=""; OLD_DIGEST=""
@@ -238,74 +276,103 @@ if pmset -g | grep -qE '^ *autorestart '; then
   pmset -g | grep -qE '^ *sleep +0( |$)' && pmset -g | grep -qE '^ *autorestart +1( |$)' || ENERGY=yes
 fi
 case "$MODE" in
-  dry_run)    ACCESS=read;  WHAT="nothing is filed: it only shows what it would do" ;;
-  supervised) ACCESS=write; WHAT="nothing is filed without your approval in Review" ;;
-  live)       ACCESS=write; WHAT="clear documents are filed without asking, the others wait in Review" ;;
-  *) die "unknown mode in policy.yaml: $MODE" ;;
+  dry_run)    ACCESS=read;  WHAT="Nothing is filed; TidySafe only shows what it would do" ;;
+  supervised) ACCESS=write; WHAT="Nothing is filed without your approval" ;;
+  live)       ACCESS=write; WHAT="Clear documents are filed without asking; the others wait for you" ;;
+  *) die "$MODE is not a mode. Possible: dry_run, supervised, live (runtime.mode)." ;;
 esac
 case "$DISK" in /Volumes/*) OWN="$DISK" ;; *) OWN="$ARCHIVE" ;; esac   # an external disk as a whole
 
-names() { val "$1" | sed 's/^/    /'; }
-echo; echo "Names of your accounts:"; names accounts; echo "Names of your client numbers:"; names clients
-cat <<T
+# The overview (SPEC-pc 20.3.1, C136): each line is compared with the Mac as it is; "new" is only what
+# is missing or different.
+[ -n "$APP" ] || printf '\nThis will\n'
+plan_if() { if "$1"; then plan same "$3"; else plan new "$2"; fi; } # CHECK NEW SAME
+has_user() { dscl . -read "/Users/$1" UniqueID >/dev/null 2>&1; }
+mode_name() { case "$1" in dry_run) echo "dry run" ;; *) echo "$1" ;; esac; }
+INSTALLED=""; if [ -x "$BIN" ]; then INSTALLED=$("$BIN" version 2>/dev/null || true); fi
+if [ -z "$INSTALLED" ]; then plan new "TidySafe is installed and runs in the background"
+elif [ "$INSTALLED" = "$(as_admin bin/tidysafe version 2>/dev/null || true)" ]; then plan same "TidySafe has the version of this installer"
+else plan new "TidySafe is replaced by the version of this installer"; fi
+OLD_MODE=""; if [ -f "$ETC/policy.yaml" ]; then OLD_MODE=$(val runtime.mode "$ETC/policy.yaml" || true); fi
+if [ -z "$OLD_MODE" ]; then plan new "Mode: $(mode_name "$MODE"). $WHAT"
+elif [ "$OLD_MODE" = "$MODE" ]; then plan same "Mode: $(mode_name "$MODE"). $WHAT"
+else plan new "Mode: $(mode_name "$OLD_MODE") → $(mode_name "$MODE"). $WHAT"; fi
+if [ -f "$ETC/policy.yaml" ] && ! cmp -s policy.yaml "$ETC/policy.yaml"; then plan new "Your changed settings are in force"; fi
+if [ $API = switch ]; then plan new "The PC gets the numbers for its notifications"; fi
+user_there() { has_user tidysafe && dseditgroup -o checkmember -m "$ADMIN" tidysafe >/dev/null 2>&1; }
+plan_if user_there "TidySafe gets a hidden user of its own, and you may read its folders" "TidySafe has a hidden user of its own"
+folders_there() { [ -d "$HOME_TS/state" ] && [ -d "$RUN" ] && [ -d "$INBOX" ] && [ -d "$REVIEW" ] && [ -d "$DUPS" ]; }
+plan_if folders_there "Folders for incoming documents are created in $WORK" "The folders for incoming documents are there"
+owned() { [ $OWNERS = on ] && [ -z "$(find -x "$ARCHIVE" -maxdepth 2 ! -name '.tidysafe-*' \( ! -user "$ADMIN" -o ! -group staff \) -print 2>/dev/null | head -1)" ]; }
+[ $OWNERS = on ] || plan new "macOS respects the owners of files on $DISK"
+plan_if owned "You are entered as the owner of the files on $OWN; content, names and dates stay as they are" "Your files belong to you; single new ones are corrected"
+acl_is() { # FOLDER: the entry for the user tidysafe that the mode needs
+  case "$ACCESS:$(ls -led "$ARCHIVE/$1" 2>/dev/null | grep 'group:tidysafe' || true)" in
+    write:*add_file*) return 0 ;; read:*add_file*) return 1 ;; read:*group:tidysafe*) return 0 ;; esac; return 1
+}
+access_there() { for af_d in "${FOLDERS[@]}"; do acl_is "$af_d" || return 1; done; }
+ACCESS_TEXT="$ACCESS access to ${#FOLDERS[@]} folders in $(basename "$ARCHIVE")"
+plan_if access_there "TidySafe gets $ACCESS_TEXT" "TidySafe has $ACCESS_TEXT"
+marker_there() { [ -f "$ARCHIVE/.tidysafe-root" ] && [ -d "$ARCHIVE/.tidysafe-probe" ]; }
+plan_if marker_there "Two small hidden entries are put into $(basename "$ARCHIVE"), by which TidySafe recognizes it" "The hidden entries in $(basename "$ARCHIVE") are there"
+agent_there() { [ -f "$AHOME/Library/LaunchAgents/$AGENT.plist" ] && [ $MAKE_UPLOAD = no ]; }
+plan_if agent_there "Files you put into $(basename "$UPLOAD") in iCloud Drive come into TidySafe's inbox" "The upload folder in iCloud Drive is connected"
+cert_there() { [ -f "$KC" ] && [ -f "$KC_PASS" ]; }
+plan_if cert_there "A certificate for this Mac is created, with which the program is signed" "The program is signed with the certificate of this Mac"
+pf_there() { [ -f "/Library/LaunchDaemons/$PF_LABEL.plist" ] && [ -f "$PF_ANCHOR" ]; }
+plan_if pf_there "The firewall lets TidySafe talk to the language model and to your PC only" "The firewall rules are there"
+[ ${#PKGS[@]} = 0 ] || plan new "Programs for reading documents are installed with Homebrew: ${PKGS[*]}"
+if [ $PULL = yes ]; then plan new "The language model $MODEL is downloaded (about 8 GB, once)"
+elif has_model "$LLM_HOME/models" "$MODEL"; then plan same "The language model $MODEL is there"
+else plan new "The language model $MODEL is copied"; fi
+llm_there() { has_user "$LU" && [ -f "/Library/LaunchDaemons/$LLM_LABEL.plist" ]; }
+plan_if llm_there "The language model runs as a hidden user of its own, without documents and network" "The language model runs as a hidden user of its own"
+if [ -n "$PC_KEY" ]; then
+  pc_there() { grep -qF "$(printf '%s' "$PC_KEY" | awk '{print $2}')" /Users/tidysafe-tunnel/.ssh/authorized_keys 2>/dev/null; }
+  plan_if pc_there "This PC may open TidySafe on the Mac: no login, no commands, no files" "This PC may open TidySafe"
+fi
+[ $ENERGY = no ] || plan new "The Mac does not sleep and starts again after a power failure"
+[ -n "$APP" ] || printf '  Names in your settings:\n'
+val accounts | while IFS= read -r n; do plan name "Account: $n"; done
+val clients | while IFS= read -r n; do plan name "Client number: $n"; done
+ask confirm 'Continue? Type yes: '; [ "$ANSWER" = yes ] || die "The installation was not started."
+BEGUN=yes
 
-This will
-  - create the hidden user and group "tidysafe" and add $ADMIN to the group
-  - install $BIN, and create $ETC, $RUN, $HOME_TS and $WORK
-  - enter $ADMIN (group staff) as the owner of everything on $OWN that has another owner
-    (content, names and dates stay as they are; files that are right are not touched)
-  - give the user tidysafe $ACCESS access to ${#FOLDERS[@]} folders in $ARCHIVE
-    and put two small hidden entries there (.tidysafe-root, .tidysafe-probe)
-  - start TidySafe in the background, mode $MODE:
-    $WHAT
-  - start the upload agent: files you put into $(basename "$UPLOAD") in iCloud Drive are copied
-    into TidySafe's inbox, and the originals go to its folder _ingested
-T
-[ -z "$PC_KEY" ] || cat <<T
-  - create the hidden user "tidysafe-tunnel" for your PC: with its key it can only open the web
-    page of TidySafe through SSH; no login, no commands, no files
-T
-[ $API != switch ] || echo "  - switch on the numbers for notifications on the PC (ui.api in policy.yaml)"
-echo "  - load the firewall rules: the user tidysafe may only talk to the language model and answer"
-echo "    its web page (pf, at every start of the Mac; /etc/pf.conf stays as it is)"
-[ -f "$KC" ] || echo "  - create a certificate of its own to sign the program, in $SIGN_DIR (only for this Mac)"
-[ ${#PKGS[@]} = 0 ] || echo "  - install with Homebrew: ${PKGS[*]}"
-echo "  - run the language model as a hidden user of its own, $LU, which can open no document and has"
-echo "    no network; Ollama no longer runs as $ADMIN"
-[ $PULL = no ] || echo "  - download the language model $MODEL (about 8 GB, once)"
-[ $OWNERS = on ] || echo "  - switch on file ownership for the disk $DISK (diskutil enableOwnership)"
-[ $MAKE_UPLOAD = no ] || echo "  - create the folder $(basename "$UPLOAD") in iCloud Drive"
-[ $ENERGY = no ] || echo "  - set the energy settings: no sleep, start again after a power failure"
-read -r -p 'Continue? Type yes: ' a; [ "$a" = yes ] || die "not confirmed"
-
-say "Before the installation"
-if [ ${#PKGS[@]} != 0 ]; then as_admin "$BREW" install "${PKGS[@]}" || die "brew install ${PKGS[*]} failed (see above)"; fi
-for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(val "paths.tools.$t")" ] || die "$t is missing at the path in policy.yaml (paths.tools)"; done
+step prepare "Prepare the Mac"
+if [ ${#PKGS[@]} != 0 ]; then as_admin "$BREW" install "${PKGS[@]}" || die "Homebrew could not install ${PKGS[*]}; the details say why."; fi
+for t in pdfinfo pdftotext pdftoppm tesseract; do [ -x "$(val "paths.tools.$t")" ] || die "The program $t is not where the settings say (paths.tools)."; done
 if ! version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN"; then
   as_admin "$BREW" upgrade ollama || true
-  version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN" || die "Ollama is older than $OLLAMA_MIN: run 'brew upgrade ollama', then this again"
+  version_ok "$(as_admin "$OLLAMA" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -1)" "$OLLAMA_MIN" || die "Ollama on the Mac is older than $OLLAMA_MIN and could not be updated; the details say why."
 fi
 if [ $PULL = yes ]; then # with a server of the admin user that runs only for this
   echo "downloading $MODEL"; PULL_DIR="$AHOME/.tidysafe-model"; as_admin mkdir -p "$PULL_DIR"
   pull_env() { as_admin env OLLAMA_HOST=127.0.0.1:11435 OLLAMA_MODELS="$PULL_DIR" "$@"; }
   pull_env "$OLLAMA" serve >/dev/null 2>&1 & PULL_PID=$!
   for _ in $(seq 1 30); do curl -s -m 2 -o /dev/null http://127.0.0.1:11435/api/version && break; sleep 1; done
-  pulled=yes; pull_env "$OLLAMA" pull "$MODEL" || pulled=no
+  pull_env "$OLLAMA" pull "$MODEL" & GET_PID=$!
+  while kill -0 "$GET_PID" 2>/dev/null; do
+    sleep 5; info "$(du -sk "$PULL_DIR" 2>/dev/null | awk '{printf "%.1f GB downloaded", $1/1048576}')"
+  done
+  pulled=yes; wait "$GET_PID" || pulled=no
+  GET_PID=""
   pkill -TERM -P "$PULL_PID" 2>/dev/null || true; kill "$PULL_PID" 2>/dev/null || true; wait "$PULL_PID" 2>/dev/null || true
-  [ $pulled = yes ] || die "the language model $MODEL could not be downloaded; run this again, the download continues"
+  PULL_PID=""
+  [ $pulled = yes ] || die "The language model $MODEL could not be downloaded. Install again; the download continues where it stopped."
   OLD_MODELS="$PULL_DIR"
 fi
-echo "  ok: reading tools, Ollama and $MODEL"
-if [ $OWNERS = off ]; then diskutil enableOwnership "$DISK" >/dev/null || die "diskutil enableOwnership $DISK failed"; echo "  ok: file ownership on for $DISK"; fi
-diskutil info "$DISK" | grep -qE 'Owners: +Enabled' || die "the disk $DISK still ignores ownership"
-if [ $MAKE_UPLOAD = yes ]; then as_admin mkdir "$UPLOAD"; echo "  ok: folder $(basename "$UPLOAD") in iCloud Drive"; fi
-if [ $ENERGY = yes ]; then pmset -a sleep 0 autorestart 1; echo "  ok: no sleep, start after a power failure"; fi
+ok "Reading tools, Ollama and $MODEL"
+if [ $OWNERS = off ]; then diskutil enableOwnership "$DISK" >/dev/null || die "macOS could not switch on file ownership for $DISK."; ok "File ownership on for $DISK"; fi
+diskutil info "$DISK" | grep -qE 'Owners: +Enabled' || die "The disk $DISK still ignores the owners of files. Switch it on in the Finder: Get Info of the disk, at the bottom."
+if [ $MAKE_UPLOAD = yes ]; then as_admin mkdir "$UPLOAD"; ok "Folder $(basename "$UPLOAD") in iCloud Drive"; fi
+if [ $ENERGY = yes ]; then pmset -a sleep 0 autorestart 1; ok "No sleep, start after a power failure"; fi
 
 dir() { # path owner:group mode
-  [ ! -L "$1" ] || die "$1 is a symlink"
+  [ ! -L "$1" ] || die "$1 is a link to another place. Remove it, then install again."
   mkdir -p "$1"; chown "$2" "$1"; chmod "$3" "$1"
 }
 
+step program "Install TidySafe"
 say "Signature"
 # macOS ties the disk permission to the signature. Signed with a certificate of its own, every
 # version is the same program for macOS (the signature requires the identifier and this
@@ -316,7 +383,6 @@ kc_open() { security unlock-keychain -p "$(cat "$KC_PASS")" "$KC" 2>/dev/null; }
 has_cert() { security find-identity -p codesigning "$KC" 2>/dev/null | grep -qF "\"$CERT\""; }
 make_cert() (
   set -e; umask 077
-  dir "$SIGN_DIR" root:wheel 0700
   security delete-keychain "$KC" 2>/dev/null || true
   T=$(mktemp -d "$SIGN_DIR/new.XXXXXX"); trap 'rm -rf "$T"' EXIT
   openssl rand -hex 24 >"$KC_PASS"; P12=$(openssl rand -hex 16)
@@ -330,6 +396,7 @@ make_cert() (
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$(cat "$KC_PASS")" "$KC" >/dev/null
 )
 rm -f bin/tidysafe.signed; PROGRAM="bin/tidysafe"; SIGNED=no
+dir "$SIGN_DIR" root:wheel 0700
 if [ -f "$KC" ] && [ -f "$KC_PASS" ] && kc_open && has_cert; then echo "certificate: kept"
 elif make_cert && kc_open && has_cert; then echo "certificate: created (it stays the same for every update)"
 fi
@@ -340,13 +407,13 @@ if has_cert; then
     PROGRAM="bin/tidysafe.signed"; SIGNED=yes; echo "signed with \"$CERT\""
   fi
 fi
-[ $SIGNED = yes ] || echo "NOT signed: TidySafe works without it; macOS asks for the disk permission after each update."
+[ $SIGNED = yes ] || warn "The program could not be signed. TidySafe works without it, but macOS asks for the access to the disk after each update."
 
 say "User and group"
 free_id() { for i in $(seq 450 499); do
   dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx "$i" && continue
   dscl . -list /Groups PrimaryGroupID | awk '{print $2}' | grep -qx "$i" && continue
-  echo "$i"; return; done; die "no free user number"; }
+  echo "$i"; return; done; echo "no free user number" >&2; return 1; }
 if ! dscl . -read /Groups/tidysafe PrimaryGroupID >/dev/null 2>&1; then
   i=$(free_id); dscl . -create /Groups/tidysafe; dscl . -create /Groups/tidysafe PrimaryGroupID "$i"
   dscl . -create /Groups/tidysafe RealName TidySafe; dscl . -create /Groups/tidysafe Password '*'
@@ -397,10 +464,10 @@ say "Language model"
 # The server can read the model and not change it: /api/pull, /api/create and /api/delete fail.
 dir "$LLM_HOME" "root:$LU" 0750; dir "$LLM_HOME/models" "root:$LU" 0750
 dir "$LLM_HOME/home" "$LU:$LU" 0700; dir "$LLM_HOME/log" "$LU:$LU" 0700
-if has_model "$LLM_HOME/models" "$MODEL" "$OLD_MODELS"; then echo "  ok: $MODEL is there"
+if has_model "$LLM_HOME/models" "$MODEL" "$OLD_MODELS"; then echo "  $MODEL is there"
 else
   echo "  copying $MODEL and checking its files (about a minute)"
-  copy_model "$OLD_MODELS" "$LLM_HOME/models" "$MODEL" || die "the language model could not be copied from $OLD_MODELS"
+  copy_model "$OLD_MODELS" "$LLM_HOME/models" "$MODEL" || die "The language model could not be copied; the details say why. Is there enough space on the Mac?"
 fi
 chown -R "root:$LU" "$LLM_HOME/models"; find "$LLM_HOME/models" -type d -exec chmod 0750 {} +; find "$LLM_HOME/models" -type f -exec chmod 0640 {} +
 [ $PULL = no ] || rm -rf "$AHOME/.tidysafe-model"
@@ -413,6 +480,7 @@ as_ts git -C "$HOME_TS/rules" config user.name TidySafe; as_ts git -C "$HOME_TS/
 as_ts git -C "$HOME_TS/rules" add rules.yaml
 as_ts git -C "$HOME_TS/rules" diff --cached --quiet || as_ts git -C "$HOME_TS/rules" commit -q -m "Rules from the installation"
 
+step access "Give access to your documents"
 say "Documents in TidySafe's folders: group staff, read access for TidySafe"
 # The upload agent gives its copies the group staff (§22.4.6); copies from older versions have the
 # group tidysafe. Each keeps TidySafe's read access through its own entry, then gets the group.
@@ -436,7 +504,7 @@ own() {
   find -x "$1" \( -path "$ARCHIVE/.tidysafe-root" -o -path "$ARCHIVE/.tidysafe-probe" \) -prune -o \
     \( ! -user "$ADMIN" -o ! -group staff \) -exec chown -h "$ADMIN:staff" {} + ||
     echo "  some entries in $(basename "$1") could not be changed (see above)"
-  [ "$(as_ts stat -f %u "$1")" = "$ADMIN_UID" ] || die "$1 still has no real owner"
+  [ "$(as_ts stat -f %u "$1")" = "$ADMIN_UID" ] || die "macOS does not enter you as the owner of $1."
 }
 if [ "$OWN" = "$ARCHIVE" ]; then own "$ARCHIVE"; else
   for d in "$DISK"/* "$DISK"/.[!.]*; do
@@ -451,7 +519,7 @@ echo "  done"
 
 say "Archive: marker and $ACCESS access"
 M="$ARCHIVE/.tidysafe-root"
-if [ -e "$M" ]; then [ "$(tr '[:upper:]' '[:lower:]' <"$M")" = "$(echo "$ID" | tr '[:upper:]' '[:lower:]')" ] || die "$M belongs to another installation"
+if [ -e "$M" ]; then [ "$(tr '[:upper:]' '[:lower:]' <"$M")" = "$(echo "$ID" | tr '[:upper:]' '[:lower:]')" ] || die "This archive belongs to another installation of TidySafe ($M)."
 else echo "$ID" >"$M"; chown "$ADMIN:tidysafe" "$M"; chmod 0640 "$M"; chflags hidden,uchg "$M"; fi
 dir "$ARCHIVE/.tidysafe-probe" tidysafe:tidysafe 0750; chflags hidden "$ARCHIVE/.tidysafe-probe"
 chmod -a "$READ_ACL" "$ARCHIVE" 2>/dev/null || true; chmod +a "$READ_ACL" "$ARCHIVE"
@@ -475,32 +543,37 @@ for d in "${FOLDERS[@]}"; do
   if access_ok "$d"; then echo "  $ACCESS access (already set): $d"
   else set_access "$ARCHIVE/$d"; echo "  $ACCESS access: $d"; fi
 done
+ok "$ACCESS access to ${#FOLDERS[@]} folders"
 
-say "Check: what the user tidysafe can and cannot do"
-n=$(count mine "${FOLDERS[@]}"); [ "$n" = 0 ] || die "$n entries in the archive folders have no real owner"
-echo "  ok: your files belong to $ADMIN"
-n=$(count closed "${FOLDERS[@]}"); [ "$n" = 0 ] || die "$n entries in the archive folders are not readable for TidySafe"
-echo "  ok: everything in the ${#FOLDERS[@]} folders is readable"
+step verify "Check the access"
+n=$(count mine "${FOLDERS[@]}"); [ "$n" = 0 ] || die "$n files in the archive folders have no real owner."
+ok "Your files belong to $ADMIN"
+n=$(count closed "${FOLDERS[@]}"); [ "$n" = 0 ] || die "TidySafe cannot read $n files in the archive folders."
+ok "TidySafe can read everything in the ${#FOLDERS[@]} folders"
 for d in "${FOLDERS[@]}"; do
-  if [ "$ACCESS" = read ] && writable "$d"; then die "TidySafe could write into $d"; fi
-  if [ "$ACCESS" = write ] && ! writable "$d"; then die "TidySafe cannot write into $d"; fi
+  if [ "$ACCESS" = read ] && writable "$d"; then die "TidySafe could change files in $d, which it must not in this mode."; fi
+  if [ "$ACCESS" = write ] && ! writable "$d"; then die "TidySafe cannot file documents into $d."; fi
 done
 t="$INBOX/.tidysafe-group-test"; rm -f "$t"   # like an upload: your file, group staff (§22.4.6)
-as_admin sh -c 'echo test >"$1" && chgrp staff "$1"' sh "$t" || { rm -f "$t"; die "could not create a test file in the inbox"; }
+as_admin sh -c 'echo test >"$1" && chgrp staff "$1"' sh "$t" || { rm -f "$t"; die "No test file could be created in the inbox."; }
 r=$(as_ts cat "$t" 2>/dev/null || true); g=$(stat -f %Sg "$t"); rm -f "$t"
-[ "$r" = test ] && [ "$g" = staff ] || die "TidySafe cannot read a file with the group staff in its inbox"
-echo "  ok: uploaded documents keep your name and the group staff, and TidySafe can read them"
-if [ "$ACCESS" = read ]; then echo "  ok: it cannot write there"; else echo "  ok: it can file documents there"; fi
+[ "$r" = test ] && [ "$g" = staff ] || die "TidySafe cannot read an uploaded file in its inbox."
+ok "Uploaded documents stay yours, and TidySafe can read them"
+if [ "$ACCESS" = read ]; then ok "It cannot change anything in the archive"; else ok "It can file documents there"; fi
 for d in "$ARCHIVE"/*/; do b=$(basename "$d"); k=0; for f in "${FOLDERS[@]}"; do [ "$f" = "$b" ] && k=1; done
-  [ $k = 1 ] || ! as_ts ls "$d" >/dev/null 2>&1 || die "TidySafe could read the folder $b"; done
-echo "  ok: it cannot open the other folders in $(basename "$ARCHIVE")"
+  [ $k = 1 ] || ! as_ts ls "$d" >/dev/null 2>&1 || die "TidySafe could read the folder $b, which it must not. Take the rights of all other users away from it in the Finder (Get Info)."; done
+ok "It cannot open the other folders in $(basename "$ARCHIVE")"
 if [ "$OWN" = "$DISK" ]; then
   for d in "$DISK"/*/; do d="${d%/}"; case "$ARCHIVE/" in "$d"/*) continue ;; esac; [ "$d" = "$WORK" ] && continue
     if as_ts ls "$d" >/dev/null 2>&1; then echo "  note: open to every user by its own rights: $d"; fi; done
 fi
 
+step protect "Firewall and access for this PC"
 say "Password for the web page"
 if [ -f "$HOME_TS/state/secrets.yaml" ]; then echo "kept as it is"
+elif [ -n "$APP" ]; then # until C137 step 9
+  ask web-password ""; printf '%s\n%s\n' "$ANSWER" "$ANSWER" | as_ts "$BIN" secrets set ui-password || { ANSWER=""; die "This password cannot be used: it needs at least 12 characters."; }
+  ANSWER=""
 else echo "Choose a password for TidySafe (at least 12 characters, user name: $(val ui.username))."; as_ts "$BIN" secrets set ui-password; fi
 
 if [ $API != no ]; then
@@ -509,7 +582,7 @@ if [ $API != no ]; then
   else # the PC's setup script fetches the token from here and deletes it
     install -o "$ADMIN" -m 0600 /dev/null api-token
     as_ts "$BIN" secrets set api-token | grep -oE 'ts_[A-Za-z0-9_-]{20,}' | head -1 >api-token
-    [ -s api-token ] || { rm -f api-token; die "the token for notifications could not be created"; }
+    [ -s api-token ] || { rm -f api-token; die "The access of this PC could not be created; the details say why."; }
     rm -f pc-wants-token; echo "new token created; the PC fetches it"
   fi
 fi
@@ -519,11 +592,11 @@ say "Firewall for TidySafe (pf)"
 # LaunchDaemon at boot and every 5 minutes; /etc/pf.conf is not changed.
 PORT=$(val ui.bind); PORT=${PORT##*:}
 sed -E "s/port 8484 to/port $PORT to/; s/( 5900) 8484 /\1 $PORT /" tidysafe.anchor >"$PF_ANCHOR.new"; chown root:wheel "$PF_ANCHOR.new"; chmod 0644 "$PF_ANCHOR.new"
-pf_err=$(pfctl -q -n -a com.apple/tidysafe -f "$PF_ANCHOR.new" 2>&1) || { printf '%s\n' "$pf_err"; rm -f "$PF_ANCHOR.new"; die "the firewall rules are not valid (see above)"; }
+pf_err=$(pfctl -q -n -a com.apple/tidysafe -f "$PF_ANCHOR.new" 2>&1) || { printf '%s\n' "$pf_err"; rm -f "$PF_ANCHOR.new"; die "The firewall rules are not valid; the details say why."; }
 mv "$PF_ANCHOR.new" "$PF_ANCHOR"
 stop_service "system/$PF_LABEL"
 install -o root -g wheel -m 0644 tidysafe-pf.plist "/Library/LaunchDaemons/$PF_LABEL.plist"
-start_service system "/Library/LaunchDaemons/$PF_LABEL.plist" || die "macOS does not start the firewall entry"
+start_service system "/Library/LaunchDaemons/$PF_LABEL.plist" || die "macOS does not load the firewall rules at its start."
 pf_ok() { # pfctl shows a block rule as two, one for tcp and one for udp, and users by their number
   r=$(pfctl -a com.apple/tidysafe -s rules 2>/dev/null)
   t=$(id -u tidysafe); l=$(id -u "$LU")
@@ -543,11 +616,11 @@ fi
 if ! pf_ok; then
   echo "  loaded in com.apple/tidysafe:"; pfctl -a com.apple/tidysafe -s rules 2>/dev/null | sed 's/^/    /'
   echo "  pf: $(pfctl -s info 2>/dev/null | grep -m1 'Status:')"
-  die "the firewall rules are not active (see above); run this script again, and if it stops here again, restart the Mac first"
+  die "The firewall rules are not active. Install again; if it stops here again, restart the Mac first."
 fi
-echo "  ok: the rules are loaded, pf enabled"
+ok "The firewall rules are active"
 
-say "Model server"
+step model "Start the language model"
 port_owner() { lsof -nP -iTCP:11434 -sTCP:LISTEN -Fu 2>/dev/null | sed -n 's/^u//p' | head -1; }
 llm_answers() { # a short question, as TidySafe asks it: user tidysafe, through the firewall
   as_ts /usr/bin/curl -s -m 180 http://127.0.0.1:11434/api/chat -d "{\"model\":\"$MODEL\",\"stream\":false,\"think\":false,\"options\":{\"num_predict\":5},\"messages\":[{\"role\":\"user\",\"content\":\"Say yes.\"}]}" 2>/dev/null | grep -q '"done":true'
@@ -572,7 +645,7 @@ else
   install -o root -g wheel -m 0644 tidysafe-llm.plist "/Library/LaunchDaemons/$LLM_LABEL.plist"
   start_service system "/Library/LaunchDaemons/$LLM_LABEL.plist" || true
   for _ in $(seq 1 60); do ollama_up && break; sleep 1; done
-  if [ "$(port_owner)" = "$LLM_UID" ]; then echo "  loading the model (up to 3 minutes)"; if llm_answers; then LLM_OK=yes; fi; fi
+  if [ "$(port_owner)" = "$LLM_UID" ]; then info "loading, up to 3 minutes"; if llm_answers; then LLM_OK=yes; fi; fi
 fi
 if [ $LLM_OK = yes ]; then
   # What the server must not be able to do (I11, D34).
@@ -583,43 +656,44 @@ if [ $LLM_OK = yes ]; then
   if as_llm touch "$LLM_HOME/models/.test" 2>/dev/null; then rm -f "$LLM_HOME/models/.test"; open="$open, its own model (writable)"; fi
   if as_llm /usr/bin/curl -s -m 4 -o /dev/null https://example.com; then open="$open, the Internet"; fi
   if as_llm /usr/bin/nc -z -G 3 127.0.0.1 22 >/dev/null 2>&1; then open="$open, the SSH server"; fi
-  if [ -z "$open" ]; then echo "  ok: it runs as $LU, answers TidySafe, and can open no document, settings or network"
+  ok "It answers TidySafe"
+  if [ -z "$open" ]; then ok "It can open no document, no settings and no network"
   else
-    echo "  ok: it runs as $LU and answers TidySafe"
-    echo "  WARNING: it can still reach: ${open#, }"
-    echo "    For a folder: take the rights of all other users away (chmod o-rwx FOLDER), then run this again."
+    warn "The language model can still reach: ${open#, }. For a folder: take the rights of all other users away in the Finder (Get Info), then install again."
   fi
 else
   echo "  the model server does not work as $LU; its last lines:"; tail -3 "$LLM_HOME/log/ollama.err" 2>/dev/null | cut -c1-200 | sed 's/^/    /' || true
   launchctl bootout "system/$LLM_LABEL" 2>/dev/null || true; rm -f "/Library/LaunchDaemons/$LLM_LABEL.plist"
   for m in $(manifests_of "$MODEL"); do rm -f "$LLM_HOME/models/$m"; done # the next run copies it again
-  old_server || die "the language model does not start (see above)"
-  echo "  WARNING: Ollama runs as $ADMIN again, as before. TidySafe works; its Dashboard shows that the model server is not separated."
+  old_server || die "The language model does not start; the details say why."
+  warn "The language model does not work as a user of its own and runs as $ADMIN again, as before. TidySafe works; its Dashboard shows this."
 fi
 DIGEST=$(curl -s -m 10 http://127.0.0.1:11434/api/tags | digest_from "$MODEL")
-[ -n "$DIGEST" ] || die "the model server does not list $MODEL"
+[ -n "$DIGEST" ] || die "Ollama does not know the language model $MODEL."
 NOW_DIGEST=$(val classification.llm.model_digest)
 set_digest policy.yaml "$DIGEST" "$OLD_MODEL" "$OLD_DIGEST" "$MODEL" "$NOW_DIGEST"
 [ $SD_SET = no ] || expect classification.llm.model_digest "$DIGEST"
-if ! cmp -s policy.yaml "$ETC/policy.yaml"; then install -o "$ADMIN" -g tidysafe -m 0640 policy.yaml "$ETC/policy.yaml"; echo "  ok: the model is pinned (model_digest in policy.yaml)"; fi
+if ! cmp -s policy.yaml "$ETC/policy.yaml"; then install -o "$ADMIN" -g tidysafe -m 0640 policy.yaml "$ETC/policy.yaml"; ok "The model is pinned in the settings"; fi
 
+step start "Start TidySafe"
 say "Startup checks"
-as_ts "$BIN" doctor || die "a startup check failed (see above); TidySafe was not started"
+as_ts "$BIN" doctor || die "A check before the start failed, so TidySafe was not started; the details say which."
 
 say "Start"
 install -o root -g wheel -m 0644 tidysafe.plist "/Library/LaunchDaemons/$DAEMON.plist"
-start_service system "/Library/LaunchDaemons/$DAEMON.plist" || die "macOS does not start TidySafe"
+start_service system "/Library/LaunchDaemons/$DAEMON.plist" || die "macOS does not start TidySafe."
 status() { (cd / && as_admin "$BIN" status); }
 answers() { for _ in $(seq 1 20); do if status >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
 OPENED=no
 until answers; do
   echo; echo "TidySafe cannot start yet:"; tail -3 "$HOME_TS/state/log/launchd.err" 2>/dev/null | cut -c1-220 || true
+  tail -20 "$HOME_TS/state/log/launchd.err" 2>/dev/null | grep -qi 'not permitted' || die "TidySafe does not start. The last lines of its log are in the details."
   if [ $OPENED = no ]; then # the right page of System Settings on the Mac's screen (C96)
     launchctl asuser "$ADMIN_UID" sudo -u "$ADMIN" open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" 2>/dev/null && OPENED=yes || OPENED=failed
   fi
-  cat <<T
+  [ -n "$APP" ] || cat <<T
 
-If this says 'operation not permitted', macOS has to allow TidySafe to use the external disk.
+macOS has to allow TidySafe to use the external disk.
 On the Mac: System Settings > Privacy & Security > Full Disk Access
 (if you are logged in at the Mac, this page is open there now)
   1. if tidysafe is in the list: switch it on (if it is on already: off and on again)
@@ -627,23 +701,23 @@ On the Mac: System Settings > Privacy & Security > Full Disk Access
   3. if this text comes again after step 1: remove tidysafe with the minus button, then step 2
 T
   [ $SIGNED = no ] || echo "The program is signed now, so this should be the last time."
-  read -r -p 'Press Enter when done (or type stop): ' a; [ "$a" != stop ] || die "TidySafe is installed but not running"
+  ask disk-access 'Press Enter when done (or type stop): '; [ "$ANSWER" != stop ] || die "TidySafe is installed, but macOS does not let it use the disk yet."
   launchctl kickstart -k "system/$DAEMON" || true
 done
 sed "s#/Users/ADMIN/#$AHOME/#g" tidysafe-ingest.plist >"$AHOME/Library/LaunchAgents/$AGENT.plist"
 chown "$ADMIN:staff" "$AHOME/Library/LaunchAgents/$AGENT.plist"; chmod 0644 "$AHOME/Library/LaunchAgents/$AGENT.plist"
-start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/$AGENT.plist" || echo "  the upload agent could not be started; are you logged in at the Mac's screen?"
+start_service "gui/$ADMIN_UID" "$AHOME/Library/LaunchAgents/$AGENT.plist" || warn "The upload folder in iCloud Drive is not watched yet: log in at the Mac's screen, then install again."
 for _ in $(seq 1 20); do if status | grep -q 'agent running'; then break; fi; sleep 2; done
 status
-# The web page answers through the firewall (App. G): its replies are packets of the user tidysafe.
-ui_code() { curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" 2>/dev/null || true; }
+# The interface answers through the firewall (App. G): its replies are packets of the user tidysafe.
+ui_code() { curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true; }
 for _ in $(seq 1 10); do [ "$(ui_code)" != 000 ] && break; sleep 1; done
-[ "$(ui_code)" != 000 ] || die "TidySafe runs, but its web page does not answer: the firewall drops its replies (sudo pfctl -a com.apple/tidysafe -s rules)"
-echo "  ok: the web page answers"
+[ "$(ui_code)" != 000 ] || die "TidySafe runs, but it does not answer the PC: the firewall drops its replies. Restart the Mac, then install again."
+ok "TidySafe runs and answers"
 
 # After the start: a problem here does not stop TidySafe.
 if [ -n "$PC_KEY" ]; then
-  say "Tunnel user for the PC"
+  step pc "Connect this PC"
   TU=tidysafe-tunnel; TH="/Users/$TU"
   if ! dscl . -read "/Groups/$TU" PrimaryGroupID >/dev/null 2>&1; then
     i=$(free_id); dscl . -create "/Groups/$TU"; dscl . -create "/Groups/$TU" PrimaryGroupID "$i"; dscl . -create "/Groups/$TU" Password '*'
@@ -660,27 +734,28 @@ if [ -n "$PC_KEY" ]; then
   # Not /usr/bin/false: pam_opendirectory refuses SSH for that shell (C74). Set on every run, which
   # repairs older installs; the shell never runs (ForceCommand, command= in the key line).
   dscl . -create "/Users/$TU" UserShell /sbin/nologin
-  [ "$(dscl . -read "/Users/$TU" UserShell | awk '{print $2}')" = /sbin/nologin ] || die "the shell of $TU could not be set to /sbin/nologin"
+  [ "$(dscl . -read "/Users/$TU" UserShell | awk '{print $2}')" = /sbin/nologin ] || die "The access of the PC could not be set up safely ($TU has another shell)."
   # Remote Login for selected users only (INSTALL-MAC.md, A2): the tunnel user has to be one of them.
   if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then dseditgroup -o edit -a "$TU" -t user com.apple.access_ssh; fi
   dir "$TH" root:wheel 0755; dir "$TH/.ssh" root:wheel 0755 # the user itself can change nothing here
-  K="$TH/.ssh/authorized_keys"; [ ! -L "$K" ] || die "$K is a symlink"
+  K="$TH/.ssh/authorized_keys"; [ ! -L "$K" ] || die "$K is a link to another place. Remove it, then install again."
   touch "$K"; chown root:wheel "$K"; chmod 0644 "$K"
   PORT=$(val ui.bind); PORT=${PORT##*:}
   put_key_line "$K" "restrict,port-forwarding,permitopen=\"127.0.0.1:$PORT\",command=\"/usr/bin/false\"" "$PC_KEY"
   C=/etc/ssh/sshd_config.d/tidysafe.conf
   sed "s/127\.0\.0\.1:8484/127.0.0.1:$PORT/" tidysafe-sshd.conf >"$C.new"; chown root:wheel "$C.new"; chmod 0644 "$C.new"; mv "$C.new" "$C"
-  if ! /usr/sbin/sshd -t; then rm -f "$C"; die "the SSH settings for the tunnel are not valid; they were removed again"; fi
+  if ! /usr/sbin/sshd -t; then rm -f "$C"; die "The SSH settings for this PC are not valid; they were removed again."; fi
   # What sshd really applies to this user (I15).
   E=$(/usr/sbin/sshd -T -C user=$TU,host=pc,addr=127.0.0.1 | tr '[:upper:]' '[:lower:]')
   for want in "permitopen 127.0.0.1:$PORT" "allowtcpforwarding local" "permittty no" "x11forwarding no" "allowagentforwarding no" "allowstreamlocalforwarding no" \
     "passwordauthentication no" "permittunnel no" "gatewayports no" "forcecommand /usr/bin/false"; do
-    printf '%s\n' "$E" | grep -qxF "$want" || { rm -f "$C" "$K"; die "sshd does not apply \"$want\" to $TU; the access was removed again"; }
+    printf '%s\n' "$E" | grep -qxF "$want" || { rm -f "$C" "$K"; die "SSH on the Mac does not limit the access of the PC as it must ($want); the access was removed again."; }
   done
-  echo "  ok: the PC's key opens only the web page"
+  ok "The key of this PC opens only TidySafe"
 fi
 if [ $MAKE_UPLOAD = yes ]; then
-  echo; echo "Once, at the Mac: Finder > iCloud Drive > right-click $(basename "$UPLOAD") > Keep Downloaded (INSTALL-MAC.md, A7)."
+  warn "Once, at the Mac: Finder > iCloud Drive > right-click $(basename "$UPLOAD") > Keep Downloaded."
 fi
+mark done "$MODE" "$SIGNED"
 say "Installed. TidySafe runs in $MODE. Signed: $SIGNED."
 [ ! -f api-token ] && [ -z "$PC_KEY" ] || echo "Back on the PC, the PC app finishes the setup (or run dist\\tidysafe-pc.exe again)."
