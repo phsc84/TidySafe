@@ -146,7 +146,7 @@ func (u trackedUI) Result(ctx context.Context, p ResultPage) (Action, error) {
 		u.t.Fail() // the step that was running, if any
 	}
 	calls := slices.Clone(u.t.calls)
-	p.Track = &Track{Steps: u.t.page.Steps, Groups: u.t.page.Groups, Show: func(to Progress) { u.t.replay(calls, to) }}
+	p.Track = &Track{Title: u.t.page.Title, Steps: u.t.page.Steps, Groups: u.t.page.Groups, Show: func(to Progress) { u.t.replay(calls, to) }}
 	return u.UI.Result(ctx, p)
 }
 

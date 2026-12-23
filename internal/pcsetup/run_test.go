@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -161,7 +162,7 @@ func (u *scriptUI) result(i int) ResultPage {
 }
 
 func (p ResultPage) all() string {
-	return p.Title + "\n" + strings.Join(append(p.Text, p.Notes...), "\n")
+	return p.Title + "\n" + strings.Join(slices.Concat(p.Done, p.Text, p.Notes), "\n")
 }
 
 // Run is install.sh --app.

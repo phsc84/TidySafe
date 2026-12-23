@@ -517,7 +517,7 @@ var modeText = map[string]string{
 func (r *installRun) donePage(title string) ResultPage {
 	p := ResultPage{Kind: ResultDone, Title: title, Details: r.details()}
 	if t := modeText[r.mode]; t != "" {
-		p.Text = append(p.Text, t)
+		p.Done = append(p.Done, t)
 	}
 	r.warnings = slices.Compact(r.warnings)
 	if n := len(r.warnings); n > 0 {
