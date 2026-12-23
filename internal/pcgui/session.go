@@ -106,7 +106,8 @@ type session struct {
 	shell   wire.Shell
 	known   bool // shell is set
 	message *view.Message
-	running string // the action that runs
+	unread  *view.Message // the message that a page could not be loaded: it goes when one is
+	running string        // the action that runs
 
 	loadGen int                  // the last request for a page; older answers are dropped
 	times   map[string]time.Time // when a page was loaded, by key
@@ -359,6 +360,10 @@ func fetch[T any](s *session, path string, set func(T)) {
 				return
 			}
 			s.answered(sh)
+			if s.message == s.unread {
+				s.message = nil
+			}
+			s.unread = nil
 			s.times[keyOf(s.at)] = s.opt.Now()
 			set(*v)
 			s.f.render()
@@ -389,16 +394,18 @@ func (s *session) failed(err error) {
 		s.answeredAnyway()
 		switch no.Code {
 		case wire.CodeNotFound:
-			s.message = &view.Message{Tone: wire.ToneWarning, Text: "This no longer exists."}
 			if s.at.ID != "" {
+				s.message = &view.Message{Tone: wire.ToneWarning, Text: "This no longer exists."}
 				s.gone()
 				return
 			}
+			s.message = &view.Message{Tone: wire.ToneWarning, Text: "This page could not be loaded. Try again in a moment.", Details: no.Error(), Retry: &view.Act{Name: view.ActReload}}
 		case wire.CodeBusy, wire.CodeUnavailable:
 			s.message = &view.Message{Tone: wire.ToneWarning, Text: "The Mac is busy. Try again in a moment.", Retry: &view.Act{Name: view.ActReload}}
 		default:
 			s.message = &view.Message{Tone: wire.ToneCritical, Text: strange, Details: no.Error(), Retry: &view.Act{Name: view.ActReload}}
 		}
+		s.unread = s.message
 		s.f.render()
 	default:
 		s.connection(err)
