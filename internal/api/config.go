@@ -13,6 +13,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/rules"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // Rules and Settings: read-only pages about the configuration in force.
@@ -21,9 +22,24 @@ type ruleRow struct {
 	ID, Category, Issuer, Conditions, LastHit, Origin, OriginLink string
 	Enabled                                                       bool
 	Priority, Hits                                                int
+	lastHit                                                       string // as in the journal, empty = never
+}
+
+// ruleSorters are the columns of Rules; the first is the order of evaluation (§10.1).
+var ruleSorters = []sorter[ruleRow]{
+	byNumber("order", "asc", func(r ruleRow) int { return r.Priority }),
+	byText("id", func(r ruleRow) string { return r.ID }),
+	byNumber("active", "desc", func(r ruleRow) int { return map[bool]int{true: 1}[r.Enabled] }),
+	byText("category", func(r ruleRow) string { return r.Category }),
+	byText("sender", func(r ruleRow) string { return r.Issuer }),
+	byText("conditions", func(r ruleRow) string { return r.Conditions }),
+	byNumber("used", "desc", func(r ruleRow) int { return r.Hits }),
+	{column{"last_used", "desc"}, func(a, b ruleRow) int { return strings.Compare(a.lastHit, b.lastHit) }},
+	byText("origin", func(r ruleRow) string { return r.Origin }),
 }
 
 type rulesBody struct {
+	Order   wire.Sorted
 	Path    string // of rules.yaml on the Mac
 	Refused string
 	Rows    []ruleRow
@@ -67,7 +83,7 @@ func newRuleRow(db *sql.DB, p *config.Policy, show func(string) string, r rules.
 	err := each(db, `SELECT hits, COALESCE(last_hit, '') FROM rule_hits WHERE rule_id = ?`, func(rows *sql.Rows) error {
 		var last string
 		err := rows.Scan(&row.Hits, &last)
-		row.LastHit = localTime(last, p.Location)
+		row.lastHit, row.LastHit = last, localTime(last, p.Location)
 		return err
 	}, r.ID)
 	return row, err
@@ -82,7 +98,7 @@ func (s *Server) loadRules(q url.Values) (rulesBody, error) {
 		return a < b || a == b && list[i].ID < list[j].ID
 	})
 	b := rulesBody{Path: path.Join(v.Policy.Paths.RulesRepo, pipeline.RulesFile)}
-	return b, s.b.Read(func(db *sql.DB) error {
+	err := s.b.Read(func(db *sql.DB) error {
 		for _, rule := range list {
 			row, err := newRuleRow(db, v.Policy, show, rule)
 			if err != nil {
@@ -94,6 +110,11 @@ func (s *Server) loadRules(q url.Values) (rulesBody, error) {
 		b.Refused, err = lastRefusal(db, v.Policy, show, refusedRules)
 		return err
 	})
+	if err != nil {
+		return b, err
+	}
+	b.Order, err = sortRows(q, b.Rows, ruleSorters)
+	return b, err
 }
 
 // loadRule builds the page of a rule in force; sql.ErrNoRows if there is none.
@@ -168,7 +189,18 @@ type categoryRow struct {
 	Precedence                    int
 }
 
+// categorySorters are the columns of Categories; the first is the precedence (§7.5).
+var categorySorters = []sorter[categoryRow]{
+	byNumber("order", "asc", func(c categoryRow) int { return c.Precedence }),
+	byText("id", func(c categoryRow) string { return c.ID }),
+	byText("label", func(c categoryRow) string { return c.Label }),
+	byText("folder", func(c categoryRow) string { return c.Dir }),
+	byText("file", func(c categoryRow) string { return c.Name }),
+	byText("signals", func(c categoryRow) string { return c.Signals }),
+}
+
 type configBody struct {
+	Order      wire.Sorted // of the categories
 	Modes      []modeRow
 	PolicyPath string
 	Refused    string
@@ -227,7 +259,9 @@ func (s *Server) loadConfig(q url.Values) (configBody, error) {
 		x, y := b.Categories[i], b.Categories[j]
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
-	return b, nil
+	var err error
+	b.Order, err = sortRows(q, b.Categories, categorySorters)
+	return b, err
 }
 
 // configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only

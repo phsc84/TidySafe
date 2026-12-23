@@ -404,8 +404,15 @@ type RuleChange struct {
 	Sender   string `json:"sender"`
 }
 
+// Sorted is the order of a table without filters: the column and the direction in force.
+type Sorted struct {
+	Sort string `json:"sort,omitempty"`
+	Desc bool   `json:"desc"`
+}
+
 // Rules are the rules in force.
 type Rules struct {
+	Sorted
 	Path    string    `json:"path"` // of rules.yaml on the Mac
 	Refused string    `json:"refused,omitempty"`
 	Rows    []RuleRow `json:"rows"`
@@ -458,8 +465,9 @@ type Section struct {
 	Rows  []Fact `json:"rows"`
 }
 
-// Settings are the settings in force, read only (I6).
+// Settings are the settings in force, read only (I6). Sorted is the order of the categories.
 type Settings struct {
+	Sorted
 	Refused    string     `json:"refused,omitempty"`
 	Modes      []Mode     `json:"modes"`
 	Categories []Category `json:"categories"`

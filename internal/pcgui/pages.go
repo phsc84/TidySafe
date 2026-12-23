@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -231,18 +232,24 @@ type plainPage[T any] struct {
 	crumbs []view.Crumb
 	d      *T
 	reveal bool
+	sort   wire.Sorted
 	show   func(T, view.ListState) view.Page
+	order  func(T) wire.Sorted // the order the Mac used; nil = nothing to sort
 }
 
 func (p *plainPage[T]) loaded() bool { return p.d != nil }
 
 func (p *plainPage[T]) load(s *session) {
-	path := p.path
+	q := url.Values{}
 	if p.reveal {
-		path += "?reveal=1"
+		q.Set("reveal", "1")
 	}
-	fetch(s, path, func(d T) {
+	sortQuery(q, p.sort)
+	fetch(s, query(p.path, q), func(d T) {
 		p.d = &d
+		if p.order != nil {
+			p.sort = p.order(d)
+		}
 		if p.Selected == nil {
 			p.lists = newLists()
 		}
@@ -275,6 +282,10 @@ func (p *plainPage[T]) input(s *session, field, value string, _ bool) {
 	if t, ok := strings.CutPrefix(field, inputSelect); ok && p.Selected != nil {
 		p.Selected[t] = value
 		s.f.render()
+	}
+	if strings.HasPrefix(field, inputSort) && p.order != nil {
+		p.sort = sortedBy(p.sort, value)
+		s.reload()
 	}
 }
 
@@ -316,11 +327,12 @@ func newPage(t wire.Target) sheet {
 	case view.PageNewRule:
 		return &newRulePage{id: t.ID}
 	case wire.PageRules:
-		return &plainPage[wire.Rules]{path: "/v1/rules", title: "Rules", show: view.Rules}
+		return &plainPage[wire.Rules]{path: "/v1/rules", title: "Rules", show: view.Rules, order: func(d wire.Rules) wire.Sorted { return d.Sorted }}
 	case wire.PageRule:
 		return &plainPage[wire.Rule]{path: "/v1/rules/" + t.ID, title: "Rule " + t.ID, crumbs: []view.Crumb{{Text: "Rules", To: wire.Target{Page: wire.PageRules}}}, show: view.Rule}
 	case wire.PageSettings:
-		return &plainPage[wire.Settings]{path: "/v1/settings", title: "Settings", show: func(d wire.Settings, _ view.ListState) view.Page { return view.Settings(d) }}
+		return &plainPage[wire.Settings]{path: "/v1/settings", title: "Settings", show: func(d wire.Settings, _ view.ListState) view.Page { return view.Settings(d) },
+			order: func(d wire.Settings) wire.Sorted { return d.Sorted }}
 	case wire.PageLog:
 		return &logPage[wire.Log]{path: "/v1/log", show: view.Log, at: func(d wire.Log) (wire.ListFilter, wire.Pages) { return d.Filter, d.At }}
 	case wire.PageTechnical:

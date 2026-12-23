@@ -3,6 +3,7 @@ package pcgui
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -143,11 +144,23 @@ func (p *filterPage) query() url.Values {
 			q.Set(k, v)
 		}
 	}
-	if f.Sort != "" {
-		q.Set("sort", f.Sort)
-		q.Set("desc", map[bool]string{true: "1", false: "0"}[f.Desc])
-	}
+	sortQuery(q, wire.Sorted{Sort: f.Sort, Desc: f.Desc})
 	return q
+}
+
+func sortQuery(q url.Values, o wire.Sorted) {
+	if o.Sort != "" {
+		q.Set("sort", o.Sort)
+		q.Set("desc", map[bool]string{true: "1", false: "0"}[o.Desc])
+	}
+}
+
+// sortedBy is the order after a click on a column: the same column again turns the direction.
+func sortedBy(o wire.Sorted, column string) wire.Sorted {
+	if o.Sort == column {
+		return wire.Sorted{Sort: column, Desc: !o.Desc}
+	}
+	return wire.Sorted{Sort: column, Desc: slices.Contains([]string{"arrived", "date", "time", "last_used", "used", "active"}, column)}
 }
 
 // sorted takes over the order the Mac used.
@@ -182,12 +195,9 @@ func (p *filterPage) input(s *session, field, value string, done bool) {
 			s.f.render()
 		}
 		return
-	case strings.HasPrefix(field, inputSort): // the same column again turns the direction
-		if p.filter.Sort == value {
-			p.filter.Desc = !p.filter.Desc
-		} else {
-			p.filter.Sort, p.filter.Desc = value, value == "arrived" || value == "date" || value == "time" || value == "last_used"
-		}
+	case strings.HasPrefix(field, inputSort):
+		o := sortedBy(wire.Sorted{Sort: p.filter.Sort, Desc: p.filter.Desc}, value)
+		p.filter.Sort, p.filter.Desc = o.Sort, o.Desc
 		p.n = 1
 		s.reload()
 		return

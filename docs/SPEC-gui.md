@@ -90,8 +90,8 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | GET | `/v1/documents/{file_id}/original` | the file; place, link count and hash are checked first (404 if moved or changed) |
 | POST | `/v1/documents/{file_id}/correct` | `{version}` → `{review_id}` |
 | POST | `/v1/documents/{file_id}/confirm` | `{version, values}` |
-| GET | `/v1/rules`, `/v1/rules/{id}` | rules in force |
-| GET | `/v1/settings` | settings in force, read-only (I6) |
+| GET | `/v1/rules?sort=&desc=&reveal=`, `/v1/rules/{id}?reveal=` | rules in force |
+| GET | `/v1/settings?sort=&desc=&reveal=` | settings in force, read-only (I6); `sort` and `desc` order the categories |
 | GET | `/v1/log?from=&to=&category=&q=&sort=&desc=&page=` | *Log* |
 | GET | `/v1/log/technical?from=&to=&event=&file=&page=` | every event |
 
@@ -365,8 +365,8 @@ Images and *Save original…* · *Document*: filed as / would be filed as, folde
 
 #### 18.6.6 Rules, Settings, Log
 
-- **Rules:** *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. A rule's page: conditions, date rule, note, origin, last 10 documents.
-- **Settings:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit settings…* (primary) starts the maintenance window. Then categories, then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*.
+- **Rules:** *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. Every column sorts (C139); it opens in the order of evaluation, and rows that are equal in the chosen column stay in it. A rule's page: conditions, date rule, note, origin, last 10 documents.
+- **Settings:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*.
 - **Log:** *Overview* and *Technical*. Overview: *Health now*, *Last check of the inbox*, then the list with filters *From*, *To*, *Category*, *Text* (C106). Technical: every event with number, filters *Event* and *Document*.
 
 ### 18.7 Files and folders on the PC

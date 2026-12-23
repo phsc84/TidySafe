@@ -187,9 +187,12 @@ func Rules(d wire.Rules, s ListState) Page {
 		p.Blocks = append(p.Blocks, Text{ID: "none", Text: "There are no rules. TidySafe files documents like the earlier ones of the same sender.", Quiet: true})
 		return p
 	}
-	t := Table{ID: "rules", Name: "Rules", Fill: true, Selected: s.Selected["rules"], Columns: []Column{{ID: "id", Title: "ID", Width: 60}, {ID: "active", Title: "Active", Width: 50},
-		{ID: "order", Title: "Order", Width: 50, Right: true}, {ID: "category", Title: "Category", Width: 100}, {ID: "sender", Title: "Sender", Fill: 2},
-		{ID: "conditions", Title: "Conditions", Fill: 4}, {ID: "used", Title: "Used", Width: 46, Right: true}, {ID: "last", Title: "Last used", Width: 112}, {ID: "origin", Title: "Origin", Width: 76}}}
+	t := Table{ID: "rules", Name: "Rules", Fill: true, Sort: d.Sort, Desc: d.Desc, Selected: s.Selected["rules"], Columns: []Column{
+		{ID: "id", Title: "ID", Width: 60, Sort: "id"}, {ID: "active", Title: "Active", Width: 64, Sort: "active"},
+		{ID: "order", Title: "Order", Width: 62, Right: true, Sort: "order"}, {ID: "category", Title: "Category", Width: 100, Sort: "category"},
+		{ID: "sender", Title: "Sender", Fill: 2, Sort: "sender"}, {ID: "conditions", Title: "Conditions", Fill: 4, Sort: "conditions"},
+		{ID: "used", Title: "Used", Width: 58, Right: true, Sort: "used"}, {ID: "last", Title: "Last used", Width: 112, Sort: "last_used"},
+		{ID: "origin", Title: "Origin", Width: 76, Sort: "origin"}}}
 	for _, r := range d.Rows {
 		active := "no"
 		if r.Active {
@@ -261,8 +264,10 @@ func Settings(d wire.Settings) Page {
 	card := p.Blocks[len(p.Blocks)-1].(Card)
 	card.Blocks = append([]Block{modes}, card.Blocks[:len(card.Blocks)-1]...)
 	p.Blocks[len(p.Blocks)-1] = card
-	t := Table{ID: "categories", Name: "Categories", Max: 14, NoOpen: true, Columns: []Column{{ID: "order", Title: "Order", Width: 50, Right: true}, {ID: "id", Title: "ID", Width: 100},
-		{ID: "label", Title: "Label", Width: 110}, {ID: "folder", Title: "Folder", Fill: 2}, {ID: "file", Title: "File name", Fill: 3}, {ID: "signals", Title: "Signal terms", Fill: 3}}}
+	t := Table{ID: "categories", Name: "Categories", Max: 14, NoOpen: true, Sort: d.Sort, Desc: d.Desc, Columns: []Column{
+		{ID: "order", Title: "Order", Width: 62, Right: true, Sort: "order"}, {ID: "id", Title: "ID", Width: 100, Sort: "id"},
+		{ID: "label", Title: "Label", Width: 110, Sort: "label"}, {ID: "folder", Title: "Folder", Fill: 2, Sort: "folder"},
+		{ID: "file", Title: "File name", Fill: 3, Sort: "file"}, {ID: "signals", Title: "Signal terms", Fill: 3, Sort: "signals"}}}
 	for _, c := range d.Categories {
 		t.Rows = append(t.Rows, Line{Key: c.ID, Cells: []Cell{{Text: fmt.Sprint(c.Order)}, {Text: c.ID}, {Text: c.Label}, {Text: c.Folder}, {Text: c.File}, {Text: Dash(strings.Join(c.Signals, ", "))}}})
 	}

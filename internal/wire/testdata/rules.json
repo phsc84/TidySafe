@@ -10,6 +10,8 @@
     "tail_seq": 50
   },
   "page": {
+    "sort": "order",
+    "desc": false,
     "path": "rules.yaml",
     "rows": [
       {
