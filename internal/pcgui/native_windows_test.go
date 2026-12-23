@@ -7,6 +7,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcgui/guitest"
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
 	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/wire"
@@ -82,6 +83,17 @@ func checkLayout(t *testing.T, n *native, where string) {
 			if r.Width() > 0 && r.Height() > 0 {
 				rects, texts = append(rects, r), append(texts, label)
 			}
+			if style := win32.Style(c); class == "Edit" && style&win32.ES_MULTILINE != 0 && style&win32.WS_VSCROLL == 0 {
+				_, line := n.w.theme.Fonts.Measure("Ag", widget.TextBody)
+				if h := win32.EditLines(c, r.Width()) * line; h > r.Height()+1 || r.Height() > h+line*3/2 {
+					t.Errorf("%s: %q is %d high and needs %d", where, label, r.Height(), h)
+				}
+			}
+			if class == "Button" && win32.Style(c)&0xF == win32.BS_AUTOCHECKBOX {
+				if h := n.w.theme.Fonts.MeasureWrapped(win32.Text(c), widget.TextBody, r.Width()-n.w.theme.Scale.Px(22)); h > r.Height() {
+					t.Errorf("%s: %q is cut off", where, label)
+				}
+			}
 			if class != "SysListView32" && class != "ComboBox" {
 				walk(c)
 			}
@@ -93,12 +105,46 @@ func checkLayout(t *testing.T, n *native, where string) {
 	walk(n.w.hwnd)
 }
 
+const (
+	fileA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	fileE = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+)
+
+func waitingAt(id string) wire.Target { return wire.Target{Page: wire.PageWaiting, ID: id} }
+
 func TestWindowPages(t *testing.T) {
-	n, _, _ := newTestNative(t)
+	testPages(t, map[string]wire.Target{"dashboard": {Page: wire.PageDashboard}, "documents": {Page: wire.PageDocuments}})
+}
+
+func TestWindowPagesWaiting(t *testing.T) {
+	testPages(t, map[string]wire.Target{"waiting": waitingAt("rv-000001"), "waiting_payment": waitingAt("rv-000002"),
+		"waiting_no_date": waitingAt("rv-000003")})
+}
+
+func TestWindowPagesDocument(t *testing.T) {
+	testPages(t, map[string]wire.Target{"waiting_unfiled": waitingAt("rv-000004"), "waiting_dry_run": waitingAt("rv-000005"),
+		"document": {Page: wire.PageDocument, ID: fileA}, "document_confirm": {Page: wire.PageDocument, ID: fileE}})
+}
+
+// testPages shows pages with the examples of the same name at every scale and two sizes.
+func testPages(t *testing.T, pages map[string]wire.Target) {
+	n, m, _ := newTestNative(t)
 	n.shown(t)
-	for _, target := range []wire.Target{{Page: wire.PageDashboard}, {Page: wire.PageDocuments}} {
+	for name, target := range pages {
+		if target.ID != "" {
+			m.set(func() { m.answer["/v1/waiting/"+target.ID] = name; m.answer["/v1/documents/"+target.ID] = name })
+		}
 		n.s.goTo(target)
 		n.shown(t)
+		checkLayout(t, n, name+" as it opens")
+		if n.bodyB.pages != nil {
+			n.until(t, "the images", func() bool { return n.pics.Loaded() > 0 })
+		}
+		if name == "document" { // the technical log opened with an event
+			n.s.act(view.Act{Name: view.ActFold, Arg: "log"})
+			n.s.input("select:events", "102", false)
+			n.shown(t)
+		}
 		if title := win32.Text(n.w.hwnd); !strings.HasSuffix(title, " – TidySafe") || strings.HasPrefix(title, " ") {
 			t.Errorf("title %q", title)
 		}
@@ -108,7 +154,7 @@ func TestWindowPages(t *testing.T) {
 				r := win32.WindowRectForClient(win32.Rect{Right: dpi.Px(size[0]), Bottom: dpi.Px(size[1])}, frameStyle, frameEx, uint32(dpi))
 				win32.SetWindowPos(n.w.hwnd, win32.Rect{Right: r.Width(), Bottom: r.Height()})
 				n.layout()
-				where := strings.Join([]string{target.Page, map[widget.Scale]string{96: "100", 144: "150", 192: "200"}[dpi], map[int32]string{1000: "large", 820: "small"}[size[0]]}, "-")
+				where := strings.Join([]string{name, map[widget.Scale]string{96: "100", 144: "150", 192: "200"}[dpi], map[int32]string{1000: "large", 820: "small"}[size[0]]}, "-")
 				checkLayout(t, n, where)
 				guitest.Shot(t, n.w.hwnd, where)
 			}
@@ -253,5 +299,76 @@ func TestWindowPlace(t *testing.T) {
 	n.showFirst()
 	if r := win32.WindowRect(n.w.hwnd); r.Left > 80000 {
 		t.Errorf("on no screen: %+v", r)
+	}
+}
+
+// The list below a field filters while the user types; Down goes into it, Enter takes a line, Esc closes it.
+func TestWindowSuggestions(t *testing.T) {
+	n, m, _ := newTestNative(t)
+	m.set(func() { m.answer["/v1/waiting/rv-000003"] = "waiting_no_date" })
+	n.s.goTo(waitingAt("rv-000003"))
+	n.shown(t)
+	p := n.s.page.(*waitingPage)
+	p.w.Senders, p.w.Known = []string{"Musterwerk", "Muster & Co"}, []string{"Anna", "Das Musterhaus", "Musterwerk"}
+	n.renderNow()
+	h := n.bodyB.focus["sender"]
+	win32.SetFocus(h)
+	win32.SetText(h, "muster")
+	if n.overlay == nil || strings.Join(n.overlay.all, ",") != "Musterwerk,Muster & Co,Das Musterhaus" {
+		t.Fatalf("%+v", n.overlay)
+	}
+	guitest.Shot(t, n.w.hwnd, "suggestions")
+	n.overlay.key(&win32.Msg{WParam: win32.VK_DOWN})
+	win32.SendMessage(n.overlay.ctl, win32.LB_SETCURSEL, 1, 0)
+	n.overlay.pick()
+	if n.overlay != nil || win32.Text(h) != "Muster & Co" || p.st.Values.Sender != "Muster & Co" {
+		t.Errorf("%q %+v", win32.Text(h), p.st.Values)
+	}
+	win32.SetText(h, "a")
+	if n.overlay == nil || !n.overlay.key(&win32.Msg{WParam: win32.VK_ESCAPE}) || n.overlay != nil {
+		t.Error("Esc does not close the list")
+	}
+	win32.SetText(h, "zzz")
+	if n.overlay != nil {
+		t.Error("an empty list")
+	}
+}
+
+// Zoom and place of the page images stay while the page is built anew; they are released when it is left.
+func TestWindowImages(t *testing.T) {
+	n, m, _ := newTestNative(t)
+	m.set(func() { m.answer["/v1/waiting/rv-000001"] = "waiting" })
+	n.s.goTo(waitingAt("rv-000001"))
+	n.shown(t)
+	n.until(t, "the first image", func() bool { return n.pics.Loaded() > 0 })
+	asked := func() (k int) {
+		for _, c := range m.called() {
+			if strings.HasPrefix(c, "IMG ") {
+				k++
+			}
+		}
+		return k
+	}
+	if k := asked(); k > 3 {
+		t.Errorf("%d images loaded before they are in sight", k)
+	}
+	v := n.bodyB.pages
+	win32.SendMessage(v.HWND(), win32.WM_KEYDOWN, win32.VK_END, 0)
+	n.until(t, "the last image", func() bool { return asked() == 5 && n.pics.Loaded() == 5 })
+	for range 20 {
+		n.zoom(win32.VK_OEM_PLUS)
+	}
+	guitest.Shot(t, n.w.hwnd, "zoom-300")
+	n.bodySig = ""
+	n.renderNow()
+	if asked() != 5 || n.pics.Loaded() != 5 {
+		t.Error("the images were loaded again")
+	}
+	n.zoom('0')
+	pics := n.pics
+	n.s.goTo(wire.Target{Page: wire.PageDashboard})
+	n.shown(t)
+	if n.pics != nil || pics.Loaded() != 0 {
+		t.Error("the images are not released")
 	}
 }

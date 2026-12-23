@@ -151,3 +151,8 @@ func (p *Panel) GlyphButton(g Glyph, name string, id uintptr) win32.HWND {
 	win32.SetAccessibleName(h, name)
 	return h
 }
+
+// List creates a list box: the suggestions of a field.
+func (p *Panel) List(id uintptr) win32.HWND {
+	return p.add(child{style: TextBody, styled: true}, "LISTBOX", "", win32.WS_VSCROLL|win32.LBS_NOTIFY|win32.LBS_NOINTEGRALHEIGHT, id)
+}

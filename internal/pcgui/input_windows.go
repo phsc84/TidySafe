@@ -1,6 +1,8 @@
 package pcgui
 
 import (
+	"strings"
+
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
 	"github.com/phsc84/tidysafe/internal/pcgui/win32"
@@ -63,7 +65,13 @@ func (b *builder) field(p *widget.Panel, v view.Field) ([]cell, *input) {
 				f.changed(true)
 			}
 		})
-		f.hwnd = p.Checkbox(v.Label, uintptr(id))
+		f.hwnd = p.Checkbox(strings.ReplaceAll(v.Label, "&", "&&"), uintptr(id))
+		win32.SetStyle(f.hwnd, win32.Style(f.hwnd)|win32.BS_MULTILINE)
+		t := b.n.w.theme
+		size.height = 0
+		size.size = func(w int32) int32 {
+			return max(t.Fonts.MeasureWrapped(v.Label, widget.TextBody, max(w-t.Scale.Px(22), t.Scale.Px(40)))+t.Scale.Px(4), t.Scale.Px(lineHeight+4))
+		}
 	default:
 		id = b.id(func(code uint16) {
 			switch code {
@@ -90,6 +98,15 @@ func (b *builder) field(p *widget.Panel, v view.Field) ([]cell, *input) {
 			if v.Width > 0 {
 				size.dip -= widget.EditHeight + 2 + cellGap
 			}
+		}
+		if v.Kind == view.Suggest && len(v.Suggest) > 0 {
+			all := p.GlyphButton(widget.GlyphChevronDown, "Suggestions for "+v.Label, uintptr(b.id(func(code uint16) {
+				if code == win32.BN_CLICKED {
+					b.n.allSuggestions(f)
+				}
+			})))
+			also = append(also, all)
+			more = append(more, cell{hwnd: all, dip: widget.EditHeight + 2, height: widget.EditHeight})
 		}
 	}
 	size.hwnd = f.hwnd

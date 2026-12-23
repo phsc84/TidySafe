@@ -116,14 +116,18 @@ type native struct {
 	headB, barB, bodyB       *builder
 	headSig, barSig, bodySig string
 
-	scroll  map[string]int32 // by page
-	focus   win32.HWND
-	away    bool       // another window is active
-	kept    win32.HWND // the control that gets the focus back then
-	filling bool
-	scrolls bool // the page is higher than the window
-	overlay *overlay
-	place   *pcapp.WindowPlace
+	scroll    map[string]int32 // by page
+	lastFocus win32.HWND
+	away      bool       // another window is active
+	kept      win32.HWND // the control that gets the focus back then
+	filling   bool
+	scrolls   bool // the page is higher than the window
+	overlay   *overlay
+	place     *pcapp.WindowPlace
+
+	pics    *widget.Pictures // the page images of the document on the screen
+	picsKey string
+	want    string // the field that gets the focus with the next render
 }
 
 func newNative(opt Options) (*native, error) {
@@ -267,12 +271,39 @@ func (n *native) renderNow() {
 	n.renderBar(c)
 	n.renderBody(c, fresh)
 	n.filling = false
+	if h := n.bodyB.focus[n.want]; n.want != "" && h != 0 {
+		n.setFocus(h)
+	}
 	if had != 0 && !win32.IsWindow(had) && !win32.IsWindow(n.focused()) {
 		n.setFocus(n.w.hwnd) // its control is gone: the keys of the window keep working
 	}
 	n.layout()
 	if fresh {
 		n.body.ScrollTo(n.scroll[c.key])
+	}
+	if h := n.bodyB.focus[n.want]; n.want != "" && h != 0 {
+		n.bringIntoView(h)
+	}
+	n.want = ""
+	if n.pics != nil && c.online && !old.online {
+		n.retryPics()
+	}
+}
+
+func (n *native) focus(field string) { n.want = field }
+
+func (n *native) freePics() {
+	if n.pics != nil {
+		n.pics.Free()
+		n.pics, n.picsKey = nil, ""
+	}
+}
+
+// retryPics asks again for the page images that did not come.
+func (n *native) retryPics() {
+	n.pics.Retry()
+	if n.bodyB != nil && n.bodyB.pages != nil {
+		n.bodyB.pages.Refresh()
 	}
 }
 
@@ -437,8 +468,14 @@ func (n *native) renderBody(c screen, fresh bool) {
 			tops[g.v.ID] = [2]int{top, page}
 		}
 	}
+	if n.overlay != nil {
+		n.closeOverlay() // its field goes
+	}
 	win32.SendMessage(n.body.HWND(), win32.WM_SETREDRAW, 0, 0)
 	n.body.Clear()
+	if fresh {
+		n.freePics()
+	}
 	n.bodySt = newStack(n.w.theme, n.body)
 	n.bodyB = newBuilder(n, firstBodyID)
 	n.body.OnCommand, n.body.OnNotify = n.bodyB.command, n.bodyB.notify
@@ -637,6 +674,14 @@ func (n *native) preview(m *win32.Msg) bool {
 		}
 	case win32.WM_MOUSEWHEEL:
 		return n.wheel(m)
+	case win32.WM_LBUTTONUP:
+		if o := n.overlay; o != nil && o.all != nil && m.Hwnd == o.ctl {
+			n.w.post(func() {
+				if n.overlay == o {
+					o.pick()
+				}
+			})
+		}
 	case win32.WM_LBUTTONDOWN, win32.WM_RBUTTONDOWN, win32.WM_NCLBUTTONDOWN:
 		if n.overlay != nil && !n.overlay.has(m.Hwnd) {
 			n.closeOverlay()
@@ -676,6 +721,12 @@ func (n *native) key(m *win32.Msg) bool {
 		return false
 	case k == win32.VK_F5:
 		n.s.act(view.Act{Name: view.ActReload})
+		if n.pics != nil {
+			n.retryPics()
+		}
+	case ctrl && n.zoom(k):
+	case k == win32.VK_DOWN && n.fieldOf(h) != nil && n.fieldOf(h).v.Kind == view.Suggest:
+		n.allSuggestions(n.fieldOf(h))
 	case ctrl && k == 'F':
 		n.find()
 	case ctrl && (k == win32.VK_PRIOR || k == win32.VK_NEXT):
@@ -704,12 +755,30 @@ func (n *native) key(m *win32.Msg) bool {
 			return true
 		}
 		return false
-	case (k == win32.VK_PRIOR || k == win32.VK_NEXT) && n.gridOf(h) == nil && n.fieldOf(h) == nil:
+	case (k == win32.VK_PRIOR || k == win32.VK_NEXT) && n.gridOf(h) == nil && n.fieldOf(h) == nil && win32.Style(h)&win32.WS_VSCROLL == 0:
 		view := win32.ClientRect(n.body.HWND()).Height() * 9 / 10
 		if k == win32.VK_PRIOR {
 			view = -view
 		}
 		n.body.ScrollTo(n.body.ScrollOffset() + view)
+	default:
+		return false
+	}
+	return true
+}
+
+// zoom changes the size of the page images.
+func (n *native) zoom(key uintptr) bool {
+	if n.bodyB == nil || n.bodyB.pages == nil {
+		return false
+	}
+	switch key {
+	case win32.VK_OEM_PLUS, win32.VK_ADD:
+		n.bodyB.pages.Zoom(1)
+	case win32.VK_OEM_MINUS, win32.VK_SUBTRACT:
+		n.bodyB.pages.Zoom(-1)
+	case '0', win32.VK_NUMPAD0:
+		n.bodyB.pages.Zoom(0)
 	default:
 		return false
 	}
@@ -745,6 +814,9 @@ func (n *native) wheel(m *win32.Msg) bool {
 	if n.overlay != nil {
 		return !n.overlay.has(m.Hwnd)
 	}
+	if b := n.bodyB; b != nil && b.pages != nil && m.Hwnd == b.pages.HWND() && win32.KeyDown(win32.VK_CONTROL) {
+		return false
+	}
 	if win32.Style(m.Hwnd)&win32.WS_VSCROLL != 0 && (n.fieldOf(m.Hwnd) == nil || n.s.open) {
 		return false
 	}
@@ -758,16 +830,19 @@ func (n *native) watchFocus() {
 		return
 	}
 	h := win32.Focus()
-	if h == n.focus {
+	if h == n.lastFocus {
 		return
 	}
-	n.focus = h
+	n.lastFocus = h
 	if n.overlay != nil && h != 0 && !n.overlay.has(h) {
 		n.closeOverlay()
 	}
-	if n.bodyB == nil || n.bodyB.keys[h] == "" || !win32.KeyDown(win32.VK_TAB) {
-		return
+	if n.bodyB != nil && n.bodyB.keys[h] != "" && win32.KeyDown(win32.VK_TAB) {
+		n.bringIntoView(h)
 	}
+}
+
+func (n *native) bringIntoView(h win32.HWND) {
 	r, v := win32.WindowRect(h), win32.WindowRect(n.body.HWND())
 	gap := n.w.theme.Scale.Px(cellGap)
 	switch {
@@ -817,4 +892,5 @@ func (n *native) close() {
 	n.savePlace()
 	n.closeOverlay()
 	n.w.destroy()
+	n.freePics()
 }

@@ -157,19 +157,21 @@ func testOptions(m *fakeMac, a *fakeApp) Options {
 
 // fakeFront runs the session without a window: the test handles what is posted.
 type fakeFront struct {
-	posted chan func()
-	copied string
-	yes    bool
-	saved  string
-	opened []string
-	asked  []string
+	posted  chan func()
+	copied  string
+	yes     bool
+	saved   string
+	opened  []string
+	asked   []string
+	focused string
 }
 
 func newFakeFront() *fakeFront { return &fakeFront{posted: make(chan func(), 1000), yes: true} }
 
-func (f *fakeFront) post(g func()) { f.posted <- g }
-func (f *fakeFront) render()       {}
-func (f *fakeFront) copy(s string) { f.copied = s }
+func (f *fakeFront) post(g func())   { f.posted <- g }
+func (f *fakeFront) render()         {}
+func (f *fakeFront) copy(s string)   { f.copied = s }
+func (f *fakeFront) focus(id string) { f.focused = id }
 func (f *fakeFront) ask(title, text, yes string) bool {
 	f.asked = append(f.asked, title+" "+text)
 	return f.yes
