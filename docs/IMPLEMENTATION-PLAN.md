@@ -227,7 +227,7 @@ Architecture, security, recognition and UI were reviewed on 2026-12-22 (based on
 | 5c.9 | Versions as dates, warning if the app is older than the Mac | C134, §4.4, §20.3.1 | coded: `version`, `pcsetup/version.go`, `scripts/version.ps1`; the user tests with M5b |
 | 5c.6 | Smaller findings: doctor checks that the archive volume is encrypted (§21.1); delete cached text and page images of removed documents; the PC app warns if no anchor check succeeded for 24 h; the installer copied again before every maintenance run; counts for the next notification lost when the PC app is closed | — | open: each needs a spec change first |
 
-The proposals behind C123–C127 are in [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md), all implemented; the specification counts.
+C123–C127 are all implemented; their proposal is deleted (see [CHANGES.md](CHANGES.md)).
 
 ## M6 — Native interface (before the user's test of M5b)
 
@@ -247,6 +247,10 @@ One set of windows on the PC instead of web pages, console and Notepad (C136, C1
 | 6.10 | `SPEC-gui.md` replaces `SPEC-webui.md`; guides and checklist | C136, C137 | done |
 | 6.11 | remove TidySafe completely: entry in the installed apps, *Remove TidySafe…*, `uninstall.sh --app` | C146, §20.3.3 | done |
 
+## Refactoring before 1.0
+
+[PLAN-refactoring.md](PLAN-refactoring.md): proposed 2026-12-23, waits for the user's decisions.
+
 ## Open inputs from the user
 
-- None. SPEC §25 has no open question (checked at the start of M5).
+- The four questions in [PLAN-refactoring.md](PLAN-refactoring.md) section 9. SPEC §25 has no open question (checked at the start of M5).

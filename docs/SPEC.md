@@ -17,6 +17,7 @@ The specification is split into files by area (see "Documents" below). Together 
 | `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup; 20.8 shared with DeskSafe) | I PC files |
 | `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
 | `CHANGES.md` | change log (C1 …) | — |
+| `SPEC-refactoring.md`, `PLAN-refactoring.md` | how a refactoring round works; findings and state of the current round | — |
 | `INSTALL-MAC.md` | the installation guide on the Mac and the PC (user-facing, not normative); App. J.1 points to it | — |
 
 
@@ -49,7 +50,7 @@ The following are out of scope for v1:
 - recursive inbox scanning, near-duplicate detection;
 - multi-user operation, Keychain secrets;
 - resuming from a halted state in the window;
-- an interface for other devices or systems than Windows.
+- an interface for other devices or systems than Windows, or in a browser (given up on purpose with C137; the API would be the place to start).
 
 ### 1.3 Terms
 
@@ -213,6 +214,7 @@ tidysafe/
 ├── docs/CHANGES.md                 # change log (C1 …)
 ├── docs/SPEC.md                    # overview + document map
 ├── docs/SPEC-{mac,pipeline,gui,pc,testing}.md
+├── docs/{SPEC,PLAN}-refactoring.md  # refactoring rounds
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)

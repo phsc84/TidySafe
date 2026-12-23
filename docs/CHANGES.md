@@ -4,6 +4,8 @@ Change log of the specification. Each row says what changed against the earlier 
 
 **Adding a change:** a new row at the end, with the next free ID, before the code changes (`CLAUDE.md`). Decisions go to `SPEC.md` §1.4, invariants to §2.
 
+**Proposals:** a larger change may start as `docs/PROPOSAL-C<n>.md`. When it is implemented, what still counts (also reasons and what was left out) is in the specification, and the proposal is deleted.
+
 ## v0.10 and later
 
 v0.10 makes the system **learn from the user's approvals**: documents are matched against confirmed documents already in the archive before the LLM is asked. C9–C61 are the details and changes found while implementing M0–M4 (the spec stayed labeled v0.10). v0.12 (C62–C68) replaces the PC scripts with the PC app and settles backups.
@@ -157,7 +159,7 @@ v0.10 makes the system **learn from the user's approvals**: documents are matche
 | C145 | **No box that changes nothing** (asked for by the user 2026-12-23: a bank statement named `2026-11_Kontoauszug.pdf` still offered *Only month and year*): the page of a waiting document shows the box only if the day stands in the folder or the file name. It stays if it is ticked or was ticked in the proposal, because the date field then shows a day that is not in the document. The preview says so with `no_day`. SPEC-gui §18.3, §18.6.3. |
 | C146 | **Remove TidySafe completely, and find how** (asked for by the user 2026-12-23, who confirmed the details): nothing in Windows or in the app led to the uninstaller, and much stayed behind. TidySafe is now in the installed apps of Windows, and *Settings* has *Remove TidySafe…*; the tray menu does not. The user chooses *Only this PC*, which also takes away its access on the Mac, or *The Mac and this PC*, which removes everything: users, access rights, keys, settings, journal and `anchors.log` (until now never deleted), on request after saving the history. No document is deleted: what is not filed goes into a folder beside the archive first. What a program cannot do stands on the last page, which can be saved. `uninstall.sh` reports to the window like the installer (new lines `kept`, `todo`); `--remove-data` is gone. SPEC-pc §20.3, §20.3.2, §20.3.3, App. I.3; SPEC-gui §18.6.6; SPEC-testing §23.5, §23.9. |
 
-The proposals behind C123–C127: [PROPOSAL-C123-C127.md](PROPOSAL-C123-C127.md). Those behind C136 and C137: [PROPOSAL-C136.md](PROPOSAL-C136.md), [PROPOSAL-C137.md](PROPOSAL-C137.md).
+The proposals behind C123–C127, C136 and C137 are implemented and deleted; git has them, e.g. `git show 7f622e1:docs/PROPOSAL-C136.md` (also `PROPOSAL-C123-C127.md`, `PROPOSAL-C137.md`).
 
 ## Before v0.10
 

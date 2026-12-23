@@ -58,7 +58,7 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 | Your Mac | address and short name of the admin user, checked while typing | 2 |
 | Is this your Mac? | the fingerprint in groups of four, the command for the Mac with *Copy*, *They differ* / *Both are the same*. Enter does nothing until the user has moved to a button (C82). A changed key shows both fingerprints and the warning of C81 | 3 |
 | Mac password | §20.3.1 | 6 |
-| Settings for TidySafe | only for a first installation: the editor with the example | 6 |
+| Settings for TidySafe | only for a first installation: the editor with the example (no form: left out on purpose in C136, possible later) | 6 |
 | Overview, result | §20.3.1 | 6–10 |
 | Progress | the list of steps, before, between and after these pages (C140) | 1–9 |
 
@@ -160,6 +160,10 @@ Answers are one line: `yes` to go on, or `stop`. An unknown `ask` is answered wi
 Steps, in this order: `prepare` Prepare the Mac · `program` Install TidySafe · `access` Give access to your documents · `verify` Check the access · `protect` Firewall and access for this PC · `model` Start the language model · `start` Start TidySafe · `pc` Connect this PC (only with `pc-tunnel.pub`). The app adds its own steps before and after them (§20.3.1).
 
 The app's parser (`pcsetup/protocol.go`) has no I/O. It takes lines up to 4 KiB (a longer one is cut and never an event), keeps the last 4 MiB for *Details*, and removes control characters, ANSI sequences and characters that change the writing direction. Unknown lines are ignored.
+
+**Why a shell script.** Nearly everything it does is a call of a macOS tool (`dscl`, `chmod +a`, `pfctl`, `launchctl`, `codesign`), which a Go program would call as well. The one fragile part, reading `policy.yaml`, is done by `tidysafe policy value` (§17.2). A Go installer could replace the script behind the same lines, without a change to the window. The script runs with the Mac's own bash 3.2, so its functions are tested there, too (`deploy/mac/install_test.go`).
+
+**What remains.** The kit is copied again before every run, but a program that already runs as the admin user on the Mac could change it in the moment before `sudo`. Such a program could also wait for the user's next `sudo`, so this is not prevented.
 
 #### 20.3.3 Remove TidySafe (C146)
 
