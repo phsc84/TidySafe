@@ -1,0 +1,453 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 2,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 135
+  },
+  "page": {
+    "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "Invoice-1.pdf",
+    "status": "In review",
+    "label": "Would be filed as",
+    "place": {
+      "folder": "Rechnungen\\‹year›",
+      "file": "Muster & Co_‹paid on›_Hausbank.pdf",
+      "full": "M:\\Archiv\\Rechnungen\\‹year›\\Muster & Co_‹paid on›_Hausbank.pdf",
+      "exists": false,
+      "root": "M:\\Archiv"
+    },
+    "open": [
+      "paid on"
+    ],
+    "waiting": "rv-000001",
+    "available": true,
+    "images": {
+      "pages": 5
+    },
+    "facts": [
+      {
+        "name": "Original name",
+        "text": "Invoice-1.pdf"
+      },
+      {
+        "name": "Location",
+        "text": "review/aaaaaaaaaaaa_scan.pdf"
+      },
+      {
+        "name": "Category",
+        "text": "Rechnung"
+      },
+      {
+        "name": "Sender",
+        "text": "Muster & Co"
+      },
+      {
+        "name": "Date",
+        "text": ""
+      },
+      {
+        "name": "Type",
+        "text": "pdf"
+      },
+      {
+        "name": "IBAN",
+        "text": "CH12 •••• 4321, LI78 •••• 3456 (Privat)"
+      }
+    ],
+    "recognized": {
+      "name": "Recognized",
+      "text": "Like an earlier document of this sender",
+      "link": "2026-10-01_Anna_Brief.pdf",
+      "to": {
+        "page": "document",
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "masked": true,
+    "version": 1,
+    "archived": false,
+    "can_correct": false,
+    "decided": [
+      {
+        "what": "Category",
+        "value": "Rechnung",
+        "by": "Learned from your archive",
+        "why": "recognized by the company number CHE123456789 and the web address muster.example",
+        "like": "2026-10-01_Anna_Brief.pdf",
+        "to": {
+          "page": "document",
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      {
+        "what": "Sender",
+        "value": "Muster & Co",
+        "by": "Learned from your archive",
+        "why": "recognized by the company number CHE123456789 and the web address muster.example",
+        "like": "2026-10-01_Anna_Brief.pdf",
+        "to": {
+          "page": "document",
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      {
+        "what": "Paid on",
+        "value": "",
+        "by": "Open",
+        "why": "the document cannot tell when it was paid"
+      },
+      {
+        "what": "Paid with",
+        "value": "Hausbank",
+        "by": "Learned from your archive",
+        "why": "the sender's latest three invoices were paid this way"
+      },
+      {
+        "what": "Folder",
+        "value": "Rechnungen\\‹year›",
+        "by": "Settings",
+        "why": "folder of the category Rechnung"
+      },
+      {
+        "what": "File name",
+        "value": "Muster & Co_‹paid on›_Hausbank.pdf",
+        "by": "Settings",
+        "why": "name template of the category Rechnung"
+      }
+    ],
+    "steps": [
+      {
+        "time": "2026-12-07 08:00",
+        "who": "TidySafe",
+        "title": "Read",
+        "lines": [
+          "Text recognized in the image (OCR), 7 pages"
+        ]
+      },
+      {
+        "time": "2026-12-13 21:00",
+        "who": "Upload",
+        "title": "Arrived through iCloud",
+        "lines": [
+          "Copied into the inbox as Invoice-1.pdf"
+        ]
+      },
+      {
+        "time": "2026-12-13 21:00",
+        "who": "TidySafe",
+        "title": "Would ask you",
+        "lines": [
+          "Everything is prepared except what the invoice cannot tell: when, or how, it was paid."
+        ],
+        "repeat": "Checked 3 more times with the same result, last on 2026-12-13 21:06."
+      }
+    ],
+    "events": [
+      {
+        "seq": 1,
+        "time": "2026-12-07 08:00:00",
+        "text": "text read, 7 pages, by OCR",
+        "by": "daemon",
+        "event": "extraction_done",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"ocr_used\": true,\n  \"page_count\": 7\n}"
+      },
+      {
+        "seq": 101,
+        "time": "2026-12-13 21:00:00",
+        "text": "upload ok → Invoice-1.pdf",
+        "by": "daemon",
+        "event": "ingest_result",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"dst_name\": \"Invoice-1.pdf\",\n  \"intent_seq\": 1,\n  \"status\": \"ok\"\n}"
+      },
+      {
+        "seq": 102,
+        "time": "2026-12-13 21:00:00",
+        "text": "new file Invoice-1.pdf",
+        "by": "daemon",
+        "event": "file_detected",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"original_name\": \"Invoice-1.pdf\"\n}"
+      },
+      {
+        "seq": 103,
+        "time": "2026-12-13 21:00:00",
+        "text": "text read, 5 pages",
+        "by": "daemon",
+        "event": "extraction_done",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"ocr_used\": false,\n  \"page_count\": 5\n}"
+      },
+      {
+        "seq": 104,
+        "time": "2026-12-13 21:00:00",
+        "text": "rechnung · Muster & Co (like the last one)",
+        "by": "daemon",
+        "event": "classification",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"category\": \"rechnung\",\n  \"dir_pattern\": \"\",\n  \"features\": [\n    \"web:muster.example\",\n    \"id:che123456789\"\n  ],\n  \"issuer\": \"Muster & Co\",\n  \"key_kind\": \"text\",\n  \"method\": \"archive\",\n  \"name_pattern\": \"\",\n  \"ref_file_id\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"scheme_ref\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n}"
+      },
+      {
+        "seq": 105,
+        "time": "2026-12-13 21:00:00",
+        "text": "would need you (Payment open)",
+        "by": "daemon",
+        "event": "decision",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"date\": \"\",\n  \"decision\": \"review\",\n  \"mode\": \"dry_run\",\n  \"payment\": \"Hausbank\",\n  \"reason\": \"payment_open\"\n}"
+      },
+      {
+        "seq": 106,
+        "time": "2026-12-13 21:00:00",
+        "text": "about to move → review/x.pdf",
+        "by": "daemon",
+        "event": "action_intent",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"dst\": {\n    \"path\": \"x.pdf\",\n    \"root\": \"review\"\n  },\n  \"op\": \"to_review\"\n}"
+      },
+      {
+        "seq": 107,
+        "time": "2026-12-13 21:00:00",
+        "text": "would ask you",
+        "by": "daemon",
+        "event": "action_result",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"op\": \"to_review\",\n  \"status\": \"dry_run\"\n}"
+      },
+      {
+        "seq": 108,
+        "time": "2026-12-13 21:00:00",
+        "text": "in review as rv-000100",
+        "by": "daemon",
+        "event": "review_created",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"proposal\": {\n    \"category\": \"rechnung\",\n    \"issuer\": \"Muster & Co\",\n    \"method\": \"archive\",\n    \"payment\": \"Hausbank\"\n  },\n  \"review_id\": \"rv-000100\",\n  \"virtual\": true\n}"
+      },
+      {
+        "seq": 109,
+        "time": "2026-12-13 21:02:00",
+        "text": "new file Invoice-1.pdf",
+        "by": "daemon",
+        "event": "file_detected",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"original_name\": \"Invoice-1.pdf\"\n}"
+      },
+      {
+        "seq": 110,
+        "time": "2026-12-13 21:02:00",
+        "text": "text read, 5 pages",
+        "by": "daemon",
+        "event": "extraction_done",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"ocr_used\": false,\n  \"page_count\": 5\n}"
+      },
+      {
+        "seq": 111,
+        "time": "2026-12-13 21:02:00",
+        "text": "rechnung · Muster & Co (like the last one)",
+        "by": "daemon",
+        "event": "classification",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"category\": \"rechnung\",\n  \"dir_pattern\": \"\",\n  \"features\": [\n    \"web:muster.example\",\n    \"id:che123456789\"\n  ],\n  \"issuer\": \"Muster & Co\",\n  \"key_kind\": \"text\",\n  \"method\": \"archive\",\n  \"name_pattern\": \"\",\n  \"ref_file_id\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"scheme_ref\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n}"
+      },
+      {
+        "seq": 112,
+        "time": "2026-12-13 21:02:00",
+        "text": "would need you (Payment open)",
+        "by": "daemon",
+        "event": "decision",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"date\": \"\",\n  \"decision\": \"review\",\n  \"mode\": \"dry_run\",\n  \"payment\": \"Hausbank\",\n  \"reason\": \"payment_open\"\n}"
+      },
+      {
+        "seq": 113,
+        "time": "2026-12-13 21:02:00",
+        "text": "about to move → review/x.pdf",
+        "by": "daemon",
+        "event": "action_intent",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"dst\": {\n    \"path\": \"x.pdf\",\n    \"root\": \"review\"\n  },\n  \"op\": \"to_review\"\n}"
+      },
+      {
+        "seq": 114,
+        "time": "2026-12-13 21:02:00",
+        "text": "would ask you",
+        "by": "daemon",
+        "event": "action_result",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"op\": \"to_review\",\n  \"status\": \"dry_run\"\n}"
+      },
+      {
+        "seq": 115,
+        "time": "2026-12-13 21:02:00",
+        "text": "in review as rv-000101",
+        "by": "daemon",
+        "event": "review_created",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"proposal\": {\n    \"category\": \"rechnung\",\n    \"issuer\": \"Muster & Co\",\n    \"method\": \"archive\",\n    \"payment\": \"Hausbank\"\n  },\n  \"review_id\": \"rv-000101\",\n  \"virtual\": true\n}"
+      },
+      {
+        "seq": 116,
+        "time": "2026-12-13 21:04:00",
+        "text": "new file Invoice-1.pdf",
+        "by": "daemon",
+        "event": "file_detected",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"original_name\": \"Invoice-1.pdf\"\n}"
+      },
+      {
+        "seq": 117,
+        "time": "2026-12-13 21:04:00",
+        "text": "text read, 5 pages",
+        "by": "daemon",
+        "event": "extraction_done",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"ocr_used\": false,\n  \"page_count\": 5\n}"
+      },
+      {
+        "seq": 118,
+        "time": "2026-12-13 21:04:00",
+        "text": "rechnung · Muster & Co (like the last one)",
+        "by": "daemon",
+        "event": "classification",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"category\": \"rechnung\",\n  \"dir_pattern\": \"\",\n  \"features\": [\n    \"web:muster.example\",\n    \"id:che123456789\"\n  ],\n  \"issuer\": \"Muster & Co\",\n  \"key_kind\": \"text\",\n  \"method\": \"archive\",\n  \"name_pattern\": \"\",\n  \"ref_file_id\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"scheme_ref\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n}"
+      },
+      {
+        "seq": 119,
+        "time": "2026-12-13 21:04:00",
+        "text": "would need you (Payment open)",
+        "by": "daemon",
+        "event": "decision",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"date\": \"\",\n  \"decision\": \"review\",\n  \"mode\": \"dry_run\",\n  \"payment\": \"Hausbank\",\n  \"reason\": \"payment_open\"\n}"
+      },
+      {
+        "seq": 120,
+        "time": "2026-12-13 21:04:00",
+        "text": "about to move → review/x.pdf",
+        "by": "daemon",
+        "event": "action_intent",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"dst\": {\n    \"path\": \"x.pdf\",\n    \"root\": \"review\"\n  },\n  \"op\": \"to_review\"\n}"
+      },
+      {
+        "seq": 121,
+        "time": "2026-12-13 21:04:00",
+        "text": "would ask you",
+        "by": "daemon",
+        "event": "action_result",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"op\": \"to_review\",\n  \"status\": \"dry_run\"\n}"
+      },
+      {
+        "seq": 122,
+        "time": "2026-12-13 21:04:00",
+        "text": "in review as rv-000102",
+        "by": "daemon",
+        "event": "review_created",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"proposal\": {\n    \"category\": \"rechnung\",\n    \"issuer\": \"Muster & Co\",\n    \"method\": \"archive\",\n    \"payment\": \"Hausbank\"\n  },\n  \"review_id\": \"rv-000102\",\n  \"virtual\": true\n}"
+      },
+      {
+        "seq": 123,
+        "time": "2026-12-13 21:06:00",
+        "text": "new file Invoice-1.pdf",
+        "by": "daemon",
+        "event": "file_detected",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"original_name\": \"Invoice-1.pdf\"\n}"
+      },
+      {
+        "seq": 124,
+        "time": "2026-12-13 21:06:00",
+        "text": "text read, 5 pages",
+        "by": "daemon",
+        "event": "extraction_done",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"ocr_used\": false,\n  \"page_count\": 5\n}"
+      },
+      {
+        "seq": 125,
+        "time": "2026-12-13 21:06:00",
+        "text": "rechnung · Muster & Co (like the last one)",
+        "by": "daemon",
+        "event": "classification",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"category\": \"rechnung\",\n  \"dir_pattern\": \"\",\n  \"features\": [\n    \"web:muster.example\",\n    \"id:che123456789\"\n  ],\n  \"issuer\": \"Muster & Co\",\n  \"key_kind\": \"text\",\n  \"method\": \"archive\",\n  \"name_pattern\": \"\",\n  \"ref_file_id\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\n  \"scheme_ref\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n}"
+      },
+      {
+        "seq": 126,
+        "time": "2026-12-13 21:06:00",
+        "text": "would need you (Payment open)",
+        "by": "daemon",
+        "event": "decision",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"date\": \"\",\n  \"decision\": \"review\",\n  \"mode\": \"dry_run\",\n  \"payment\": \"Hausbank\",\n  \"reason\": \"payment_open\"\n}"
+      },
+      {
+        "seq": 127,
+        "time": "2026-12-13 21:06:00",
+        "text": "about to move → review/x.pdf",
+        "by": "daemon",
+        "event": "action_intent",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"dst\": {\n    \"path\": \"x.pdf\",\n    \"root\": \"review\"\n  },\n  \"op\": \"to_review\"\n}"
+      },
+      {
+        "seq": 128,
+        "time": "2026-12-13 21:06:00",
+        "text": "would ask you",
+        "by": "daemon",
+        "event": "action_result",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"op\": \"to_review\",\n  \"status\": \"dry_run\"\n}"
+      },
+      {
+        "seq": 129,
+        "time": "2026-12-13 21:06:00",
+        "text": "in review as rv-000103",
+        "by": "daemon",
+        "event": "review_created",
+        "name": "Invoice-1.pdf",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "data": "{\n  \"proposal\": {\n    \"category\": \"rechnung\",\n    \"issuer\": \"Muster & Co\",\n    \"method\": \"archive\",\n    \"payment\": \"Hausbank\"\n  },\n  \"review_id\": \"rv-000103\",\n  \"virtual\": true\n}"
+      }
+    ]
+  }
+}

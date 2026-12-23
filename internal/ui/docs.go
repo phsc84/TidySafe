@@ -5,6 +5,7 @@ import (
 	"path"
 
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // One row per document, as the Dashboard and Documents list them (§18.5 UI rework, C103–C105):
@@ -17,6 +18,8 @@ type docRow struct {
 	Folder                             string // the folder to copy, only for a filed document (C104)
 	Link                               string // the review item while it waits for the user, else the file page
 	Waiting                            bool
+	place                              *wire.Place
+	reviewID                           string
 }
 
 // docState is what the index says about a document beyond its files row.
@@ -97,20 +100,24 @@ func (s *Server) docRow(p *config.Policy, show func(string) string, d docState, 
 	row := docRow{FileID: f.id, Time: when, Name: show(f.name), Result: d.result(), Sender: show(f.issuer), Category: f.category, Date: f.date,
 		Link: "/documents/" + f.id}
 	if d.reviewID != "" {
-		row.Link, row.Waiting = "/waiting/"+d.reviewID, true
+		row.Link, row.Waiting, row.reviewID = "/waiting/"+d.reviewID, true, d.reviewID
 	}
+	at := func(pl wire.Place) { row.place = &pl }
 	switch {
 	case f.root == "archive_root" && f.rel != "":
 		dir := path.Dir(f.rel)
+		at(placeOf(p, show, f.rel, f.status == "archived"))
 		row.Dir, row.File = show(shownDir(p, dir)), show(path.Base(f.rel))
 		if f.status == "archived" {
 			row.Folder = show(fullPath(p, dir))
 		}
 	case f.status == "duplicate":
 		row.Dir, row.File = "Duplicates", show(path.Base(f.rel))
+		at(wire.Place{Folder: row.Dir, File: row.File})
 	case f.status == "inbox" || f.status == "review":
 		if o, err := s.loadOutcome(p, f); err == nil && o != nil {
 			row.Dir, row.File = show(shownDir(p, path.Dir(o.rel))), show(path.Base(o.rel))
+			at(placeOf(p, show, o.rel, false))
 		}
 	}
 	return row

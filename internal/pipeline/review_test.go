@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
@@ -337,5 +338,42 @@ func TestDryRunItemsNotResolvable(t *testing.T) {
 	id := d.items(t)[0].id
 	if _, err := d.resolve(t, id, ActionFile, &ResolveValues{Category: "rechnung", Issuer: "Anna", Date: "2026-11-01"}, 1); code(err) != control.CodeConflict {
 		t.Errorf("virtual item: %v", err)
+	}
+}
+
+// FileItem files to the place the window shows, or nowhere (C137, SPEC-gui §18.6.3). TargetNames, from
+// which the window computes it, names the same place.
+func TestFileItemPlace(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	e.inbox("scan.pdf", docgen.TextPDF(invoiceText))
+	d.settle(t, e)
+	it := d.items(t)[0]
+	const place = "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"
+	file := func(want string) (ResolveResult, error) {
+		return d.FileItem(context.Background(), it.id, ActionApprove, nil, 1, "pc:test", func(rel string) bool { return rel == want })
+	}
+	before := len(e.events())
+	if _, err := file("Rechnungen/2026/x.pdf"); !errors.Is(err, ErrTargetChanged) || code(err) != control.CodeConflict {
+		t.Errorf("another place: %v", err)
+	}
+	if n := len(e.events()); n != before || len(e.files("archive")) != 0 {
+		t.Errorf("something was written: %d events, before %d", n, before)
+	}
+	if got := d.items(t)[0]; got.status != "open" || got.version != 1 {
+		t.Errorf("item: %+v", got)
+	}
+	v := ResolveValues{Category: "rechnung", Issuer: "Musterwerk", Date: "2026-11-03"}
+	date, _ := dates.Parse(v.Date)
+	if dir, names, errs := TargetNames(d.cfg.Policy, v, date, nil, nil, invoiceText, "pdf"); len(errs) != 0 || dir+"/"+names[0] != place {
+		t.Errorf("computed: %s %v %v", dir, names, errs)
+	}
+	if res, err := file(place); err != nil || res.Target != place {
+		t.Errorf("the place on the screen: %+v %v", res, err)
+	}
+	rr := eventsNamed(e.events(), "review_resolved")
+	if len(rr) != 1 || rr[0].ActorID == nil || *rr[0].ActorID != "pc:test" {
+		t.Errorf("review_resolved: %v", rr)
 	}
 }

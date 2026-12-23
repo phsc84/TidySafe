@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "error": {
+    "code": "fields",
+    "message": "Nothing was moved. Please correct the marked fields.",
+    "fields": {
+      "sender": "needs at least one letter or digit"
+    }
+  }
+}

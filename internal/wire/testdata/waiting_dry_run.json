@@ -1,0 +1,90 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "dry_run",
+    "mode_text": "TidySafe only shows what it would do. Nothing is moved or renamed.",
+    "waiting": 3,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "id": "rv-000004",
+    "file_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "name": "neu.pdf",
+    "status": "In the inbox. TidySafe would ask you about it.",
+    "reason": "Unknown sender",
+    "reason_text": "No rule and no earlier document of this sender decides where it belongs.",
+    "note": "Dry run: nothing is filed or stored. Fill in what is missing to see what TidySafe would do.",
+    "version": 1,
+    "prev": "rv-000002",
+    "position": 3,
+    "total": 3,
+    "can_file": false,
+    "can_try": true,
+    "can_reopen": false,
+    "images": {
+      "pages": 1
+    },
+    "values": {
+      "category": "",
+      "sender": "",
+      "date": "",
+      "month_only": false,
+      "payment": "",
+      "folder": "",
+      "file": "",
+      "suffix": "",
+      "learn": true
+    },
+    "ext": "pdf",
+    "preview": {
+      "place": {
+        "folder": "‹category›",
+        "file": "‹category›.pdf",
+        "full": "/Volumes/Archiv/‹category›/‹category›.pdf",
+        "exists": false
+      },
+      "folder": "",
+      "file": "",
+      "open": [
+        "category"
+      ],
+      "taken": false,
+      "paid": false,
+      "payment": "",
+      "only_user_knows": false
+    },
+    "categories": [
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      },
+      {
+        "id": "konto",
+        "label": "Kontoauszug"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      }
+    ],
+    "folders": [
+      "Privat/Briefe/2026"
+    ],
+    "source": {
+      "name": "Proposal",
+      "text": "None. Please enter the values."
+    },
+    "facts": [
+      {
+        "name": "Type",
+        "text": "pdf"
+      }
+    ],
+    "masked": false,
+    "can_rule": false,
+    "several_kinds": false
+  }
+}

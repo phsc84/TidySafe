@@ -1,0 +1,74 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "id": "rv-000001",
+    "name": "scan LI78 •••• 3456.pdf",
+    "values": {
+      "category": "rechnung",
+      "sender": "Musterwerk",
+      "use": [
+        "iban",
+        "term:Rechnung"
+      ],
+      "phrases": [
+        "Strom"
+      ],
+      "order": 100
+    },
+    "categories": [
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      },
+      {
+        "id": "konto",
+        "label": "Kontoauszug"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      }
+    ],
+    "conditions": [
+      {
+        "key": "iban",
+        "text": "It contains the sender's IBAN CH12 •••• 4321"
+      },
+      {
+        "key": "sender",
+        "text": "It names the sender: “Musterwerk Energie AG”"
+      },
+      {
+        "key": "term:Rechnung",
+        "text": "It contains “Rechnung”, a word of the category Rechnung"
+      }
+    ],
+    "max_phrases": 3,
+    "suggested": true,
+    "masked": true,
+    "check": {
+      "rule_id": "r-0009",
+      "ok": true,
+      "date_open": true,
+      "matches": 4,
+      "changed": 1,
+      "changes": [
+        {
+          "file_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "name": "alt.pdf",
+          "category": "Steuerdokument",
+          "sender": "Anna"
+        }
+      ]
+    }
+  }
+}

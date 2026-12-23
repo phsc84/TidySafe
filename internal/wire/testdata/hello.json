@@ -1,0 +1,16 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "version": "v-test",
+    "pc": "app"
+  }
+}

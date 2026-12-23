@@ -1,0 +1,94 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "id": "rv-000002",
+    "file_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "name": "<i>brief</i>.pdf",
+    "status": "In review since 2026-12-07 09:00.",
+    "reason": "No date",
+    "reason_text": "No document date was found.",
+    "version": 1,
+    "prev": "rv-000001",
+    "position": 2,
+    "total": 2,
+    "can_file": true,
+    "can_try": false,
+    "can_reopen": false,
+    "images": {
+      "pages": 1
+    },
+    "values": {
+      "category": "steuern",
+      "sender": "Anna",
+      "date": "",
+      "month_only": false,
+      "payment": "",
+      "folder": "",
+      "file": "",
+      "suffix": "",
+      "learn": true
+    },
+    "ext": "pdf",
+    "preview": {
+      "place": {
+        "folder": "Privat/Briefe/‹year›",
+        "file": "‹date›_Anna_Steuerdokument.pdf",
+        "full": "/Volumes/Archiv/Privat/Briefe/‹year›/‹date›_Anna_Steuerdokument.pdf",
+        "exists": false
+      },
+      "folder": "",
+      "file": "",
+      "open": [
+        "date"
+      ],
+      "taken": false,
+      "paid": false,
+      "payment": "",
+      "only_user_knows": false
+    },
+    "categories": [
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      },
+      {
+        "id": "konto",
+        "label": "Kontoauszug"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      }
+    ],
+    "folders": [
+      "Privat/Briefe/2026"
+    ],
+    "source": {
+      "name": "Proposal",
+      "text": "Like an earlier document of this sender",
+      "link": "2026-10-01_Anna_Brief.pdf",
+      "to": {
+        "page": "document",
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "facts": [
+      {
+        "name": "Type",
+        "text": "pdf"
+      }
+    ],
+    "masked": false,
+    "can_rule": false,
+    "several_kinds": false
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "api": 1,
+  "tail_seq": 42,
+  "after": 5,
+  "mode": "supervised",
+  "halted": false,
+  "version": "v-test",
+  "counts": {
+    "filed_rule": 0,
+    "filed_archive": 0,
+    "filed_llm": 0,
+    "filed_user": 1,
+    "review": 1,
+    "duplicate": 0,
+    "ingested": 0,
+    "rules_created": 0,
+    "errors": 0
+  },
+  "attention": [
+    {
+      "kind": "file_blocked",
+      "severity": "critical",
+      "count": 2,
+      "since": "2026-12-07T09:00:00.000Z"
+    },
+    {
+      "kind": "llm_unavailable",
+      "severity": "warning",
+      "count": 0,
+      "since": "2026-12-07T07:00:00.000Z"
+    }
+  ]
+}

@@ -243,7 +243,7 @@ func (s *Server) resolve(action string) userHandler {
 			s.renderItem(w, r, user, code, &flash{Error: true, Text: text}, v, fields)
 			return
 		}
-		show := masker(s.b.View().Policy, r)
+		show := masker(s.b.View().Policy, r.URL.Query())
 		switch action {
 		case pipeline.ActionUnfile:
 			s.redirect(w, r, after, show(it.Name)+" was left unfiled.")

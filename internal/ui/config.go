@@ -2,8 +2,10 @@ package ui
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"sort"
 	"strconv"
@@ -74,15 +76,25 @@ func newRuleRow(db *sql.DB, p *config.Policy, show func(string) string, r rules.
 }
 
 func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) {
+	b, err := s.loadRules(r.URL.Query())
+	if err != nil {
+		s.unavailable(w, r, user, "Rules", err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "rules", "/rules", user, page{Title: "Rules", Crumb: "Rules",
+		Desc: "Rules go before everything TidySafe has learned.", Body: b})
+}
+
+func (s *Server) loadRules(q url.Values) (rulesBody, error) {
 	v := s.b.View()
-	show := masker(v.Policy, r)
+	show := masker(v.Policy, q)
 	list := append([]rules.Rule(nil), v.Rules...)
 	sort.SliceStable(list, func(i, j int) bool { // the order of evaluation (§10.1)
 		a, b := rulePriority(list[i]), rulePriority(list[j])
 		return a < b || a == b && list[i].ID < list[j].ID
 	})
 	b := rulesBody{Path: path.Join(v.Policy.Paths.RulesRepo, pipeline.RulesFile)}
-	if err := s.b.Read(func(db *sql.DB) error {
+	return b, s.b.Read(func(db *sql.DB) error {
 		for _, rule := range list {
 			row, err := newRuleRow(db, v.Policy, show, rule)
 			if err != nil {
@@ -93,29 +105,37 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request, user string) 
 		var err error
 		b.Refused, err = lastRefusal(db, v.Policy, show, refusedRules)
 		return err
-	}); err != nil {
-		s.unavailable(w, r, user, "Rules", err)
-		return
-	}
-	s.render(w, r, http.StatusOK, "rules", "/rules", user, page{Title: "Rules", Crumb: "Rules",
-		Desc: "Rules go before everything TidySafe has learned.", Body: b})
+	})
 }
 
 func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
+	b, err := s.loadRule(r.PathValue("id"), r.URL.Query())
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no rule with this ID.")
+	case err != nil:
+		s.unavailable(w, r, user, "Rules", err)
+	default:
+		s.render(w, r, http.StatusOK, "rule", "/rules", user, page{Title: "Rule " + b.ID, Crumb: b.ID, Parent: &navItem{Name: "Rules", Path: "/rules"},
+			Desc: "What the rule says and the documents it decided.", Body: b})
+	}
+}
+
+// loadRule builds the page of a rule in force; sql.ErrNoRows if there is none.
+func (s *Server) loadRule(id string, q url.Values) (ruleBody, error) {
 	v := s.b.View()
 	p := v.Policy
 	var rule *rules.Rule
 	for i := range v.Rules {
-		if v.Rules[i].ID == r.PathValue("id") {
+		if v.Rules[i].ID == id {
 			rule = &v.Rules[i]
 		}
 	}
-	if rule == nil {
-		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no rule with this ID.")
-		return
-	}
-	mask := masker(p, r)
 	var b ruleBody
+	if rule == nil {
+		return b, sql.ErrNoRows
+	}
+	mask := masker(p, q)
 	show := func(t string) string {
 		out := mask(t)
 		b.Masked = b.Masked || out != t
@@ -135,8 +155,7 @@ func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
 				return err
 			}, rule.ID)
 	}); err != nil {
-		s.unavailable(w, r, user, "Rules", err)
-		return
+		return b, err
 	}
 	b.Facts = []fact{{"Active", yesNo(b.Enabled)}, {"Order", strconv.Itoa(b.Priority) + " (the lower number goes first)"}, {"Conditions", b.Conditions},
 		{"Category", b.Category}, {"Sender", b.Issuer}}
@@ -150,8 +169,7 @@ func (s *Server) rulePage(w http.ResponseWriter, r *http.Request, user string) {
 		b.Facts = append(b.Facts, fact{"Created", ruleTime(rule.Meta.CreatedAt, p.Location)})
 	}
 	b.Facts = append(b.Facts, fact{"Used", strconv.Itoa(b.Hits)}, fact{"Last used", b.LastHit})
-	s.render(w, r, http.StatusOK, "rule", "/rules", user, page{Title: "Rule " + rule.ID, Crumb: rule.ID, Parent: &navItem{Name: "Rules", Path: "/rules"},
-		Desc: "What the rule says and the documents it decided.", Body: b})
+	return b, nil
 }
 
 // ruleTime is the time in the meta of a rule; the user can edit it, so another text stays as it is.
@@ -210,9 +228,19 @@ func dur(d config.Duration) string {
 }
 
 func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string) {
+	b, err := s.loadConfig(r.URL.Query())
+	if err != nil {
+		s.unavailable(w, r, user, "Settings", err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "config", "/settings", user, page{Title: "Settings", Crumb: "Settings",
+		Desc: "The settings in force. This page changes nothing; the steps to change them are below the mode.", Body: b})
+}
+
+func (s *Server) loadConfig(q url.Values) (configBody, error) {
 	v := s.b.View()
 	p := v.Policy
-	mask := masker(p, r)
+	mask := masker(p, q)
 	var b configBody
 	show := func(t string) string {
 		out := mask(t)
@@ -224,8 +252,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		b.Refused, err = lastRefusal(db, p, show, refusedPolicy)
 		return err
 	}); err != nil {
-		s.unavailable(w, r, user, "Settings", err)
-		return
+		return b, err
 	}
 	b.Mode, b.Modes, b.PolicyPath = p.Runtime.Mode, modeRows(p.Runtime.Mode), s.policy
 	b.Sections = configSections(p, v.Fingerprint, v.FingerprintOf, show)
@@ -241,8 +268,7 @@ func (s *Server) configPage(w http.ResponseWriter, r *http.Request, user string)
 		x, y := b.Categories[i], b.Categories[j]
 		return x.Precedence < y.Precedence || x.Precedence == y.Precedence && x.ID < y.ID
 	})
-	s.render(w, r, http.StatusOK, "config", "/settings", user, page{Title: "Settings", Crumb: "Settings",
-		Desc: "The settings in force. This page changes nothing; the steps to change them are below the mode.", Body: b})
+	return b, nil
 }
 
 // configSections lists the policy for the user. Secrets are not part of the policy (§6.5), only

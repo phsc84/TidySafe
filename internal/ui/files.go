@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -56,6 +57,7 @@ type confirmForm struct {
 
 type fileBody struct {
 	ID, Status  string
+	Title       string
 	Available   bool // there is a file to show and download
 	Preview     previewBody
 	Outcome     *outcome
@@ -107,14 +109,29 @@ func (s *Server) noFile(w http.ResponseWriter, r *http.Request, user string, err
 // renderFile shows a document as it is now; after a refused action with the message, the values
 // the user entered and the errors per field.
 func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string, code int, fl *flash, entered *pipeline.ConfirmValues, errs pipeline.FieldErrors) {
-	f, err := s.loadFile(r.PathValue("file_id"))
+	b, err := s.loadFileBody(r.PathValue("file_id"), r.URL.Query(), entered, errs)
 	if err != nil {
 		s.noFile(w, r, user, err)
 		return
 	}
+	now, base := s.clk.Now(), "/documents/"+b.ID
+	b.CSRFCorrect = s.csrfToken(user, base+"/correct", now)
+	if b.Confirm != nil {
+		b.Confirm.CSRF = s.csrfToken(user, base+"/confirm", now)
+	}
+	s.render(w, r, code, "file", "/documents", user, page{Title: b.Title, Crumb: "Document", Parent: &navItem{Name: "Documents", Path: "/documents"},
+		Desc: "One document and everything that happened to it.", Flash: fl, Body: b})
+}
+
+// loadFileBody builds the page of a document; sql.ErrNoRows if there is none.
+func (s *Server) loadFileBody(id string, q url.Values, entered *pipeline.ConfirmValues, errs pipeline.FieldErrors) (fileBody, error) {
+	f, err := s.loadFile(id)
+	if err != nil {
+		return fileBody{}, err
+	}
 	v := s.b.View()
 	p := v.Policy
-	mask := masker(p, r)
+	mask := masker(p, q)
 	archived := f.status == "archived" && f.root == "archive_root"
 	b := fileBody{ID: f.id, Status: fileStatuses[f.status], Version: f.version, Disabled: locked(v), DryRun: p.Runtime.Mode == config.ModeDryRun,
 		Available: f.root != "" && f.rel != ""}
@@ -151,39 +168,34 @@ func (s *Server) renderFile(w http.ResponseWriter, r *http.Request, user string,
 		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
 	}
 	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, f) }); err != nil {
-		s.unavailable(w, r, user, "File", err)
-		return
+		return b, err
 	}
 
 	if b.Outcome, err = s.loadOutcome(p, f); err != nil {
-		s.unavailable(w, r, user, "File", err)
-		return
+		return b, err
 	}
 	if err := s.b.Read(func(db *sql.DB) (err error) {
 		b.Decided, b.Steps, err = loadTrail(db, p, show, f, b.Outcome, s.b.Text(f.id))
 		return err
 	}); err != nil {
-		s.unavailable(w, r, user, "File", err)
-		return
+		return b, err
 	}
 	if b.Outcome != nil {
+		b.Outcome.place = placeOf(p, show, b.Outcome.rel, archived)
 		b.Outcome.Path, b.Outcome.Folder = show(b.Outcome.Path), show(b.Outcome.Folder)
 	}
 
-	now, base := s.clk.Now(), "/documents/"+f.id
-	if archived {
-		b.CanCorrect, b.CSRFCorrect = true, s.csrfToken(user, base+"/correct", now)
-	}
+	b.CanCorrect = archived
 	if archived && f.method == "" {
 		values := proposedConfirm(p, f.rel)
 		if entered != nil {
 			values = *entered
 		}
 		b.Confirm = &confirmForm{Categories: categoryChoices(p, values.Category), Issuer: values.Issuer, Date: values.Date,
-			Learn: values.LearnScheme, Errors: errs, CSRF: s.csrfToken(user, base+"/confirm", now)}
+			Learn: values.LearnScheme, Errors: errs}
 	}
-	s.render(w, r, code, "file", "/documents", user, page{Title: show(title), Crumb: "Document", Parent: &navItem{Name: "Documents", Path: "/documents"},
-		Desc: "One document and everything that happened to it.", Flash: fl, Body: b})
+	b.Title = show(title)
+	return b, nil
 }
 
 // load fills the timeline, the preview and how the document was classified.
@@ -373,12 +385,5 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, user string) {
 		s.renderFile(w, r, user, code, &flash{Error: true, Text: text}, &v, fields)
 		return
 	}
-	text := "Confirmed. TidySafe now knows this sender."
-	if !res.Recognizable {
-		text = "Confirmed, but the document contains neither the issuer as you entered it nor a single foreign IBAN. TidySafe cannot recognize the sender by it."
-	}
-	if res.NoDate {
-		text += " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
-	}
-	s.redirect(w, r, "/documents/"+f.id, text)
+	s.redirect(w, r, "/documents/"+f.id, confirmedText(res))
 }

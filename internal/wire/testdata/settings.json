@@ -1,0 +1,374 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "dry_run",
+    "mode_text": "TidySafe only shows what it would do. Nothing is moved or renamed.",
+    "waiting": 3,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 31
+  },
+  "page": {
+    "modes": [
+      {
+        "id": "dry_run",
+        "what": "Nothing is moved or renamed; TidySafe shows what it would do.",
+        "access": "read only",
+        "current": true
+      },
+      {
+        "id": "supervised",
+        "what": "Every document waits for you with its proposed folder and name; it is filed only after you approve it.",
+        "access": "write",
+        "current": false
+      },
+      {
+        "id": "live",
+        "what": "Clear documents are filed at once; the others wait for you.",
+        "access": "write",
+        "current": false
+      }
+    ],
+    "categories": [
+      {
+        "order": 10,
+        "id": "steuern",
+        "label": "Steuerdokument",
+        "folder": "Steuern/{year}",
+        "file": "{date}_{issuer}_{label}",
+        "signals": [
+          "Steuerauszug",
+          "Steuerverzeichnis",
+          "Steuererklärung",
+          "Veranlagung",
+          "Lohnausweis",
+          "Zinsausweis",
+          "Spendenbestätigung"
+        ]
+      },
+      {
+        "order": 20,
+        "id": "versicherung",
+        "label": "Versicherung",
+        "folder": "Versicherungen/{year}",
+        "file": "{date}_{issuer}_{label}",
+        "signals": [
+          "Police",
+          "Versicherungspolice",
+          "Prämienrechnung",
+          "Leistungsabrechnung"
+        ]
+      },
+      {
+        "order": 30,
+        "id": "kreditauszug",
+        "label": "Kreditauszug",
+        "folder": "Bank/Kredite/{year}",
+        "file": "{date}_{issuer}_{label}{account?}",
+        "signals": [
+          "Hypothek",
+          "Darlehen",
+          "Kreditauszug",
+          "Zinsabrechnung"
+        ]
+      },
+      {
+        "order": 40,
+        "id": "kontoauszug",
+        "label": "Kontoauszug",
+        "folder": "Bank/Kontoauszuege/{year}",
+        "file": "{date}_{issuer}_{label}{account?}"
+      },
+      {
+        "order": 90,
+        "id": "rechnung",
+        "label": "Rechnung",
+        "folder": "Rechnungen/{year}",
+        "file": "{date}_{issuer}_{label}"
+      }
+    ],
+    "sections": [
+      {
+        "id": "runtime",
+        "title": "Limits",
+        "rows": [
+          {
+            "name": "Scan",
+            "text": "every 1m, files unchanged for 30s"
+          },
+          {
+            "name": "Files per run",
+            "text": "50"
+          },
+          {
+            "name": "Moves per hour",
+            "text": "60"
+          },
+          {
+            "name": "Largest file",
+            "text": "100 MB"
+          },
+          {
+            "name": "Stops after",
+            "text": "5 errors in a row"
+          },
+          {
+            "name": "Free disk",
+            "text": "at least 2048 MB"
+          },
+          {
+            "name": "File types",
+            "text": "pdf\njpeg\npng\ntiff\nheic"
+          }
+        ]
+      },
+      {
+        "id": "llm",
+        "title": "Language model",
+        "rows": [
+          {
+            "name": "Enabled",
+            "text": "yes"
+          },
+          {
+            "name": "Server",
+            "text": "ollama at http://127.0.0.1:11434"
+          },
+          {
+            "name": "Model",
+            "text": "gemma4:12b"
+          },
+          {
+            "name": "Limits",
+            "text": "6000 characters in, 512 tokens out, 2m"
+          },
+          {
+            "name": "Context",
+            "text": "8192 tokens"
+          },
+          {
+            "name": "Temperature, seed",
+            "text": "0, 42"
+          },
+          {
+            "name": "Thinking",
+            "text": "off"
+          },
+          {
+            "name": "Files on its own",
+            "text": "never"
+          }
+        ]
+      },
+      {
+        "id": "archive",
+        "title": "Learning from the archive",
+        "rows": [
+          {
+            "name": "Files like the last one",
+            "text": "yes"
+          },
+          {
+            "name": "Sender in the text",
+            "text": "at least 5 characters"
+          },
+          {
+            "name": "Looks back",
+            "text": "760 days"
+          },
+          {
+            "name": "Compares the archive",
+            "text": "every 15m"
+          },
+          {
+            "name": "Learns from your moves",
+            "text": "yes"
+          },
+          {
+            "name": "Missing at once",
+            "text": "at most 20 %"
+          }
+        ]
+      },
+      {
+        "id": "attention",
+        "title": "Attention",
+        "rows": [
+          {
+            "name": "Archive not available",
+            "text": "after 15m"
+          },
+          {
+            "name": "Language model not available",
+            "text": "after 1h"
+          },
+          {
+            "name": "Review items",
+            "text": "older than 168h"
+          }
+        ]
+      },
+      {
+        "id": "ingest",
+        "title": "Uploads",
+        "rows": [
+          {
+            "name": "Enabled",
+            "text": "yes"
+          },
+          {
+            "name": "Folder",
+            "text": "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
+          },
+          {
+            "name": "Uploaded files go to",
+            "text": "_ingested"
+          },
+          {
+            "name": "Scan",
+            "text": "every 30s, files unchanged for 1m"
+          },
+          {
+            "name": "Agent missing after",
+            "text": "15m"
+          }
+        ]
+      },
+      {
+        "id": "ui",
+        "title": "Web UI",
+        "rows": [
+          {
+            "name": "Address",
+            "text": "127.0.0.1:8484"
+          },
+          {
+            "name": "Time zone",
+            "text": "Europe/Zurich"
+          },
+          {
+            "name": "Hides IBANs",
+            "text": "yes"
+          },
+          {
+            "name": "Refresh",
+            "text": "60 s"
+          }
+        ]
+      },
+      {
+        "id": "paths",
+        "title": "Paths",
+        "rows": [
+          {
+            "name": "Inbox",
+            "text": "/Volumes/Data/tidysafe/inbox"
+          },
+          {
+            "name": "Review",
+            "text": "/Volumes/Data/tidysafe/review"
+          },
+          {
+            "name": "Duplicates",
+            "text": "/Volumes/Data/tidysafe/duplicates"
+          },
+          {
+            "name": "Archive",
+            "text": "/Volumes/Data/Archive"
+          },
+          {
+            "name": "Archive folders",
+            "text": "all"
+          },
+          {
+            "name": "State",
+            "text": "/Users/tidysafe/state"
+          },
+          {
+            "name": "Rules",
+            "text": "/Users/tidysafe/rules"
+          },
+          {
+            "name": "Kill switch",
+            "text": "/usr/local/etc/tidysafe/STOP"
+          },
+          {
+            "name": "Secrets",
+            "text": "/Users/tidysafe/state/secrets.yaml"
+          }
+        ]
+      },
+      {
+        "id": "reading",
+        "title": "Reading documents",
+        "rows": [
+          {
+            "name": "OCR",
+            "text": "yes"
+          },
+          {
+            "name": "OCR languages",
+            "text": "deu\neng"
+          },
+          {
+            "name": "OCR pages",
+            "text": "10"
+          },
+          {
+            "name": "Dates",
+            "text": "20 years back, 60 days ahead"
+          },
+          {
+            "name": "Own accounts",
+            "text": "Privat: LI78 •••• 3456"
+          },
+          {
+            "name": "Own client numbers",
+            "text": ""
+          },
+          {
+            "name": "Payment methods",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "id": "fingerprint",
+        "title": "Fingerprint",
+        "rows": [
+          {
+            "name": "Fingerprint",
+            "text": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "name": "policy.yaml",
+            "text": "5555555555555555555555555555555555555555555555555555555555555555"
+          },
+          {
+            "name": "rules.yaml",
+            "text": ""
+          },
+          {
+            "name": "Model",
+            "text": "ollama gemma4:12b"
+          },
+          {
+            "name": "Model digest",
+            "text": ""
+          },
+          {
+            "name": "Prompt",
+            "text": ""
+          },
+          {
+            "name": "TidySafe",
+            "text": "v-test"
+          }
+        ]
+      }
+    ],
+    "path": "/usr/local/etc/tidysafe/policy.yaml",
+    "masked": true
+  }
+}

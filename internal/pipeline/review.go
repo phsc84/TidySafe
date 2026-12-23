@@ -131,6 +131,14 @@ func (d *Daemon) gateErr() error {
 
 // Resolve applies one review action (§14.1). values is used by `file` only.
 func (d *Daemon) Resolve(reviewID, action string, values *ResolveValues, version int64, actorID string) (ResolveResult, error) {
+	return d.resolve(reviewID, action, values, version, actorID, nil)
+}
+
+// ErrTargetChanged: the document would go to another place than the one the user saw (§18.6.3).
+var ErrTargetChanged = control.Errorf(control.CodeConflict, "The target has changed. Check it again.")
+
+// resolve is Resolve; wanted, if set, has to agree to the archive path before anything is written.
+func (d *Daemon) resolve(reviewID, action string, values *ResolveValues, version int64, actorID string, wanted func(rel string) bool) (ResolveResult, error) {
 	it, err := d.loadItem(reviewID)
 	if err != nil {
 		return ResolveResult{}, err
@@ -182,7 +190,7 @@ func (d *Daemon) Resolve(reviewID, action string, values *ResolveValues, version
 	} else if values != nil {
 		v = *values
 	}
-	return d.fileFromReview(it, action, v, actorID)
+	return d.fileFromReview(it, action, v, actorID, wanted)
 }
 
 // checkIssuer validates an issuer label entered by the user (§7.3 (2), §11).
@@ -256,7 +264,7 @@ func CheckValues(p *config.Policy, v ResolveValues, known bool, now time.Time) (
 
 // fileFromReview validates the values, moves review → archive (op resolve) and journals
 // review_resolved with the learned scheme and issuer_text (§14.1, §11.1, §10.8).
-func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, actorID string) (ResolveResult, error) {
+func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, actorID string, wanted func(rel string) bool) (ResolveResult, error) {
 	p := d.cfg.Policy
 	own, err := OwnSchemes(d.ix.DB(), p, it.fileID)
 	if err != nil {
@@ -267,34 +275,13 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	if len(errs) > 0 {
 		return ResolveResult{}, errs
 	}
-	cat, dir, name := p.Categories[v.Category], v.Dir, v.Name
+	cat, name := p.Categories[v.Category], v.Name
 
 	text := d.cachedText(it.fileID)
 	ibans := extract.IBANs(text)
-	ext := extOf(it.fileRel)
-	params, _ := ComputedParams(p, v, date, it.proposal, own, text, ext)
-	if dir == "" {
-		if dir, _, err = naming.Target(params); err != nil {
-			return ResolveResult{}, FieldErrors{"dir": err.Error()}
-		}
-	}
-	var names []string
-	if name != "" {
-		full := name
-		if v.Suffix != "" {
-			full += "_" + v.Suffix
-		}
-		names = naming.OverrideNames(full, ext)
-	} else {
-		names, err = executor.Names(func(suffix string) (string, error) {
-			q := params
-			q.Suffix = suffix
-			_, n, err := naming.Target(q)
-			return n, err
-		})
-		if err != nil {
-			return ResolveResult{}, FieldErrors{"name": err.Error()}
-		}
+	dir, names, errs := TargetNames(p, v, date, it.proposal, own, text, extOf(it.fileRel))
+	if len(errs) > 0 {
+		return ResolveResult{}, errs
 	}
 
 	src := executor.Loc{Root: executor.RootReview, Path: it.fileRel}
@@ -302,8 +289,12 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	if err != nil {
 		return ResolveResult{}, err
 	}
-	res, err := d.move(executor.MoveRequest{Op: executor.OpResolve, FileID: it.fileID, Src: src, Expect: expect,
-		DstDir: dir, Names: names, Mode: p.Runtime.Mode, Actor: journal.ActorUser, ActorID: actorID})
+	req := executor.MoveRequest{Op: executor.OpResolve, FileID: it.fileID, Src: src, Expect: expect,
+		DstDir: dir, Names: names, Mode: p.Runtime.Mode, Actor: journal.ActorUser, ActorID: actorID}
+	if wanted != nil {
+		req.Wanted = func(dst executor.Loc) bool { return wanted(dst.Path) }
+	}
+	res, err := d.move(req)
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -342,6 +333,37 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	return ResolveResult{ReviewID: it.id, Seq: rec.Seq, Target: res.Dst.Path}, nil
 }
 
+// TargetNames are the folder below archive_root and the file names, in the order they are tried, of a
+// document filed with the checked values v (§11, §14.1). The worker takes the first free name; the
+// live result of the window shows the same (§18.6.3).
+func TargetNames(p *config.Policy, v ResolveValues, date dates.Date, prop *decide.Proposal, own map[string]Scheme, text, ext string) (dir string, names []string, errs FieldErrors) {
+	params, _ := ComputedParams(p, v, date, prop, own, text, ext)
+	dir = v.Dir
+	var err error
+	if dir == "" {
+		if dir, _, err = naming.Target(params); err != nil {
+			return "", nil, FieldErrors{"dir": err.Error()}
+		}
+	}
+	if v.Name != "" {
+		full := v.Name
+		if v.Suffix != "" {
+			full += "_" + v.Suffix
+		}
+		return dir, naming.OverrideNames(full, ext), nil
+	}
+	names, err = executor.Names(func(suffix string) (string, error) {
+		q := params
+		q.Suffix = suffix
+		_, n, err := naming.Target(q)
+		return n, err
+	})
+	if err != nil {
+		return "", nil, FieldErrors{"name": err.Error()}
+	}
+	return dir, names, nil
+}
+
 // moveErr maps an executor outcome of a user move to a control error (nil for ok).
 func moveErr(res executor.MoveResult) error {
 	switch res.Status {
@@ -357,6 +379,10 @@ func moveErr(res executor.MoveResult) error {
 			return control.Errorf(control.CodeKillSwitch, "kill switch present")
 		}
 		return control.Errorf(control.CodeConflict, "cannot move now: %s", res.Reason)
+	case executor.StatusRejected:
+		if res.Reason == executor.ReasonNotWanted {
+			return ErrTargetChanged
+		}
 	case executor.StatusDuplicate:
 		return control.Errorf(control.CodeConflict, "an identical file is already at the target")
 	case executor.StatusFailed:

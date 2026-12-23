@@ -52,23 +52,23 @@ var (
 	execImporters   = set("extract", "rulesrepo")
 	httpPackages    = set("llm", "ui", "pcapp") // ui serves HTTP; llm and the PC app's pcapp are clients
 	httpClients     = set("llm", "pcapp")
-	pureInternal    = set("rules", "dates", "grounding", "decide", "naming", "version")
+	pureInternal    = set("rules", "dates", "grounding", "decide", "naming", "version", "wire")
 	ingestInternal  = set("config", "fsx", "fsx/mutate", "control", "clock")
 	noExecutor      = set("ui", "control")
 )
 
 // PC side (§5.1, I17): cmd/tidysafe-pc, pcapp (with pcapp/win), pcsetup and pcgui import only the
-// standard library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, version, each other and the
+// standard library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, version, wire, each other and the
 // embedded icons.
 var (
 	pcPackages = set("pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget", "pcgui/guitest")
-	pcInternal = set("clock", "version", "pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget")
+	pcInternal = set("clock", "version", "wire", "pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget")
 	// What the window toolkit and the flows may import of internal/: the flows know no window (C136).
 	pcLayers = map[string]map[string]bool{
 		"pcgui/win32":  set(),
 		"pcgui/widget": set("pcgui/win32"),
-		"pcsetup":      set("clock", "version", "pcapp"),
-		"pcapp":        set("clock", "version"),
+		"pcsetup":      set("clock", "version", "wire", "pcapp"),
+		"pcapp":        set("clock", "version", "wire"),
 	}
 	pcModulePaths = []string{"golang.org/x/sys/windows", "golang.org/x/crypto/ssh"}
 	// The program's own embedded files outside internal/ (App. I.4).

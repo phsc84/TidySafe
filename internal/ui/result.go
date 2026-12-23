@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -15,6 +15,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/pipeline"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // What TidySafe would do with a document (§18.5, C45): folder and file name, with a marker for each
@@ -213,6 +214,18 @@ type outcome struct {
 	ReviewID    string
 	Folder      string // the folder to copy, for a filed document (C104)
 	rel         string // Path below archive_root
+	open        []string
+	place       wire.Place
+}
+
+// place shows a folder below archive_root and a file in it to the user, masked by show.
+func place(p *config.Policy, show func(string) string, dir, file string, exists bool) wire.Place {
+	return wire.Place{Folder: show(shownDir(p, dir)), File: show(file), Full: show(fullPath(p, dir+"/"+file)), Exists: exists, Root: p.UI.ArchiveShownAs}
+}
+
+// placeOf is place for a path below archive_root.
+func placeOf(p *config.Policy, show func(string) string, rel string, exists bool) wire.Place {
+	return place(p, show, path.Dir(rel), path.Base(rel), exists)
 }
 
 // loadOutcome finds the outcome of a file: its place if it is archived, else the target of the
@@ -254,7 +267,7 @@ func (s *Server) loadOutcome(p *config.Policy, f fileRow) (*outcome, error) {
 		return nil, err
 	}
 	r := it.result(p, it.values(), s.b.Text(f.id))
-	return &outcome{Label: "Would be filed as", Path: fullPath(p, r.Dir+"/"+r.File), rel: r.Dir + "/" + r.File, Open: strings.Join(r.Open, ", "), ReviewID: reviewID}, nil
+	return &outcome{Label: "Would be filed as", Path: fullPath(p, r.Dir+"/"+r.File), rel: r.Dir + "/" + r.File, Open: strings.Join(r.Open, ", "), open: r.Open, ReviewID: reviewID}, nil
 }
 
 // shortReasons name the reasons of §10.6 in the queue.
@@ -275,8 +288,7 @@ func shortReason(r string) string {
 
 // tryValues are the values of "Show result" in dry run: the form is sent with GET and changes
 // nothing. ok is false without such a request.
-func tryValues(p *config.Policy, r *http.Request) (v pipeline.ResolveValues, ok bool) {
-	q := r.URL.Query()
+func tryValues(p *config.Policy, q url.Values) (v pipeline.ResolveValues, ok bool) {
 	if !q.Has("category") {
 		return v, false
 	}

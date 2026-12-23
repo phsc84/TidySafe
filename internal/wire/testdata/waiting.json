@@ -1,0 +1,104 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "id": "rv-000001",
+    "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "scan LI78 •••• 3456.pdf",
+    "status": "In review since 2026-12-07 09:00.",
+    "reason": "Your approval",
+    "reason_text": "Supervised mode: every document is approved by you.",
+    "version": 3,
+    "next": "rv-000002",
+    "position": 1,
+    "total": 2,
+    "can_file": true,
+    "can_try": false,
+    "can_reopen": false,
+    "images": {
+      "pages": 5,
+      "more": "First 5 of 7 pages"
+    },
+    "values": {
+      "category": "rechnung",
+      "sender": "Musterwerk",
+      "date": "2026-11-03",
+      "month_only": false,
+      "payment": "",
+      "folder": "",
+      "file": "",
+      "suffix": "",
+      "learn": true
+    },
+    "ext": "pdf",
+    "preview": {
+      "place": {
+        "folder": "Rechnungen/2026",
+        "file": "2026-11-03_Musterwerk_Rechnung.pdf",
+        "full": "/Volumes/Archiv/Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf",
+        "exists": false
+      },
+      "folder": "Rechnungen/2026",
+      "file": "2026-11-03_Musterwerk_Rechnung",
+      "date": "2026-11-03",
+      "taken": false,
+      "paid": false,
+      "payment": "",
+      "only_user_knows": false
+    },
+    "categories": [
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      },
+      {
+        "id": "konto",
+        "label": "Kontoauszug"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      }
+    ],
+    "folders": [
+      "Privat/Briefe/2026"
+    ],
+    "source": {
+      "name": "Proposal",
+      "text": "Rule r-0001",
+      "to": {
+        "page": "rule",
+        "id": "r-0001"
+      }
+    },
+    "facts": [
+      {
+        "name": "Type",
+        "text": "pdf"
+      },
+      {
+        "name": "Pages",
+        "text": "7"
+      },
+      {
+        "name": "Text",
+        "text": "read by OCR"
+      },
+      {
+        "name": "IBAN",
+        "text": "CH12 •••• 4321, LI78 •••• 3456 (Privat)"
+      }
+    ],
+    "masked": true,
+    "can_rule": true,
+    "several_kinds": false
+  }
+}

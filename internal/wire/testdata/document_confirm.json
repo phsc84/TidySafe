@@ -1,0 +1,107 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 31
+  },
+  "page": {
+    "file_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "name": "Strom 2025-11-03 LI78 •••• 3456.pdf",
+    "status": "In the archive",
+    "label": "Filed as",
+    "place": {
+      "folder": "Rechnungen/2025",
+      "file": "Strom 2025-11-03 LI78 •••• 3456.pdf",
+      "full": "/Volumes/Archiv/Rechnungen/2025/Strom 2025-11-03 LI78 •••• 3456.pdf",
+      "exists": true
+    },
+    "available": true,
+    "images": {
+      "pages": 1
+    },
+    "facts": [
+      {
+        "name": "Original name",
+        "text": "x.pdf"
+      },
+      {
+        "name": "Category",
+        "text": ""
+      },
+      {
+        "name": "Sender",
+        "text": ""
+      },
+      {
+        "name": "Date",
+        "text": ""
+      },
+      {
+        "name": "Type",
+        "text": "pdf"
+      }
+    ],
+    "recognized": {
+      "name": "Recognized",
+      "text": "Not at all. TidySafe only knows that the file is there."
+    },
+    "masked": true,
+    "version": 31,
+    "archived": true,
+    "can_correct": true,
+    "confirm": {
+      "categories": [
+        {
+          "id": "steuern",
+          "label": "Steuerdokument"
+        },
+        {
+          "id": "konto",
+          "label": "Kontoauszug"
+        },
+        {
+          "id": "rechnung",
+          "label": "Rechnung"
+        }
+      ],
+      "values": {
+        "category": "rechnung",
+        "sender": "",
+        "date": "2025-11-03",
+        "month_only": false,
+        "payment": "",
+        "folder": "",
+        "file": "",
+        "suffix": "",
+        "learn": false
+      }
+    },
+    "steps": [
+      {
+        "time": "2026-12-07 09:00",
+        "who": "You",
+        "title": "You put it into the archive",
+        "lines": [
+          "/Volumes/Archiv/Rechnungen/2025/Strom <b>.pdf"
+        ]
+      }
+    ],
+    "events": [
+      {
+        "seq": 31,
+        "time": "2026-12-07 09:00:00",
+        "text": "you added Rechnungen/2025/Strom <b>.pdf",
+        "by": "daemon",
+        "event": "archive_added",
+        "name": "x.pdf",
+        "file_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "data": "{\n  \"ino\": 7,\n  \"to\": {\n    \"path\": \"Rechnungen/2025/Strom <b>.pdf\",\n    \"root\": \"archive_root\"\n  },\n  \"trigger\": \"archive_sync\"\n}"
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "live",
+    "mode_text": "Clear documents are filed without asking, the others wait for you.",
+    "waiting": 0,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 0
+  },
+  "page": {
+    "attention": [],
+    "waiting": [],
+    "waiting_at": {
+      "page": 1,
+      "pages": 1,
+      "total": 0
+    },
+    "bulk": false,
+    "since": "",
+    "new": [],
+    "new_at": {
+      "page": 1,
+      "pages": 1,
+      "total": 0
+    },
+    "from": 0,
+    "to": 0,
+    "hash": "",
+    "found_in_archive": 0,
+    "changes": 0
+  }
+}

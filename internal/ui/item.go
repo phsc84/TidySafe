@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"sort"
 	"strconv"
@@ -64,12 +65,13 @@ type option struct {
 type fact struct{ Name, Text string }
 
 type itemBody struct {
+	Title, Status                  string // name and one line below it
 	ID, FileID, Reason, ReasonText string
 	Check                          []string
 	Preview                        previewBody
 	Facts                          []fact
 	Masked                         bool // offer to reveal
-	Source, RefID, RefName         string
+	Source, RefID, RefName, RuleID string
 	Prev, Next                     string // the items around it in the queue
 	Pos, Total                     int    // 0 if it is not open
 	More                           bool   // show the fields for an own folder and name
@@ -97,8 +99,8 @@ type itemBody struct {
 }
 
 // masker hides IBANs unless the policy or this request says otherwise (§18.6).
-func masker(p *config.Policy, r *http.Request) func(string) string {
-	if !p.UI.MaskSensitive || r.URL.Query().Get("reveal") == "1" {
+func masker(p *config.Policy, q url.Values) func(string) string {
+	if !p.UI.MaskSensitive || q.Get("reveal") == "1" {
 		return func(t string) string { return t }
 	}
 	return maskIBANs
@@ -119,14 +121,26 @@ func (s *Server) noItem(w http.ResponseWriter, r *http.Request, user string, err
 // renderItem shows an item as it is now; after a refused action with the message, the values
 // the user entered and the errors per field.
 func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string, code int, fl *flash, entered *pipeline.ResolveValues, errs pipeline.FieldErrors) {
-	it, err := s.loadItem(r.PathValue("id"))
+	b, it, err := s.loadItemBody(r.PathValue("id"), r.URL.Query(), entered, errs)
 	if err != nil {
 		s.noItem(w, r, user, err)
 		return
 	}
+	now, base := s.clk.Now(), "/waiting/"+it.ID
+	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
+	s.render(w, r, code, "item", "/", user, page{Title: b.Title, Crumb: it.ID, Parent: &navItem{Name: "Dashboard", Path: "/"},
+		Desc: b.Status, Flash: fl, Body: b})
+}
+
+// loadItemBody builds the page of an item; sql.ErrNoRows if there is none.
+func (s *Server) loadItemBody(id string, q url.Values, entered *pipeline.ResolveValues, errs pipeline.FieldErrors) (itemBody, reviewItem, error) {
+	it, err := s.loadItem(id)
+	if err != nil {
+		return itemBody{}, it, err
+	}
 	v := s.b.View()
 	p := v.Policy
-	show := masker(p, r)
+	show := masker(p, q)
 	text := s.b.Text(it.FileID)
 	b := itemBody{ID: it.ID, FileID: it.FileID, Reason: shortReason(it.Reason), ReasonText: reasonTexts[it.Reason], Check: it.Fields,
 		Version: it.Version, Disabled: locked(v), Values: it.values(), Errors: errs, Ext: it.ext()}
@@ -141,8 +155,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		}
 		return b.load(db, p, show, it, text)
 	}); err != nil {
-		s.unavailable(w, r, user, "Review", err)
-		return
+		return b, it, err
 	}
 	switch {
 	case it.Virtual:
@@ -187,7 +200,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 	}
 	if b.CanTry {
 		b.Note = "Dry run: nothing is filed or stored. Fill in what is missing to see what TidySafe would do."
-		if v, ok := tryValues(p, r); ok {
+		if v, ok := tryValues(p, q); ok {
 			b.Values, b.Errors = s.try(it, p, v, usual)
 			b.Tried = true
 		}
@@ -216,8 +229,7 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		}
 		b.Result = it.result(p, b.Values, text)
 		if err := s.b.Read(func(db *sql.DB) (err error) { b.Taken, err = nameTaken(db, it.FileID, b.Result); return err }); err != nil {
-			s.unavailable(w, r, user, "Review", err)
-			return
+			return b, it, err
 		}
 		b.More = b.Taken || b.Values.Dir != "" || b.Values.Name != "" || b.Values.Suffix != "" || strings.Contains(b.Result.Dir, "‹folder of this ")
 		for _, f := range []string{"dir", "name", "suffix"} {
@@ -232,17 +244,13 @@ func (s *Server) renderItem(w http.ResponseWriter, r *http.Request, user string,
 		}
 	}
 	if b.Prev, b.Next, b.Pos, b.Total, err = s.neighbors(it.ID); err != nil {
-		s.unavailable(w, r, user, "Review", err)
-		return
+		return b, it, err
 	}
-	desc := "In review since " + localTime(it.Created, p.Location) + "."
+	b.Title, b.Status = show(it.Name), "In review since "+localTime(it.Created, p.Location)+"."
 	if it.Virtual {
-		desc = "In the inbox. TidySafe would ask you about it."
+		b.Status = "In the inbox. TidySafe would ask you about it."
 	}
-	now, base := s.clk.Now(), "/waiting/"+it.ID
-	b.CSRFFile, b.CSRFUnfile, b.CSRFRe = s.csrfToken(user, base+"/file", now), s.csrfToken(user, base+"/unfile", now), s.csrfToken(user, base+"/reopen", now)
-	s.render(w, r, code, "item", "/", user, page{Title: show(it.Name), Crumb: it.ID, Parent: &navItem{Name: "Dashboard", Path: "/"},
-		Desc: desc, Flash: fl, Body: b})
+	return b, it, nil
 }
 
 // similarFolders are the other folders of similar documents (§10.9), for the date of this one.
@@ -332,7 +340,7 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 	case it.Reason == pipeline.ReasonUndone:
 		b.Source = "The values it was filed with"
 	case pr.Method == "rule":
-		b.Source = "Rule " + pr.RuleID
+		b.Source, b.RuleID = "Rule "+pr.RuleID, pr.RuleID
 	case pr.Method == "archive":
 		b.Source = "Like an earlier document of this sender"
 		ref, err := refName(db, show, cls.RefID)

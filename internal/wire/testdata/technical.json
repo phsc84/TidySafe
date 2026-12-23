@@ -1,0 +1,77 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 3,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 44
+  },
+  "page": {
+    "filter": {
+      "event": "error",
+      "desc": false
+    },
+    "filtered": true,
+    "events": [
+      {
+        "id": "all",
+        "label": "Every event"
+      },
+      {
+        "id": "run_finished",
+        "label": "Checks of the inbox"
+      },
+      {
+        "id": "error",
+        "label": "Errors"
+      },
+      {
+        "id": "action_result",
+        "label": "Filed or sent to review"
+      },
+      {
+        "id": "archive_added",
+        "label": "Found in the archive"
+      },
+      {
+        "id": "mode_changed",
+        "label": "Mode changed"
+      },
+      {
+        "id": "file_detected",
+        "label": "New in the inbox"
+      },
+      {
+        "id": "classification",
+        "label": "classification"
+      },
+      {
+        "id": "extraction_done",
+        "label": "extraction_done"
+      },
+      {
+        "id": "review_created",
+        "label": "review_created"
+      }
+    ],
+    "rows": [
+      {
+        "seq": 44,
+        "time": "2026-12-07 09:14:00",
+        "text": ": extraction_failed",
+        "by": "daemon",
+        "event": "error",
+        "name": "<i>brief</i>.pdf",
+        "file_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "at": {
+      "page": 1,
+      "pages": 1,
+      "total": 1
+    }
+  }
+}

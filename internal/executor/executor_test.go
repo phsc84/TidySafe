@@ -429,3 +429,30 @@ func TestDestinationOutsideArchiveFolders(t *testing.T) {
 		t.Errorf("inside: %+v %v", r, err)
 	}
 }
+
+// The user saw where the document goes: it goes there, or nothing is written, not even a folder (C137).
+func TestWantedPlace(t *testing.T) {
+	e := newEnv(t)
+	e.x.CheckVolume = func() error { return nil }
+	src, id, fid := e.put(RootInbox, "a.pdf", "x")
+	req := fileReq(src, id, fid, "live")
+	var asked []string
+	req.Wanted = func(dst Loc) bool { asked = append(asked, dst.Path); return false }
+	if r, err := e.x.Move(req); err != nil || r.Status != StatusRejected || r.Reason != ReasonNotWanted {
+		t.Errorf("another place: %+v %v", r, err)
+	}
+	if got := names(e.events()); got != "" || exists(filepath.Join(e.roots[RootArchive], "Rechnungen")) || len(asked) != 1 {
+		t.Errorf("something was written: %q, asked for %v", got, asked)
+	}
+	// The name was free on the screen, but another document has it now.
+	os.MkdirAll(filepath.Join(e.roots[RootArchive], "Rechnungen", "2026"), 0o750)
+	e.put(RootArchive, "Rechnungen/2026/2026-11-03_Muster_Rechnung.pdf", "other")
+	req.Wanted = func(dst Loc) bool { return dst.Path == "Rechnungen/2026/2026-11-03_Muster_Rechnung.pdf" }
+	if r, err := e.x.Move(req); err != nil || r.Reason != ReasonNotWanted || len(e.events()) != 0 {
+		t.Errorf("name taken: %+v %v %s", r, err, names(e.events()))
+	}
+	req.Wanted = func(dst Loc) bool { return dst.Path == "Rechnungen/2026/2026-11-03_Muster_Rechnung_2.pdf" }
+	if r, err := e.x.Move(req); err != nil || r.Status != StatusOK {
+		t.Errorf("the place on the screen: %+v %v", r, err)
+	}
+}

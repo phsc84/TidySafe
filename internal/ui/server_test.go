@@ -41,6 +41,7 @@ type fakeBackend struct {
 	confirmed pipeline.ConfirmResult
 	rules     []ruleCall
 	draft     pipeline.RuleDraft
+	target    string // where FileItem files
 	err       error
 }
 
