@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -20,7 +19,7 @@ import (
 func Uninstall(ctx context.Context, e *Env, removeData bool) error {
 	const data = "data"
 	page := FormPage{Title: "Remove TidySafe from this PC", Button: "Uninstall", Careful: true,
-		Text: "TidySafe on the Mac and your documents stay as they are.",
+		Text: "TidySafe on the Mac and your documents stay as they are. Windows asks for the permission of an administrator to delete the program.",
 		Blocks: []Block{{Text: "This removes the program, its shortcuts, its link, the start at logon and its notifications."},
 			{Text: "Without the check mark below, the settings and keys stay, and a new installation connects without questions. The file anchors.log stays in any case: it proves that the journal on the Mac was not changed."},
 			{Kind: BlockFact, Name: "Settings", Text: e.Files.Dir}},
@@ -62,7 +61,19 @@ func (e *Env) uninstall(removeData bool) error {
 	if e.Sys.InstanceRunning() && !e.quitApp() {
 		return errors.New("TidySafe is still open. Choose Quit in its menu in the tray, then try again")
 	}
+	// The program first: without the permission everything stays as it is.
 	var errs []error
+	if exists(e.ProgramDir) {
+		switch err := e.Sys.RemoveProgram(); {
+		case errors.Is(err, ErrNoAdmin):
+			return errors.New("the program and everything that belongs to it: Windows did not get the permission to delete the program. Try again and choose Yes when Windows asks")
+		case err != nil:
+			errs = append(errs, fmt.Errorf("the program in %s: %w", e.ProgramDir, err))
+		}
+	}
+	if err := e.deleteOld(); err != nil {
+		errs = append(errs, fmt.Errorf("an earlier copy of the program in %s: %w", e.OldProgramDir, err))
+	}
 	// Before the shortcuts go: the notification center finds TidySafe by its app ID (§20.7.4).
 	e.Sys.ClearNotifications() //nolint:errcheck // they go away by themselves
 	errs = append(errs, e.Sys.DeleteRunEntry())
@@ -76,19 +87,6 @@ func (e *Env) uninstall(removeData bool) error {
 			}
 		}
 	}
-
-	exe := e.exe()
-	if samePath(e.Self, exe) && exists(exe) {
-		// A running program cannot delete its own file, but it can move it away (same volume).
-		tmp := filepath.Join(os.TempDir(), fmt.Sprintf("tidysafe-pc-uninstalled-%d.exe", time.Now().UnixNano()))
-		if err := os.Rename(exe, tmp); err != nil {
-			errs = append(errs, fmt.Errorf("the program could not be moved to %s: %w", os.TempDir(), err))
-		}
-	} else if err := os.Remove(exe); err != nil && !errors.Is(err, os.ErrNotExist) {
-		errs = append(errs, err)
-	}
-	os.Remove(exe + ".new")
-	os.Remove(e.ProgramDir)
 
 	if removeData {
 		f := e.Files

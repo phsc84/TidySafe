@@ -65,7 +65,7 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 
 Steps, each skipped when already done:
 
-1. **Install or update the program:** a running instance is asked to quit (§20.4.1; after 10 s setup gives up with "close TidySafe in the tray and run setup again"), then setup copies itself to `%LOCALAPPDATA%\Programs\TidySafe\tidysafe-pc.exe`, replacing an older or newer copy. An identical copy is left alone and the app keeps running.
+1. **Install or update the program:** a running instance is asked to quit (§20.4.1; after 10 s setup gives up with "close TidySafe in the tray and run setup again"), then the program is copied to `C:\Program Files\TidySafe\tidysafe-pc.exe`, replacing an older or newer copy. An identical copy is left alone and the app keeps running. **Only this copy runs with administrator rights** (C138): setup starts itself as `install-program` (verb `runas`), Windows asks the user, and that process copies its own file and ends. It takes no path: the source is the running program, the folder comes from Windows (`FOLDERID_ProgramFiles`), not from the environment. *No* to Windows changes nothing: setup says so and offers *Try again*, and a closed app starts again. The program of a version before C138 (`%LOCALAPPDATA%\Programs\TidySafe`) is deleted in step 9, once nothing in Windows points to it.
 2. **Configuration:** on the first run, setup asks for the Mac's address (`host`) and the admin's short name (`admin_user`), with `HostName`, `User` and `Port` of the `Host tidysafe-admin` block of `%USERPROFILE%\.ssh\config` as defaults if the file has one (read as a file; no program runs, §5.1); a configuration from before C112 without `admin_user` is asked for it once; `ssh_port` 22 and `ui_port` 8484 (App. I.1). (Before C112: `host` and `ssh_port` from `ssh.exe -G tidysafe-admin`.)
 3. **Mac host key:** (C112) if `config.json` has no `host_key` yet: if `known_hosts` has an entry for `host` (a PC set up with `setup-ssh.ps1`), it is used as before; otherwise setup connects and shows the Mac's `ssh-ed25519` host key fingerprint (`SHA256:…`) on the page *Is this your Mac?*; only *Both are the same* pins it. Before C112 only this: the `ssh-ed25519` entry for `host` (`[host]:port` if the port is not 22) in `%USERPROFILE%\.ssh\known_hosts`, parsed with `ssh.ParseKnownHosts`; hashed names (`|1|salt|hash`, as `knownhosts.HashHostname` writes them) are matched with each line's salt (HMAC-SHA1); a `@revoked` line for the host stops setup. It is stored in `config.json` in `authorized_keys` format. No such entry → stop: "run `scripts\setup-ssh.ps1` first". The tunnel never trusts an unknown key. **Changed key** (C81): if the Mac presents a key other than the pinned `host_key` (setup reads it from the SSH handshake, without logging in), setup explains that the Mac's identity has changed, which is expected after the Mac was reinstalled or replaced and otherwise a warning sign, and shows both SHA-256 fingerprints and the command that shows the fingerprint on the Mac (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, run at the Mac itself). Only after *Both are the same* does setup store the new key in `config.json` and replace the host's line in `known_hosts`; otherwise it stops and the app stays *Blocked*. `setup-ssh.ps1` is needed only for the first setup of a PC.
 4. **Key:** if `key.dpapi` is missing, generate a new ed25519 key pair. The private key is stored with DPAPI (§20.6), the public key in `pc-tunnel.pub` (comment `tidysafe-pc@<COMPUTERNAME>`).
@@ -91,7 +91,7 @@ Steps 6 and 7 log in as the admin user (§20.3.1); step 2 reads OpenSSH's config
 
 | Item | Where | Purpose |
 |---|---|---|
-| `tidysafe-pc.exe` | `%LOCALAPPDATA%\Programs\TidySafe\` | the app; also setup and uninstall |
+| `tidysafe-pc.exe` | `C:\Program Files\TidySafe\` | the app; also setup and uninstall |
 | `config.json` | `%LOCALAPPDATA%\TidySafe\` | address, ports, pinned host key, settings (App. I.1); no secrets |
 | `key.dpapi`, `pc-tunnel.pub` | same | tunnel key (private part with DPAPI) |
 | `token.dpapi` | same | token of this PC, DPAPI |
@@ -104,7 +104,7 @@ Steps 6 and 7 log in as the admin user (§20.3.1); step 2 reads OpenSSH's config
 
 No service, no scheduled task, no script, no entry in *Settings → Apps*.
 
-**Uninstall:** `tidysafe-pc.exe uninstall` opens the maintenance window with one page: what goes, a check box *Also delete the settings and keys of this PC* (`--remove-data` ticks it) and *Uninstall*; then the result, with the one thing left to do on the Mac. It stops the app, clears TidySafe's notifications from the notification center and removes the Run entry, the protocol, the shortcuts and the program. A running program cannot delete its own file, so when started from the install folder it moves its file to `%TEMP%` and removes the folder. With the check mark it also deletes key, token, configuration, state, `app.log` and the browser profiles an earlier version left; `anchors.log` and the data folder holding it are always kept. On the Mac, remove the PC's token and its line from `authorized_keys` (`INSTALL-MAC.md` Part E).
+**Uninstall:** `tidysafe-pc.exe uninstall` opens the maintenance window with one page: what goes, a check box *Also delete the settings and keys of this PC* (`--remove-data` ticks it) and *Uninstall*; then the result, with the one thing left to do on the Mac. It stops the app, clears TidySafe's notifications from the notification center and removes the Run entry, the protocol, the shortcuts and the program. The program goes first, in a process with administrator rights (`remove-program`, C138); without the permission nothing is removed. A running program cannot be deleted, so its file is then moved to the TEMP folder of Windows, which deletes it at its next start. The folder is deleted if nothing else is in it. A copy from before C138 goes too. With the check mark it also deletes key, token, configuration, state, `app.log` and the browser profiles an earlier version left; `anchors.log` and the data folder holding it are always kept. On the Mac, remove the PC's token and its line from `authorized_keys` (`INSTALL-MAC.md` Part E).
 
 #### 20.3.1 Maintenance runs: the Mac from the PC (C111–C113)
 
@@ -236,7 +236,7 @@ Tray click, menu, shortcut, `open`, protocol, notification click:
 - **Host key** pinned; a mismatch is a hard stop without retry.
 - **Token instead of a password** (C137): the password protected the port the app opened on the PC, which every program could reach. That port is gone. What remains is the tunnel, which needs the key of this PC. A program running as the same Windows user could read a saved password as well as a token, so a password adds nothing. The token has 256 random bits, is stored with DPAPI and is different on every PC, so one PC can be shut out alone, and the journal names the PC (`pc:<name>`). What needs more than the token keeps the Mac password: settings, rules, installation, and so also switching to `live`.
 - **Network peers of the app (I17):** the paired Mac's SSH port, and through the tunnel only `127.0.0.1:<ui port>`. No update check, no telemetry. The daemon still makes no outbound connections (I11).
-- **Binary:** per user in `%LOCALAPPDATA%`, unsigned; a program running as the same user could replace it, as it could the scripts before.
+- **Binary:** in `C:\Program Files\TidySafe` (C138), unsigned; a program running as the same user cannot replace it without administrator rights. It could still change the user's Run entry and shortcuts or read what DPAPI protects for the user.
 - **Revocation:** remove the PC's line from `authorized_keys` and its token (`tidysafe secrets remove pc-token NAME`) on the Mac. Both count at once for new connections and requests.
 
 ### 20.7 App window and notifications
@@ -367,6 +367,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `diag` | the checks of the connection test (§20.3 step 8) with the exact cause, over its own SSH connection; works while the app runs |
 | `test-notify` | one test notification as a toast; `test-notify --balloon` as a tray balloon (the fallback, §20.7.4) |
 | `uninstall [--remove-data]` | §20.3 |
+| `install-program`, `remove-program` | the steps of setup and uninstall with administrator rights (§20.3 step 1, C138), started by them only; no window, the exit code is the Windows error |
 | `version` | version, commit, Go version |
 
 ### I.4 Resources

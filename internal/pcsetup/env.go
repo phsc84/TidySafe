@@ -39,6 +39,10 @@ type System interface {
 	TestNotify() (how string, err error)
 	// ClearNotifications removes TidySafe's notifications from the notification center.
 	ClearNotifications() error
+	// InstallProgram copies this program into the install folder, and RemoveProgram deletes it there, with
+	// administrator rights (CopyProgram, DeleteProgram). ErrNoAdmin: the user did not allow it.
+	InstallProgram() error
+	RemoveProgram() error
 	// Start starts the installed app with fixed arguments (§20.3 step 10).
 	Start(exe string, args ...string) error
 }
@@ -46,15 +50,17 @@ type System interface {
 // Env is everything setup works on; tests point it at temp folders and fakes.
 type Env struct {
 	Files      pcapp.Files
-	ProgramDir string // %LOCALAPPDATA%\Programs\TidySafe
-	Self       string // the running exe
-	Home       string // %USERPROFILE%
-	Computer   string // %COMPUTERNAME%
-	Version    string
-	Zone       *time.Location // for the date of a version; nil means the PC's
-	Sys        System
-	Out        io.Writer // the caller's console: --plan, status, diag
-	UI         UI        // the maintenance window (C136)
+	ProgramDir string // C:\Program Files\TidySafe
+	// OldProgramDir is the install folder before C138, %LOCALAPPDATA%\Programs\TidySafe.
+	OldProgramDir string
+	Self          string // the running exe
+	Home          string // %USERPROFILE%
+	Computer      string // %COMPUTERNAME%
+	Version       string
+	Zone          *time.Location // for the date of a version; nil means the PC's
+	Sys           System
+	Out           io.Writer // the caller's console: --plan, status, diag
+	UI            UI        // the maintenance window (C136)
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
 	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.

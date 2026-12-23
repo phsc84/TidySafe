@@ -64,8 +64,13 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 	}
 	r := &setupRun{e: e, o: o}
 	defer func() { // closed for the update, but setup did not get to the end
-		if r.quit && !r.started && exists(e.exe()) {
+		if !r.quit || r.started {
+			return
+		}
+		if exists(e.exe()) {
 			e.Sys.Start(e.exe(), "run")
+		} else if old := e.oldExe(); old != "" { // the move to the new folder did not happen (C138)
+			e.Sys.Start(old, "run")
 		}
 	}()
 	for {
@@ -163,6 +168,10 @@ func (r *setupRun) finish(ctx context.Context, p Progress, ir *installRun) error
 		p.Fail()
 		return r.failed(ctx, "Windows could not be set up", sentence(err.Error()), "The connection to the Mac works. Try again completes the setup.")
 	}
+	// Nothing in Windows points to the old folder any more (C138).
+	if err := e.deleteOld(); err != nil {
+		notes = append(notes, "The earlier copy of the program is not needed any more but could not be deleted. You can delete this folder: "+e.OldProgramDir+". Windows says: "+sentence(err.Error()))
+	}
 	for _, n := range notes {
 		p.Warn(n)
 	}
@@ -214,10 +223,10 @@ func (r *setupRun) program(ctx context.Context) error {
 		{Kind: BlockFact, Name: "Program", Text: e.ProgramDir},
 		{Kind: BlockFact, Name: "Settings", Text: e.Files.Dir},
 		{Kind: BlockFact, Name: "Version", Text: e.versionText(e.Version)},
-		{Text: "Install copies the program there. Then setup connects this PC with your Mac and installs TidySafe on the Mac."}}}
+		{Text: "Install copies the program there; Windows asks for the permission of an administrator for that. Then setup connects this PC with your Mac and installs TidySafe on the Mac."}}}
 	if !fresh {
 		page.Title, page.Buttons[1] = "Update TidySafe on this PC", "Update"
-		page.Blocks = append(page.Blocks[1:4:4], Block{Text: "Update replaces the program. TidySafe is closed for that and starts again afterwards. Your settings stay as they are."})
+		page.Blocks = append(page.Blocks[1:4:4], Block{Text: "Update replaces the program; Windows asks for the permission of an administrator for that. TidySafe is closed meanwhile and starts again afterwards. Your settings stay as they are."})
 	}
 	if i, err := e.UI.Choose(ctx, page); err != nil || i != 1 {
 		return errors.Join(ErrCancelled, err)
@@ -235,9 +244,14 @@ func (r *setupRun) program(ctx context.Context) error {
 			Text: []string{"The program can only be replaced when TidySafe is closed. Choose Quit in its menu in the tray, then try again."}})
 		return again(a == ActionAgain, err)
 	}
-	if err := copyFile(e.Self, e.exe()); err != nil {
+	if err := e.Sys.InstallProgram(); err != nil {
 		p.Fail()
 		r.changed = false
+		if errors.Is(err, ErrNoAdmin) {
+			a, err := e.UI.Result(ctx, ResultPage{Kind: ResultUnchanged, Title: "Windows did not get your permission", Again: "Try again",
+				Text: []string{"The program folder can only be changed with the permission of an administrator. Nothing was changed. Try again and choose Yes when Windows asks."}})
+			return again(a == ActionAgain, err)
+		}
 		return r.failed(ctx, "The program could not be copied", sentence(err.Error()))
 	}
 	p.Done()

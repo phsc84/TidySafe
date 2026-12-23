@@ -18,6 +18,8 @@ var (
 	procGetWindowRect     = user32.NewProc("GetWindowRect")
 	procPrintWindow       = user32.NewProc("PrintWindow")
 	procGetDC             = user32.NewProc("GetDC")
+	procGetWindowDC       = user32.NewProc("GetWindowDC")
+	procBitBlt            = gdi32.NewProc("BitBlt")
 	procReleaseDC         = user32.NewProc("ReleaseDC")
 	procGetNextDlgTabItem = user32.NewProc("GetNextDlgTabItem")
 	procCreateDC          = gdi32.NewProc("CreateCompatibleDC")
@@ -36,23 +38,10 @@ func Shot(t testing.TB, hwnd windows.HWND, name string) {
 	if dir == "" {
 		return
 	}
-	var r struct{ l, t, r, b int32 }
-	procGetWindowRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&r)))
-	w, h := int(r.r-r.l), int(r.b-r.t)
-	screen, _, _ := procGetDC.Call(0)
-	mem, _, _ := procCreateDC.Call(screen)
-	bmp, _, _ := procCreateBitmap.Call(screen, uintptr(w), uintptr(h))
-	old, _, _ := procSelectObject.Call(mem, bmp)
-	const renderFull = 2
-	procPrintWindow.Call(uintptr(hwnd), mem, renderFull)
-	procSelectObject.Call(mem, old)
-	// BITMAPINFOHEADER, 32 bits, top down.
-	info := [11]uint32{40, uint32(w), uint32(-h), 1 | 32<<16}
-	px := make([]byte, w*h*4)
-	procGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&px[0])), uintptr(unsafe.Pointer(&info[0])), 0)
-	procDeleteObject.Call(bmp)
-	procDeleteDC.Call(mem)
-	procReleaseDC.Call(0, screen)
+	px, w, h := pixels(hwnd, func(mem uintptr, _, _ int) {
+		const renderFull = 2
+		procPrintWindow.Call(uintptr(hwnd), mem, renderFull)
+	})
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := 0; i < w*h; i++ {
 		img.SetRGBA(i%w, i/w, color.RGBA{px[i*4+2], px[i*4+1], px[i*4], 255})
@@ -65,6 +54,39 @@ func Shot(t testing.TB, hwnd windows.HWND, name string) {
 	if err := png.Encode(f, img); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Screen returns the pixels of the window as they are on the screen, 4 bytes each, and its width. Unlike
+// Shot it does not make the window paint itself, so it also shows what was left behind.
+func Screen(hwnd windows.HWND) (px []byte, width int) {
+	px, width, _ = pixels(hwnd, func(mem uintptr, w, h int) {
+		const srcCopy = 0x00CC0020
+		dc, _, _ := procGetWindowDC.Call(uintptr(hwnd))
+		procBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), dc, 0, 0, srcCopy)
+		procReleaseDC.Call(uintptr(hwnd), dc)
+	})
+	return px, width
+}
+
+// pixels returns what draw puts into a bitmap of the window's size.
+func pixels(hwnd windows.HWND, draw func(mem uintptr, w, h int)) (px []byte, w, h int) {
+	var r struct{ l, t, r, b int32 }
+	procGetWindowRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&r)))
+	w, h = int(r.r-r.l), int(r.b-r.t)
+	screen, _, _ := procGetDC.Call(0)
+	mem, _, _ := procCreateDC.Call(screen)
+	bmp, _, _ := procCreateBitmap.Call(screen, uintptr(w), uintptr(h))
+	old, _, _ := procSelectObject.Call(mem, bmp)
+	draw(mem, w, h)
+	procSelectObject.Call(mem, old)
+	// BITMAPINFOHEADER, 32 bits, top down.
+	info := [11]uint32{40, uint32(w), uint32(-h), 1 | 32<<16}
+	px = make([]byte, w*h*4)
+	procGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&px[0])), uintptr(unsafe.Pointer(&info[0])), 0)
+	procDeleteObject.Call(bmp)
+	procDeleteDC.Call(mem)
+	procReleaseDC.Call(0, screen)
+	return px, w, h
 }
 
 // TabStops returns the controls Tab reaches in the window, in their order.
