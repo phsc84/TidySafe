@@ -22,6 +22,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcapp/win"
+	"github.com/phsc84/tidysafe/internal/pcgui"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
 	buildver "github.com/phsc84/tidysafe/internal/version"
 )
@@ -74,7 +75,7 @@ func run(args []string) int {
 			return pcsetup.Uninstall(e, *removeData)
 		})
 	case "mac-update":
-		return consoleCommand("TidySafe: update the Mac", files, flag.NewFlagSet("mac-update", flag.ContinueOnError), args, true, pcsetup.MacUpdate)
+		return windowCommand(pcgui.RequestMacUpdate, files, args, pcsetup.MacUpdate)
 	case "edit-rules":
 		return consoleCommand("TidySafe: edit rules", files, flag.NewFlagSet("edit-rules", flag.ContinueOnError), args, true, pcsetup.EditRules)
 	case "edit-settings":
@@ -194,10 +195,8 @@ func consoleCommand(title string, files pcapp.Files, fs *flag.FlagSet, args []st
 		}
 		return 2
 	}
-	progDir, _ := pcapp.ProgramDir()
-	env := &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
-		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}, Con: con,
-		Editor: pcsetup.Notepad{WinDir: os.Getenv("WINDIR")}}
+	env := setupEnv(files)
+	env.Con, env.Editor = con, pcsetup.Notepad{WinDir: os.Getenv("WINDIR")}
 	err = f(context.Background(), env)
 	code := 0
 	switch {
@@ -212,6 +211,30 @@ func consoleCommand(title string, files pcapp.Files, fs *flag.FlagSet, args []st
 		waitEnter(con)
 	}
 	return code
+}
+
+func setupEnv(files pcapp.Files) *pcsetup.Env {
+	progDir, _ := pcapp.ProgramDir()
+	return &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
+		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}}
+}
+
+// windowCommand is a maintenance run in the maintenance window (§20.3.1, D35).
+func windowCommand(r pcgui.Request, files pcapp.Files, args []string, f func(context.Context, *pcsetup.Env) error) int {
+	if len(args) != 0 {
+		win.MessageBox(usage, true)
+		return 2
+	}
+	env := setupEnv(files)
+	err := pcgui.Maintain(r, func(ctx context.Context, ui pcsetup.UI) error {
+		env.UI = ui
+		return f(ctx, env)
+	})
+	if err != nil {
+		win.MessageBox("TidySafe: "+err.Error(), true)
+		return 1
+	}
+	return 0
 }
 
 func waitEnter(con *win.Console) {

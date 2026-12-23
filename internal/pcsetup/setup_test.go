@@ -105,6 +105,8 @@ type fakeMac struct {
 	inForce     []byte // /usr/local/etc/tidysafe/policy.yaml, nil if not installed
 	rules       string // rules.yaml in force; put answers rulesPut
 	rulesPut    func(in rulesFile) (string, error)
+	script      func(t Terminal, nonce string) error // install.sh --app
+	running     bool                                 // tidysafe status
 }
 
 func (m *fakeMac) login(_ context.Context, cfg pcapp.Config, pw []byte) (Mac, error) {
@@ -123,6 +125,12 @@ func (m *fakeMac) Output(_ context.Context, cmd string, stdin []byte) ([]byte, e
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
+	case cmd == macStatusCmd:
+		m.calls = append(m.calls, "status")
+		if !m.running {
+			return nil, &ssh.ExitError{}
+		}
+		return nil, nil
 	case cmd == macVersionCmd:
 		m.calls = append(m.calls, "version")
 		if m.version == "" {
@@ -589,22 +597,6 @@ func TestVersionTexts(t *testing.T) {
 	if err := p.setup(Options{}, fresh("yes")...); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ app, mac, want, question string }{
-		{newer, older, "There is an update for TidySafe on the Mac.\n   on the Mac:  22 December 2026, 21:23\n   this app:    1.0.0, 22 December 2026, 22:01\n", "Install the update now? Type yes:"},
-		{newer, "d3f2b90", "on the Mac:  an earlier version\n", "Install the update now? Type yes:"},
-		{older, older, "The Mac is up to date: 22 December 2026, 21:23.", "Install it again now? Type yes:"},
-		{older, newer, "WARNING: this app is older than TidySafe on the Mac.", "Install the older version anyway? Type yes:"},
-		{older, "", "TidySafe is not installed on the Mac yet. This app installs the version of 22 December 2026, 21:23.", "Install TidySafe on the Mac now? Type yes:"},
-	} {
-		p.env.Version, p.mac.version = c.app, c.mac
-		p.mac.calls = nil
-		p.con.Reset()
-		p.con.answers = []string{"pw", "no"}
-		err := MacUpdate(context.Background(), p.env)
-		if out := p.con.String(); !errors.Is(err, ErrStopped) || !strings.Contains(out, c.want) || !strings.Contains(out, c.question) || strings.Contains(out, "fe5b3a4") || strings.Contains(out, "d3f2b90") {
-			t.Errorf("app %s, Mac %q: %v\n%s", c.app, c.mac, err, out)
-		}
-	}
 	// Setup with an app older than the Mac: no update is offered, nothing is copied.
 	p.env.Version, p.macVersion, p.mac.version = older, newer, newer
 	p.mac.calls = nil
@@ -616,43 +608,6 @@ func TestVersionTexts(t *testing.T) {
 }
 
 // Update the Mac… (§20.3.1): the kit and the installer; the user's settings stay.
-func TestMacUpdate(t *testing.T) {
-	p := newPC(t)
-	if err := p.setup(Options{}, fresh("yes")...); err != nil {
-		t.Fatal(err)
-	}
-	p.mac.files["policy.yaml"] = []byte("mine")
-	p.mac.calls = nil
-	p.con.Reset()
-	p.con.answers = []string{"pw", "no"}
-	if err := MacUpdate(context.Background(), p.env); !errors.Is(err, ErrStopped) || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
-		t.Errorf("declined: %v %v", err, p.mac.log())
-	}
-	if !strings.Contains(p.con.String(), "The Mac is up to date: v-test. Installing it again repairs it.") {
-		t.Errorf("output:\n%s", p.con.String())
-	}
-	p.con.answers = []string{"pw", "yes"}
-	if err := MacUpdate(context.Background(), p.env); err != nil {
-		t.Fatalf("%v\n%s", err, p.con.String())
-	}
-	if string(p.mac.files["policy.yaml"]) != "mine" || !slices.Contains(p.mac.log(), "[tty] "+installerCmd("in-force")) {
-		t.Errorf("update: %v %q", p.mac.log(), p.mac.files["policy.yaml"])
-	}
-	// Without a kit (a development build): it says so before it writes anything.
-	p.env.Kit, p.mac.calls = embeddedKit{}, nil
-	p.con.answers = []string{"pw", "yes"}
-	if err := MacUpdate(context.Background(), p.env); !errors.Is(err, ErrNoKit) || strings.Contains(strings.Join(p.mac.log(), "\n"), "write") {
-		t.Errorf("no kit: %v %v", err, p.mac.log())
-	}
-	// No admin_user: run setup.
-	cfg, _ := pcapp.LoadConfig(p.env.Files.Config())
-	cfg.AdminUser = ""
-	pcapp.SaveConfig(p.env.Files.Config(), cfg)
-	if err := MacUpdate(context.Background(), p.env); err == nil || !strings.Contains(err.Error(), "run setup") {
-		t.Errorf("no admin_user: %v", err)
-	}
-}
-
 // Only the files of the kit can be written, and only below ~/tidysafe-install (§20.3.1).
 func TestWriteCmd(t *testing.T) {
 	for _, bad := range []string{"../x.sh", "a b.yaml", "x.sh; rm -rf ~", "bin/other", "/etc/x.conf", "policy.yaml.tmp", ""} {
@@ -667,7 +622,7 @@ func TestWriteCmd(t *testing.T) {
 	if v := parseVersion("tidysafe v1.2.3 (commit abc, go1.27)\n"); v != "v1.2.3" {
 		t.Error(v)
 	}
-	if got := installerCmd(""); got != "/usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash tidysafe-install/install.sh" {
+	if got := installerCmd("", ""); got != "/usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash tidysafe-install/install.sh" {
 		t.Error(got)
 	}
 	d := sshConfigHost(filepath.Join(t.TempDir(), "none"), "tidysafe-admin")
@@ -893,7 +848,7 @@ func TestEditSettings(t *testing.T) {
 	if got := string(p.mac.files["policy.yaml"]); got != "version: 1\nruntime:\n  mode: supervised\n" {
 		t.Errorf("written %q", got)
 	}
-	if !slices.Contains(p.mac.log(), "[tty] "+installerCmd("new")) || !strings.Contains(p.con.String(), "The new settings are in force.") || exists(copyDir) {
+	if !slices.Contains(p.mac.log(), "[tty] "+installerCmd("new", "")) || !strings.Contains(p.con.String(), "The new settings are in force.") || exists(copyDir) {
 		t.Errorf("changed: %v\n%s", p.mac.log(), p.con.String())
 	}
 
@@ -934,7 +889,7 @@ func TestSetupEditsNewPolicy(t *testing.T) {
 		t.Errorf("policy.yaml %q", got)
 	}
 	log := p.mac.log()
-	if i, j := slices.Index(log, "cat policy.yaml"), slices.Index(log, "[tty] "+installerCmd("in-force")); i < 0 || j < i {
+	if i, j := slices.Index(log, "cat policy.yaml"), slices.Index(log, "[tty] "+installerCmd("in-force", "")); i < 0 || j < i {
 		t.Errorf("edited after the installer: %v", log)
 	}
 	if !strings.Contains(p.con.String(), "policy.yaml on the Mac is the example") {

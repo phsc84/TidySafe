@@ -93,6 +93,10 @@ func TestRules(t *testing.T) {
 		{"bcrypt stays allowed in the daemon", map[string]string{"internal/secrets/s.go": src("secrets", "golang.org/x/crypto/bcrypt")}, "", nil},
 		{"pcapp may be an http client", map[string]string{"internal/pcapp/c.go": "package pcapp\n\nimport \"net/http\"\n\nvar _ = http.Client{}\n"}, "", nil},
 		{"pcapp must not run programs", map[string]string{"internal/pcapp/x.go": src("pcapp", "os/exec"), "internal/pcapp/win/tray_windows.go": src("win", "os/exec")}, "", []string{"exec-importer", "exec-importer"}},
+		{"windows of the pc app", map[string]string{"internal/pcgui/g.go": src("pcgui", in+"pcsetup", in+"pcgui/widget", in+"pcgui/win32"), "internal/pcgui/widget/w.go": src("widget", in+"pcgui/win32"),
+			"internal/pcgui/widget/w_test.go": src("widget", in+"pcgui/guitest")}, "", nil},
+		{"the flows know no window, the toolkit no flow", map[string]string{"internal/pcsetup/s.go": src("pcsetup", in+"pcgui"), "internal/pcgui/widget/w.go": src("widget", in+"pcsetup"),
+			"internal/pcgui/win32/w.go": src("win32", in+"pcapp"), "internal/pcgui/g.go": src("pcgui", in+"pcgui/guitest")}, "", []string{"pc-imports", "pc-layers", "pc-layers", "pc-layers"}},
 		{"browser launcher may run the browser", map[string]string{"internal/pcapp/win/launch_windows.go": src("win", "os/exec")}, "", nil},
 		{"no ssh session in the pc app", map[string]string{"internal/pcapp/t.go": "package pcapp\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c *ssh.Client) { c.NewSession() }\n",
 			"internal/pcsetup/t.go": "package pcsetup\n\nimport \"golang.org/x/crypto/ssh\"\n\nfunc f(c ssh.Conn) { c.OpenChannel(\"session\", nil) }\n"}, "", []string{"pc-ssh-session", "pc-ssh-session"}},
@@ -161,7 +165,7 @@ func TestPCBinaryDeps(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 	const mod = "github.com/phsc84/tidysafe/"
-	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/clock", mod + "internal/version", mod + "deploy/pc/icons"}
+	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/pcgui", mod + "internal/clock", mod + "internal/version", mod + "deploy/pc/icons"}
 	for _, p := range strings.Fields(string(out)) {
 		switch {
 		case strings.HasPrefix(p, "modernc.org/"):

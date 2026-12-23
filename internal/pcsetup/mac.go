@@ -28,8 +28,20 @@ type Mac interface {
 	Output(ctx context.Context, cmd string, stdin []byte) ([]byte, error)
 	// Interactive runs the installer with a terminal; the console is relayed line by line.
 	Interactive(ctx context.Context, cmd string, password []byte, con Console) error
+	// Run runs the installer with a terminal for the maintenance window (§20.3.2).
+	Run(ctx context.Context, cmd string, password []byte, t Terminal) error
 	Close() error
 }
+
+// Terminal is the app's side of an installer run. The password that sudo asks for is not part of it.
+type Terminal struct {
+	Out       io.Writer
+	In        <-chan string   // answers, one line each
+	Interrupt <-chan struct{} // Stop: ^C
+}
+
+// errSudo: sudo on the Mac did not let the installer run.
+var errSudo = errors.New("the Mac did not let the installer run as administrator")
 
 // ErrWrongPassword: the Mac refused the password.
 var ErrWrongPassword = errors.New("the Mac refused the password")
@@ -78,7 +90,44 @@ func SSHLogin(ctx context.Context, cfg pcapp.Config, password []byte) (Mac, erro
 		return nil, fmt.Errorf("SSH login to the Mac: %w", err)
 	}
 	nc.SetDeadline(time.Time{})
-	return &sshMac{c: ssh.NewClient(c, chans, reqs)}, nil
+	m := &sshMac{c: ssh.NewClient(c, chans, reqs)}
+	go m.keepalive()
+	return m, nil
+}
+
+// keepaliveEvery is how often the Mac is asked whether it is still there; tests shorten it.
+var keepaliveEvery = 10 * time.Second
+
+// keepalive closes a connection that no longer answers (cable pulled, Mac asleep), so a run ends
+// instead of waiting for ever; it also keeps an editor's connection open.
+func (m *sshMac) keepalive() {
+	done := make(chan struct{})
+	go func() { m.c.Wait(); close(done) }()
+	for missed := 0; missed < 3; {
+		select {
+		case <-done:
+			return
+		case <-time.After(keepaliveEvery):
+		}
+		reply := make(chan error, 1)
+		go func() {
+			_, _, err := m.c.SendRequest("keepalive@openssh.com", true, nil)
+			reply <- err
+		}()
+		select {
+		case <-done:
+			return
+		case err := <-reply:
+			if err != nil {
+				m.c.Close()
+				return
+			}
+			missed = 0
+		case <-time.After(keepaliveEvery):
+			missed++
+		}
+	}
+	m.c.Close()
 }
 
 // loginTimeout bounds the connection and the login; tests shorten it.
@@ -115,11 +164,56 @@ func (m *sshMac) Output(ctx context.Context, cmd string, stdin []byte) ([]byte, 
 	return out.Bytes(), err
 }
 
-// Interactive runs cmd with a PTY and the remote echo off. The password goes out only when sudo
-// asks for it with sudoMarker: sudo discards what arrived on the terminal before that, so a
-// password sent at once is lost and sudo waits without a word. Then every line typed in the
-// console is passed on, and Ctrl+C as ^C.
+// Interactive relays the console line by line, and Ctrl+C as ^C.
 func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, con Console) error {
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	defer signal.Stop(interrupt)
+	stop, end := make(chan struct{}), make(chan struct{})
+	defer close(end)
+	go func() {
+		for {
+			select {
+			case <-interrupt:
+				select {
+				case stop <- struct{}{}:
+				case <-end:
+					return
+				}
+			case <-end:
+				return
+			}
+		}
+	}()
+	in := make(chan string)
+	var r *lineRelay
+	err := m.run(ctx, cmd, password, Terminal{Out: con, In: in, Interrupt: stop}, func() {
+		r = relay(con)
+		go func() {
+			for l := range r.lines {
+				select {
+				case in <- l:
+				case <-end:
+					return
+				}
+			}
+		}()
+	})
+	if r != nil {
+		r.finish(con)
+	}
+	return err
+}
+
+func (m *sshMac) Run(ctx context.Context, cmd string, password []byte, t Terminal) error {
+	return m.run(ctx, cmd, password, t, func() {})
+}
+
+// run runs cmd with a PTY and the remote echo off. The password goes out only when sudo asks for it
+// with sudoMarker: sudo discards what arrived on the terminal before that, so a password sent at
+// once is lost and sudo waits without a word. It is cleared as soon as it is sent. Then the answers
+// are passed on.
+func (m *sshMac) run(ctx context.Context, cmd string, password []byte, t Terminal, started func()) error {
 	s, err := m.c.NewSession()
 	if err != nil {
 		return err
@@ -132,7 +226,7 @@ func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, c
 	if err != nil {
 		return err
 	}
-	out := &sudoOutput{w: con, asked: make(chan struct{}, 1), started: make(chan struct{})}
+	out := &sudoOutput{w: t.Out, asked: make(chan struct{}, 1), started: make(chan struct{})}
 	s.Stdout, s.Stderr = out, out
 	if err := s.Start(cmd); err != nil {
 		return err
@@ -144,7 +238,11 @@ func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, c
 	defer silent.Stop()
 	select {
 	case <-out.asked:
-		if _, err := in.Write(append(append([]byte{}, password...), '\n')); err != nil {
+		line := append(append(make([]byte, 0, len(password)+1), password...), '\n')
+		_, err := in.Write(line)
+		clear(line)
+		clear(password)
+		if err != nil {
 			return err
 		}
 	case <-out.started: // sudo needs no password: nothing is sent
@@ -152,31 +250,22 @@ func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, c
 		out.flush()
 		return err
 	case <-silent.C:
-		return errors.New("sudo on the Mac did not ask for the password; nothing was installed")
+		return fmt.Errorf("%w: sudo on the Mac did not ask for the password; nothing was installed", errSudo)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	defer signal.Stop(interrupt)
-	r := relay(con)
-	lines := r.lines
+	started()
 	for {
 		select {
 		case err := <-done:
 			out.flush()
-			r.finish(con)
 			return err
 		case <-out.asked:
-			return errors.New("sudo on the Mac refused the password; is this user an administrator there? Nothing was installed")
-		case <-interrupt:
+			return fmt.Errorf("%w: sudo on the Mac refused the password; is this user an administrator there? Nothing was installed", errSudo)
+		case <-t.Interrupt:
 			in.Write([]byte{3})
-		case l, ok := <-lines:
-			if !ok { // the console has ended
-				lines = nil
-				continue
-			}
+		case l := <-t.In:
 			io.WriteString(in, l+"\n")
 		case <-ctx.Done():
 			return ctx.Err()
@@ -312,10 +401,14 @@ func writeCmd(name string) (string, error) {
 
 func existsCmd(name string) string { return "/bin/test -e " + kit + "/" + name }
 
-func installerCmd(settings string) string {
+// installerCmd runs install.sh; with a nonce it reports to the window (§20.3.2).
+func installerCmd(settings, nonce string) string {
 	c := "/usr/bin/sudo -k -S -p '" + sudoMarker + "' /bin/bash " + kit + "/install.sh"
 	if settings != "" {
 		c += " --settings " + settings
+	}
+	if nonce != "" {
+		c += " --app " + nonce
 	}
 	return c
 }
@@ -417,7 +510,7 @@ func (e *Env) login(ctx context.Context, cfg pcapp.Config) (Mac, []byte, error) 
 func (e *Env) runInstaller(ctx context.Context, m Mac, password []byte, settings string) error {
 	e.step("installer on the Mac")
 	e.printf("   It shows what it will do and asks you to type yes.\n\n")
-	if err := m.Interactive(ctx, installerCmd(settings), password, e.Con); err != nil {
+	if err := m.Interactive(ctx, installerCmd(settings, ""), password, e.Con); err != nil {
 		var ee *ssh.ExitError
 		if errors.As(err, &ee) {
 			return fmt.Errorf("the installer on the Mac stopped (exit %d); its last lines above say why", ee.ExitStatus())

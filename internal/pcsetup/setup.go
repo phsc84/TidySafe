@@ -562,16 +562,6 @@ func (e *Env) fetchToken(ctx context.Context, m Mac) (string, error) {
 	return t, nil
 }
 
-// MacUpdate is Update the Mac… (§20.3.1): the Mac's version, then on "yes" the kit and the
-// installer with the settings in force. It also repairs an installation of the same version.
-func MacUpdate(ctx context.Context, e *Env) error {
-	cfg, err := pcapp.LoadConfig(e.Files.Config())
-	if err != nil {
-		return fmt.Errorf("%w; run setup", err)
-	}
-	return e.macUpdate(ctx, cfg)
-}
-
 func (e *Env) macUpdate(ctx context.Context, cfg pcapp.Config) error {
 	e.step("update the Mac (admin login " + cfg.AdminUser + "@" + cfg.Host + ")")
 	m, pw, err := e.login(ctx, cfg)
