@@ -567,7 +567,7 @@ ok "Uploaded documents stay yours, and TidySafe can read them"
 if [ "$ACCESS" = read ]; then ok "It cannot change anything in the archive"; else ok "It can file documents there"; fi
 for d in "$ARCHIVE"/*/; do b=$(basename "$d"); k=0; for f in "${FOLDERS[@]}"; do [ "$f" = "$b" ] && k=1; done
   [ $k = 1 ] || ! as_ts ls "$d" >/dev/null 2>&1 || die "TidySafe could read the folder $b, which it must not. Take the rights of all other users away from it in the Finder (Get Info)."; done
-ok "It cannot open the other folders in $(basename "$ARCHIVE")"
+ok "Limited as intended: no access to the other folders in $(basename "$ARCHIVE")"
 if [ "$OWN" = "$DISK" ]; then
   for d in "$DISK"/*/; do d="${d%/}"; case "$ARCHIVE/" in "$d"/*) continue ;; esac; [ "$d" = "$WORK" ] && continue
     if as_ts ls "$d" >/dev/null 2>&1; then echo "  note: open to every user by its own rights: $d"; fi; done
