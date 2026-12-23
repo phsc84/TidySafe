@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -349,7 +350,7 @@ func decodeRequest(line []byte) (Command, *Error) {
 	if err := dec.Decode(&req); err != nil {
 		return Command{}, Errorf(CodeBadRequest, "invalid request: %v", err)
 	}
-	if dec.More() {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // More would overlook a closing bracket
 		return Command{ID: req.ID}, Errorf(CodeBadRequest, "one request per connection")
 	}
 	if !idRE.MatchString(req.ID) {

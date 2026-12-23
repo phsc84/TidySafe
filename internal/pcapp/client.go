@@ -195,16 +195,28 @@ func (c *Client) exchange(ctx context.Context, method, path string, body, v any)
 	if len(b) > maxAnswer {
 		return wire.Shell{}, ErrTooLarge
 	}
+	sh, err := decodeAnswer(b, v)
+	switch {
+	case errors.Is(err, ErrMacOlder) || errors.Is(err, ErrMacNewer):
+		c.forget()
+		return wire.Shell{}, err
+	case err != nil:
+		return wire.Shell{}, lost(err)
+	}
+	return sh, nil
+}
+
+// decodeAnswer fills v with the page of an answer and returns what stands around it, both cleaned.
+func decodeAnswer(b []byte, v any) (wire.Shell, error) {
 	var env wire.Envelope[json.RawMessage]
 	if err := json.Unmarshal(b, &env); err != nil {
-		return wire.Shell{}, lost(fmt.Errorf("not an answer of TidySafe: %w", err))
+		return wire.Shell{}, fmt.Errorf("not an answer of TidySafe: %w", err)
 	}
 	if err := sameAPI(env.API); err != nil {
-		c.forget()
 		return wire.Shell{}, err
 	}
 	if err := json.Unmarshal(env.Page, v); err != nil {
-		return wire.Shell{}, lost(fmt.Errorf("not an answer of TidySafe: %w", err))
+		return wire.Shell{}, fmt.Errorf("not an answer of TidySafe: %w", err)
 	}
 	Clean(v)
 	Clean(&env.Shell)

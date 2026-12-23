@@ -107,30 +107,6 @@ func Verify(dir, fromMonth string, anchors []Anchor) (VerifyResult, error) {
 	return res, nil
 }
 
-// HashAt returns the hash of the record with the given seq.
-func HashAt(dir string, seq int64) (string, error) {
-	files, err := monthFiles(dir)
-	if err != nil {
-		return "", err
-	}
-	for i := len(files) - 1; i >= 0; i-- {
-		recs, err := readFileRecords(files[i])
-		if err != nil {
-			return "", err
-		}
-		if len(recs) == 0 || recs[0].Seq > seq {
-			continue
-		}
-		for _, r := range recs {
-			if r.Seq == seq {
-				return r.Hash, nil
-			}
-		}
-		break
-	}
-	return "", fmt.Errorf("seq %d not found", seq)
-}
-
 // ParseAnchor parses "SEQ:HASH".
 func ParseAnchor(s string) (Anchor, error) {
 	seqStr, h, ok := strings.Cut(s, ":")

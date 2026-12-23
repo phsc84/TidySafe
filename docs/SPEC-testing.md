@@ -29,7 +29,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 
 ### 23.3 Fuzz targets
 
-`naming.Sanitize` (`FuzzSanitize`: length, no path characters, idempotent), `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput`.
+`naming.Sanitize` (`FuzzSanitize`: length, no path characters, idempotent), `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput` (only one JSON value within the bounds of the schema), the lines of the journal, requests on the control socket and to the API, `policy.yaml`, `secrets.yaml`, and on the PC the answers of the Mac (`FuzzDecodeAnswer`), `CleanText`, the installer's lines (`FuzzProtocol`) and paths below the archive.
 
 ### 23.4 Invariant traceability
 

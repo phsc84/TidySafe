@@ -58,10 +58,12 @@ Acceptance: numbers in section 2; a package below its floor fails the run.
 **RF-4 (P2) Missing fuzz targets.** Evidence: §23.3 lists `llm.DecodeOutput`, but there is no such target. These parsers of foreign bytes have none either: `journal.parseLine`, `control.decodeRequest`, `api.readBody` with its request types, the answers in `pcapp.Client`, `config` and `secrets`.
 Change: one target each, with the bounds as properties. Spec: §23.3.
 Acceptance: each runs 60 s without a crash.
+**Done**: `FuzzDecodeOutput`, `FuzzParseLine`, `FuzzDecodeRequest`, `FuzzReadBody`, `FuzzDecodeAnswer`, `FuzzPolicy`, `FuzzLoad`. Found at once: the answer of the model and a request on the control socket were accepted with a closing bracket too many; fixed.
 
 **RF-5 (P2) Benchmarks.** Evidence: none exists; RF-20 was found only by a trial written for this plan.
 Change: a generator for an index and a journal (500 and 2,500 documents) in `internal/testutil`; benchmarks for the pages of the API, reading the journal, `index.Apply`, the comparison with the archive and the search for precedents. One ordinary test fails if a page takes more than about 8 times as long for 5 times the documents.
 Acceptance: numbers in section 2; the test fails with the code before RF-20.
+**Done:** `internal/testutil/corpus` makes the archive; `TestPagesScale` compares 200 and 1,000 documents. The comparison with the archive is measured with RF-22.
 
 **RF-6 (P2) A faster and reproducible `check.ps1`.** Evidence: its steps run one after the other, though most do not depend on each other. `TestReplayEqualsLive` alone takes 25 s. `Find-Tool` takes whatever `staticcheck` and `govulncheck` are installed, and suggests `@latest`. `deadcode` is not part of it.
 Change: independent steps at the same time, with separate output; fixed versions of the three tools in one place, checked at the start; `deadcode` with a list of permitted names. The test uses fewer events per seed, unless its coverage of the projection drops.
@@ -91,10 +93,12 @@ Acceptance: the rule is active without exceptions; a test with a broken index: n
 **RF-20 (P2) *Documents* in time proportional to its rows.** Evidence: section 2. `loadDocState` (`api/docs.go`) asks for the last notable event of a document; SQLite takes `idx_events_notable` and reads the events of all other documents until it finds one: 5.2 ms per document at 20,000 events, 0.09 ms with a fitting index. At this growth the app's limit of 20 s is reached at about 4,000 documents (calculated). In addition, `findDocuments` reads the state of every document, although a page shows 50.
 Change: keep SQLite from using that index (`+notable = 1`), or add an index on `(file_id, notable, seq)` with a migration; measure both and take the first if it is enough. Read the state only for the rows of the page, unless filter or order needs it. `findDocuments` (146 lines) becomes filter, query and order.
 Acceptance: 2,500 documents in under 500 ms on the PC; the test of RF-5; a test with `EXPLAIN QUERY PLAN` for all queries about one document.
+**Done** without a migration: 8.2 s → 0.16 s at 2,500 documents, 0.8 s if the list is filtered or sorted by result, which needs the state of every document.
 
 **RF-21 (P2) Reading the journal in part.** Evidence: `AnchorAt` with a number, asked by every PC after connecting and at every *Open*, reads and hashes the journal from its first month; `journal.HashAt` reads whole months to find one record. Time grows for good, because the journal is never shortened. `journal.Open` reads the last month twice.
 Change: `Replay` and `HashAt` begin at the month that contains the record, found by the first line of each file, and read line by line. The complete check stays with `verify-log` and `doctor`. Spec: §20.5 (what the answer proves).
 Acceptance: the hash of a record of the current month takes the same time with 1 and with 24 months; the tests with a changed or cut journal still fail as before.
+**Done** (C147): 2.6 s → 0.24 s for the last record of 20,000 in four months. `doctor` read the journal twice, now once; a replay applies 500 records per transaction. The replay itself still checks the whole chain, as §15.4 wants. `journal.Open` stays: its second read costs little, because only the last line is parsed.
 
 **RF-22 (P3) The comparison with the archive, measured first.** Evidence: every 15 minutes `syncMoves` loads all archived files from the index, and `notImported` loads them a second time even if nothing has changed. Cost not measured.
 Change: measure with RF-5 at 3,000 and 30,000 files; load once if it matters, else drop the item.

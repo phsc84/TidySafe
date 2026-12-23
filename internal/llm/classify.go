@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"sort"
@@ -250,7 +251,7 @@ func DecodeOutput(raw []byte, cats []Category) (Output, error) {
 	if err := dec.Decode(&r); err != nil {
 		return Output{}, fmt.Errorf("decode: %w", err)
 	}
-	if dec.More() {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // More would overlook a closing bracket
 		return Output{}, errors.New("trailing data after object")
 	}
 	if r.Category == nil || r.Issuer == nil || r.DocumentDate == nil || r.DocType == nil || r.Amount == nil || r.Confidence == nil {

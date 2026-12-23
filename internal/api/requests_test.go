@@ -64,7 +64,7 @@ func (u *testUI) v1(method, path string, body any, hdr ...string) *httptest.Resp
 }
 
 // pageOf reads an answer strictly, so that a field the types do not know fails.
-func pageOf[T any](t *testing.T, w *httptest.ResponseRecorder) (T, wire.Shell) {
+func pageOf[T any](t testing.TB, w *httptest.ResponseRecorder) (T, wire.Shell) {
 	t.Helper()
 	var e wire.Envelope[T]
 	d := json.NewDecoder(w.Body)

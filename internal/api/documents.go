@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,10 +46,10 @@ type documentsBody struct {
 
 // docItem is a listed document before it is shown.
 type docItem struct {
-	d                docState
-	arrived, ruleID  string
-	result, decided  string
-	sortPlace, nameK string
+	d               docState
+	arrived, ruleID string
+	decided         string
+	key             string // what the list sorts by
 }
 
 // categoryLabel is the name of a category as every page shows it (C129); a category that is no longer
@@ -75,18 +76,26 @@ func decidedBy(method, ruleID string) string {
 	return "—"
 }
 
-// findDocuments reads the filters and the documents they match, in the order asked for. A filter
-// that cannot be read is b.Error, and then nothing is listed.
-func (s *Server) findDocuments(q url.Values, v pipeline.View) (documentsBody, *listState, []docItem, error) {
-	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
-	from, to, text := get("from"), get("to"), get("q")
-	var b documentsBody
-	result, method, category := get("result"), get("method"), get("category")
-	l := newList(q, docColumns, "arrived")
-	b.Error = l.errorMessage
+// documentQuery is what Documents was asked for.
+type documentQuery struct {
+	where    eventFilter
+	category string
+	result   string
+	list     *listState
+}
 
-	var f eventFilter
-	lo, hi, msg := period(from, to, v.Policy.Location)
+// states tells whether the filter or the order needs the state of every document. Else only the
+// documents that are shown are looked up: that costs far more than the list itself.
+func (q documentQuery) states() bool { return q.result != "" || q.list.key == "result" }
+
+// readDocumentQuery reads the filters. One that cannot be read is b.Error, and then nothing is listed.
+func readDocumentQuery(q url.Values, p *config.Policy) (b documentsBody, dq documentQuery) {
+	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
+	dq = documentQuery{category: get("category"), result: get("result"), list: newList(q, docColumns, "arrived")}
+	b.Error = dq.list.errorMessage
+	f := &dq.where
+
+	lo, hi, msg := period(get("from"), get("to"), p.Location)
 	if msg != "" {
 		b.Error = msg
 	}
@@ -96,15 +105,16 @@ func (s *Server) findDocuments(q url.Values, v pipeline.View) (documentsBody, *l
 	if hi != "" {
 		f.add("d.ts < ?", hi)
 	}
-	known := result == ""
+	known := dq.result == ""
 	b.Results = []option{{Label: "Any result"}}
 	for _, o := range docResults {
 		b.Results = append(b.Results, option{ID: o.id, Label: o.label})
-		known = known || o.id == result
+		known = known || o.id == dq.result
 	}
 	if !known {
 		b.Error = "This result does not exist."
 	}
+	method := get("method")
 	known = method == ""
 	b.Methods = []option{{Label: "Anybody"}}
 	for _, m := range docMethods {
@@ -117,10 +127,10 @@ func (s *Server) findDocuments(q url.Values, v pipeline.View) (documentsBody, *l
 	if !known {
 		b.Error = "This way of deciding does not exist."
 	}
-	if category != "" {
-		f.add("f.category = ?", category)
+	if dq.category != "" {
+		f.add("f.category = ?", dq.category)
 	}
-	if text != "" {
+	if text := get("q"); text != "" {
 		like := likeArg(text)
 		cond, args := `f.original_name LIKE ? ESCAPE '\' OR f.issuer LIKE ? ESCAPE '\' OR f.rel_path LIKE ? ESCAPE '\'`, []any{like, like, like}
 		if filePartRE.MatchString(text) {
@@ -129,80 +139,68 @@ func (s *Server) findDocuments(q url.Values, v pipeline.View) (documentsBody, *l
 		}
 		f.add("("+cond+")", args...)
 	}
-	b.Filtered = len(f.where) > 0 || result != ""
-	dry := v.Policy.Runtime.Mode == config.ModeDryRun
+	b.Filtered = len(f.where) > 0 || dq.result != ""
+	return b, dq
+}
 
-	var items []docItem
-	err := s.b.Read(func(db *sql.DB) error {
-		cats := map[string]bool{}
-		if err := each(db, `SELECT DISTINCT f.category FROM files f WHERE COALESCE(f.category, '') <> ''
-			AND EXISTS (SELECT 1 FROM events e WHERE e.file_id = f.file_id AND e.event = 'file_detected') ORDER BY 1`, func(rows *sql.Rows) error {
-			var c string
-			err := rows.Scan(&c)
-			cats[c] = true
-			b.Categories = append(b.Categories, option{ID: c, Label: categoryLabel(v.Policy, c)})
-			return err
-		}); err != nil {
-			return err
-		}
-		if category != "" && !cats[category] { // keep the choice in the form
-			b.Categories = append(b.Categories, option{ID: category, Label: categoryLabel(v.Policy, category)})
-		}
-		if b.Error != "" {
-			return nil
-		}
-		where := ""
-		if len(f.where) > 0 {
-			where = " WHERE " + strings.Join(f.where, " AND ")
-		}
-		if err := each(db, `SELECT `+fileFields+`, d.ts,
-			COALESCE((SELECT c.data->>'rule_id' FROM events c WHERE c.file_id = f.file_id AND c.event = 'classification' ORDER BY c.seq DESC LIMIT 1), '')
-			FROM files f JOIN (SELECT file_id, MIN(ts) AS ts FROM events WHERE event = 'file_detected' AND file_id IS NOT NULL GROUP BY file_id) d
-			ON d.file_id = f.file_id`+where, func(rows *sql.Rows) error {
-			var it docItem
-			var err error
-			it.d.f, err = scanFile(func(dest ...any) error { return rows.Scan(append(dest, &it.arrived, &it.ruleID)...) })
-			items = append(items, it)
-			return err
-		}, f.args...); err != nil {
-			return err
-		}
-		for i := range items { // after the list is read: the test index has one connection
-			d, err := loadDocState(db, dry, items[i].d.f)
-			if err != nil {
-				return err
-			}
-			items[i].d = d
-		}
-		return nil
+// loadCategories lists the categories of the documents, and the chosen one in any case.
+func loadCategories(db *sql.DB, p *config.Policy, chosen string) (out []option, err error) {
+	seen := false
+	err = each(db, `SELECT DISTINCT f.category FROM files f WHERE COALESCE(f.category, '') <> ''
+		AND EXISTS (SELECT 1 FROM events e WHERE e.file_id = f.file_id AND e.event = 'file_detected') ORDER BY 1`, func(rows *sql.Rows) error {
+		var c string
+		err := rows.Scan(&c)
+		seen = seen || c == chosen
+		out = append(out, option{ID: c, Label: categoryLabel(p, c)})
+		return err
 	})
-	if err != nil || b.Error != "" {
-		return b, l, nil, err
+	if chosen != "" && !seen { // keep the choice in the form
+		out = append(out, option{ID: chosen, Label: categoryLabel(p, chosen)})
 	}
+	return out, err
+}
 
-	ids := map[string]string{}
-	for _, o := range docResults {
-		ids[o.label] = o.id
+// loadDocItems reads the documents the filter matches, without their state.
+func loadDocItems(db *sql.DB, f eventFilter) (items []docItem, err error) {
+	where := ""
+	if len(f.where) > 0 {
+		where = " WHERE " + strings.Join(f.where, " AND ")
 	}
-	kept := items[:0]
-	for _, it := range items {
-		it.result = it.d.result()
-		if result != "" && ids[it.result] != result {
-			continue
+	err = each(db, `SELECT `+fileFields+`, d.ts,
+		COALESCE((SELECT c.data->>'rule_id' FROM events c WHERE c.file_id = f.file_id AND c.event = 'classification' ORDER BY c.seq DESC LIMIT 1), '')
+		FROM files f JOIN (SELECT file_id, MIN(ts) AS ts FROM events WHERE event = 'file_detected' AND file_id IS NOT NULL GROUP BY file_id) d
+		ON d.file_id = f.file_id`+where, func(rows *sql.Rows) error {
+		var it docItem
+		var err error
+		it.d.f, err = scanFile(func(dest ...any) error { return rows.Scan(append(dest, &it.arrived, &it.ruleID)...) })
+		it.decided = decidedBy(it.d.f.method, it.ruleID)
+		items = append(items, it)
+		return err
+	}, f.args...)
+	return items, err
+}
+
+// loadStates completes the documents. It runs after their list is read: the test index has one connection.
+func loadStates(db *sql.DB, dry bool, items []docItem) error {
+	for i := range items {
+		d, err := loadDocState(db, dry, items[i].d.f)
+		if err != nil {
+			return err
 		}
-		f := it.d.f
-		it.decided = decidedBy(f.method, it.ruleID)
-		it.sortPlace, it.nameK = sortText(f.root+"/"+f.rel), sortText(f.name)
-		kept = append(kept, it)
+		items[i].d = d
 	}
-	items = kept
+	return nil
+}
+
+// sortDocuments puts the documents into the order asked for; equal ones by arrival, newest first.
+func sortDocuments(items []docItem, l *listState, p *config.Policy) {
 	key := func(it docItem) string {
 		f := it.d.f
 		switch l.key {
 		case "name":
-			return it.nameK
+			return sortText(f.name)
 		case "category":
-			return sortText(categoryLabel(v.Policy, f.category))
+			return sortText(categoryLabel(p, f.category))
 		case "sender":
 			return sortText(f.issuer)
 		case "date":
@@ -210,32 +208,86 @@ func (s *Server) findDocuments(q url.Values, v pipeline.View) (documentsBody, *l
 		case "method":
 			return it.decided
 		case "result":
-			return it.result
+			return it.d.result()
 		case "place":
-			return it.sortPlace
+			return sortText(f.root + "/" + f.rel)
 		}
 		return it.arrived
 	}
+	for i := range items {
+		items[i].key = key(items[i])
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
-		return l.less(key(a), key(b), a.arrived > b.arrived || a.arrived == b.arrived && a.d.f.id < b.d.f.id)
+		return l.less(a.key, b.key, a.arrived > b.arrived || a.arrived == b.arrived && a.d.f.id < b.d.f.id)
 	})
-	b.Total = len(items)
-	return b, l, items, nil
+}
+
+// findDocuments returns the documents the filters match, in the order asked for: the whole list, or one
+// page of it. Those returned have their state.
+func (s *Server) findDocuments(q url.Values, v pipeline.View, whole bool) (documentsBody, *listState, []docItem, error) {
+	b, dq := readDocumentQuery(q, v.Policy)
+	dry := v.Policy.Runtime.Mode == config.ModeDryRun
+	var items []docItem
+	err := s.b.Read(func(db *sql.DB) error {
+		var err error
+		if b.Categories, err = loadCategories(db, v.Policy, dq.category); err != nil || b.Error != "" {
+			return err
+		}
+		if items, err = loadDocItems(db, dq.where); err != nil {
+			return err
+		}
+		if dq.states() {
+			if err := loadStates(db, dry, items); err != nil {
+				return err
+			}
+		}
+		if dq.result != "" {
+			items = slices.DeleteFunc(items, func(it docItem) bool { return resultID(it.d.result()) != dq.result })
+		}
+		sortDocuments(items, dq.list, v.Policy)
+		b.Total = len(items)
+		if !whole {
+			var lo, hi int
+			lo, hi, b.Pages = dq.list.pages(len(items))
+			b.Page = dq.list.page
+			items = items[lo:hi]
+		}
+		if dq.states() {
+			return nil
+		}
+		return loadStates(db, dry, items)
+	})
+	if err != nil {
+		return b, dq.list, nil, err
+	}
+	if b.Error != "" {
+		_, _, b.Pages = dq.list.pages(0)
+		b.Page = dq.list.page
+		return b, dq.list, nil, nil
+	}
+	return b, dq.list, items, nil
+}
+
+// resultID is the choice of the result filter for a result in words.
+func resultID(label string) string {
+	for _, o := range docResults {
+		if o.label == label {
+			return o.id
+		}
+	}
+	return ""
 }
 
 // loadDocuments builds one page of the list.
 func (s *Server) loadDocuments(q url.Values) (documentsBody, *listState, error) {
 	v := s.b.View()
-	b, l, items, err := s.findDocuments(q, v)
+	b, l, items, err := s.findDocuments(q, v, false)
 	if err != nil {
 		return b, l, err
 	}
 	show := masker(v.Policy, q)
-	var lo, hi int
-	lo, hi, b.Pages = l.pages(len(items))
-	b.Page = l.page
-	for _, it := range items[lo:hi] {
+	for _, it := range items {
 		b.Rows = append(b.Rows, s.listedDoc(v.Policy, show, it))
 	}
 	return b, l, nil
@@ -257,7 +309,7 @@ func sendCSV(w http.ResponseWriter, data []byte) {
 // loadCSV lists every document the filters match; problem says which filter cannot be read.
 func (s *Server) loadCSV(q url.Values) (data []byte, problem string, err error) {
 	v := s.b.View()
-	b, _, items, err := s.findDocuments(q, v)
+	b, _, items, err := s.findDocuments(q, v, true)
 	if err != nil || b.Error != "" {
 		return nil, b.Error, err
 	}
