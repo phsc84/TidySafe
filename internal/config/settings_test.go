@@ -33,7 +33,7 @@ func TestChanged(t *testing.T) {
 		{"comment", "# dry_run | supervised | live", "# other", []string{}, []string{}},
 		{"label", "label: Rechnung", "label: Faktura", []string{"categories"}, []string{}},
 		{"mode", "mode: dry_run", "mode: supervised", []string{"runtime.mode"}, []string{"runtime.mode"}},
-		{"api off", "api: { enabled: true", "api: { enabled: false", []string{"ui.api.enabled"}, []string{}},
+		{"not used any more", "\nui:\n", "\nui:\n  username: somebody\n", []string{"ui.username"}, []string{}},
 		{"bind", "127.0.0.1:8484", "127.0.0.1:8585", []string{"ui.bind"}, []string{"ui.bind"}},
 		{"model", "gemma4:12b", "gemma4:27b", []string{"classification.llm.model"}, []string{"classification.llm.model"}},
 		{"folder", "review: /Volumes/Data/tidysafe/review", "review: /Volumes/Data/tidysafe/r", []string{"paths.review"}, []string{"paths.review"}},
@@ -47,10 +47,10 @@ func TestChanged(t *testing.T) {
 			t.Errorf("%s: %v %v", c.name, changed, installer)
 		}
 	}
-	// supervised <-> live is taken over by itself; switching the numbers on needs a token.
-	sup, _ := config.Parse([]byte(edit(t, "mode: dry_run", "mode: supervised", "api: { enabled: true", "api: { enabled: false")))
+	// supervised <-> live is taken over by itself.
+	sup, _ := config.Parse([]byte(edit(t, "mode: dry_run", "mode: supervised")))
 	live, _ := config.Parse([]byte(edit(t, "mode: dry_run", "mode: live")))
-	if _, installer := config.Changed(sup.Policy, live.Policy); !reflect.DeepEqual(installer, []string{"ui.api.enabled"}) {
+	if _, installer := config.Changed(sup.Policy, live.Policy); len(installer) != 0 {
 		t.Errorf("supervised to live: %v", installer)
 	}
 }
@@ -68,7 +68,6 @@ func TestValue(t *testing.T) {
 			"accounts":                  {"Eins", "Zwei"},
 			"runtime.mode":              {"dry_run"},
 			"runtime.scan_interval":     {"1m0s"},
-			"ui.api.enabled":            {"true"},
 			"control.allowed_uids":      nil,
 			"classification.llm.seed":   {"42"},
 			"runtime.max_files_per_run": {"50"},

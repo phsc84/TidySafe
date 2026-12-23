@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-// Preview pages for the web UI (§9.2, §18.5).
+// Preview pages for the interface (§9.2, §18.5).
 const (
 	MaxPreviewPages = 5
 	previewPixels   = "1400" // longer side; bounds the memory for any page size
@@ -13,7 +13,7 @@ const (
 
 // Preview renders the working copy src (inside workDir, as for Extract) to PNG files in workDir
 // and returns their names in page order: the first 5 pages of a PDF, or the image itself. Every
-// type goes through a limited tool, so the browser never gets the original bytes (I5).
+// type goes through a limited tool, so the PC never draws the original bytes (I5).
 func (x *Extractor) Preview(ctx context.Context, workDir, src string, t FileType) ([]string, error) {
 	if t == TypePDF {
 		if _, err := x.run(ctx, workDir, x.Opts.Tools.Pdftoppm, "-scale-to", previewPixels, "-png",

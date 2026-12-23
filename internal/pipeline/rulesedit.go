@@ -86,7 +86,7 @@ func rulesVersion(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// NormalizeRulesText makes the text of a form a file: line ends \n (browsers send \r\n), and a
+// NormalizeRulesText makes the text of an editor a file: line ends \n (Windows sends \r\n), and a
 // \n at the end.
 func NormalizeRulesText(text string) []byte {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
@@ -225,7 +225,7 @@ func (d *Daemon) saveRules(text []byte, version, actorID string) (RulesSaved, er
 	if err != nil {
 		return RulesSaved{}, err
 	}
-	changedMeanwhile := control.Errorf(control.CodeConflict, "rules.yaml changed meanwhile, e.g. by a new rule on the web page; start again with the rules now in force")
+	changedMeanwhile := control.Errorf(control.CodeConflict, "rules.yaml changed meanwhile, e.g. by a new rule made in the window; start again with the rules now in force")
 	if rulesVersion(old) != version {
 		return RulesSaved{}, changedMeanwhile
 	}

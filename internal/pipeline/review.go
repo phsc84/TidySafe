@@ -29,7 +29,7 @@ import (
 )
 
 // Review actions, undo and correct (M2.3, §14.1, §11.1, §12.1). They run in the worker; the
-// control socket (`resolve`, `undo`) and the web UI call them. A move always happens before
+// control socket (`resolve`, `undo`) and the interface call them. A move always happens before
 // its review_resolved or undo record, so a failed move leaves the item unchanged.
 
 // Review actions (§14.1).

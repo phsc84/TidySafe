@@ -30,50 +30,46 @@ func testPolicy(t *testing.T) (policy, secretsFile string) {
 	return policy, secretsFile
 }
 
-func stdinWith(t *testing.T, s string) *os.File {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "stdin")
-	os.WriteFile(p, []byte(s), 0o600)
-	f, err := os.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.Close() })
-	return f
-}
-
-func TestSecretsSet(t *testing.T) {
+func TestSecrets(t *testing.T) {
 	policy, file := testPolicy(t)
-	var out, errb bytes.Buffer
-	if rc := cmdSecrets([]string{"set", "ui-password", "--policy", policy}, stdinWith(t, "correct horse battery\n"), &out, &errb); rc != exitOK {
-		t.Fatalf("ui-password rc=%d: %s", rc, errb.String())
+	run := func(want int, args ...string) string {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if rc := cmdSecrets(append(args, "--policy", policy), &out, &errb); rc != want {
+			t.Fatalf("%v: rc=%d: %s", args, rc, errb.String())
+		}
+		return strings.TrimSpace(out.String())
 	}
-	out.Reset()
-	if rc := cmdSecrets([]string{"set", "api-token", "--policy", policy}, stdinWith(t, ""), &out, &errb); rc != exitOK {
-		t.Fatalf("api-token rc=%d: %s", rc, errb.String())
-	}
-	token := strings.TrimSpace(out.String())
+	a, b := run(exitOK, "set", "pc-token", "DESK"), run(exitOK, "set", "pc-token", "LAPTOP")
 	f, err := secrets.Load(file, os.Getuid())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !f.PasswordOK([]byte("correct horse battery")) || !f.TokenOK(token) || f.Check(true) != nil {
-		t.Errorf("stored secrets do not match (token %q)", token)
+	if n, _ := f.PC(a); n != "DESK" {
+		t.Errorf("stored token does not match %q", a)
 	}
-	// Weak password: error, nothing changed.
-	if rc := cmdSecrets([]string{"set", "ui-password", "--policy", policy}, stdinWith(t, "short\n"), &out, &errb); rc != exitError {
-		t.Errorf("weak password rc=%d", rc)
+	if l := run(exitOK, "list"); strings.Count(l, "\n") != 1 || !strings.Contains(l, "Z  DESK\n") || strings.Contains(l, f.PCTokens[0].SHA256) {
+		t.Errorf("list: %s", l)
+	}
+	run(exitOK, "remove", "pc-token", "DESK")
+	run(exitError, "remove", "pc-token", "DESK")
+	run(exitError, "set", "pc-token", "a b")
+	if f, err = secrets.Load(file, os.Getuid()); err != nil || len(f.PCTokens) != 1 {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if n, _ := f.PC(b); n != "LAPTOP" {
+		t.Error("the other PC lost its token")
 	}
 }
 
 func TestSecretsUsage(t *testing.T) {
 	var out, errb bytes.Buffer
-	for _, args := range [][]string{nil, {"set"}, {"get", "ui-password"}, {"set", "other"}, {"set", "api-token", "extra"}} {
-		if rc := cmdSecrets(args, os.Stdin, &out, &errb); rc != exitUsage {
+	for _, args := range [][]string{nil, {"set"}, {"set", "ui-password"}, {"set", "api-token"}, {"set", "pc-token"}, {"remove", "pc-token"}, {"list", "x"}, {"set", "pc-token", "a", "extra"}} {
+		if rc := cmdSecrets(args, &out, &errb); rc != exitUsage {
 			t.Errorf("%v: rc=%d, want %d", args, rc, exitUsage)
 		}
 	}
-	if rc := cmdSecrets([]string{"set", "api-token", "--policy", filepath.Join(t.TempDir(), "none.yaml")}, os.Stdin, &out, &errb); rc != exitError {
+	if rc := cmdSecrets([]string{"set", "pc-token", "a", "--policy", filepath.Join(t.TempDir(), "none.yaml")}, &out, &errb); rc != exitError {
 		t.Errorf("missing policy: rc=%d", rc)
 	}
 }

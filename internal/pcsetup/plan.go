@@ -58,7 +58,7 @@ func Plan(e *Env, o Options) error {
 	} else {
 		say("The Mac:   would ask for the Mac password, show what the installer does, run it and connect this PC")
 	}
-	say("Windows:   would set the start at logon, the links tidysafe:, tidysafe-edit-rules: and tidysafe-edit-settings:, the shortcuts, and show a test notification")
+	say("Windows:   would set the start at logon, the link tidysafe:, the shortcuts, and show a test notification")
 	say("Start:     %s", filepath.Clean(e.exe()))
 	return nil
 }

@@ -668,7 +668,7 @@ classification:
     auto_file: { enabled: false, min_confidence: 0.85, categories: [], min_prior_approvals: 3 }
 
 ui:
-  bind: 127.0.0.1:8484             # loopback only; remote access via SSH tunnel (§20)
+  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
   username: admin
   timezone: Europe/Zurich
   mask_sensitive: true

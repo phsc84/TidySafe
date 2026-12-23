@@ -380,7 +380,7 @@ func TestAppLines(t *testing.T) {
 			"\n" + at + "step\tprepare\n\n" + at + "ok\t7 folders\n\n" + at + "info\t3.1 GB\n\n" + at + `warn` + "\t" + `a "b" $c %s \n` + "\n", false},
 		{"control characters", "", app + `ok "$(printf 'a\tb\nc\033[1md\177')"`, "\n" + at + "ok\ta b c [1md \n", false},
 		{"umlauts", "", app + `plan new "Mode: dry run → supervised, Prämie"`, "\n" + at + "plan\tnew\tMode: dry run → supervised, Prämie\n", false},
-		{"answer", "p\\a s$s \n", app + `ask web-password "never shown"; printf '[%s]' "$ANSWER"`, "\n" + at + `ask` + "\tweb-password\n" + `[p\a s$s ]`, false},
+		{"answer", "p\\a s$s \n", app + `ask settings "never shown"; printf '[%s]' "$ANSWER"`, "\n" + at + `ask` + "\tsettings\n" + `[p\a s$s ]`, false},
 		{"connection ends", "", app + `ask confirm x; echo no`, "\n" + at + "ask\tconfirm\n\n" + at + "stop\tno\tThe connection ended before the answer.\n", true},
 		{"stop after the begin", "", app + `BEGUN=yes; die "a reason"; echo no`, "\n" + at + "stop\tyes\ta reason\n", true},
 		{"error in a function", "", app + "trap 'ended $?' EXIT; f() { false; echo no; }; f; echo no", "\n" + at + "stop\tno\tAn unexpected error; the details show the last command. No document was changed; the installation can be run again.\n", true},
@@ -420,8 +420,27 @@ func TestAppSteps(t *testing.T) {
 		t.Errorf("steps of the script:\n%s\nof the window:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for _, m := range regexp.MustCompile(`\bask ([a-z-]+) `).FindAllStringSubmatch(rest, -1) {
-		if !map[string]bool{"confirm": true, "disk-access": true, "web-password": true, "settings": true}[m[1]] {
+		if !map[string]bool{"confirm": true, "disk-access": true, "settings": true}[m[1]] {
 			t.Errorf("the window does not know the question %s", m[1])
+		}
+	}
+}
+
+// The name of a PC on the Mac (SPEC §6.5): from its request, else from the comment of its key; always one
+// that `secrets set pc-token` takes.
+func TestPCName(t *testing.T) {
+	sh := shell(t)
+	const key = "ssh-ed25519 AAAA tidysafe-pc@OLD-PC\n"
+	for _, c := range [][3]string{{"DESK_1\n", key, "DESK_1"}, {"", key, "OLD-PC"}, {"", "", "PC"}, {"a b;$(x)\nsecond\n", key, "a-b---x-"}, {strings.Repeat("x", 40), key, strings.Repeat("x", 32)}} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "pc-wants-token"), []byte(c[0]), 0o600)
+		if c[1] != "" {
+			os.WriteFile(filepath.Join(dir, "pc-tunnel.pub"), []byte(c[1]), 0o600)
+		}
+		cmd := exec.Command(sh, "-c", "set -eu\n"+block(t, "pc")+"\npc_name\n")
+		cmd.Dir = dir
+		if out, err := cmd.Output(); err != nil || string(out) != c[2] {
+			t.Errorf("%q: %q %v, want %q", c[0], out, err, c[2])
 		}
 	}
 }

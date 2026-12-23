@@ -454,3 +454,34 @@ func TestSignIn(t *testing.T) {
 		t.Errorf("%+v", u.results)
 	}
 }
+
+// An update from before C137, or of a Mac that does not know this PC's token: the installer makes a new
+// token, the app gets it. A token that works stays (§20.3.1).
+func TestMacUpdateToken(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		older bool
+		token string // on the PC, "" = the Mac's
+	}{{name: "works"}, {name: "older Mac", older: true}, {name: "refused", token: "ts_" + strings.Repeat("Z", 30)}} {
+		p, u := paired(t)
+		if c.token != "" {
+			pcapp.SaveToken(fakeDPAPI{}, p.env.Files.Token(), c.token)
+		}
+		p.older, p.mac.asked = c.older, nil
+		p.mac.script = func(tm Terminal, nonce string) error {
+			p.older = false
+			return play(whole...)(tm, nonce)
+		}
+		u.passwords, u.overviews = []string{"pw"}, []error{nil}
+		update(t, p)
+		if r := u.result(0); r.Kind != ResultDone {
+			t.Errorf("%s: %+v", c.name, r)
+		}
+		if asked := string(p.mac.asked) == "PC1\n"; asked != (c.name != "works") {
+			t.Errorf("%s: asked for a token: %v", c.name, asked)
+		}
+		if tok, err := pcapp.LoadToken(fakeDPAPI{}, p.env.Files.Token()); err != nil || tok != p.token || p.mac.token != "" {
+			t.Errorf("%s: token %q %v", c.name, tok, err)
+		}
+	}
+}

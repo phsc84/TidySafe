@@ -282,7 +282,7 @@ func TestIngestCommand(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		return // signals and policy paths need the Mac (SPEC D7)
 	}
-	policy, _ := installation(t, "127.0.0.1:8484") // ingest is disabled there: the agent waits
+	policy, _, _ := installation(t, "127.0.0.1:8484") // ingest is disabled there: the agent waits
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

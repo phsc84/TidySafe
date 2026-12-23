@@ -1,6 +1,6 @@
 // Package pcapp is the platform-neutral core of the PC app tidysafe-pc (SPEC §20, D29–D32):
-// configuration and state, the tunnel supervisor on an embedded SSH client, the local port with
-// its offline page, the poller, the anchor check and the state machine behind the tray icon.
+// configuration and state, the tunnel supervisor on an embedded SSH client, the client of the API,
+// the poller, the anchor check and the state machine behind the tray icon. It opens no port (I17).
 // Everything Windows-specific is behind interfaces and lives in pcapp/win (§5.1).
 package pcapp
 
@@ -99,7 +99,6 @@ func (c Config) Validate() error {
 	case !in(c.SSHPort, 1, 65535):
 		return bad("ssh_port", "must be 1-65535")
 	case !in(c.UIPort, 1024, 49151):
-		// Outside the Windows dynamic range, where DeskSafe takes its random port (§20.4.3).
 		return bad("ui_port", "must be 1024-49151 and equal the port of ui.bind on the Mac")
 	case c.AdminHost == "" || !adminHostRe.MatchString(c.AdminHost):
 		return bad("admin_host", "not a host name of ~/.ssh/config")
@@ -138,11 +137,8 @@ func (c Config) HostPublicKey() (ssh.PublicKey, error) {
 // SSHAddr is the Mac's SSH address.
 func (c Config) SSHAddr() string { return net.JoinHostPort(c.Host, strconv.Itoa(c.SSHPort)) }
 
-// UIAddr is the UI address on both ends of the tunnel: never localhost (D2, §18.3).
+// UIAddr is the address of the API on the Mac: never localhost (D2, §18.3). Nothing listens on the PC.
 func (c Config) UIAddr() string { return "127.0.0.1:" + strconv.Itoa(c.UIPort) }
-
-// UIURL is the base URL of the UI.
-func (c Config) UIURL() string { return "http://" + c.UIAddr() }
 
 // LoadConfig reads and validates config.json.
 func LoadConfig(path string) (Config, error) {

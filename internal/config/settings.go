@@ -25,7 +25,6 @@ const (
 	byReload    when = iota // the daemon takes it over by itself
 	byInstaller             // install.sh has to run
 	byMode                  // runtime.mode: installer only between dry_run and another mode (C51)
-	byEnabling              // installer only when it is switched on
 )
 
 // settings lists every key of §7.1 and §22.4.2. A test fails if one is missing, so a new key cannot be
@@ -110,7 +109,7 @@ var settings = map[string]when{
 	"ui.ssh_host":                byReload,
 	"ui.since.max_rows":          byReload,
 	"ui.since.refresh_seconds":   byReload,
-	"ui.api.enabled":             byEnabling, // needs a token
+	"ui.api.enabled":             byReload,
 	"ui.api.rate_limit_per_hour": byReload,
 
 	"archive_sync.enabled":           byReload,
@@ -173,10 +172,6 @@ func Changed(old, next *Policy) (changed, installer []string) {
 			installer = append(installer, key)
 		case byMode:
 			if o.String() == ModeDryRun || !modes[o.String()] || v.String() == ModeDryRun { // unknown: dry_run (I8)
-				installer = append(installer, key)
-			}
-		case byEnabling:
-			if v.Bool() {
 				installer = append(installer, key)
 			}
 		}

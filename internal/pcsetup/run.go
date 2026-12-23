@@ -42,8 +42,10 @@ type installRun struct {
 	title    string // of the progress page
 	// overview gets the lines of the script and returns the page.
 	overview func(plan []Event) OverviewPage
-	more     []InstallStep // after the connection test
-	back     string        // the button that leaves a failed run; "" = Close
+	more     []InstallStep      // after the connection test
+	back     string             // the button that leaves a failed run; "" = Close
+	key      ed25519.PrivateKey // of this PC, nil if there is none
+	token    string             // of this PC, "" if the installer makes a new one
 
 	began    bool // the script had begun to change something
 	stepped  bool // a step was seen
@@ -163,14 +165,6 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) (Progress,
 			case "disk-access":
 				if r.askDisk(ctx) {
 					answer = "yes"
-				}
-				p.open()
-			case "web-password": // until C137 step 9
-				pw, err := r.e.UI.Password(ctx, PasswordPage{Title: "A password for the web page", Label: "Password", Button: "Next",
-					Text: "The page of TidySafe in the browser needs a password of its own, at least 12 characters."})
-				if err == nil {
-					answer = string(pw)
-					clear(pw)
 				}
 				p.open()
 			}
@@ -471,6 +465,10 @@ func (e *Env) macUpdateOnce(ctx context.Context, cfg pcapp.Config) (again bool, 
 	mac := macVersion(ctx, m)
 	r := &installRun{e: e, settings: "in-force", title: "Installing on the Mac",
 		overview: func(plan []Event) OverviewPage { return e.versionPage(mac, plan) }}
+	if err := r.askAccess(ctx, m, cfg); err != nil {
+		clear(pw)
+		return true, e.stopPage(ctx, "The Mac could not be prepared", sentence(err.Error()))
+	}
 	p, err := r.run(ctx, m, pw)
 	if errors.Is(err, ErrCancelled) {
 		return false, err
@@ -478,30 +476,57 @@ func (e *Env) macUpdateOnce(ctx context.Context, cfg pcapp.Config) (again bool, 
 	if err != nil {
 		return e.failedPage(ctx, m, r)
 	}
-	r.noteConnection(ctx, p, cfg)
+	r.noteConnection(ctx, m, p, cfg)
 	p.Done()
 	_, err = e.UI.Result(ctx, r.donePage("TidySafe is up to date"))
 	return false, err
 }
 
-// noteConnection is the last step of an update: a connection that does not work is a note.
-func (r *installRun) noteConnection(ctx context.Context, p Progress, cfg pcapp.Config) {
-	p.Begin(stepTest)
-	key, err := pcapp.LoadKey(r.e.Sys.Protector(), r.e.Files.Key())
-	var token string
-	if err == nil {
-		token, err = pcapp.LoadToken(r.e.Sys.Protector(), r.e.Files.Token())
+// askAccess reads what this PC signs in with. If the Mac does not accept it now, the installer makes a
+// new token: before C137 all PCs had one together, which opens nothing any more.
+func (r *installRun) askAccess(ctx context.Context, m Mac, cfg pcapp.Config) error {
+	e := r.e
+	key, err := pcapp.LoadKey(e.Sys.Protector(), e.Files.Key())
+	if err != nil {
+		return nil // setup is not finished; the last step says so
 	}
-	w := "This PC is not connected yet: run setup."
-	if err == nil {
-		if _, err = r.e.waitConnection(ctx, cfg, key, token); err == nil {
-			p.OK("Connected")
+	r.key = key
+	if t, err := pcapp.LoadToken(e.Sys.Protector(), e.Files.Token()); err == nil {
+		if _, _, err = ConnectionTest(ctx, e.dialer(cfg, key), cfg, t); err == nil {
+			r.token = t
+			return nil
+		}
+	}
+	return e.wantToken(ctx, m)
+}
+
+// noteConnection is the last step of an update: it fetches the new token if there is one (the running app
+// takes it over by itself) and tests the connection. One that does not work is a note.
+func (r *installRun) noteConnection(ctx context.Context, m Mac, p Progress, cfg pcapp.Config) {
+	p.Begin(stepTest)
+	note := func(w string) {
+		r.warnings = append(r.warnings, w)
+		p.Warn(w)
+	}
+	if r.key == nil {
+		note("This PC is not connected yet: run setup.")
+		return
+	}
+	if r.token == "" {
+		t, left, err := r.e.fetchToken(ctx, m)
+		if err != nil {
+			note("This PC is not connected yet: " + sentence(err.Error()))
 			return
 		}
-		w = "The connection from this PC does not work yet: " + sentence(err.Error())
+		if r.token = t; left != "" {
+			note(left)
+		}
 	}
-	r.warnings = append(r.warnings, w)
-	p.Warn(w)
+	if _, err := r.e.waitConnection(ctx, cfg, r.key, r.token); err != nil {
+		note("The connection from this PC does not work yet: " + sentence(err.Error()))
+		return
+	}
+	p.OK("Connected")
 }
 
 // waitConnection tests the app's own way to the Mac and returns the Mac's version. The daemon has just

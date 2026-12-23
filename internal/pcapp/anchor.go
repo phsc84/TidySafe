@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // anchors.log: lines "<RFC 3339 time> <seq> <hash>" (§20.5), the format `tidysafe verify-log
@@ -59,7 +61,7 @@ func LastAnchor(path string) (last AnchorLine, ok bool, bad []int, err error) {
 }
 
 // AppendAnchor adds the anchor a at time t.
-func AppendAnchor(path string, t time.Time, a Anchor) error {
+func AppendAnchor(path string, t time.Time, a wire.Anchor) error {
 	h := strings.ToLower(a.Hash)
 	if a.Seq < 1 || !anchorHashRe.MatchString(h) {
 		return fmt.Errorf("not an anchor: seq %d", a.Seq)
@@ -76,7 +78,7 @@ func AppendAnchor(path string, t time.Time, a Anchor) error {
 type AnchorOutcome int
 
 const (
-	// AnchorSkipped: network error, 429 or 503; nothing appended, no mismatch (§20.5).
+	// AnchorSkipped: network error or 503; nothing appended, no mismatch (§20.5).
 	AnchorSkipped AnchorOutcome = iota
 	// AnchorOK: the recorded anchor matches (or there was none); the tail was appended.
 	AnchorOK
@@ -86,13 +88,13 @@ const (
 
 // AnchorReader is the part of API the check needs.
 type AnchorReader interface {
-	Anchor(ctx context.Context, seq int64) (Anchor, error)
+	Anchor(ctx context.Context, seq int64) (wire.Anchor, error)
 }
 
 // AnchorResult is what the app needs from a check.
 type AnchorResult struct {
 	Outcome  AnchorOutcome
-	Tail     Anchor
+	Tail     wire.Anchor
 	At       int64  // the recorded seq that did not match
 	Detail   string // for app.log
 	BadLines []int

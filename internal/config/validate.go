@@ -345,9 +345,6 @@ func validate(c *Policy) (warnings []string, out []string) {
 			p.add("ui.bind", "port %q is not 1–65535", port)
 		}
 	}
-	if strings.TrimSpace(u.Username) == "" {
-		p.add("ui.username", "is required")
-	}
 	if !sshHostRE.MatchString(u.SSHHost) {
 		p.add("ui.ssh_host", "%q must be a host name (letters, digits and . _ @ -)", u.SSHHost)
 	}

@@ -16,7 +16,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
-// The document for the web UI (M2.8, §18.2): download, page images, and the UI's commands.
+// The document for the interface (M2.8, §18.2): download, page images, and the UI's commands.
 
 func TestDocumentsForUI(t *testing.T) {
 	e := newEnv(t)
@@ -132,7 +132,7 @@ func TestPreviewFailures(t *testing.T) {
 		t.Errorf("remembered failures: %d", n)
 	}
 
-	// A browser that gives up does not stop the worker.
+	// A window that gives up does not stop the worker.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
 	defer cancel()
 	<-ctx.Done()

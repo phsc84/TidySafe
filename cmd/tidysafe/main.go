@@ -46,7 +46,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "llm-check":
 		return cmdLLMCheck(args[1:], stdout, stderr)
 	case "secrets":
-		return cmdSecrets(args[1:], os.Stdin, stdout, stderr)
+		return cmdSecrets(args[1:], stdout, stderr)
 	case "daemon":
 		return cmdDaemon(args[1:], stderr)
 	case "doctor":
@@ -97,7 +97,8 @@ func usage(w io.Writer) {
   reindex                                rebuild the index from the journal
   verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]
                                          journal from the policy's state_dir unless --audit-dir
-  secrets set ui-password | api-token
+  secrets set pc-token NAME | list | remove pc-token NAME
+                                         the tokens of the paired PCs (as: sudo -u tidysafe)
   llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]
                                          development helper; categories and LLM settings from
                                          --policy, else from the example policy

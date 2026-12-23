@@ -28,6 +28,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // --- fakes ---
@@ -53,7 +54,6 @@ type fakeSys struct {
 	balloons  int
 	cleared   int
 	stays     bool // does not quit
-	noChrome  bool
 	started   []string
 	desktop   string
 	programs  string
@@ -78,7 +78,6 @@ func (s *fakeSys) ProtocolCommand(n string) string { return s.protocols[n] }
 func (s *fakeSys) DeleteProtocol(n string) error   { delete(s.protocols, n); return nil }
 func (s *fakeSys) TestNotify() (string, error)     { s.balloons++; return "toast", nil }
 func (s *fakeSys) ClearNotifications() error       { s.cleared++; return nil }
-func (s *fakeSys) ChromeInstalled() bool           { return !s.noChrome }
 func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))
 	return nil
@@ -101,6 +100,7 @@ type fakeMac struct {
 	files     map[string][]byte // ~/tidysafe-install
 	version   string            // installed TidySafe, "" if none
 	token     string            // left by the installer in ~/tidysafe-install/api-token
+	asked     []byte            // the last pc-wants-token the installer saw
 	noToken   bool              // the installer leaves none
 	authorize func()            // the installer adds the key
 	password  string
@@ -273,7 +273,8 @@ func (m *fakeMac) installed(cmd string) {
 	if _, ok := m.files["pc-tunnel.pub"]; ok && m.authorize != nil {
 		m.authorize()
 	}
-	if _, ok := m.files["pc-wants-token"]; ok && !m.noToken {
+	if b, ok := m.files["pc-wants-token"]; ok && !m.noToken {
+		m.asked = b
 		m.token = "ts_" + strings.Repeat("Q", 30)
 		delete(m.files, "pc-wants-token")
 	}
@@ -368,6 +369,7 @@ type pc struct {
 	dist       string
 	token      string // the token the fake daemon accepts
 	macVersion string // the version the fake daemon reports
+	older      bool   // the Mac has a TidySafe from before C137
 }
 
 func hostKeyLine(t *testing.T) string {
@@ -400,15 +402,20 @@ func newPC(t *testing.T) *pc {
 
 	p := &pc{t: t, home: home, dist: dist, token: "ts_" + strings.Repeat("Q", 30), macVersion: "v-test"}
 	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.older { // from before C137: asks for the password of its web pages
+			w.Header().Set("WWW-Authenticate", "Basic")
+			w.WriteHeader(401)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+p.token {
+			w.WriteHeader(401)
+			return
+		}
 		switch r.URL.Path {
-		case "/anchor":
-			json.NewEncoder(w).Encode(pcapp.Anchor{Seq: 1046, Hash: strings.Repeat("a", 64)})
-		case "/api/summary":
-			if r.Header.Get("Authorization") != "Bearer "+p.token {
-				w.WriteHeader(401)
-				return
-			}
-			json.NewEncoder(w).Encode(pcapp.Summary{V: 1, Tail: 1046, Version: p.macVersion})
+		case "/v1/anchor":
+			json.NewEncoder(w).Encode(wire.Anchor{Seq: 1046, Hash: strings.Repeat("a", 64)})
+		case "/v1/summary":
+			json.NewEncoder(w).Encode(wire.Summary{API: wire.API, Tail: 1046, Version: p.macVersion})
 		}
 	}))
 	t.Cleanup(daemon.Close)
@@ -482,6 +489,7 @@ func ready(t *testing.T) *pc {
 
 func TestSetupFreshPC(t *testing.T) {
 	p := newPC(t)
+	p.sys.protocols = map[string]string{"tidysafe-edit-rules": "old", "tidysafe-edit-settings": "old"} // from before C137
 	r := p.setup(Options{}, fresh())
 	if r.Kind != ResultDone || r.Title != "TidySafe is ready" || !r.Open || !strings.Contains(r.all(), "nothing is filed without your approval") {
 		t.Errorf("result %+v", r)
@@ -508,6 +516,9 @@ func TestSetupFreshPC(t *testing.T) {
 	if string(p.mac.files["pc-tunnel.pub"]) != string(pub) || p.mac.inForce != examplePolicy || string(p.mac.files["bin/tidysafe"]) != "kit:bin/tidysafe" {
 		t.Errorf("files on the Mac %v", p.mac.files)
 	}
+	if got := string(p.mac.asked); got != "PC1\n" {
+		t.Errorf("name of this PC %q", got)
+	}
 	if p.mac.logins != 1 {
 		t.Errorf("logins %d", p.mac.logins)
 	}
@@ -515,7 +526,7 @@ func TestSetupFreshPC(t *testing.T) {
 		t.Errorf("token %q %v", tok, err)
 	}
 	exe := p.env.exe()
-	if p.sys.run != `"`+exe+`" run --logon` || !maps.Equal(p.sys.protocols, map[string]string{"tidysafe": `"` + exe + `" open`, "tidysafe-edit-rules": `"` + exe + `" edit-rules`, "tidysafe-edit-settings": `"` + exe + `" edit-settings`}) || len(p.sys.shortcuts) != 2 || p.sys.balloons != 1 {
+	if p.sys.run != `"`+exe+`" run --logon` || !maps.Equal(p.sys.protocols, map[string]string{"tidysafe": `"` + exe + `" open --note`}) || len(p.sys.shortcuts) != 2 || p.sys.balloons != 1 {
 		t.Errorf("integration: run %q protocols %q shortcuts %v balloons %d", p.sys.run, p.sys.protocols, p.sys.shortcuts, p.sys.balloons)
 	}
 	// Only the Start menu shortcut carries the app ID and the toast activator ID (C79).
@@ -625,11 +636,6 @@ func TestSetupRefusalsAndStops(t *testing.T) {
 	if r := p.setup(Options{}, scriptUI{}); !strings.Contains(r.Title, "administrator") {
 		t.Errorf("elevated: %+v", r)
 	}
-	p = newPC(t)
-	p.sys.noChrome = true
-	if r := p.setup(Options{}, scriptUI{}); !strings.Contains(r.Title, "Google Chrome") || exists(p.env.exe()) {
-		t.Errorf("without Chrome: %+v", r)
-	}
 
 	// Cancel on every page: nothing is integrated, and a key is stored only when the Mac gets it.
 	for n, u := range []scriptUI{{}, {choices: []int{1}}, {choices: []int{1}, forms: []map[string]string{{}}}, {choices: []int{1}, forms: []map[string]string{{}}, passwords: []string{"pw"}},
@@ -666,7 +672,7 @@ func TestSetupRefusalsAndStops(t *testing.T) {
 	// No token on the Mac.
 	p = newPC(t)
 	p.mac.noToken = true
-	if r := p.setup(Options{}, fresh()); r.Kind != ResultIncomplete || !strings.Contains(r.all(), "ui.api") {
+	if r := p.setup(Options{}, fresh()); r.Kind != ResultIncomplete || !strings.Contains(r.all(), "created no access") {
 		t.Errorf("no token: %+v", r)
 	}
 	// The Mac does not answer the handshake of a new PC.
@@ -767,7 +773,8 @@ func TestUninstall(t *testing.T) {
 		return p.ui.results[len(p.ui.results)-1]
 	}
 	p := ready(t)
-	pcapp.AppendAnchor(p.env.Files.Anchors(), time.Now(), pcapp.Anchor{Seq: 9, Hash: strings.Repeat("c", 64)})
+	pcapp.AppendAnchor(p.env.Files.Anchors(), time.Now(), wire.Anchor{Seq: 9, Hash: strings.Repeat("c", 64)})
+	os.MkdirAll(filepath.Join(p.env.Files.Dir, "Chrome", "Default"), 0o755)
 	os.MkdirAll(filepath.Join(p.env.Files.Dir, "Edge", "Default"), 0o755)
 
 	if uninstall(p, false, scriptUI{}); !exists(p.env.exe()) || p.sys.quitAsked {

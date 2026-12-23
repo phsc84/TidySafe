@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/secrets"
 )
@@ -13,49 +14,56 @@ import (
 // defaultPolicy is the installed policy (§6.2).
 const defaultPolicy = "/usr/local/etc/tidysafe/policy.yaml"
 
-// cmdSecrets implements `tidysafe secrets set ui-password|api-token [--policy PATH]` (§6.5).
-// It runs as the daemon user (sudo -u tidysafe), so the file is owned by tidysafe.
-func cmdSecrets(args []string, stdin *os.File, stdout, stderr io.Writer) int {
-	if len(args) < 2 || args[0] != "set" || (args[1] != "ui-password" && args[1] != "api-token") {
-		fmt.Fprintln(stderr, "usage: tidysafe secrets set ui-password|api-token [--policy PATH]")
-		return exitUsage
+const secretsUsage = "usage: tidysafe secrets set pc-token NAME | list | remove pc-token NAME [--policy PATH]"
+
+// cmdSecrets implements `tidysafe secrets` (§6.5): the tokens of the paired PCs. It runs as the
+// daemon user (sudo -u tidysafe), so the file is owned by tidysafe.
+func cmdSecrets(args []string, stdout, stderr io.Writer) int {
+	what, name := "", ""
+	switch {
+	case len(args) > 0 && args[0] == "list":
+		what, args = "list", args[1:]
+	case len(args) > 2 && (args[0] == "set" || args[0] == "remove") && args[1] == "pc-token":
+		what, name, args = args[0], args[2], args[3:]
 	}
-	what := args[1]
-	fs := flag.NewFlagSet("secrets set", flag.ContinueOnError)
+	fs := flag.NewFlagSet("secrets", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	policy := fs.String("policy", defaultPolicy, "policy file")
-	if err := fs.Parse(args[2:]); err != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: tidysafe secrets set ui-password|api-token [--policy PATH]")
+	if what == "" || fs.Parse(args) != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, secretsUsage)
 		return exitUsage
 	}
-	loaded, err := config.Load(*policy)
-	if err != nil {
+	fail := func(err error) int {
 		fmt.Fprintf(stderr, "tidysafe secrets: %v\n", err)
 		return exitError
 	}
-	path := loaded.Policy.Secrets.File
-	owner := os.Getuid()
+	loaded, err := config.Load(*policy)
+	if err != nil {
+		return fail(err)
+	}
+	path, owner := loaded.Policy.Secrets.File, os.Getuid()
 
 	switch what {
-	case "ui-password":
-		fmt.Fprintf(stderr, "UI password: at least %d characters.\n", secrets.MinPasswordChars)
-		pw, err := secrets.ReadPassword(stdin, stderr, "New UI password: ")
-		if err == nil {
-			err = secrets.SetUIPassword(path, owner, pw)
-		}
+	case "set":
+		token, err := secrets.NewPCToken(path, owner, name, clock.System{}.Now(), nil)
 		if err != nil {
-			fmt.Fprintf(stderr, "tidysafe secrets: %v\n", err)
-			return exitError
+			return fail(err)
 		}
-		fmt.Fprintf(stdout, "UI password stored in %s (active at the next start or reload).\n", path)
-	case "api-token":
-		token, err := secrets.NewAPIToken(path, owner, nil)
-		if err != nil {
-			fmt.Fprintf(stderr, "tidysafe secrets: %v\n", err)
-			return exitError
-		}
-		fmt.Fprintf(stderr, "API token stored as a hash in %s. The PC app (tidysafe-pc.exe setup) fetches it through the installer; it is not shown again.\n", path)
+		fmt.Fprintf(stderr, "The token of %s is stored as a hash in %s. The PC app fetches it through the installer; it is not shown again.\n", name, path)
 		fmt.Fprintln(stdout, token)
+	case "remove":
+		if err := secrets.RemovePCToken(path, owner, name); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "%s cannot use TidySafe any more.\n", name)
+	case "list":
+		f, err := secrets.Load(path, owner)
+		if err != nil {
+			return fail(err)
+		}
+		for _, t := range f.PCTokens {
+			fmt.Fprintf(stdout, "%s  %s\n", t.Created, t.Name)
+		}
 	}
 	return exitOK
 }

@@ -139,8 +139,7 @@ func (e *env) install() {
 	must(os.WriteFile(filepath.Join(root, "rules", ".git", "config"), []byte("[core]\n\tbare = false\n"), 0o640))
 	must(os.WriteFile(filepath.Join(root, "rules", RulesFile), configs.RulesExample, 0o640)) // S12
 	sf := filepath.Join(root, "state", "secrets.yaml")                                       // S9
-	must(secrets.SetUIPassword(sf, os.Getuid(), []byte("correct horse battery")))
-	_, err := secrets.NewAPIToken(sf, os.Getuid(), nil)
+	_, err := secrets.NewPCToken(sf, os.Getuid(), "PC", time.Now(), nil)
 	must(err)
 	t.Cleanup(func() { os.Chmod(filepath.Join(root, "etc"), 0o755) }) // so TempDir can be removed
 }

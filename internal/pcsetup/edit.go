@@ -337,9 +337,14 @@ func (ed *editor) install(ctx context.Context, text string, keys []string) EditA
 			}
 			return p
 		}}
+		if err := r.askAccess(ctx, m, ed.s.cfg); err != nil {
+			clear(pw)
+			m.Close()
+			return EditAnswer{Text: "Nothing was saved. " + sentence(err.Error())}
+		}
 		p, err := r.run(ctx, m, pw)
 		if err == nil {
-			r.noteConnection(ctx, p, ed.s.cfg)
+			r.noteConnection(ctx, m, p, ed.s.cfg)
 			p.Done()
 			e.UI.Result(ctx, r.donePage("The new settings are in force"))
 			m.Close()

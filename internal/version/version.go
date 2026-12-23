@@ -55,7 +55,7 @@ func text(v string, loc *time.Location, layout string) string {
 // A version without a date stays as it is.
 func Text(v string, loc *time.Location) string { return text(v, loc, "2 January 2006, 15:04") }
 
-// Short is Text with the date as on the web pages: "2026-12-22 21:23".
+// Short is Text with the date as in the window: "2026-12-22 21:23".
 func Short(v string, loc *time.Location) string { return text(v, loc, "2006-01-02 15:04") }
 
 // Commit is the commit of a version, "" if it does not say.

@@ -11,6 +11,6 @@
   },
   "page": {
     "version": "v-test",
-    "pc": "app"
+    "pc": "TEST-PC"
   }
 }

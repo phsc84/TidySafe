@@ -237,7 +237,7 @@
       },
       {
         "id": "ui",
-        "title": "Web UI",
+        "title": "Interface",
         "rows": [
           {
             "name": "Address",
@@ -317,7 +317,7 @@
           },
           {
             "name": "Dates",
-            "text": "20 years back, 60 days ahead"
+            "text": "20 years back, 31 days ahead"
           },
           {
             "name": "Own accounts",

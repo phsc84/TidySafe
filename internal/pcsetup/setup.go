@@ -2,6 +2,7 @@ package pcsetup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -60,10 +61,6 @@ type setupRun struct {
 func Setup(ctx context.Context, e *Env, o Options) error {
 	if e.Sys.Elevated() {
 		return ended(e.stopPage(ctx, "Start setup without administrator rights", "TidySafe was started as administrator. Its keys and settings belong to your normal Windows user, so setup has to run as that user. Close this window and start tidysafe-pc.exe with a double click."))
-	}
-	// The window opens in Chrome only (D24, C85), until C137 step 9.
-	if !e.Sys.ChromeInstalled() {
-		return ended(e.stopPage(ctx, "TidySafe needs Google Chrome", "Install it from google.com/chrome, then start setup again. Nothing was changed."))
 	}
 	r := &setupRun{e: e, o: o}
 	defer func() { // closed for the update, but setup did not get to the end
@@ -534,7 +531,7 @@ func (r *setupRun) loadKey(ctx context.Context) error {
 
 func (r *setupRun) storeKey() ([]byte, error) {
 	e := r.e
-	line, err := pcapp.PublicLine(r.key, "tidysafe-pc@"+e.Computer)
+	line, err := pcapp.PublicLine(r.key, "tidysafe-pc@"+pcName(e.Computer))
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +586,7 @@ func (r *setupRun) handOver(ctx context.Context, other string) (done bool, err e
 		}
 	}
 	if r.token == "" {
-		if err := macWrite(ctx, m, "pc-wants-token", []byte{}); err != nil {
+		if err := e.wantToken(ctx, m); err != nil {
 			return fail(notPrepared, err)
 		}
 	}
@@ -669,20 +666,48 @@ func (s *macSession) firstSettings(ctx context.Context) error {
 		}})
 }
 
-func (r *setupRun) fetchToken(ctx context.Context, m Mac, p Progress) error {
-	out, err := m.Output(ctx, "/bin/cat "+kitToken, nil)
-	t := strings.TrimSpace(string(out))
-	clear(out)
-	if err != nil || !pcapp.ValidToken(t) {
-		return errors.New("the installer on the Mac created no access for this PC; ui.api has to be enabled in the settings")
+// wantToken asks the installer for a token for this PC (§20.3 step 7): the file has its name.
+func (e *Env) wantToken(ctx context.Context, m Mac) error {
+	return macWrite(ctx, m, "pc-wants-token", []byte(pcName(e.Computer)+"\n"))
+}
+
+// pcName is the name of this PC on the Mac: at most 32 letters, digits, _ and - (§6.5).
+func pcName(computer string) string {
+	name := []byte(computer)
+	for i, c := range name {
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			name[i] = '-'
+		}
 	}
-	if err := pcapp.SaveToken(r.e.Sys.Protector(), r.e.Files.Token(), t); err != nil {
-		return err
+	return cmp.Or(string(name[:min(len(name), 32)]), "PC")
+}
+
+// fetchToken fetches the token the installer has made and deletes it there; left says that this did
+// not work.
+func (e *Env) fetchToken(ctx context.Context, m Mac) (token, left string, err error) {
+	out, err := m.Output(ctx, "/bin/cat "+kitToken, nil)
+	token = strings.TrimSpace(string(out))
+	clear(out)
+	if err != nil || !pcapp.ValidToken(token) {
+		return "", "", errors.New("the installer on the Mac created no access for this PC")
+	}
+	if err := pcapp.SaveToken(e.Sys.Protector(), e.Files.Token(), token); err != nil {
+		return "", "", err
 	}
 	if _, err := m.Output(ctx, "/bin/rm -f "+kitToken, nil); err != nil {
-		w := "A copy of this PC's access is left on the Mac. Delete the file api-token in the folder tidysafe-install there."
-		r.notes = append(r.notes, w)
-		p.Warn(w)
+		left = "A copy of this PC's access is left on the Mac. Delete the file api-token in the folder tidysafe-install there."
+	}
+	return token, left, nil
+}
+
+func (r *setupRun) fetchToken(ctx context.Context, m Mac, p Progress) error {
+	t, left, err := r.e.fetchToken(ctx, m)
+	if err != nil {
+		return err
+	}
+	if left != "" {
+		r.notes = append(r.notes, left)
+		p.Warn(left)
 	}
 	r.token, r.o.NewToken, r.changed = t, false, true
 	return nil
@@ -693,7 +718,7 @@ func (r *setupRun) fetchToken(ctx context.Context, m Mac, p Progress) error {
 // errTokenRejected: the Mac does not know this PC's token (any more).
 var errTokenRejected = errors.New("token rejected: run setup")
 
-// ConnectionTest checks tunnel, /anchor and /api/summary with the exact cause (§20.3 step 8);
+// ConnectionTest checks tunnel, /v1/anchor and /v1/summary with the exact cause (§20.3 step 8);
 // diag runs it too.
 func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token string) (int64, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -708,33 +733,25 @@ func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token
 		return 0, "", fmt.Errorf("the Mac is not reachable: %v", err)
 	}
 	defer c.Close()
-	api := pcapp.NewAPI(c, cfg.UIAddr(), token)
+	api := pcapp.NewAPI(c, cfg.UIAddr(), func() string { return token })
 	defer api.Close()
 	tail, err := api.Anchor(ctx, 0)
 	switch {
+	case errors.Is(err, pcapp.ErrTokenRejected), errors.Is(err, pcapp.ErrMacOlder): // older: its tokens do not work here
+		return 0, "", errTokenRejected
 	case errors.Is(err, pcapp.ErrDaemonDown):
-		return 0, "", fmt.Errorf("UI port %d refused: TidySafe is not running on the Mac, or ui_port in config.json differs from ui.bind", cfg.UIPort)
+		return 0, "", fmt.Errorf("port %d on the Mac refused: TidySafe is not running on the Mac, or ui_port in config.json differs from ui.bind", cfg.UIPort)
 	case err != nil:
-		return 0, "", fmt.Errorf("GET /anchor: %v", err)
+		return 0, "", fmt.Errorf("GET /v1/anchor: %v", err)
 	}
 	sum, err := api.Summary(ctx, nil)
 	if err != nil {
-		if errors.Is(err, pcapp.ErrTokenRejected) {
-			return 0, "", errTokenRejected
-		}
-		return 0, "", fmt.Errorf("GET /api/summary: %v", err)
+		return 0, "", fmt.Errorf("GET /v1/summary: %v", err)
 	}
 	return tail.Seq, sum.Version, nil
 }
 
 // --- Step 9: integration ---
-
-// protocols are the links registered for the app, each with one fixed command (§20.3).
-var protocols = []struct{ name, command string }{
-	{pcapp.ProtocolOpen, "open"},
-	{pcapp.ProtocolEditRules, "edit-rules"},
-	{pcapp.ProtocolEditSettings, "edit-settings"},
-}
 
 func (e *Env) integrate() (notes []string, err error) {
 	exe := e.exe()
@@ -744,13 +761,14 @@ func (e *Env) integrate() (notes []string, err error) {
 			return nil, fmt.Errorf("the start at logon: %w", err)
 		}
 	}
-	for _, l := range protocols {
-		command := `"` + exe + `" ` + l.command
-		if e.Sys.ProtocolCommand(l.name) == command {
-			continue
+	if command := `"` + exe + `" open --note`; e.Sys.ProtocolCommand(pcapp.ProtocolOpen) != command {
+		if err := e.Sys.SetProtocol(pcapp.ProtocolOpen, command, `"`+exe+`",0`); err != nil {
+			return nil, fmt.Errorf("the link %s: %w", pcapp.ProtocolOpen, err)
 		}
-		if err := e.Sys.SetProtocol(l.name, command, `"`+exe+`",0`); err != nil {
-			return nil, fmt.Errorf("the link %s: %w", l.name, err)
+	}
+	for _, name := range pcapp.OldProtocols {
+		if err := e.Sys.DeleteProtocol(name); err != nil {
+			return nil, fmt.Errorf("the link %s: %w", name, err)
 		}
 	}
 	desktop, programs, err := e.Sys.Folders()

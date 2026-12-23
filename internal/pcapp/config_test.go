@@ -41,8 +41,8 @@ func TestConfigRoundTrip(t *testing.T) {
 	if err != nil || got != c {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if c.UIAddr() != "127.0.0.1:8484" || c.UIURL() != "http://127.0.0.1:8484" || c.SSHAddr() != "10.10.10.10:22" {
-		t.Errorf("addresses %s %s %s", c.UIAddr(), c.UIURL(), c.SSHAddr())
+	if c.UIAddr() != "127.0.0.1:8484" || c.SSHAddr() != "10.10.10.10:22" {
+		t.Errorf("addresses %s %s", c.UIAddr(), c.SSHAddr())
 	}
 	// Missing keys get the defaults; a BOM (Notepad) is fine.
 	got, err = ParseConfig([]byte("\ufeff{\"host\":\"mac.example.org\",\"host_key\":\"" + c.HostKey + "\"}"))

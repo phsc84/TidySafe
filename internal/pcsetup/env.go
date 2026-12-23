@@ -36,8 +36,6 @@ type System interface {
 	// CreateShortcut writes a shortcut; with toast it carries the app ID and the toast activator ID (§20.7.4).
 	CreateShortcut(lnk, target, args, description string, toast bool) error
 	// TestNotify shows the test notification as a toast, else as a balloon, and says how.
-	// ChromeInstalled: Google Chrome is found through App Paths (§20.7.1, C85).
-	ChromeInstalled() bool
 	TestNotify() (how string, err error)
 	// ClearNotifications removes TidySafe's notifications from the notification center.
 	ClearNotifications() error

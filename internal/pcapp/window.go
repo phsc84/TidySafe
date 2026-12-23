@@ -25,6 +25,7 @@ type Link struct {
 	Since time.Time // of Offline and Daemon down
 	Cause string    // of Blocked and Error: what is wrong and the fix
 	Tail  int64     // the journal's end at the last poll: a new one means there is something new
+	Mac   int       // -1: TidySafe there is older than this app, 1: newer
 }
 
 // Link derives it from the app's state. In contrast to the tray, the window has no grace period: its
@@ -32,7 +33,7 @@ type Link struct {
 func (a *App) Link() Link {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	l := Link{State: LinkUp}
+	l := Link{State: LinkUp, Mac: a.mac}
 	if a.sum != nil {
 		l.Tail = a.sum.Tail
 	}
@@ -44,7 +45,7 @@ func (a *App) Link() Link {
 	case errors.Is(a.cause, ErrAuth):
 		l.State, l.Cause = LinkError, "This PC's key is not authorized on the Mac. Run setup."
 	case a.tokenRejected:
-		l.State, l.Cause = LinkError, "The Mac rejected the token of this PC. Run setup."
+		l.State, l.Cause = LinkError, "The Mac does not know this PC any more. Run setup."
 	case !a.up && a.cause == nil && a.upSince.IsZero():
 		l.State = LinkConnecting
 	case !a.up:

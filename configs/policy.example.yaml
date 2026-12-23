@@ -112,13 +112,11 @@ classification:
     auto_file: { enabled: false, min_confidence: 0.85, categories: [], min_prior_approvals: 3 }
 
 ui:
-  bind: 127.0.0.1:8484             # loopback only; remote access via SSH tunnel (§20)
-  username: admin
+  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
   timezone: Europe/Zurich
   mask_sensitive: true
   archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
   since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
-  api: { enabled: true, rate_limit_per_hour: 60 }   # GET /api/summary for the PC notifier (SPEC §20.7)
 
 archive_sync:                      # changes made in the archive via SMB (SPEC §12.7, §22.5)
   enabled: true

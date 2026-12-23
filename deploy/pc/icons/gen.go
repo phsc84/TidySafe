@@ -1,7 +1,7 @@
 //go:build ignore
 
 // Generates the tray icons of the PC app and its application icon (SPEC App. I.4) as .ico files
-// with PNG images, drawn from the same shapes as internal/ui/static/icon.svg (blue square, white
+// with PNG images, drawn from these shapes (blue square, white
 // folder, check mark), plus a state mark. Run from the repository root when the design changes:
 //
 //	go run deploy/pc/icons/gen.go

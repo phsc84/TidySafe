@@ -10,7 +10,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/rules"
 )
 
-// What the web UI reads (§5.2): a snapshot of the worker's state and the read-only index. Both
+// What the interface reads (§5.2): a snapshot of the worker's state and the read-only index. Both
 // answer at once, also while the worker extracts a document.
 
 // View is the worker's state after its last step. It is never changed once published.

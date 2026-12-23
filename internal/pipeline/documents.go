@@ -19,7 +19,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/fsx"
 )
 
-// Documents for the web UI (§18.2): the original and its page images. Both are only read; page
+// Documents for the interface (§18.2): the original and its page images. Both are only read; page
 // images are written to state/cache/preview (§6.3).
 
 // ErrNoDocument: no such file, no such page, or the file cannot be shown.
@@ -175,7 +175,7 @@ func (d *Daemon) renderPreview(fileID string) error {
 	return os.Rename(out, dst) // complete or not at all
 }
 
-// ResolveItem runs Resolve in the worker, for the web UI.
+// ResolveItem runs Resolve in the worker, for the interface.
 func (d *Daemon) ResolveItem(ctx context.Context, reviewID, action string, values *ResolveValues, version int64, actorID string) (ResolveResult, error) {
 	v, err := d.submit(ctx, func() (any, error) { return d.Resolve(reviewID, action, values, version, actorID) })
 	res, _ := v.(ResolveResult)
@@ -190,7 +190,7 @@ func (d *Daemon) FileItem(ctx context.Context, reviewID, action string, values *
 	return res, err
 }
 
-// BulkApproveItems runs BulkApprove in the worker, for the web UI.
+// BulkApproveItems runs BulkApprove in the worker, for the interface.
 func (d *Daemon) BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (BulkResult, error) {
 	v, err := d.submit(ctx, func() (any, error) { return d.BulkApprove(ids, versions, actorID) })
 	res, _ := v.(BulkResult)

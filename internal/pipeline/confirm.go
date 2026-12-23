@@ -182,14 +182,14 @@ func (d *Daemon) currentScheme(category, issuer string) (dirPattern, namePattern
 	return refs[0].dirPattern, refs[0].namePattern, nil
 }
 
-// ConfirmFile runs Confirm in the worker, for the web UI.
+// ConfirmFile runs Confirm in the worker, for the interface.
 func (d *Daemon) ConfirmFile(ctx context.Context, fileID string, version int64, v ConfirmValues, actorID string) (ConfirmResult, error) {
 	r, err := d.submit(ctx, func() (any, error) { return d.Confirm(fileID, version, v, actorID) })
 	res, _ := r.(ConfirmResult)
 	return res, err
 }
 
-// CorrectFile moves an archived file back to review (§14.1 Correct), for the web UI.
+// CorrectFile moves an archived file back to review (§14.1 Correct), for the interface.
 func (d *Daemon) CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (UndoResult, error) {
 	r, err := d.submit(ctx, func() (any, error) {
 		if err := d.fileVersion(fileID, version); err != nil {
