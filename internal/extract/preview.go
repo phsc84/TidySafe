@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-// Preview pages for the interface (§9.2, §18.5).
+// Preview pages for the interface (§9.2, §18.6.3).
 const (
 	MaxPreviewPages = 5
 	previewPixels   = "1400" // longer side; bounds the memory for any page size

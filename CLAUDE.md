@@ -1,11 +1,12 @@
 # CLAUDE.md — working rules for TidySafe
 
-TidySafe is a deliberately limited, fully local document-filing agent (Go, macOS daemon,
-web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this file before changing anything.
+TidySafe is a deliberately limited, fully local document-filing agent (Go): a macOS daemon with an API,
+and on the PC a Go app, `tidysafe-pc`, with the native window, the tray icon and the SSH tunnel. The Mac
+decides, the PC draws (D36). Read this file before changing anything.
 
 ## Sources of truth
 
-- **Specification first.** `docs/SPEC.md` (overview, decisions D1–D33, invariants I1–I17,
+- **Specification first.** `docs/SPEC.md` (overview, decisions D1–D36, invariants I1–I17,
   document map) and `docs/SPEC-*.md` by area; change log in `docs/CHANGES.md`. Section numbers (§) are global across the files.
 - Implement what the spec says. If the code needs something the spec does not cover, or
   the spec looks wrong, **stop and propose a spec change** (with a new row in `docs/CHANGES.md`) before coding.
@@ -14,7 +15,7 @@ web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this 
 ## Non-negotiable rules
 
 1. **Invariants (SPEC §2) are never weakened.** Every change that touches moving files, the
-   journal, the LLM, the UI or the network must keep I1–I17 and their tests (§23.4) green.
+   journal, the LLM, the API, the window or the network must keep I1–I17 and their tests (§23.4) green.
 2. **No private data in this public repo (I14).** Never add real documents, policies, rules,
    journals, IBANs, e-mail addresses or keys, not even in tests. Fixtures are generated at test
    time with fictitious values (bank code `99999`, allowlisted in `scripts/privacy-allowlist.txt`).
@@ -23,12 +24,14 @@ web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this 
    No cgo in the release build (`CGO_ENABLED=0`).
 4. **Single mover:** only `executor`, `rulesrepo`, `journal` and `ingest` may import
    `internal/fsx/mutate` (§5.1, enforced by `internal/archtest`). Only `extract` and `rulesrepo`
-   may use `os/exec` (on the PC only the browser launcher in `pcapp/win`, §5.1). No package except
-   `llm` (and `pcapp` in the PC binary) makes HTTP requests; nothing imports `net/smtp`. The PC
-   packages (`pcapp`, `pcsetup`, `cmd/tidysafe-pc`) never import daemon packages (I17).
+   may use `os/exec` (nothing on the PC side, §5.1). No package except `llm` (and `pcapp` in the PC
+   binary) makes HTTP requests; nothing imports `net/smtp`. The PC packages (`pcapp`, `pcsetup`, `pcgui`,
+   `cmd/tidysafe-pc`) never import daemon packages and open no port (I17). Both programs share only the
+   pure packages `wire`, `version` and `clock`; a change to the API changes `wire` and its example files
+   in `internal/wire/testdata` (§18.3).
 5. **Log before act:** every move is preceded by a fsynced `action_intent` (I7). A journal or
    index failure halts the daemon.
-6. **127.0.0.1 only**, never `localhost`, for the UI bind, Host checks and PC URLs (D2, §18.3).
+6. **127.0.0.1 only**, never `localhost`, for the API bind and Host checks (D2, §18.3).
 7. **Journal records are JCS-canonical with integers only** (no floats, §15.2). Use
    `journal.Canonicalize`/`EncodeJCS`; never hand-format journal JSON.
 8. **Document text is untrusted** (I4, I5): it never reaches paths (except via the sanitizer,
@@ -43,8 +46,9 @@ web UI through an SSH tunnel, a Go tray app `tidysafe-pc` on the PC). Read this 
 - Tests: table tests, `t.TempDir()` roots, generated fixtures; fuzz targets per §23.3.
 - PowerShell scripts (`scripts\*.ps1`) stay **ASCII-only** (Windows PowerShell 5.1 reads BOM-less
   files as ANSI) and target Windows PowerShell 5.1 (`powershell.exe`), not pwsh 7.
-- UI styles: `internal/ui/static/app.css` keeps DeskSafe's token block unchanged (§18.7).
-- PC app: the parts shared with DeskSafe (browser launcher, data folder, resources, build) follow
+- Look: the theme is in `internal/pcgui/widget`, copied from RestoreSafe; a change there is made in
+  RestoreSafe too (§18.4).
+- PC app: the parts shared with DeskSafe (data folder, resources, build) follow
   §20.8; a change to one copy is made to the other.
 
 ## Commands

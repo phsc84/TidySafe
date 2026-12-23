@@ -68,13 +68,15 @@ See App. F. `SIGTERM` → finish the current step (max 30 s), log `daemon_stoppe
 `secrets.yaml` (0600, owner `tidysafe`):
 
 ```yaml
-ui_password_bcrypt: "$2a$12$..."
-api_token_bcrypt: "$2a$12$..."      # optional; required when ui.api.enabled
+pc_tokens:
+  - { name: "PC-NAME", sha256: "9f…", created: "2026-12-27T09:12:00Z" }
 ```
 
-- `sudo -u tidysafe tidysafe secrets set ui-password [--policy PATH]` reads the password from stdin without echo (asked twice on a terminal; one line when piped), stores bcrypt (cost 12), and writes atomically. The password has at least 12 characters, at most 72 bytes (bcrypt limit) and no control characters.
-- `sudo -u tidysafe tidysafe secrets set api-token` generates a random token (32 bytes, base64url, prefix `ts_`), prints it **once** for the PC installer, and stores only its bcrypt hash. Running it again replaces the token; the old one stops working at the next reload.
-- The daemon refuses to start if the mode is not 0600 or the owner is not `tidysafe` (also for symlinks and non-regular files, and for hashes with a cost below 12). The same checks apply to `state/sender.key` (32 bytes), which is created once at first start and never replaced.
+- One token per paired PC (C137): 32 random bytes, base64url, prefix `ts_`. Only its SHA-256 is stored: 256 random bits cannot be guessed, so no slow hash is needed.
+- `sudo -u tidysafe tidysafe secrets set pc-token NAME [--policy PATH]` creates the token of this PC, or replaces it, and prints it **once**, for the installer. `NAME` has 1–32 characters of `[A-Za-z0-9_-]`; the installer takes the name of the PC (§20.2 step 5). `secrets list` shows names and dates, `secrets remove pc-token NAME` shuts one PC out.
+- The daemon reads the file for every check, so a removed token stops working at once.
+- `ui_password_bcrypt` and `api_token_bcrypt` from before C137 are accepted and open nothing; the first `set pc-token` deletes them.
+- The daemon refuses to start if the mode is not 0600 or the owner is not `tidysafe` (also for symlinks and non-regular files, and for a malformed entry). A missing file or no token is allowed: then nobody can use the interface. The same checks of mode and owner apply to `state/sender.key` (32 bytes), which is created once at first start and never replaced.
 
 ### 6.6 Installation
 
@@ -92,7 +94,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 | S6 | `tidysafe` cannot write `policy.yaml`, its directory or the kill-switch directory (`faccessat` `W_OK`) | refuse start |
 | S7 | Journal lock acquired; chain tail verifies; tail equals `index.meta` | halted |
 | S8 | Tool paths exist, are executable and not writable by `tidysafe` | refuse start |
-| S9 | `secrets.yaml` mode and owner correct; `ui_password_bcrypt` present; `api_token_bcrypt` present if `ui.api.enabled` | refuse start |
+| S9 | `secrets.yaml`, if it is there: mode and owner correct, every entry well-formed (§6.5) | refuse start |
 | S10 | `rules_repo` is a git repo without remotes; `state_dir`, `rules_repo` and the policy dir are not inside a git tree with a remote | refuse start |
 | S11 | LLM endpoint reachable and model present (`Provider.Info`); a configured digest pin matches | attention `llm_unavailable` |
 | S12 | Rules file valid | refuse start (keep old rules on reload) |
@@ -165,15 +167,14 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `classification.llm.max_input_chars` | int | 6000 | 500–50000 |
 | `classification.llm.auto_file.{enabled,min_confidence,categories,min_prior_approvals}` | | `false,0.85,[],3` | min_confidence 0–1; categories exist; approvals ≥ 1 |
 | `ui.bind` | host:port | `127.0.0.1:8484` | host must be `127.0.0.1` (S13, D2) |
-| `ui.username` | string | `admin` | |
+| `ui.username` | string | `admin` | no longer used since C137 (the login of the web pages); still accepted, so that existing settings stay valid |
 | `ui.timezone` | IANA | `Europe/Zurich` | display, date window; `Local` is not accepted |
-| `ui.mask_sensitive` | bool | true | §18.6 |
+| `ui.mask_sensitive` | bool | true | §18.8 |
 | `ui.ssh_host` | string | `tidysafe-admin` | no longer used since C132 (it named the Mac in the vim commands of the pages); still accepted, so that existing settings stay valid |
-| `ui.archive_shown_as` | string | `""` | `archive_root` as the user sees it, e.g. `M:\Archive` (then shown with `\`); only for display and the folder to copy (C104); `""` = the path on the Mac |
-| `ui.since.max_rows` | int | 500 | 50–5000 per page section |
-| `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; the Dashboard `/` loads itself again (§18.5) |
-| `ui.api.enabled` | bool | true | enables `GET /api/summary`; requires `api_token_bcrypt` (S9) |
-| `ui.api.rate_limit_per_hour` | int | 60 | 10–600 |
+| `ui.archive_shown_as` | string | `""` | `archive_root` as the user sees it, e.g. `M:\Archive` (then shown with `\`); for display, the folder to copy (C104) and *Open folder* (§18.7); `""` = the path on the Mac |
+| `ui.since.max_rows` | int | 500 | 50–5000 rows per page of *New since your last visit* |
+| `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; the Dashboard loads itself again (§18.6.1) |
+| `ui.api.enabled`, `ui.api.rate_limit_per_hour` | | | no longer used since C137 (the numbers for the notifications could be switched off); still accepted |
 | `attention.archive_unavailable_after` | duration | `15m` | |
 | `attention.llm_unavailable_after` | duration | `1h` | |
 | `attention.review_older_than` | duration | `168h` | marks old review items as a warning |
@@ -241,7 +242,6 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 | `runtime.mode` between `dry_run` and another mode | write access to the archive is given or taken away (C51) |
 | `paths.*`, `control.*`, `secrets.file`, `ui.bind` | read only at start; `ui.bind` also stands in the firewall and SSH rules |
 | `classification.llm.provider`, `.model`, `.model_digest` | the model must be in the folder of `tidysafe-llm` and is pinned there (C119, C123) |
-| `ui.api.enabled` to `true` | needs a token |
 | `ingest.source` | the folder may have to be created |
 
 ### 7.5 Categories
@@ -270,7 +270,7 @@ Precedence is applied in three places:
 
 1. **LLM:** the category list in the user message is sorted by precedence, and the prompt instructs the model to choose the first fitting category (§10.2, App. E).
 2. **Rules:** rules carry their own priorities. When a draft is created from a review item, the user's chosen category is used as is.
-3. **Review UI:** the category select is sorted by precedence and shows each description as help text.
+3. **In the window:** the category select is sorted by precedence and shows each description as help text.
 
 **Signal terms.** A category may list `signal_terms`: words that are typical for it and rare elsewhere (App. C). They are used only by the archive match (§10.8 step 5): a document from a sender whose references are all `kontoauszug` is not filed by the archive match if its `text_head` contains a `steuern` signal term such as "Steuerauszug". It goes to the LLM and to review instead, so the first document of a new kind from a known sender is never filed silently. Signal terms are a guard, not a classifier; keep them short and specific.
 
@@ -343,7 +343,7 @@ tidysafe rules check [FILE | --json]
 tidysafe rules get | rules put   # rules.yaml as JSON on stdout / from stdin, for Edit rules… of the PC app (C132)
 tidysafe policy get | policy check | policy put   # policy.yaml as JSON, for Edit settings… of the PC app (C136)
 tidysafe policy value [--policy PATH] KEY   # one setting as text, for install.sh (C136)
-tidysafe secrets set ui-password | api-token [--policy PATH]
+tidysafe secrets set pc-token NAME | list | remove pc-token NAME [--policy PATH]   # the tokens of the PCs (§6.5)
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]
 tidysafe eval --archive [--from YEAR] [--json OUT]   # self-test on the archive (§23.7, C127)
 tidysafe llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]   # development helper; settings from the policy (default: the example policy), flags override
@@ -505,7 +505,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
 #### 22.4.5 PC requirements
 
 - iCloud for Windows with iCloud Drive enabled. Files are dropped into `iCloud Drive\tidysafe-upload`.
-- Files appear on the Mac after iCloud has uploaded and synced them, typically within minutes. `/since` shows them as "ingested".
+- Files appear on the Mac after iCloud has uploaded and synced them, typically within minutes. The Dashboard shows them as "ingested".
 
 #### 22.4.6 Behavior notes
 
@@ -519,7 +519,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
 The user organizes the archive on the PC: `archive_root` is shared by the Mac (*System Settings → General → Sharing → File Sharing*) and mounted on the PC as a network drive. TidySafe picks up the changes by reconciliation (§12.7).
 
 - An admin user can also open whole volumes over SMB without any share. If the archive is already used this way, no share is needed.
-- **Share only `archive_root`.** Inbox, review, duplicates, `state_dir` and the rules repo are not shared. New documents reach TidySafe through iCloud (§22.4); review decisions are made in the TidySafe UI, not by moving files in `review/` (a file removed from there is closed as `vanished`, §14.1).
+- **Share only `archive_root`.** Inbox, review, duplicates, `state_dir` and the rules repo are not shared. New documents reach TidySafe through iCloud (§22.4); review decisions are made in the window, not by moving files in `review/` (a file removed from there is closed as `vanished`, §14.1).
 - **Account:** the admin user (SMB login from the PC, stored in the Windows Credential Manager). It is in group `tidysafe`.
 - **Permissions:** folders and files created via SMB belong to the admin user, and so do the documents the daemon files (§22.4.6). Folders the daemon creates belong to the user `tidysafe` (only root can give them away) until the next installer run gives them to the admin user. An inherited ACL on `archive_root` gives group `tidysafe` full access to both, so either side can move, rename and delete:
 
@@ -542,7 +542,7 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
   The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 
   Verified on the target (2026-12-14): files and folders created from Windows inherit the ACL. That the user `tidysafe` can rename them is checked with the switch to `supervised` (`INSTALL-MAC.md`, B5).
-- **What the user can do from the PC:** move, rename, create and delete files and folders anywhere in the archive. TidySafe records each change on `/since` and learns from moves and renames (§12.7). Moving the newest document of a sender to another folder or giving it another name scheme changes where the next one goes.
+- **What the user can do from the PC:** move, rename, create and delete files and folders anywhere in the archive. TidySafe shows each change on the Dashboard and learns from moves and renames (§12.7). Moving the newest document of a sender to another folder or giving it another name scheme changes where the next one goes.
 - **What to avoid:** renaming or deleting `archive_root` itself or the hidden `.tidysafe-root` (the daemon then stops moving files, `archive_unavailable`); editing documents in place (an edited file has a new hash and is treated as replaced).
 - Windows adds `Thumbs.db` and `desktop.ini`, Office creates `~$…` lock files; these are ignored (`archive_sync.ignore_patterns`). Windows sends NFC names; comparisons are NFC and case-insensitive like APFS.
 
@@ -669,12 +669,10 @@ classification:
 
 ui:
   bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
-  username: admin
   timezone: Europe/Zurich
   mask_sensitive: true
   archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
   since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
-  api: { enabled: true, rate_limit_per_hour: 60 }   # GET /api/summary for the PC notifier (SPEC §20.7)
 
 archive_sync:                      # changes made in the archive via SMB (SPEC §12.7, §22.5)
   enabled: true
@@ -856,8 +854,8 @@ macOS loads `/etc/pf.conf` by itself at boot, maybe after this entry. Apple's ow
 everything else, so enabling pf changes nothing for other programs.
 
 - **Install and update:** the installer writes both files, loads the entry, and checks with
-  `pfctl -a com.apple/tidysafe -s rules` (the rules, with the UI port; pfctl shows the block rule as two, for tcp and udp) and `pfctl -s info`
-  (`Status: Enabled`), and after the start that the web page answers on the UI port (its replies pass the firewall). If the rules are not active after 10 seconds, the installer loads the anchor and enables pf itself, with the commands of the entry, and checks again for up to 20 seconds; if that fails too, it prints what pf has loaded and its status, and stops (C102).
+  `pfctl -a com.apple/tidysafe -s rules` (the rules, with the port of `ui.bind`; pfctl shows the block rule as two, for tcp and udp) and `pfctl -s info`
+  (`Status: Enabled`), and after the start that `/healthz` answers on the port of `ui.bind` (its replies pass the firewall). If the rules are not active after 10 seconds, the installer loads the anchor and enables pf itself, with the commands of the entry, and checks again for up to 20 seconds; if that fails too, it prints what pf has loaded and its status, and stops (C102).
 - **Uninstall:** `pfctl -a com.apple/tidysafe -F all`, then both files are removed. pf stays enabled
   until the next restart, with Apple's rules only.
 - **Seen by the daemon:** S16 (§6.7).
@@ -925,5 +923,5 @@ The server can read its model and not change it: `/api/pull`, `/api/create` and 
 2. The tunnel user, App. H and the API token are set up by the installer when the PC app has handed over its key (§20.2, §20.3).
 3. PC: run `tidysafe-pc.exe` (§20.3). Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
 4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S14, S16 and S17 are checked for the daemon user; `tidysafe doctor` as the admin user checks S15). PC: a reboot must start the tray app and open the TidySafe window without any prompt, and a test event on the Mac must produce a balloon within 3 minutes.
-5. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on `/since` as ingested and decided (still `dry_run`).
+5. Drop a few test documents into `iCloud Drive\tidysafe-upload` on the PC. Check that they move to `_ingested/` and show up on the Dashboard as ingested and decided (still `dry_run`).
 6. `tidysafe index-archive` (admin user) teaches TidySafe the existing archive: files in a category folder with a template name become references, all others are hashed for duplicate detection (§10.8). Try `--limit 20` first. Backups: §22.3.

@@ -363,7 +363,7 @@ func (d *DateSpec) monthOnly() bool {
 // same rule (§14.1).
 func ValidIssuer(s string) bool { return issuerRE.MatchString(s) }
 
-// String describes a match expression in words, for the rules page (§18.5):
+// String describes a match expression in words, for the rules page (§18.6.6):
 // `text contains "a" and (qr_iban equals "b" or not filename matches "c")`.
 func (n *Node) String() string { return n.describe(false) }
 

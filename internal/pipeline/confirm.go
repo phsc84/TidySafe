@@ -16,7 +16,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
-// Correct and Confirm on an archived file (M2.9, §14.1, §12.7, §18.5). The version of a file is
+// Correct and Confirm on an archived file (M2.9, §14.1, §12.7, §18.6.5). The version of a file is
 // the seq of its last event (files.last_seq).
 
 // ConfirmValues are the values of *Confirm*.

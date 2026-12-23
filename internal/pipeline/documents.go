@@ -19,7 +19,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/fsx"
 )
 
-// Documents for the interface (§18.2): the original and its page images. Both are only read; page
+// Documents for the interface (§18.3.3): the original and its page images. Both are only read; page
 // images are written to state/cache/preview (§6.3).
 
 // ErrNoDocument: no such file, no such page, or the file cannot be shown.

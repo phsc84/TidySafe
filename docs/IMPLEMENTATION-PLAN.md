@@ -196,7 +196,7 @@ before M5. The user stays in `dry_run` until the first stable release (5.6), the
 
 Spec: C103–C113, from the user's UI review of 2026-12-20 (mode: no switch in the page; rules
 edited in the page, which widens I1 (f); folders by copying; the Mac installed, updated and its
-settings edited from the PC app, no shell commands). SPEC-webui §18.5 *UI rework*.
+settings edited from the PC app, no shell commands). SPEC-gui §18.6.
 
 | # | Task | Spec | Status |
 |---|---|---|---|
@@ -231,7 +231,7 @@ The proposals behind C123–C127 are in [PROPOSAL-C123-C127.md](PROPOSAL-C123-C1
 
 ## M6 — Native interface (before the user's test of M5b)
 
-One set of windows on the PC instead of web pages, console and Notepad (C136, C137). Each step is a patch of its own; the web pages work until 6.9.
+One set of windows on the PC instead of web pages, console and Notepad (C136, C137). Each step is a patch of its own; the web pages worked until 6.9.
 
 | # | Task | Spec | Status |
 |---|---|---|---|
@@ -239,12 +239,12 @@ One set of windows on the PC instead of web pages, console and Notepad (C136, C1
 | 6.2 | `install.sh --app`, protocol parser | C136, §20.3.2 | done |
 | 6.3 | `pcgui` with `win32` and `widget` from RestoreSafe; maintenance window; *Update the Mac…* | C136, D35, §20.3.1 | done |
 | 6.4 | `internal/wire`, `/v1/…` beside the pages, example files, `/preview`, `expect` | C137, SPEC-gui §18 | done |
-| 6.5 | client; window with bars, Dashboard, Documents | C137, SPEC-gui | done; `tidysafe-pc open --native` |
+| 6.5 | client; window with bars, Dashboard, Documents | C137, SPEC-gui | done |
 | 6.6 | waiting document with live result and page images; document page | C137, SPEC-gui | done |
 | 6.7 | create a rule, Rules, Settings, Log, *Open folder* | C137, SPEC-gui | done |
 | 6.8 | editor for rules and settings; setup and uninstall in the window | C136, §20.3 | done |
-| 6.9 | a token per PC; local port, web pages, password and Chrome removed | C137, D36, §6.5 | open |
-| 6.10 | `SPEC-gui.md` replaces `SPEC-webui.md`; guides and checklist | C136, C137 | open |
+| 6.9 | a token per PC; local port, web pages, password and Chrome removed | C137, D36, §6.5 | done |
+| 6.10 | `SPEC-gui.md` replaces `SPEC-webui.md`; guides and checklist | C136, C137 | done |
 
 ## Open inputs from the user
 
