@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,7 +85,8 @@ func TestPlainPages(t *testing.T) {
 	}
 	s.act(view.Act{Name: view.ActEditRules})
 	s.act(view.Act{Name: view.ActEditSettings})
-	if len(a.maintain) != 2 || a.maintain[0] != RequestEditRules || a.maintain[1] != RequestEditSettings {
+	s.act(view.Act{Name: view.ActRemove})
+	if !slices.Equal(a.maintain, []Request{RequestEditRules, RequestEditSettings, RequestUninstall}) {
 		t.Error(a.maintain)
 	}
 	s.goTo(wire.Target{Page: wire.PageTechnical, With: map[string]string{"event": "archive_added"}})

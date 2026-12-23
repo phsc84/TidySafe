@@ -16,7 +16,7 @@ import (
 )
 
 // anchors.log: lines "<RFC 3339 time> <seq> <hash>" (§20.5), the format `tidysafe verify-log
-// --anchors-file` reads. The app only appends; it never deletes the file.
+// --anchors-file` reads. The app only appends; only its removal deletes the file (§20.3.3).
 
 var anchorHashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 

@@ -217,6 +217,74 @@ func DeleteProtocol(name string) error {
 	return nil
 }
 
+// Tests put keys of their own here.
+var (
+	appEntryKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\TidySafe`
+	toastKey    = `Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\` + pcapp.AppID
+	trayKey     = `Control Panel\NotifyIconSettings`
+)
+
+// SetAppEntry writes TidySafe's entry in Settings, Apps, Installed apps (§20.3, C146).
+func SetAppEntry(version, icon, folder, uninstall string, sizeKB uint32) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, appEntryKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	for _, v := range [][2]string{{"DisplayName", "TidySafe"}, {"DisplayVersion", version}, {"Publisher", "TidySafe"}, {"DisplayIcon", icon},
+		{"InstallLocation", folder}, {"UninstallString", uninstall}} {
+		if err := k.SetStringValue(v[0], v[1]); err != nil {
+			return err
+		}
+	}
+	for name, v := range map[string]uint32{"NoModify": 1, "NoRepair": 1, "EstimatedSize": sizeKB} {
+		if err := k.SetDWordValue(name, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteAppEntry removes it.
+func DeleteAppEntry() error { return deleteKey(appEntryKey) }
+
+func deleteKey(path string) error {
+	err := registry.DeleteKey(registry.CURRENT_USER, path)
+	if errors.Is(err, registry.ErrNotExist) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		return nil
+	}
+	return err
+}
+
+// DeleteTraces deletes what Windows keeps for the app: the settings of its notifications, and those of its
+// tray icon, one key for each path the program was started from.
+func DeleteTraces() error {
+	errs := []error{deleteKey(toastKey)}
+	k, err := registry.OpenKey(registry.CURRENT_USER, trayKey, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return errors.Join(errs...) // an older Windows has no such key
+	}
+	names, _ := k.ReadSubKeyNames(-1)
+	k.Close()
+	for _, n := range names {
+		s, err := registry.OpenKey(registry.CURRENT_USER, trayKey+`\`+n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		path, _, _ := s.GetStringValue("ExecutablePath")
+		s.Close()
+		if ownIcon(path) {
+			errs = append(errs, deleteKey(trayKey+`\`+n))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ownIcon: the path of a tray icon is this app's.
+func ownIcon(path string) bool {
+	return strings.HasSuffix(strings.ToLower(path), `\`+pcapp.ExeName)
+}
+
 // --- Folders and shortcuts ---
 
 // Folders are the shell folders setup writes to (§20.3).

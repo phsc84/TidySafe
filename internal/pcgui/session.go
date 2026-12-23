@@ -603,6 +603,8 @@ func (s *session) act(a view.Act) {
 		s.opt.Maintain(RequestEditRules)
 	case view.ActEditSettings:
 		s.opt.Maintain(RequestEditSettings)
+	case view.ActRemove:
+		s.opt.Maintain(RequestUninstall)
 	case view.ActOpenFolder:
 		s.openFolder(a.Root, a.Arg)
 	case view.ActCloseBar:

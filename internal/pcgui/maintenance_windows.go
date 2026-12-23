@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -87,6 +88,8 @@ type maintenance struct {
 	ended   bool
 	// confirm asks a question before something is lost; tests replace it.
 	confirm func(q question) bool
+	// saveAs asks where to save a file; tests replace it.
+	saveAs func(owner win32.HWND, title, name string) (path string, ok bool, err error)
 }
 
 // question has two answers; yes is the one that loses something, no the default.
@@ -133,7 +136,7 @@ func newMaintenance(r Request) (*maintenance, error) {
 		return nil, err
 	}
 	m := &maintenance{w: w, request: r, front: frontMessage(), stop: func() {}}
-	m.confirm = m.askQuestion
+	m.confirm, m.saveAs = m.askQuestion, win32.SaveDialog
 	pal := w.theme.Palette
 	for _, p := range []struct {
 		to   **widget.Panel
@@ -349,7 +352,7 @@ func (m *maintenance) show(p *page) {
 	}
 	win32.KeepAwake(p.busy)
 	if p.busy {
-		win32.BlockShutdown(m.w.hwnd, "TidySafe is being installed on the Mac.")
+		win32.BlockShutdown(m.w.hwnd, "TidySafe is changing the Mac.")
 	} else {
 		win32.UnblockShutdown(m.w.hwnd)
 	}
@@ -514,6 +517,22 @@ func (m *maintenance) copyButton(s *stack, text string, get func() string) cell 
 func (m *maintenance) copy(button win32.HWND, text string) {
 	if win32.CopyText(m.w.hwnd, text) == nil {
 		win32.SetText(button, "Copied")
+		m.layout()
+	}
+}
+
+// saveText saves the text of a page where the user wants it.
+func (m *maintenance) saveText(button win32.HWND, text string) {
+	path, ok, err := m.saveAs(m.w.hwnd, "Save as text", "TidySafe removed.txt")
+	if err == nil && ok {
+		err = os.WriteFile(path, []byte(strings.ReplaceAll(text, "\n", "\r\n")), 0o600)
+	}
+	switch {
+	case err != nil:
+		win32.TaskDialog{Title: "TidySafe", Instruction: "The text could not be saved", Content: err.Error(), Icon: win32.TD_WARNING_ICON,
+			Buttons: []win32.TaskButton{{ID: win32.IDCANCEL, Text: "OK"}}}.Show(m.w.hwnd) //nolint:errcheck // nothing to do about it
+	case ok:
+		win32.SetText(button, "Saved")
 		m.layout()
 	}
 }
@@ -879,8 +898,22 @@ func (u pageUI) Result(ctx context.Context, p pcsetup.ResultPage) (pcsetup.Actio
 			for _, n := range p.Notes {
 				s.note(12, widget.GlyphWarning, pal.Warning, "Warning", n)
 			}
+			if len(p.Kept) > 0 {
+				s.para(20, "What stays", widget.TextStrong, pal.Text)
+				m.bullets(s, p.Kept)
+			}
+			if len(p.Todo) > 0 {
+				s.para(20, "What you can do yourself", widget.TextStrong, pal.Text)
+				for i, t := range p.Todo {
+					num := s.text(fmt.Sprintf("%d.", i+1), widget.TextBody, pal.TextSecondary)
+					num.fill, num.dip = false, 20
+					s.add(8, lineHeight, num, s.text(t, widget.TextBody, pal.Text))
+				}
+			}
 		}
-		if p.Details != "" {
+		if p.Save != "" {
+			pg.left = &pageButton{text: "Save as text…", do: func() { m.saveText(pg.left.hwnd, p.Save) }}
+		} else if p.Details != "" {
 			pg.left = &pageButton{text: "Copy details", do: func() { m.copy(pg.left.hwnd, p.Details) }}
 		}
 		last := pageButton{text: cmp.Or(p.Close, "Close"), do: func() { answer(pcsetup.ActionClose) }}
@@ -1178,7 +1211,7 @@ func (p *progress) Fail()         { p.do(p.stepList.Fail) }
 func (p *progress) Done()         { p.do(p.stepList.Done) }
 
 func (p *progress) stop() {
-	if !p.m.confirm(question{"Stop the installation?", p.def.StopText, "Stop", "Continue"}) || p.m.page != p.page {
+	if !p.m.confirm(question{cmp.Or(p.def.StopTitle, "Stop the installation?"), p.def.StopText, "Stop", "Continue"}) || p.m.page != p.page {
 		return
 	}
 	p.m.freeze()

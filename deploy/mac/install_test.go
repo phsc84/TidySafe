@@ -29,13 +29,15 @@ var goliveSh string
 const opts = `restrict,port-forwarding,permitopen="127.0.0.1:8484",command="/usr/bin/false"`
 
 // block cuts the function between "# --- NAME begin" and "# --- NAME end ---" out of the installer.
-func block(t *testing.T, name string) string {
+func block(t *testing.T, name string) string { t.Helper(); return blockOf(t, installSh, name) }
+
+func blockOf(t *testing.T, src, name string) string {
 	t.Helper()
-	s := strings.ReplaceAll(installSh, "\r\n", "\n")
+	s := strings.ReplaceAll(src, "\r\n", "\n")
 	begin := strings.Index(s, "# --- "+name+" begin")
 	end := strings.Index(s, "# --- "+name+" end ---")
 	if begin < 0 || end < begin {
-		t.Fatalf("%s markers missing in install.sh", name)
+		t.Fatalf("%s markers missing in the script", name)
 	}
 	return s[begin:end]
 }

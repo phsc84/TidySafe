@@ -926,7 +926,7 @@ The server can read its model and not change it: `/api/pull`, `/api/create` and 
 5. It checks as `tidysafe-llm` that the archive folders, inbox, review, state, settings, control socket and the admin's home folder cannot be listed, that `models/` cannot be written, and that neither the Internet nor SSH answers. What is still reachable is named as a warning with the remedy; the installation goes on, because the server is separated further than before in any case.
 6. `classification.llm.model_digest` is filled in if it is empty, or if the model was changed and the old model's digest is still there (enforced since C119). A digest entered on purpose stays.
 
-`golive-check.sh` repeats the checks of step 5 (§23.7). The uninstaller removes the user, the group, the model's copy and the entry, and gives the admin user's Ollama its entry back.
+`golive-check.sh` repeats the checks of step 5 (§23.7). The uninstaller (§20.3.3) removes the user, the group, the model's copy and the entry, and gives the admin user's Ollama its entry back, unless Ollama is removed too.
 
 ## Appendix J.1 — Installation checklist (Mac, then PC)
 

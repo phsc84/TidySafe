@@ -40,7 +40,7 @@ Unchanged (C59). The installer does all of this if the PC's key is there (`pc-tu
 1. Create `tidysafe-tunnel` (non-admin, shell `/sbin/nologin`, hidden; not in group `tidysafe`). Not `/usr/bin/false`: the PAM account check of macOS (`pam_opendirectory`) refuses every SSH login of a user with that shell, key-only port forwarding included (C74). The shell never runs: the PC opens no session, and `ForceCommand` and the key's `command=` stay `/usr/bin/false` (App. H). The installer sets the shell on every run, so an older install is repaired, and checks it.
 2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` and the admin user. The admin login is used to install and update TidySafe from the PC (`INSTALL-MAC.md` B1, B2), during development to run test binaries (D28, §23.6), and once per PC for the pairing (§20.3).
 3. Install `/etc/ssh/sshd_config.d/tidysafe.conf` (App. H) and run `sudo sshd -t` to validate it. macOS includes `sshd_config.d/*` by default; verify that `/etc/ssh/sshd_config` contains the `Include` line.
-4. Install `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644) with exactly one line per PC key, each starting with the restriction prefix from App. H. The installer adds the key from `~/tidysafe-install/pc-tunnel.pub`; a key already in the file is not added twice. A line whose comment names the same PC (`tidysafe-pc@<COMPUTERNAME>`, §20.3 step 4) is replaced, not kept beside the new one: a new key (`--new-key`, or setup after `uninstall --remove-data`) leaves exactly one line per PC (C87).
+4. Install `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644) with exactly one line per PC key, each starting with the restriction prefix from App. H. The installer adds the key from `~/tidysafe-install/pc-tunnel.pub`; a key already in the file is not added twice. A line whose comment names the same PC (`tidysafe-pc@<COMPUTERNAME>`, §20.3 step 4) is replaced, not kept beside the new one: a new key (`--new-key`, or setup after an uninstall) leaves exactly one line per PC (C87).
 5. Create a token for the PC if it asks for one: `~/tidysafe-install/pc-wants-token` holds the name of the PC (if it is empty, the name in the comment of `pc-tunnel.pub` counts; other characters than `[A-Za-z0-9_-]` become `-`, at most 32). The installer runs `tidysafe secrets set pc-token NAME` (§6.5), leaves the token in `~/tidysafe-install/api-token` (0600, admin) for the PC to fetch (§20.3 step 7) and deletes `pc-wants-token`. A new token replaces only the one with the same name.
 
 The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC by `scripts\setup-ssh.ps1` (fingerprint confirmed by the user); the app takes it from there (§20.3 step 3), so it is compared once per PC. A later change (the Mac reinstalled or replaced) is confirmed in setup, which shows the new fingerprint (§20.3 step 3, C81).
@@ -86,7 +86,7 @@ Steps 6 and 7 log in as the admin user (§20.3.1); step 2 reads OpenSSH's config
 - `--new-key`: generate a new key, then steps 5–8. The installer replaces the PC's old line in `authorized_keys` (same comment, §20.2 step 4).
 - `--plan`: see above.
 
-**Several PCs:** each PC has its own key (one line each in `authorized_keys`) and its own token (one entry each in `secrets.yaml`). Every paired PC has window and notifications. One PC is shut out alone with `tidysafe secrets remove pc-token NAME` and its line in `authorized_keys` (`INSTALL-MAC.md` Part E).
+**Several PCs:** each PC has its own key (one line each in `authorized_keys`) and its own token (one entry each in `secrets.yaml`). Every paired PC has window and notifications. One PC is shut out alone with `uninstall.sh --scope pc --pc NAME` (§20.3.3, `INSTALL-MAC.md` Part E).
 
 **What is on the PC afterwards**
 
@@ -97,15 +97,16 @@ Steps 6 and 7 log in as the admin user (§20.3.1); step 2 reads OpenSSH's config
 | `key.dpapi`, `pc-tunnel.pub` | same | tunnel key (private part with DPAPI) |
 | `token.dpapi` | same | token of this PC, DPAPI |
 | `state.json` | same | poller state (App. I.2) |
-| `anchors.log` | same | journal anchors (§20.5); never deleted by the app |
+| `anchors.log` | same | journal anchors (§20.5); deleted only with the app (§20.3.3) |
 | `app.log` | same | log, 1 MiB × 2, no secrets, no document data |
 | Run entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\TidySafe` | `"<exe>" run --logon` |
 | Protocol `tidysafe:` | `HKCU\Software\Classes\tidysafe` | command `"<exe>" open --note`, **without `%1`**: whatever URL a web page or program passes, the only effect is *Open*, as after a click on a notification (§20.4.6; also DeskSafe's launcher card) |
 | Shortcuts "TidySafe" | Desktop, Start menu | `"<exe>" open`; the Start menu one also carries the app ID `TidySafe.PC` and the toast activator ID that toasts need (§20.7.4) |
+| Installed apps | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\TidySafe` | the entry in *Settings → Apps*; its *Uninstall* runs `"<exe>" uninstall` (§20.3.3, C146) |
 
-No service, no scheduled task, no script, no entry in *Settings → Apps*.
+No service, no scheduled task, no script.
 
-**Uninstall:** `tidysafe-pc.exe uninstall` opens the maintenance window with one page: what goes, a check box *Also delete the settings and keys of this PC* (`--remove-data` ticks it) and *Uninstall*; then the result, with the one thing left to do on the Mac. It stops the app, clears TidySafe's notifications from the notification center and removes the Run entry, the protocol, the shortcuts and the program. The program goes first, in a process with administrator rights (`remove-program`, C138); without the permission nothing is removed. A running program cannot be deleted, so its file is then moved to the TEMP folder of Windows, which deletes it at its next start. The folder is deleted if nothing else is in it. A copy from before C138 goes too. With the check mark it also deletes key, token, configuration, state, `app.log` and the browser profiles an earlier version left; `anchors.log` and the data folder holding it are always kept. On the Mac, remove the PC's token and its line from `authorized_keys` (`INSTALL-MAC.md` Part E).
+**Uninstall:** §20.3.3.
 
 #### 20.3.1 Maintenance runs: the Mac from the PC (C111–C113)
 
@@ -128,7 +129,7 @@ They all run in the **maintenance window** (D35, C136), as does uninstall. There
 Common to all maintenance runs:
 
 - **Login:** the embedded SSH client to `host:ssh_port` as `admin_user` (`config.json`), the pinned `host_key` only (a mismatch stops, as for the tunnel, C81). The password is asked for once, without echo. The password is kept in memory for this run only, never written and never logged; three wrong answers end the run.
-- **Commands:** only fixed commands, each in its own session channel: write a file below `~/tidysafe-install` (`/bin/cat > <fixed name>` with the bytes on stdin; names from the kit or `pc-tunnel.pub`, `pc-wants-token`, `policy.yaml`), read `/usr/local/bin/tidysafe version`, `/usr/local/bin/tidysafe status`, read and remove `~/tidysafe-install/api-token`, read `/usr/local/etc/tidysafe/policy.yaml` and `~/tidysafe-install/policy.yaml`, `/usr/local/bin/tidysafe rules get`, `rules check --json`, `rules put`, `policy get`, `policy check` and `policy put` (JSON on stdin), for a first installation `~/tidysafe-install/bin/tidysafe policy check`, and run the installer: `/usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash ~/tidysafe-install/install.sh --settings in-force|new --app NONCE` with a PTY, the password written when the prompt `[tidysafe-sudo]` arrives, which the window does not show (sudo discards what arrives before it asks; without a prompt within 30 s the run ends), and the remote echo off. Only answers to `ask` are sent (§20.3.2); *Stop* sends Ctrl+C.
+- **Commands:** only fixed commands, each in its own session channel: write a file below `~/tidysafe-install` (`/bin/cat > <fixed name>` with the bytes on stdin; names from the kit or `pc-tunnel.pub`, `pc-wants-token`, `policy.yaml`, `anchors.log`), read `/usr/local/bin/tidysafe version`, `/usr/local/bin/tidysafe status`, read and remove `~/tidysafe-install/api-token`, read `/usr/local/etc/tidysafe/policy.yaml` and `~/tidysafe-install/policy.yaml`, `/usr/local/bin/tidysafe rules get`, `rules check --json`, `rules put`, `policy get`, `policy check` and `policy put` (JSON on stdin), for a first installation `~/tidysafe-install/bin/tidysafe policy check`, and run the uninstaller (§20.3.3), and run the installer: `/usr/bin/sudo -k -S -p '[tidysafe-sudo]' /bin/bash ~/tidysafe-install/install.sh --settings in-force|new --app NONCE` with a PTY, the password written when the prompt `[tidysafe-sudo]` arrives, which the window does not show (sudo discards what arrives before it asks; without a prompt within 30 s the run ends), and the remote echo off. Only answers to `ask` are sent (§20.3.2); *Stop* sends Ctrl+C.
 - **Kit:** `build.ps1` builds the Mac program first and embeds it with the kit files (`internal/pcsetup/kit/`, generated, not tracked); the PC program and the Mac program have the same version. Copying writes every kit file; `policy.yaml` and `rules.yaml` are written from the examples only if they are missing on the Mac (as `mac-kit.ps1` did).
 - **Update the Mac…:** reads the Mac's version, says what a `yes` would do (C134): there is an update, with the dates of both versions; the Mac is up to date (installing again repairs it); this app is older than TidySafe on the Mac (warning); or TidySafe is not installed on the Mac yet. It copies the kit and runs the installer (`--settings in-force --app NONCE`), which waits for *Install* in the overview. The same item repairs an installation of the same version. `--settings` answers only the question about `policy.yaml`: `rules.yaml` is always the one in force, which *Edit rules…* changes (C132), never the copy in `~/tidysafe-install`.
 - **Editor** (*Edit rules…*, *Edit settings…*, the first settings of setup): a plain text field in Consolas without line wrap, for at most 512 KiB, with undo in several steps; line and column are shown. Tab inserts two spaces, because YAML forbids tabs, and indents several selected lines; Ctrl+Tab leaves the field; the field *Find* (Ctrl+F, Enter or F3 for the next place, with Shift for the one before); Ctrl+S saves. **Unchanged text comes back byte for byte**; otherwise the kind of line ends and the last line end are those of the original. *Check* and *Save* list the problems; a click or Enter on *Line n* goes to that line. Closing with changes asks *Discard changes* / *Keep editing*. **Changed on the Mac meanwhile** (`conflict`): the text stays, and *Load again…* replaces it after a question; if the Mac already has exactly this text (the connection was lost after the save), it counts as saved. **Connection lost:** the text stays, and the next *Check* or *Save* asks for the password again; the connection is kept alive while the editor is open. **Nothing is written to the PC's disk**, because the settings hold IBANs.
@@ -149,6 +150,8 @@ Lines for the app begin with `@NONCE`, then fields separated by a tab. All other
 | `step` | ID | the step begins, the one before is done |
 | `ok`, `warn` | text | belongs to the current step |
 | `info` | text | short text beside the running step, e.g. "3.1 GB downloaded" |
+| `kept` | text | something stays on purpose (`uninstall.sh`, §20.3.3) |
+| `todo` | text | something the user can do (`uninstall.sh`, §20.3.3) |
 | `stop` | `no` \| `yes` (had it begun to change something?), reason | the run ends; the first `stop` counts |
 | `done` | mode, signed `yes` \| `no` | everything is installed |
 
@@ -157,6 +160,29 @@ Answers are one line: `yes` to go on, or `stop`. An unknown `ask` is answered wi
 Steps, in this order: `prepare` Prepare the Mac · `program` Install TidySafe · `access` Give access to your documents · `verify` Check the access · `protect` Firewall and access for this PC · `model` Start the language model · `start` Start TidySafe · `pc` Connect this PC (only with `pc-tunnel.pub`). The app adds its own steps before and after them (§20.3.1).
 
 The app's parser (`pcsetup/protocol.go`) has no I/O. It takes lines up to 4 KiB (a longer one is cut and never an event), keeps the last 4 MiB for *Details*, and removes control characters, ANSI sequences and characters that change the writing direction. Unknown lines are ignored.
+
+#### 20.3.3 Remove TidySafe (C146)
+
+**Where:** Windows *Settings → Apps → Installed apps → TidySafe → Uninstall*, *Settings → Remove TidySafe…* in the window (§18.6.6), or `tidysafe-pc.exe uninstall`. Not in the tray menu: it is done once and removes everything. It runs in the maintenance window and refuses to run as administrator, like setup.
+
+1. **What:** *Only this PC* or *The Mac and this PC*. A PC that does not know its Mac has only the first.
+2. **How:** for this PC a box *Also take away this PC's access on the Mac* (ticked; asks for the Mac password). For both the boxes *Save the history first* and *Also remove Ollama, Poppler and Tesseract* (not ticked), and a warning that the journal is deleted.
+3. **The Mac first**, because the PC has the address and the login for it. `uninstall.sh` and, for both, the `tidysafe` program of the kit are copied; with *Save the history first* also `anchors.log`. The script runs as the installer does (§20.3.1, §20.3.2): `uninstall.sh --scope all --pc NAME --history yes|no --tools yes|no --app NONCE`, or `--scope pc --pc NAME --app NONCE`, which has no overview.
+4. **Then this PC.** If the Mac was not cleaned up completely, this PC stays as it is and *Try again* continues. If the Mac cannot be reached or refuses the password, the user can remove this PC alone; the last page then has the command for the Mac.
+5. **Last page:** what was removed, *What stays*, *What you can do yourself* (numbered, only what applies), and *Save as text…*, because the app is gone afterwards.
+
+**On the Mac, everything** (steps `stop` Stop TidySafe · `documents` Keep your documents · `archive` Take back the access to the archive · `llm` Remove the language model · `system` Remove the program and its users · `files` Delete settings, keys and history · `check` Check that nothing is left):
+
+- **No document is deleted** (I2). Before anything is deleted, what is in inbox, review, duplicates and trash is renamed into a new folder *TidySafe – not filed* beside the archive, on the same volume. If that or saving the history fails, the run ends there. If the archive's disk is away while unfiled documents are there, the run does not begin. Folders are removed only when they are empty. The upload folder in iCloud Drive goes only if it has no file.
+- **Saved history:** `~/TidySafe history YYYY-MM-DD` of the admin user with `journal/`, `rules.yaml`, `policy.yaml` and `anchors.log`; the copy of the journal is compared before the original goes.
+- **Removed:** the four launchd entries, the program, the pf rules, the SSH configuration, the certificate, the users and groups `tidysafe`, `tidysafe-llm` and `tidysafe-tunnel`, every access entry of the group `tidysafe` on the archive's disk, marker and probe folder, `/Users/tidysafe`, `/Users/tidysafe-tunnel`, `/usr/local/etc/tidysafe`, `/usr/local/var/tidysafe*`, the agent's log, `~/tidysafe-test` and, last, `~/tidysafe-install`. Entries that still belong to `tidysafe` get the admin user as owner. `rm -rf` is used only with fixed paths, never with one from the settings.
+- **Stays, and is said:** Full Disk Access (macOS lets no program change it; the page is opened at the Mac's screen), Remote Login, no sleep, the Homebrew programs without the box, backups, TidySafe on other PCs. File ownership on the disk stays on without a word: it does no harm.
+- **Second run:** the settings in force are copied to `~/tidysafe-install` first, and that folder goes only when nothing is left, so a run that stopped can be continued.
+- The archive's files get a new change time (C69); the overview says so.
+
+**On the Mac, one PC** (step `revoke`): its token, its line in `authorized_keys`, and what it left in `~/tidysafe-install` (`pc-tunnel.pub`, `pc-wants-token`, `api-token`), with which the installer would let it in again.
+
+**On the PC:** the program goes first, in a process with administrator rights (`remove-program`, C138); without the permission nothing is removed. A running program cannot be deleted, so its file is moved to the TEMP folder of Windows, which deletes it at its next start. Then: a copy from before C138, notifications, Run entry, protocols, shortcuts, Windows' settings for the notifications (`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\TidySafe.PC`) and for the tray icon (`HKCU\Control Panel\NotifyIconSettings`, the keys whose `ExecutablePath` ends with `\tidysafe-pc.exe`), all files of the table above and the browser profiles of earlier versions. The data folder goes if nothing else is in it. The entry in the installed apps goes last, only when nothing is left.
 
 ### 20.4 Lifecycle and tunnel
 
@@ -367,7 +393,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `status` | what is installed and whether it runs, the configuration with the host key's fingerprint, whether key and token can be read, the poller's `last_seq` and active kinds, and the last lines of `app.log` (the running app's states); no secrets |
 | `diag` | the checks of the connection test (§20.3 step 8) with the exact cause, over its own SSH connection; works while the app runs |
 | `test-notify` | one test notification as a toast; `test-notify --balloon` as a tray balloon (the fallback, §20.7.4) |
-| `uninstall [--remove-data]` | §20.3 |
+| `uninstall` | *Remove TidySafe…*: §20.3.3 |
 | `install-program`, `remove-program` | the steps of setup and uninstall with administrator rights (§20.3 step 1, C138), started by them only; no window, the exit code is the Windows error |
 | `version` | version, commit, Go version |
 

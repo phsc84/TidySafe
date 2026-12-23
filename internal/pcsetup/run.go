@@ -31,6 +31,10 @@ type installRun struct {
 	settings string // in-force or new
 	// overview gets the lines of the script and returns the page.
 	overview func(plan []Event) OverviewPage
+	// For another script than the installer (Uninstall, §20.3.3); nil: the installer.
+	copy     func(ctx context.Context, m Mac) error
+	command  func(nonce string) string
+	stopText string
 	back     string             // the button that leaves a failed run; "" = Close
 	key      ed25519.PrivateKey // of this PC, nil if there is none
 	token    string             // of this PC, "" if the installer makes a new one
@@ -43,6 +47,8 @@ type installRun struct {
 	reason   string
 	lost     bool
 	warnings []string
+	kept     []string // what stays on purpose
+	todo     []string // what the user can do
 	parser   *Parser
 	mu       sync.Mutex // parser, which the window reads for Details
 }
@@ -70,11 +76,15 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 	defer clear(password)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if r.command == nil {
+		r.copy, r.stopText = r.e.copyKitQuiet, stopText
+		r.command = func(nonce string) string { return installerCmd(r.settings, nonce) }
+	}
 	nonce := newNonce()
 	r.parser = NewParser(nonce)
 	stop := make(chan struct{}, 1)
 	p := r.e.track
-	p.page.Details, p.page.StopText = r.details, stopText
+	p.page.Details, p.page.StopText = r.details, r.stopText
 	p.page.Stop = func() {
 		select {
 		case stop <- struct{}{}:
@@ -84,7 +94,7 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 	p.p = nil // the page gets Stop and Details
 	p.Begin(stepCopy)
 	copied := make(chan error, 1)
-	go func() { copied <- r.e.copyKitQuiet(ctx, m) }()
+	go func() { copied <- r.copy(ctx, m) }()
 	select {
 	case err := <-copied:
 		if err != nil {
@@ -95,7 +105,7 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 		cancel()
 		<-copied
 		p.Fail()
-		r.reason = "You stopped the installation."
+		r.reason = "You stopped it before it began."
 		return installFailed{r}
 	}
 
@@ -116,7 +126,7 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 			}
 			return len(b), nil
 		})
-		err := m.Run(ctx, installerCmd(r.settings, nonce), password, Terminal{Out: out, In: in, Interrupt: stop})
+		err := m.Run(ctx, r.command(nonce), password, Terminal{Out: out, In: in, Interrupt: stop})
 		r.mu.Lock()
 		evs := r.parser.Close()
 		r.mu.Unlock()
@@ -135,7 +145,7 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 		switch ev.Kind {
 		case EventHello:
 			if ev.Fields[0] != ProtocolVersion {
-				r.reason = "The installer on the Mac speaks another version than this app. Use the newest tidysafe-pc.exe."
+				r.reason = "The script on the Mac speaks another version than this app. Use the newest tidysafe-pc.exe."
 				cancel()
 			}
 		case EventPlan:
@@ -164,6 +174,10 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 		case EventWarn:
 			r.warnings = append(r.warnings, ev.Fields[0])
 			p.Warn(ev.Fields[0])
+		case EventKept:
+			r.kept = append(r.kept, ev.Fields[0])
+		case EventTodo:
+			r.todo = append(r.todo, ev.Fields[0])
 		case EventInfo:
 			p.Info(ev.Fields[0])
 		case EventStop:
@@ -206,9 +220,9 @@ func (r *installRun) fail(err error) error {
 	var ee *ssh.ExitError
 	switch {
 	case errors.As(err, &ee):
-		r.reason = "The installer on the Mac ended without saying why; the details show its last lines."
+		r.reason = "The script on the Mac ended without saying why; the details show its last lines."
 	case err == nil:
-		r.reason = "The installer on the Mac ended too early; the details show its last lines."
+		r.reason = "The script on the Mac ended too early; the details show its last lines."
 	case errors.Is(err, ErrNoKit), errors.Is(err, errSudo), errors.Is(err, errKitWrite):
 		r.reason = sentence(err.Error())
 	default:
@@ -241,12 +255,14 @@ var errKitWrite = errors.New("the installer could not be copied to the Mac")
 
 // copyKitQuiet writes the kit without policy.yaml and rules.yaml: a fresh installer for every run
 // (C136). Those two are written only if the Mac has none.
-func (e *Env) copyKitQuiet(ctx context.Context, m Mac) error {
+func (e *Env) copyKitQuiet(ctx context.Context, m Mac) error { return e.copyFiles(ctx, m, kitFiles) }
+
+func (e *Env) copyFiles(ctx context.Context, m Mac, files []kitFile) error {
 	k := e.Kit
 	if k == nil {
 		k = EmbeddedKit
 	}
-	for _, f := range kitFiles {
+	for _, f := range files {
 		if f.missing {
 			if _, err := m.Output(ctx, existsCmd(f.name), nil); err == nil {
 				continue // the user's own file

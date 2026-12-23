@@ -162,7 +162,7 @@ func (u *scriptUI) result(i int) ResultPage {
 }
 
 func (p ResultPage) all() string {
-	return p.Title + "\n" + strings.Join(slices.Concat(p.Done, p.Text, p.Notes), "\n")
+	return p.Title + "\n" + strings.Join(slices.Concat(p.Done, p.Text, p.Notes, p.Kept, p.Todo), "\n")
 }
 
 // Run is install.sh --app.
@@ -180,7 +180,7 @@ func (m *fakeMac) Run(ctx context.Context, cmd string, pw []byte, t Terminal) er
 	go func() { done <- script(t, nonce) }()
 	select {
 	case err := <-done:
-		if err == nil {
+		if err == nil && !strings.Contains(cmd, "/uninstall.sh ") {
 			m.installed(cmd)
 		}
 		return err

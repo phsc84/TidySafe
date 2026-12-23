@@ -32,6 +32,11 @@ type System interface {
 	SetProtocol(name, command, icon string) error
 	ProtocolCommand(name string) string
 	DeleteProtocol(name string) error
+	// SetAppEntry writes the entry in Settings, Apps, Installed apps (§20.3).
+	SetAppEntry(a AppEntry) error
+	DeleteAppEntry() error
+	// DeleteTraces deletes what Windows keeps for the app: its settings for notifications and the tray icon.
+	DeleteTraces() error
 	Folders() (desktop, programs string, err error)
 	// CreateShortcut writes a shortcut; with toast it carries the app ID and the toast activator ID (§20.7.4).
 	CreateShortcut(lnk, target, args, description string, toast bool) error
@@ -45,6 +50,12 @@ type System interface {
 	RemoveProgram() error
 	// Start starts the installed app with fixed arguments (§20.3 step 10).
 	Start(exe string, args ...string) error
+}
+
+// AppEntry is TidySafe in the list of installed apps of Windows.
+type AppEntry struct {
+	Version, Icon, Folder, Uninstall string
+	SizeKB                           uint32
 }
 
 // Env is everything setup works on; tests point it at temp folders and fakes.

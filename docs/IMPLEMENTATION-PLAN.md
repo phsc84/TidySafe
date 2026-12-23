@@ -245,6 +245,7 @@ One set of windows on the PC instead of web pages, console and Notepad (C136, C1
 | 6.8 | editor for rules and settings; setup and uninstall in the window | C136, §20.3 | done |
 | 6.9 | a token per PC; local port, web pages, password and Chrome removed | C137, D36, §6.5 | done |
 | 6.10 | `SPEC-gui.md` replaces `SPEC-webui.md`; guides and checklist | C136, C137 | done |
+| 6.11 | remove TidySafe completely: entry in the installed apps, *Remove TidySafe…*, `uninstall.sh --app` | C146, §20.3.3 | done |
 
 ## Open inputs from the user
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -139,9 +141,21 @@ var testForm = pcsetup.FormPage{Title: "Your Mac", Text: "TidySafe connects to t
 			return ""
 		}}}}
 
-var testUninstall = pcsetup.FormPage{Title: "Remove TidySafe from this PC", Button: "Uninstall", Careful: true, Text: "TidySafe on the Mac and your documents stay as they are.",
-	Blocks: []pcsetup.Block{{Text: "This removes the program, its shortcuts, its links, the start at logon and its notifications."}, {Kind: pcsetup.BlockFact, Name: "Settings", Text: `C:\Users\me\AppData\Local\TidySafe`}},
-	Fields: []pcsetup.FormField{{ID: "data", Label: "Also delete the settings and keys of this PC", Box: true}}}
+var testUninstall = pcsetup.FormPage{Title: "Remove TidySafe from the Mac and this PC", Button: "Next", Careful: true, Text: "Next, the Mac asks for your password and shows what will be removed. Nothing is removed before you agree there.",
+	Blocks: []pcsetup.Block{{Text: "This removes the programs, settings, keys, hidden users, access rights and the language model."},
+		{Kind: pcsetup.BlockWarning, Text: "It also deletes the journal, the only record of what TidySafe filed, and when. This cannot be undone."}},
+	Fields: []pcsetup.FormField{{ID: "history", Label: "Save the history first, in a folder on the Mac (journal, rules, settings)", Box: true},
+		{ID: "tools", Label: "Also remove Ollama, Poppler and Tesseract, if no other program needs them", Box: true}}}
+
+var testRemove = pcsetup.ChoicePage{Title: "Remove TidySafe", Primary: -1, Buttons: []string{"Cancel", "Only this PC…", "The Mac and this PC…"}, Blocks: []pcsetup.Block{
+	{Text: "Your documents are never deleted, whatever you choose."},
+	{Kind: pcsetup.BlockFact, Name: "Only this PC", Text: "The app goes from this PC. TidySafe on the Mac goes on filing, and other PCs can still use it."},
+	{Kind: pcsetup.BlockFact, Name: "The Mac and this PC", Text: "TidySafe goes completely. Nothing files your documents any more."}}}
+
+var testRemoved = pcsetup.ResultPage{Kind: pcsetup.ResultDone, Title: "TidySafe is removed", Done: []string{"The app is removed from this PC."},
+	Kept: []string{"Documents that TidySafe had not filed (3): /Volumes/Data/TidySafe – not filed"}, Save: "line 1\nline 2\n",
+	Todo: []string{"At the Mac's screen, in System Settings, Privacy & Security, Full Disk Access: select tidysafe and remove it with the minus button.",
+		`TidySafe still runs on the Mac. To remove it there, enter this in PowerShell: ssh -t admin@192.0.2.10 "sudo bash ~/tidysafe-install/uninstall.sh"`}}
 
 var testFingerprint = pcsetup.ChoicePage{Title: "The Mac's identity has changed", Primary: -1, Cancel: -1, Buttons: []string{"They differ", "Both are the same"}, Blocks: []pcsetup.Block{
 	{Kind: pcsetup.BlockWarning, Text: "The Mac at 192.0.2.10 shows another key than the one this PC knows. That is expected after the Mac was reinstalled or replaced. Otherwise somebody may be between this PC and the Mac."},
@@ -232,6 +246,8 @@ func TestMaintenancePages(t *testing.T) {
 	}{
 		{"form", func(ui pcsetup.UI) { ui.Form(ctx, testForm) }},
 		{"uninstall", func(ui pcsetup.UI) { ui.Form(ctx, testUninstall) }},
+		{"remove", func(ui pcsetup.UI) { ui.Choose(ctx, testRemove) }},
+		{"removed", func(ui pcsetup.UI) { ui.Result(ctx, testRemoved) }},
 		{"fingerprint", func(ui pcsetup.UI) { ui.Choose(ctx, testFingerprint) }},
 		{"password", func(ui pcsetup.UI) { ui.Password(ctx, testPassword) }},
 		{"overview", func(ui pcsetup.UI) { ui.Overview(ctx, testOverview) }},
@@ -392,6 +408,23 @@ func TestResultAnswers(t *testing.T) {
 	m.w.onClose()
 	if a := wait(t, m, c); a != pcsetup.ActionClose {
 		t.Errorf("close button: %v", a)
+	}
+}
+
+// The last page of a removal can be saved, because the app is gone afterwards (§20.3.3).
+func TestSaveResult(t *testing.T) {
+	m := testWindow(t)
+	start(t, m, func(ui pcsetup.UI) error { _, err := ui.Result(t.Context(), testRemoved); return err })
+	path, ok := filepath.Join(t.TempDir(), "a.txt"), false
+	m.saveAs = func(win32.HWND, string, string) (string, bool, error) { return path, ok, nil }
+	m.page.left.press()
+	if _, err := os.Stat(path); err == nil || win32.Text(m.page.left.hwnd) != "Save as text…" {
+		t.Error("saved although canceled")
+	}
+	ok = true
+	m.page.left.press()
+	if b, _ := os.ReadFile(path); string(b) != "line 1\r\nline 2\r\n" || win32.Text(m.page.left.hwnd) != "Saved" {
+		t.Errorf("%q, button %q", b, win32.Text(m.page.left.hwnd))
 	}
 }
 

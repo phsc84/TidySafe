@@ -17,10 +17,69 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/phsc84/tidysafe/deploy/pc/icons"
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
+
+// The entry in the installed apps and the traces, below a key of the test (§20.3.3).
+func TestAppEntryAndTraces(t *testing.T) {
+	base := `Software\TidySafeTest-` + fmt.Sprint(os.Getpid())
+	saved := [3]string{appEntryKey, toastKey, trayKey}
+	appEntryKey, toastKey, trayKey = base+`\app`, base+`\toast`, base+`\tray`
+	t.Cleanup(func() {
+		for _, k := range []string{`\tray\1`, `\tray\2`, `\tray`, `\toast`, `\app`, ""} {
+			registry.DeleteKey(registry.CURRENT_USER, base+k)
+		}
+		appEntryKey, toastKey, trayKey = saved[0], saved[1], saved[2]
+	})
+	there := func(path string) bool {
+		k, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE)
+		if err == nil {
+			k.Close()
+		}
+		return err == nil
+	}
+	if err := errors.Join(DeleteAppEntry(), DeleteTraces()); err != nil {
+		t.Errorf("nothing there: %v", err)
+	}
+	if err := SetAppEntry("1.0", "a.exe", `C:\x`, `"a.exe" uninstall`, 5); err != nil {
+		t.Fatal(err)
+	}
+	k, err := registry.OpenKey(registry.CURRENT_USER, appEntryKey, registry.QUERY_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _, _ := k.GetStringValue("DisplayName")
+	cmd, _, _ := k.GetStringValue("UninstallString")
+	size, _, _ := k.GetIntegerValue("EstimatedSize")
+	k.Close()
+	if name != "TidySafe" || cmd != `"a.exe" uninstall` || size != 5 {
+		t.Errorf("%q %q %d", name, cmd, size)
+	}
+	for sub, path := range map[string]string{toastKey: "", trayKey + `\1`: `C:\x\tidysafe-pc.exe`, trayKey + `\2`: `C:\x\other.exe`} {
+		k, _, err := registry.CreateKey(registry.CURRENT_USER, sub, registry.SET_VALUE)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.SetStringValue("ExecutablePath", path)
+		k.Close()
+	}
+	if err := errors.Join(DeleteAppEntry(), DeleteTraces()); err != nil || there(appEntryKey) || there(toastKey) || there(trayKey+`\1`) || !there(trayKey+`\2`) {
+		t.Errorf("%v: app %v, toast %v, own icon %v, other icon %v", err, there(appEntryKey), there(toastKey), there(trayKey+`\1`), there(trayKey+`\2`))
+	}
+}
+
+// The icon of a tray belongs to the app whatever folder it ran from; no other program's does.
+func TestOwnIcon(t *testing.T) {
+	for path, want := range map[string]bool{`{6D809377-6AF0-444B-8957-A3773F02200E}\TidySafe\tidysafe-pc.exe`: true, `C:\dev\dist\TidySafe-PC.exe`: true,
+		`C:\x\not-tidysafe-pc.exe`: false, `C:\x\desksafe.exe`: false, "": false} {
+		if ownIcon(path) != want {
+			t.Errorf("%q: %v", path, !want)
+		}
+	}
+}
 
 func TestDPAPI(t *testing.T) {
 	secret := []byte("ts_example-token-0123456789")

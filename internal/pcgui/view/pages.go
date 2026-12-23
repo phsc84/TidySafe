@@ -17,6 +17,7 @@ const (
 	ActCreateRule   = "create_rule"
 	ActEditRules    = "edit_rules"
 	ActEditSettings = "edit_settings"
+	ActRemove       = "remove"
 )
 
 // Inputs of a new rule beside category, sender and order.
@@ -290,6 +291,9 @@ func Settings(d wire.Settings) Page {
 	if d.Masked {
 		p.Blocks = append(p.Blocks, Row{ID: "reveal", Items: []Button{{ID: "reveal", Text: "Show the full IBANs", Link: true, Act: Act{Name: ActReveal}}}})
 	}
+	p.Blocks = append(p.Blocks, Card{ID: "remove", Title: "Remove TidySafe", Blocks: []Block{
+		Text{ID: "remove", Text: "From this PC, or from the Mac and this PC. Another window says what goes and what stays, and asks before anything is removed. Your documents are not deleted.", Quiet: true},
+		Row{ID: "remove", Items: []Button{{ID: "remove", Text: "Remove TidySafe…", Offline: true, Act: Act{Name: ActRemove}}}}}})
 	return p
 }
 

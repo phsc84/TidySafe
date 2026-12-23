@@ -308,7 +308,7 @@ const (
 )
 
 // kitName: the names a maintenance run may write below ~/tidysafe-install.
-var kitNameRE = regexp.MustCompile(`^(bin/tidysafe|[a-z][a-z.-]*\.(sh|plist|anchor|conf|yaml|pub)|pc-wants-token)$`)
+var kitNameRE = regexp.MustCompile(`^(bin/tidysafe|[a-z][a-z.-]*\.(sh|plist|anchor|conf|yaml|pub)|pc-wants-token|anchors\.log)$`)
 
 func writeCmd(name string) (string, error) {
 	if !kitNameRE.MatchString(name) {
@@ -334,6 +334,11 @@ func installerCmd(settings, nonce string) string {
 		c += " --app " + nonce
 	}
 	return c
+}
+
+// uninstallerCmd runs uninstall.sh (§20.3.3); options are fixed words and the name of this PC.
+func uninstallerCmd(options, nonce string) string {
+	return "/usr/bin/sudo -k -S -p '" + sudoMarker + "' /bin/bash " + kit + "/uninstall.sh " + options + " --app " + nonce
 }
 
 // macWrite writes one file of the kit on the Mac.
