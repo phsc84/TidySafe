@@ -256,7 +256,7 @@ Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters on
 
 **Result:** the winner (model and thinking setting) is set in `policy.yaml` (`classification.llm.model`, `disable_thinking`, `max_tokens`). Its digest becomes part of the fingerprint, and the eval reports of all candidates are kept privately with the fingerprint. The evaluation is re-run when Ollama updates the model digest, when categories are added, when the prompt changes, or when a new open-weight model that fits the budget is released.
 
-### 23.9 PC checklist (M4b, and again before go-live)
+### 23.9 PC checklist (M4b, M5c, and again before go-live)
 
 On the user's PC, with the Mac running. Notifications are checked where they appear: on screen and afterwards in the notification center (C79). A shortened `offline_notify_after_seconds` (minimum 60) is allowed for items 4 and 9; reset it afterwards. The app is restarted by the user (tray *Quit*, then the Start menu), not from a developer's shell.
 
@@ -274,5 +274,8 @@ On the user's PC, with the Mac running. Notifications are checked where they app
 12. `key.dpapi` copied to another Windows account: unreadable, *Error: run setup again*.
 13. Do not disturb on: no notification on screen, states still change.
 14. Chrome: window as in §20.7.1, with its own profile. Its taskbar icon is TidySafe's sharp icon, not an enlarged favicon (C90). A second *Open* (tray click, shortcut, notification) brings that window to the front, also when it was minimized, and opens no second one (C89). Without Chrome: covered by tests (C86).
-15. `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
+15. **Versions** (C134): *Update the Mac…* shows the versions of the Mac and of the app as dates and says whether there is an update; right after an update it says that the Mac is up to date. The web page (bottom left) and *About* (for the PC app and the Mac) show the same date. An older `tidysafe-pc.exe` warns that it is older than the Mac and setup offers no update; install the newest one again afterwards.
+16. **Edit rules and settings** (C132): *Edit rules…* on the *Rules* page and *Edit settings…* on the *Settings* page start the app from the browser, ask for the Mac password and open Notepad; the tray items do the same. A misspelled field in a rule is named with its line, and Notepad opens again with the text; corrected, it is saved and the rule is in force. Closed without a change: "Nothing changed."
+17. **Document without a day** (C133): with a rule that reads the month and a document of this sender in the archive named by year and month, upload a new one, e.g. a payslip, that also mentions the full date of something else. The proposal has the folder of the right year and the archive's name with the new `YYYY-MM`; *Only month and year* is ticked. In `supervised` and `live`, the filed document has that name.
+18. Last, because it removes the app: `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
 
