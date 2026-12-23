@@ -246,7 +246,7 @@ func RowMenu(l Line) []Button {
 	if p := l.Place; p != nil && p.Folder != "" {
 		folder, _, _ := cutLast(p.Full, p.File)
 		out = append(out,
-			Button{ID: "folder", Text: "Open folder", Act: Act{Name: ActOpenFolder, Arg: p.Full}, Disabled: !CanOpenFolder(p)},
+			Button{ID: "folder", Text: "Open folder", Act: Act{Name: ActOpenFolder, Arg: p.Full, Root: p.Root}, Disabled: !CanOpenFolder(p)},
 			Button{ID: "copy_folder", Text: "Copy folder", Act: Act{Name: ActCopy, Arg: folder}},
 			Button{ID: "copy_name", Text: "Copy file name", Act: Act{Name: ActCopy, Arg: p.File}},
 			Button{ID: "copy_path", Text: "Copy full path", Act: Act{Name: ActCopy, Arg: p.Full}})

@@ -43,6 +43,8 @@ type App interface {
 	SetPlace(p pcapp.WindowPlace)
 	Columns(table string, n int) []int
 	SetColumns(table string, w []int)
+	ArchiveFolder() string
+	SetArchiveFolder(root string) error
 }
 
 // Options are the other parts.
@@ -65,6 +67,7 @@ type front interface {
 	copy(text string)
 	ask(title, text, yes string) bool
 	saveAs(name string) (path string, ok bool)
+	// openFolder shows a file selected in Explorer. It runs beside the window's thread.
 	openFolder(path string) error
 	// focus goes to a field with the next render.
 	focus(field string)
@@ -237,12 +240,12 @@ func newSheet(t wire.Target) sheet {
 	case wire.PageDocument:
 		return &documentPage{id: t.ID}
 	}
-	return nil
+	return newPage(t)
 }
 
 // show goes to a place. An unknown one is ignored (§18.9).
 func (s *session) show(t wire.Target, remember bool) {
-	if !t.Valid() {
+	if !known(t) {
 		return
 	}
 	p := s.pages[keyOf(t)]
@@ -582,6 +585,12 @@ func (s *session) act(a view.Act) {
 		s.opt.Maintain(RequestSetup)
 	case view.ActMacUpdate:
 		s.opt.Maintain(RequestMacUpdate)
+	case view.ActEditRules:
+		s.opt.Maintain(RequestEditRules)
+	case view.ActEditSettings:
+		s.opt.Maintain(RequestEditSettings)
+	case view.ActOpenFolder:
+		s.openFolder(a.Root, a.Arg)
 	case view.ActCloseBar:
 		s.message = nil
 		s.f.render()
@@ -591,9 +600,6 @@ func (s *session) act(a view.Act) {
 }
 
 func (s *session) input(field, value string, done bool) { s.page.input(s, field, value, done) }
-
-// save writes a file of the Mac where the user wants it.
-func (s *session) save(path, name string) {}
 
 // lists is the state of the tables of a page.
 type lists struct{ view.ListState }

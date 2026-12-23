@@ -126,13 +126,25 @@ func TestWindowPagesDocument(t *testing.T) {
 		"document": {Page: wire.PageDocument, ID: fileA}, "document_confirm": {Page: wire.PageDocument, ID: fileE}})
 }
 
+func TestWindowPagesRules(t *testing.T) {
+	testPages(t, map[string]wire.Target{"rule_draft": {Page: view.PageNewRule, ID: "rv-000001"}, "rules": {Page: wire.PageRules}, "rule": {Page: wire.PageRule, ID: "r-0002"}})
+}
+
+func TestWindowPagesLog(t *testing.T) {
+	testPages(t, map[string]wire.Target{"settings": {Page: wire.PageSettings}, "log": {Page: wire.PageLog}, "technical": {Page: wire.PageTechnical}})
+}
+
 // testPages shows pages with the examples of the same name at every scale and two sizes.
 func testPages(t *testing.T, pages map[string]wire.Target) {
 	n, m, _ := newTestNative(t)
 	n.shown(t)
 	for name, target := range pages {
 		if target.ID != "" {
-			m.set(func() { m.answer["/v1/waiting/"+target.ID] = name; m.answer["/v1/documents/"+target.ID] = name })
+			m.set(func() {
+				for _, a := range []string{"/v1/waiting/" + target.ID, "/v1/waiting/" + target.ID + "/rule", "/v1/documents/" + target.ID, "/v1/rules/" + target.ID} {
+					m.answer[a] = name
+				}
+			})
 		}
 		n.s.goTo(target)
 		n.shown(t)

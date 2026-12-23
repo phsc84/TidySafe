@@ -30,7 +30,8 @@ type fakeMac struct {
 }
 
 func newFakeMac() *fakeMac {
-	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents"}, fail: map[string]error{}}
+	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents", "/v1/rules": "rules", "/v1/settings": "settings",
+		"/v1/log": "log", "/v1/log/technical": "technical"}, fail: map[string]error{}}
 }
 
 func (m *fakeMac) set(f func()) { m.mu.Lock(); f(); m.mu.Unlock() }
@@ -120,6 +121,7 @@ type fakeApp struct {
 	columns  map[string][]int
 	asked    int
 	maintain []Request
+	archive  string
 }
 
 func newFakeApp() *fakeApp {
@@ -137,7 +139,9 @@ func (a *fakeApp) Columns(t string, n int) []int {
 	}
 	return nil
 }
-func (a *fakeApp) SetColumns(t string, w []int) { a.columns[t] = w }
+func (a *fakeApp) SetColumns(t string, w []int)    { a.columns[t] = w }
+func (a *fakeApp) ArchiveFolder() string           { return a.archive }
+func (a *fakeApp) SetArchiveFolder(r string) error { a.archive = r; return nil }
 
 func (a *fakeApp) set(l pcapp.Link) {
 	a.mu.Lock()
@@ -157,6 +161,8 @@ func testOptions(m *fakeMac, a *fakeApp) Options {
 
 // fakeFront runs the session without a window: the test handles what is posted.
 type fakeFront struct {
+	mu      sync.Mutex // of opened and fail
+	fail    error
 	posted  chan func()
 	copied  string
 	yes     bool
@@ -177,7 +183,14 @@ func (f *fakeFront) ask(title, text, yes string) bool {
 	return f.yes
 }
 func (f *fakeFront) saveAs(name string) (string, bool) { return f.saved, f.saved != "" }
-func (f *fakeFront) openFolder(p string) error         { f.opened = append(f.opened, p); return nil }
+func (f *fakeFront) openFolder(p string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, p)
+	return f.fail
+}
+func (f *fakeFront) shown() []string    { f.mu.Lock(); defer f.mu.Unlock(); return slices.Clone(f.opened) }
+func (f *fakeFront) failOpen(err error) { f.mu.Lock(); f.fail = err; f.mu.Unlock() }
 
 // until handles posted functions until ok.
 func (f *fakeFront) until(t *testing.T, what string, ok func() bool) {

@@ -1,7 +1,6 @@
 package pcgui
 
 import (
-	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -244,10 +243,17 @@ func (n *native) ask(title, text, yes string) bool {
 	return err == nil && b == idYes
 }
 
-var errLater = errors.New("not available yet")
+func (n *native) saveAs(name string) (string, bool) {
+	n.s.open = true
+	defer func() { n.s.open = false }()
+	path, ok, err := win32.SaveDialog(n.w.hwnd, "Save as", name)
+	if err != nil {
+		n.s.opt.Log.Error("window: save dialog", "error", err.Error())
+	}
+	return path, ok
+}
 
-func (n *native) saveAs(string) (string, bool) { return "", false }
-func (n *native) openFolder(string) error      { return errLater }
+func (n *native) openFolder(path string) error { return win32.ShowInFolder(path) }
 
 // --- drawing ---
 
@@ -700,7 +706,11 @@ func (n *native) find() {
 	if n.bodyB == nil {
 		return
 	}
-	if h := n.bodyB.focus["q"]; h != 0 {
+	h := n.bodyB.focus["q"]
+	if h == 0 && n.cur.nav == view.NavOf(wire.PageTechnical) {
+		h = n.bodyB.focus["file"]
+	}
+	if h != 0 {
 		win32.SetFocus(h)
 		win32.SetSelection(h, 0, -1)
 	}

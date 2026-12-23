@@ -304,6 +304,16 @@ func cleanValue(v reflect.Value, field string) {
 			cleanValue(v.Elem(), field)
 		}
 	case reflect.Struct:
+		if v.CanAddr() && v.Type() == reflect.TypeFor[wire.Section]() { // a value can have one entry per line
+			s := v.Addr().Interface().(*wire.Section)
+			s.ID, s.Title = CleanText(s.ID), CleanText(s.Title)
+			for i := range s.Rows {
+				text := cleanString(s.Rows[i].Text, true, maxText)
+				cleanValue(v.FieldByName("Rows").Index(i), "")
+				s.Rows[i].Text = text
+			}
+			return
+		}
 		logEntry := v.Type() == reflect.TypeFor[wire.LogEntry]()
 		for i := range v.NumField() {
 			name := ""

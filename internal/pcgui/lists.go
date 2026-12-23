@@ -198,12 +198,12 @@ func (p *filterPage) input(s *session, field, value string, done bool) {
 	} else if !done || p.typed == 0 {
 		return
 	}
-	text := field == "q" || field == "from" || field == "to"
+	text := field == "q" || field == "file" || field == "from" || field == "to"
 	apply := func() { p.typed, p.n = 0, 1; s.reload(); s.f.render() }
 	switch {
 	case !text || done:
 		apply()
-	case field == "q" || value == "" || len(value) == len("2026-12-23"): // half a date is no filter yet
+	case field == "q" || field == "file" || value == "" || len(value) == len("2026-12-23"): // half a date is no filter yet
 		typed := p.typed
 		s.after(typingPause, func() {
 			if typed == p.typed {
@@ -239,4 +239,10 @@ func (p *documentsPage) view(s *session) view.Page {
 	return view.Documents(*p.d, p.filter, p.state(s))
 }
 
-func (p *documentsPage) act(s *session, a view.Act) { p.actList(s, a) }
+func (p *documentsPage) act(s *session, a view.Act) {
+	if a.Name == view.ActCSV {
+		s.save(query("/v1/documents.csv", p.query()), "tidysafe-documents.csv", false)
+		return
+	}
+	p.actList(s, a)
+}

@@ -340,6 +340,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `offline_notify_after_seconds` | `600` | §20.4.4 |
 | `show_notifications` | `true` | |
 | `open_at_logon` | `true` | G6 |
+| `archive_folder` | none | the folder of the archive on this PC that the user has agreed to open folders below (SPEC-gui §18.7); written by *Open folder* |
 
 `TIDYSAFE_PC_DATA` overrides `%LOCALAPPDATA%\TidySafe` for tests only; the mutex, the port, the Run entry and the protocol stay the same, so it is no way to run a second instance.
 

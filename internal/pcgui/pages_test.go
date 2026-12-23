@@ -1,0 +1,166 @@
+package pcgui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
+	"github.com/phsc84/tidysafe/internal/wire"
+)
+
+func ruleShown(t *testing.T) (*session, *fakeMac, *fakeFront, *newRulePage) {
+	t.Helper()
+	s, m, _, f := started(t)
+	m.set(func() {
+		m.answer[rv1+"/rule"], m.answer[rv1+"/rule/check"], m.answer["/v1/rules/r-0009"] = "rule_draft", "rule_draft", "rule"
+	})
+	s.goTo(wire.Target{Page: view.PageNewRule, ID: "rv-000001"})
+	f.until(t, "the rule", s.page.loaded)
+	return s, m, f, s.page.(*newRulePage)
+}
+
+// Only the rule that was checked is created, and only after what would change was looked at.
+func TestCreateRule(t *testing.T) {
+	s, m, f, p := ruleShown(t)
+	if !button(t, s, "create").Disabled {
+		t.Fatal("Create although a document would be treated differently")
+	}
+	s.input("accept", "1", true)
+	if button(t, s, "create").Disabled {
+		t.Fatal("Create is not possible")
+	}
+	s.input("phrase:1", "Gas", false)
+	if !button(t, s, "create").Disabled || !p.st.Stale || p.st.Accept || !button(t, s, "check").Primary {
+		t.Fatalf("a rule that was not checked: %+v", p.st)
+	}
+	s.act(view.Act{Name: view.ActCreateRule})
+	s.input("use:iban", "", true)
+	s.input("order", "x", true)
+	s.act(view.Act{Name: view.ActCheckRule})
+	if f.focused != "order" || p.st.Errors["order"] == "" || m.count("POST "+rv1+"/rule/check") != 0 {
+		t.Errorf("%q %v", f.focused, p.st.Errors)
+	}
+	s.input("order", "50", true)
+	s.act(view.Act{Name: view.ActCheckRule})
+	f.until(t, "the check", func() bool { return s.running == "" })
+	if b := m.bodies[len(m.bodies)-1]; !strings.Contains(b, `"use":["term:Rechnung"]`) || !strings.Contains(b, `"phrases":["Strom","Gas"]`) || !strings.Contains(b, `"order":50`) {
+		t.Error(b)
+	}
+	s.input("accept", "1", true)
+	m.set(func() {
+		m.posted = `{"api":1,"shell":{},"page":{"message":"Done.","next":{"page":"rule","id":"r-0009"}}}`
+	})
+	s.act(view.Act{Name: view.ActCreateRule})
+	f.until(t, "the rule's page", func() bool { return s.at.Page == wire.PageRule && s.page.loaded() })
+	if m.count("POST "+rv1+"/rule") != 1 || s.message == nil {
+		t.Errorf("%v", m.called())
+	}
+}
+
+func TestRuleRefused(t *testing.T) {
+	s, m, f, p := ruleShown(t)
+	m.set(func() {
+		m.fail["POST "+rv1+"/rule/check"] = &pcapp.Refused{Status: 422, Code: wire.CodeFields, Message: "No.", Fields: map[string]string{"phrase0": "not in the document"}}
+	})
+	s.act(view.Act{Name: view.ActCheckRule})
+	f.until(t, "the refusal", func() bool { return s.running == "" })
+	if f.focused != "phrase:0" || !p.st.Stale || s.message == nil {
+		t.Errorf("%q %+v", f.focused, p.st)
+	}
+}
+
+func TestPlainPages(t *testing.T) {
+	s, m, a, f := started(t)
+	for page, title := range map[string]string{wire.PageRules: "Rules", wire.PageSettings: "Settings", wire.PageLog: "Log", wire.PageTechnical: "Log"} {
+		s.goTo(wire.Target{Page: page})
+		f.until(t, page, s.page.loaded)
+		if got := s.screen().page; got.Title != title || len(got.Blocks) < 2 {
+			t.Errorf("%s: %q, %d blocks", page, got.Title, len(got.Blocks))
+		}
+	}
+	s.act(view.Act{Name: view.ActEditRules})
+	s.act(view.Act{Name: view.ActEditSettings})
+	if len(a.maintain) != 2 || a.maintain[0] != RequestEditRules || a.maintain[1] != RequestEditSettings {
+		t.Error(a.maintain)
+	}
+	s.goTo(wire.Target{Page: wire.PageTechnical, With: map[string]string{"event": "archive_added"}})
+	f.until(t, "the filter", func() bool { return m.count("GET /v1/log/technical?event=archive_added") == 1 })
+	if s.screen().nav != 4 {
+		t.Error("Technical belongs to Log")
+	}
+	s.goTo(wire.Target{Page: "http://evil.example"})
+	if s.at.Page != wire.PageTechnical {
+		t.Error("an unknown page")
+	}
+}
+
+func TestSave(t *testing.T) {
+	s, m, _, f, _ := waitingShown(t, "waiting")
+	s.act(view.Act{Name: view.ActSave}) // canceled
+	if s.running != "" {
+		t.Fatal("canceled")
+	}
+	f.saved = filepath.Join(t.TempDir(), "a.pdf")
+	s.act(view.Act{Name: view.ActSave})
+	f.until(t, "the file", func() bool { return s.running == "" })
+	if b, err := os.ReadFile(f.saved); string(b) != "content" || !strings.HasPrefix(s.message.Text, "Saved as ") {
+		t.Errorf("%q %v %+v", b, err, s.message)
+	}
+	if m.count("FILE /v1/documents/"+strings.Repeat("a", 64)+"/original") != 1 {
+		t.Error(m.called())
+	}
+	s.goTo(wire.Target{Page: wire.PageDocuments})
+	f.until(t, "Documents", s.page.loaded)
+	s.page.(*documentsPage).filter.Q = "muster"
+	f.saved = filepath.Join(t.TempDir(), "a.csv")
+	s.act(view.Act{Name: view.ActCSV})
+	f.until(t, "the table", func() bool { return s.running == "" })
+	calls := m.called()
+	if last := calls[len(calls)-1]; !strings.HasPrefix(last, "FILE /v1/documents.csv?") || !strings.Contains(last, "q=muster") {
+		t.Error(last)
+	}
+	f.saved = filepath.Join(t.TempDir(), "missing", "a.csv")
+	s.act(view.Act{Name: view.ActCSV})
+	f.until(t, "the failure", func() bool { return s.running == "" })
+	if s.message.Tone != wire.ToneWarning || s.message.Details == "" {
+		t.Errorf("%+v", s.message)
+	}
+}
+
+// The path comes from the Mac: the user agrees once to the folder, and nothing outside is opened.
+func TestOpenFolder(t *testing.T) {
+	s, _, a, f := started(t)
+	open := func(root, full string) { s.act(view.Act{Name: view.ActOpenFolder, Arg: full, Root: root}) }
+	opened := func(n int) func() bool { return func() bool { return len(f.shown()) == n } }
+	f.yes = false
+	open(`M:\Archiv`, `M:\Archiv\a.pdf`)
+	if len(f.asked) != 1 || a.archive != "" {
+		t.Fatalf("%v %q", f.asked, a.archive)
+	}
+	f.yes = true
+	open(`M:\Archiv`, `M:\Archiv\a.pdf`)
+	open(`M:\Archiv`, `M:\Archiv\b.pdf`)
+	f.until(t, "two folders", opened(2))
+	if len(f.asked) != 2 || a.archive != `M:\Archiv` {
+		t.Errorf("%v %q", f.asked, a.archive)
+	}
+	for _, p := range []string{`\\evil\x\a.pdf`, `M:\Archiv\..\a.pdf`, `M:\Archiv\a.pdf:x`} {
+		s.message = nil
+		open(`M:\Archiv`, p)
+		if s.message == nil {
+			t.Errorf("%q is opened", p)
+		}
+	}
+	open(`\\other\share`, `\\other\share\a.pdf`)
+	if len(f.asked) != 3 || a.archive != `\\other\share` {
+		t.Errorf("another root is not asked for: %v", f.asked)
+	}
+	f.failOpen(errors.New("not found"))
+	s.message = nil
+	open(`\\other\share`, `\\other\share\a.pdf`)
+	f.until(t, "the message", func() bool { return s.message != nil })
+}

@@ -193,10 +193,26 @@ func (g *grid) fit() {
 		fixed += sc.Px(int32(c.Width))
 		parts += c.Fill
 	}
+	least := sc.Px(minColumnWidth)
+	small := map[int]bool{} // columns that get the least width; the others share what is left
+	for again := true; again && parts > 0; {
+		again = false
+		for i, c := range g.v.Columns {
+			if c.Fill > 0 && !small[i] && (width-fixed)*int32(c.Fill)/int32(parts) < least {
+				small[i], again = true, true
+				fixed += least
+				parts -= c.Fill
+				break
+			}
+		}
+	}
 	for i, c := range g.v.Columns {
 		w := sc.Px(int32(c.Width))
-		if c.Fill > 0 {
-			w = max((width-fixed)*int32(c.Fill)/int32(parts), sc.Px(minColumnWidth))
+		switch {
+		case small[i]:
+			w = least
+		case c.Fill > 0:
+			w = (width - fixed) * int32(c.Fill) / int32(parts)
 		}
 		win32.ListSetColumnWidth(g.hwnd, i, w)
 	}

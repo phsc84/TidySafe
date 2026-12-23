@@ -171,7 +171,10 @@ func (b *builder) form(st *stack, gap int32, v view.Form) {
 		if f.Kind != view.Check {
 			label = f.Label
 		}
-		cells := []cell{{hwnd: st.panel.Paragraph(label, widget.TextBody, pal.TextSecondary), dip: formLabel, style: widget.TextBody, wrap: true}}
+		var cells []cell
+		if !f.Whole {
+			cells = []cell{{hwnd: st.panel.Paragraph(label, widget.TextBody, pal.TextSecondary), dip: formLabel, style: widget.TextBody, wrap: true}}
+		}
 		ctl, in := b.field(st.panel, f)
 		cells = append(cells, ctl...)
 		if f.Width > 0 {

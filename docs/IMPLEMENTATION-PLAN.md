@@ -241,7 +241,7 @@ One set of windows on the PC instead of web pages, console and Notepad (C136, C1
 | 6.4 | `internal/wire`, `/v1/…` beside the pages, example files, `/preview`, `expect` | C137, SPEC-gui §18 | done |
 | 6.5 | client; window with bars, Dashboard, Documents | C137, SPEC-gui | done; `tidysafe-pc open --native` |
 | 6.6 | waiting document with live result and page images; document page | C137, SPEC-gui | done |
-| 6.7 | create a rule, Rules, Settings, Log, *Open folder* | C137, SPEC-gui | open |
+| 6.7 | create a rule, Rules, Settings, Log, *Open folder* | C137, SPEC-gui | done |
 | 6.8 | editor for rules and settings; setup and uninstall in the window | C136, §20.3 | open |
 | 6.9 | a token per PC; local port, web pages, password and Chrome removed | C137, D36, §6.5 | open |
 | 6.10 | `SPEC-gui.md` replaces `SPEC-webui.md`; guides and checklist | C136, C137 | open |

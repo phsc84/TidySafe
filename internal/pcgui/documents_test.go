@@ -240,8 +240,8 @@ func TestReveal(t *testing.T) {
 	}
 	s.goBack()
 	f.until(t, "the masked page", s.page.loaded)
-	if calls := m.called(); calls[len(calls)-1] != "GET "+rv1 {
-		t.Error(calls[len(calls)-1])
+	if m.count("GET "+rv1) != 2 || m.count("GET "+rv1+"?reveal=1") != 1 {
+		t.Error(m.called())
 	}
 }
 

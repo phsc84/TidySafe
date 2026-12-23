@@ -41,6 +41,8 @@ type Config struct {
 	OfflineNotifyAfterSeconds int    `json:"offline_notify_after_seconds"`
 	ShowNotifications         bool   `json:"show_notifications"`
 	OpenAtLogon               bool   `json:"open_at_logon"`
+	// ArchiveFolder is ui.archive_shown_as of the Mac, once the user has agreed to open folders below it.
+	ArchiveFolder string `json:"archive_folder,omitempty"`
 }
 
 // DefaultConfig returns the defaults of App. I.1; host and host_key come from setup.
@@ -109,6 +111,8 @@ func (c Config) Validate() error {
 		return bad("notify_min_interval_seconds", "must be 0-86400")
 	case !in(c.OfflineNotifyAfterSeconds, 60, 86400):
 		return bad("offline_notify_after_seconds", "must be 60-86400")
+	case c.ArchiveFolder != "" && !ArchiveRootOK(c.ArchiveFolder):
+		return bad("archive_folder", "not a folder of this PC")
 	}
 	if _, err := c.HostPublicKey(); err != nil {
 		return bad("host_key", err.Error())

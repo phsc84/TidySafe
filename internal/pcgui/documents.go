@@ -242,7 +242,7 @@ func (p *waitingPage) act(s *session, a view.Act) {
 		p.reveal = true
 		s.reload()
 	case view.ActSave:
-		s.save("/v1/documents/"+p.w.FileID+"/original", p.w.Name)
+		s.save("/v1/documents/"+p.w.FileID+"/original", p.w.Name, true)
 	}
 }
 
@@ -338,7 +338,7 @@ func (p *documentPage) act(s *session, a view.Act) {
 		p.reveal = true
 		s.reload()
 	case view.ActSave:
-		s.save(path+"/original", p.d.Name)
+		s.save(path+"/original", p.d.Name, true)
 	case view.ActCorrect:
 		s.run(action{name: a.Name, path: path + "/correct", body: wire.VersionRequest{Version: version}, probe: became("The document is back in review."),
 			done: func(d wire.Done) {
