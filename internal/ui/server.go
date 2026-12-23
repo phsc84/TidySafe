@@ -30,6 +30,8 @@ type Backend interface {
 	Preview(ctx context.Context, fileID string, page int) ([]byte, error)
 	OpenDocument(fileID string) (*os.File, string, error)
 	// Commands run in the worker (§14.1).
+	// FileItem files to the place the user saw, or nowhere (C137).
+	FileItem(ctx context.Context, reviewID, action string, v *pipeline.ResolveValues, version int64, actorID string, wanted func(rel string) bool) (pipeline.ResolveResult, error)
 	ResolveItem(ctx context.Context, reviewID, action string, v *pipeline.ResolveValues, version int64, actorID string) (pipeline.ResolveResult, error)
 	CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (pipeline.UndoResult, error)
 	ConfirmFile(ctx context.Context, fileID string, version int64, v pipeline.ConfirmValues, actorID string) (pipeline.ConfirmResult, error)
@@ -70,6 +72,7 @@ type Server struct {
 	token     *basicAuth        // of /api (§18.3)
 	anchors   *limiter
 	summaries *limiter
+	busy      chan struct{} // requests of /v1 that run now
 }
 
 // New builds the server; Serve runs it.
@@ -88,7 +91,8 @@ func New(o Options) (*Server, error) {
 	}
 	s := &Server{b: o.Backend, clk: o.Clock, log: o.Logger, version: o.Version, policy: o.Policy, auth: newBasicAuth(o.Clock, o.Secrets),
 		key: newKey(), assets: assets, pages: pages, mux: http.NewServeMux(), urls: urls, token: newTokenAuth(o.Clock, o.Secrets),
-		anchors: &limiter{clk: o.Clock, per: time.Minute}, summaries: &limiter{clk: o.Clock, per: time.Hour}}
+		anchors: &limiter{clk: o.Clock, per: time.Minute}, summaries: &limiter{clk: o.Clock, per: time.Hour},
+		busy: make(chan struct{}, maxRequests)}
 	s.handler = g.Wrap(s.mux)
 
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
@@ -116,6 +120,7 @@ func New(o Options) (*Server, error) {
 	s.mux.HandleFunc("GET /anchor", s.anchor)
 	s.mux.HandleFunc("GET /api/summary", s.summary)
 	s.mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
+	s.mux.Handle("/v1/", s.v1())
 	s.mux.Handle("/", s.authed(func(w http.ResponseWriter, r *http.Request, user string) {
 		s.message(w, r, user, http.StatusNotFound, "Page not found", "There is no page at this address.")
 	}))
@@ -275,19 +280,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	}
 	badge := modeBadges[v.Policy.Runtime.Mode]
 	p.Mode, p.ModeClass, p.ModeText = badge[0], badge[1], badge[2]
-	switch {
-	case v.Halted != nil:
-		p.Stopped = "Halted since " + localTime(v.Halted.Since, v.Policy.Location) + "."
-		p.StoppedCode, p.StoppedWhy = v.Halted.Reason, haltText(v.Halted.Reason)
-	case v.KillSwitch:
-		p.Stopped = "The kill switch is on."
-	}
-	review, unseen := 0, 0
-	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
-		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
-		unseen = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
-		return nil
-	})
+	p.Stopped, p.StoppedWhy, p.StoppedCode = stopped(v)
+	review, unseen := s.counts(v)
 	for _, n := range navItems {
 		n.Current = n.Path == path
 		if n.Path == "/" {
@@ -304,6 +298,27 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, tpl,
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())
+}
+
+// stopped says that TidySafe is stopped and why (§18.4); "" while it runs.
+func stopped(v pipeline.View) (text, why, code string) {
+	switch {
+	case v.Halted != nil:
+		return "Halted since " + localTime(v.Halted.Since, v.Policy.Location) + ".", haltText(v.Halted.Reason), v.Halted.Reason
+	case v.KillSwitch:
+		return "The kill switch is on.", "", ""
+	}
+	return "", "", ""
+}
+
+// counts are the two numbers at the Dashboard: waiting for the user, new since the last visit (C103).
+func (s *Server) counts(v pipeline.View) (review, unseen int) {
+	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
+		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
+		unseen = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
+		return nil
+	})
+	return review, unseen
 }
 
 // unavailable answers a page whose data cannot be read, e.g. during a reindex.

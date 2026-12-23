@@ -61,6 +61,8 @@ const (
 	ReasonNameExhausted      = "name_exhausted"
 	ReasonContentChanged     = "content_changed"
 	ReasonActionFailed       = "action_failed"
+	// ReasonNotWanted: the place differs from the one the user saw; nothing written (C137).
+	ReasonNotWanted = "not_wanted"
 )
 
 // allowed is the closed action set of I1: op → (source root, destination root).
@@ -100,6 +102,9 @@ type MoveRequest struct {
 	Mode    string   // dry_run, supervised, live
 	Actor   string   // journal.ActorDaemon or journal.ActorUser
 	ActorID string
+	// Wanted, when set, has to agree to the place in the archive before anything is written: the user
+	// has seen where the document goes, and it goes there or nowhere (SPEC-gui §18.6.3, C137).
+	Wanted func(dst Loc) bool
 }
 
 // MoveResult is the outcome.
@@ -194,6 +199,16 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
 	}
 
+	if req.Wanted != nil { // before a folder is created; checked again for the final name
+		dir, err := x.abs(Loc{Root: dstRoot, Path: req.DstDir})
+		if err != nil {
+			return MoveResult{}, err
+		}
+		if name, ok, _ := freeName(dir, req.Names, nil, false, ""); ok && !req.Wanted(Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}) {
+			return MoveResult{Status: StatusRejected, Reason: ReasonNotWanted}, nil
+		}
+	}
+
 	// 3. Destination folder: created only for real moves (dry run changes nothing).
 	dstRootPath := x.Roots[dstRoot]
 	dstDirPath := dstRootPath
@@ -232,6 +247,9 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		}
 		tried[nameKey(name)] = true
 		dst := Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}
+		if req.Wanted != nil && !req.Wanted(dst) {
+			return MoveResult{Status: StatusRejected, Reason: ReasonNotWanted}, nil
+		}
 		dstPath, err := x.abs(dst)
 		if err != nil {
 			return MoveResult{}, err

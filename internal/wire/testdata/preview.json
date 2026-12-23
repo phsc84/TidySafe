@@ -1,0 +1,30 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "place": {
+      "folder": "Privat/Briefe/2026",
+      "file": "a/b.pdf",
+      "full": "/Volumes/Archiv/Privat/Briefe/2026/a/b.pdf",
+      "exists": false
+    },
+    "folder": "Privat/Briefe/2026",
+    "file": "2026-12-03_Anna_Steuerdokument",
+    "fields": {
+      "file": "the name may contain letters, digits, space and . _ ( ) & - only"
+    },
+    "date": "2026-12-03",
+    "taken": false,
+    "paid": false,
+    "payment": "",
+    "only_user_knows": false
+  }
+}

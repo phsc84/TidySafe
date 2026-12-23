@@ -123,8 +123,24 @@ func (s *Server) logPage(w http.ResponseWriter, r *http.Request, user string) {
 		s.technicalLog(w, r, user)
 		return
 	}
+	b, l, err := s.loadLog(q)
+	if err != nil {
+		s.unavailable(w, r, user, "Log", err)
+		return
+	}
+	b.Headers = l.headers()
+	code := http.StatusOK
+	if b.Error != "" {
+		code = http.StatusUnprocessableEntity
+	}
+	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
+		Desc: "What happened to TidySafe itself: settings, rules, safety, health, uploads.", Body: b})
+}
+
+// loadLog builds one page of the Log.
+func (s *Server) loadLog(q url.Values) (logBody, *listState, error) {
 	v := s.b.View()
-	show := masker(v.Policy, r)
+	show := masker(v.Policy, q)
 	loc := v.Policy.Location
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
 	category := get("category")
@@ -179,8 +195,7 @@ func (s *Server) logPage(w http.ResponseWriter, r *http.Request, user string) {
 		}, f.args...)
 	})
 	if err != nil {
-		s.unavailable(w, r, user, "Log", err)
-		return
+		return b, l, err
 	}
 	b.Health = s.health(v)
 	if l.key == "category" {
@@ -191,13 +206,11 @@ func (s *Server) logPage(w http.ResponseWriter, r *http.Request, user string) {
 	var from, to int
 	b.Total = len(rows)
 	from, to, b.Pages, b.Prev, b.Next = l.pages(len(rows))
-	b.Page, b.Rows, b.Headers = l.page, rows[from:to], l.headers()
-	code := http.StatusOK
+	b.Page, b.Rows = l.page, rows[from:to]
 	if b.Error != "" {
-		code, b.Rows = http.StatusUnprocessableEntity, nil
+		b.Rows = nil
 	}
-	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
-		Desc: "What happened to TidySafe itself: settings, rules, safety, health, uploads.", Body: b})
+	return b, l, nil
 }
 
 // componentName names a part of TidySafe as Health now does.
@@ -219,10 +232,24 @@ func upperFirst(s string) string {
 
 // technicalLog lists every event with its number and name (view=technical).
 func (s *Server) technicalLog(w http.ResponseWriter, r *http.Request, user string) {
+	b, err := s.loadTechnical(r.URL.Query())
+	if err != nil {
+		s.unavailable(w, r, user, "Log", err)
+		return
+	}
+	code := http.StatusOK
+	if b.Error != "" {
+		code = http.StatusUnprocessableEntity
+	}
+	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
+		Desc: "Every event of the journal, newest first, with its number.", Body: b})
+}
+
+// loadTechnical builds one page of the technical log.
+func (s *Server) loadTechnical(q url.Values) (logBody, error) {
 	v := s.b.View()
-	show := masker(v.Policy, r)
+	show := masker(v.Policy, q)
 	loc := v.Policy.Location
-	q := r.URL.Query()
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
 	event := get("event")
 	b := logBody{Technical: true, From: get("from"), To: get("to"), File: get("file"), Page: 1, Overview: "/log", TechnicalURL: "/log?view=technical",
@@ -282,8 +309,7 @@ func (s *Server) technicalLog(w http.ResponseWriter, r *http.Request, user strin
 		}, append(f.args, listPageSize, (b.Page-1)*listPageSize)...)
 	})
 	if err != nil {
-		s.unavailable(w, r, user, "Log", err)
-		return
+		return b, err
 	}
 	link := func(page int) string {
 		u := url.Values{"view": {"technical"}}
@@ -298,12 +324,7 @@ func (s *Server) technicalLog(w http.ResponseWriter, r *http.Request, user strin
 		return "/log?" + u.Encode()
 	}
 	links(&b.Page, b.Pages, &b.Prev, &b.Next, link)
-	code := http.StatusOK
-	if b.Error != "" {
-		code = http.StatusUnprocessableEntity
-	}
-	s.render(w, r, code, "log", "/log", user, page{Title: "Log", Crumb: "Log",
-		Desc: "Every event of the journal, newest first, with its number.", Body: b})
+	return b, nil
 }
 
 // eventOptions are the recorded events, and the selected one even if there is none of it yet.

@@ -13,6 +13,7 @@ The specification is split into files by area (see "Documents" below). Together 
 | `SPEC.md` (this file) | 0–5 overview, decisions, invariants, architecture, repository, package design; 21 security model; 24 milestones; 25 open questions | A `.gitignore`, B privacy guard |
 | `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist, K model server |
 | `SPEC-pipeline.md` | 8 pipeline; 9 extraction; 10 classification and LLM; 11 naming; 12 executor; 13 modes; 14 review and rules; 15 journal; 16 index | E system prompt |
+| `SPEC-gui.md` | 18 native user interface and its API (C137): §18.3 in force since M6 6.4, the rest with 6.9, when it replaces `SPEC-webui.md` | J.2 wireframes |
 | `SPEC-webui.md` | 18 web UI (incl. 18.7 alignment with DeskSafe); 19 since and attention | J.2 wireframes |
 | `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup; 20.8 shared with DeskSafe) | I PC files |
 | `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
@@ -192,6 +193,7 @@ tidysafe/
 │   ├── pcapp/        (PC app: tunnel, local port, poller, states; pcapp/win = Windows-only layer)
 │   ├── pcsetup/      (PC app setup, uninstall and maintenance runs)
 │   ├── pcgui/        (windows of the PC app; win32 and widget = toolkit from RestoreSafe)
+│   ├── wire/         (types of the API between both programs; testdata = one example answer per page)
 │   └── testutil/     (docgen, fakellm, fs fixtures)
 ├── configs/policy.example.yaml     # App. C
 ├── configs/rules.example.yaml      # App. D
@@ -239,6 +241,7 @@ tidysafe/
 | `rules` | rule AST, evaluation, rule dates |
 | `dates` | generic date candidates |
 | `version` | reads and compares the version of a build (§4.4, C134); pure, used by both programs |
+| `wire` | the types of the API between the daemon and the PC app (SPEC-gui §18.3, C137); pure, the only package besides `version` and `clock` used by both programs |
 | `llm` | provider interface, backends (`ollama`, `openai_compat`), classifier, schema, prompt |
 | `grounding` | grounding checks, stopwords |
 | `decide` | decision table |
@@ -249,7 +252,7 @@ tidysafe/
 | `review` | review items, rule drafts, impact analysis |
 | `rulesrepo` | append and commit, remote check |
 | `control` | Unix socket |
-| `ui` | handlers, templates, assets, auth, CSRF |
+| `ui` | handlers, templates, assets, auth, CSRF; the API `/v1/…` for the PC app (SPEC-gui §18.3) |
 | `attention` | since view, attention conditions |
 | `secrets` | file backend |
 | `ingest` | iCloud upload folder → inbox agent (§22.4) |
@@ -316,7 +319,7 @@ Adding a module requires updating this table. `make check` runs `govulncheck`.
 - `ui` and `control` never call `executor`. They submit commands to `pipeline` through a channel.
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
-- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `win32` and `widget`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `widget` imports only `win32`. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
+- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `win32` and `widget`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `widget` imports only `win32`. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
 - Only `pcsetup` may run a program besides `extract` and `rulesrepo`: `notepad.exe` from `%WINDIR%\System32\`, with an absolute path and the copy of `policy.yaml` or `rules.yaml` as its only argument, for *Edit settings* and *Edit rules* (C113, C132; before C111 it ran `ssh.exe` and `scp.exe` for the hand-over). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). The running app (`pcapp`) runs no program except the browser (§20.7.1; only `pcapp/win/launch_windows.go` imports `os/exec`). Opening `app.log`, the default browser and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
 - Windows-only code is in `pcapp/win` (build tag `windows`); the rest of `pcapp` is platform-neutral behind interfaces (SSH dialer, clock, Windows layer).
 

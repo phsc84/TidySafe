@@ -1,0 +1,105 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 31
+  },
+  "page": {
+    "filter": {
+      "from": "soon",
+      "sort": "arrived",
+      "desc": true
+    },
+    "problem": "“From” is not a date (YYYY-MM-DD).",
+    "filtered": false,
+    "results": [
+      {
+        "id": "",
+        "label": "Any result"
+      },
+      {
+        "id": "waiting",
+        "label": "Waiting for you"
+      },
+      {
+        "id": "filed",
+        "label": "Filed"
+      },
+      {
+        "id": "would_file",
+        "label": "Would be filed"
+      },
+      {
+        "id": "duplicate",
+        "label": "Duplicate"
+      },
+      {
+        "id": "postponed",
+        "label": "Postponed"
+      },
+      {
+        "id": "blocked",
+        "label": "Blocked"
+      },
+      {
+        "id": "unfiled",
+        "label": "Left unfiled"
+      },
+      {
+        "id": "removed",
+        "label": "Removed"
+      },
+      {
+        "id": "moved",
+        "label": "Moved by you"
+      }
+    ],
+    "methods": [
+      {
+        "id": "",
+        "label": "Anybody"
+      },
+      {
+        "id": "rule",
+        "label": "Rule"
+      },
+      {
+        "id": "archive",
+        "label": "Archive"
+      },
+      {
+        "id": "llm",
+        "label": "Model"
+      },
+      {
+        "id": "user",
+        "label": "You"
+      }
+    ],
+    "categories": [
+      {
+        "id": "",
+        "label": "Any category"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      },
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      }
+    ],
+    "rows": [],
+    "at": {
+      "page": 1,
+      "pages": 1,
+      "total": 0
+    }
+  }
+}

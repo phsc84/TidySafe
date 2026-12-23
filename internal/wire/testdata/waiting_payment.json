@@ -1,0 +1,114 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "id": "rv-000001",
+    "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "scan LI78 •••• 3456.pdf",
+    "status": "In review since 2026-12-07 09:00.",
+    "reason": "Payment open",
+    "reason_text": "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
+    "version": 3,
+    "next": "rv-000002",
+    "position": 1,
+    "total": 2,
+    "can_file": true,
+    "can_try": false,
+    "can_reopen": false,
+    "images": {
+      "pages": 5,
+      "more": "First 5 of 7 pages"
+    },
+    "values": {
+      "category": "rechnung",
+      "sender": "Muster & Co",
+      "date": "",
+      "month_only": false,
+      "payment": "Hausbank",
+      "folder": "",
+      "file": "",
+      "suffix": "",
+      "learn": true
+    },
+    "ext": "pdf",
+    "preview": {
+      "place": {
+        "folder": "Rechnungen\\‹year›",
+        "file": "Muster & Co_‹paid on›_Hausbank.pdf",
+        "full": "M:\\Archiv\\Rechnungen\\‹year›\\Muster & Co_‹paid on›_Hausbank.pdf",
+        "exists": false,
+        "root": "M:\\Archiv"
+      },
+      "folder": "",
+      "file": "",
+      "open": [
+        "paid on"
+      ],
+      "taken": false,
+      "paid": true,
+      "payment": "",
+      "only_user_knows": false
+    },
+    "categories": [
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      },
+      {
+        "id": "konto",
+        "label": "Kontoauszug"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      }
+    ],
+    "payments": [
+      {
+        "id": "Hausbank",
+        "label": "Hausbank"
+      },
+      {
+        "id": "Karte-Anna",
+        "label": "Karte-Anna"
+      }
+    ],
+    "folders": [
+      "Privat\\Briefe\\2026"
+    ],
+    "printed": "Printed on the document: due or charged 2026-12-05.",
+    "source": {
+      "name": "Proposal",
+      "text": "Like an earlier document of this sender"
+    },
+    "facts": [
+      {
+        "name": "Type",
+        "text": "pdf"
+      },
+      {
+        "name": "Pages",
+        "text": "7"
+      },
+      {
+        "name": "Text",
+        "text": "read by OCR"
+      },
+      {
+        "name": "IBAN",
+        "text": "CH12 •••• 4321, LI78 •••• 3456 (Privat)"
+      }
+    ],
+    "masked": true,
+    "can_rule": true,
+    "several_kinds": false
+  }
+}

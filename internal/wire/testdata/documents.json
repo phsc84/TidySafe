@@ -1,0 +1,164 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 31
+  },
+  "page": {
+    "filter": {
+      "sort": "name",
+      "desc": false
+    },
+    "filtered": false,
+    "results": [
+      {
+        "id": "",
+        "label": "Any result"
+      },
+      {
+        "id": "waiting",
+        "label": "Waiting for you"
+      },
+      {
+        "id": "filed",
+        "label": "Filed"
+      },
+      {
+        "id": "would_file",
+        "label": "Would be filed"
+      },
+      {
+        "id": "duplicate",
+        "label": "Duplicate"
+      },
+      {
+        "id": "postponed",
+        "label": "Postponed"
+      },
+      {
+        "id": "blocked",
+        "label": "Blocked"
+      },
+      {
+        "id": "unfiled",
+        "label": "Left unfiled"
+      },
+      {
+        "id": "removed",
+        "label": "Removed"
+      },
+      {
+        "id": "moved",
+        "label": "Moved by you"
+      }
+    ],
+    "methods": [
+      {
+        "id": "",
+        "label": "Anybody"
+      },
+      {
+        "id": "rule",
+        "label": "Rule"
+      },
+      {
+        "id": "archive",
+        "label": "Archive"
+      },
+      {
+        "id": "llm",
+        "label": "Model"
+      },
+      {
+        "id": "user",
+        "label": "You"
+      }
+    ],
+    "categories": [
+      {
+        "id": "",
+        "label": "Any category"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      },
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      }
+    ],
+    "rows": [
+      {
+        "file_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "<i>brief</i>.pdf",
+        "time": "2026-12-06 09:00",
+        "result": "Waiting for you",
+        "sender": "",
+        "decided": "Archive",
+        "waiting": true,
+        "to": {
+          "page": "waiting",
+          "id": "rv-000002"
+        }
+      },
+      {
+        "file_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "name": "alt.pdf",
+        "time": "2026-12-04 09:00",
+        "result": "Filed",
+        "sender": "Anna",
+        "category": "Steuerdokument",
+        "date": "2026-10-01",
+        "decided": "You",
+        "waiting": false,
+        "place": {
+          "folder": "Privat/Briefe/2026",
+          "file": "2026-10-01_Anna_Brief.pdf",
+          "full": "/Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf",
+          "exists": true
+        },
+        "to": {
+          "page": "document",
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      {
+        "file_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "name": "neu.pdf",
+        "time": "2026-12-07 09:00",
+        "result": "In the inbox",
+        "sender": "",
+        "waiting": false,
+        "to": {
+          "page": "document",
+          "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      },
+      {
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "scan LI78 •••• 3456.pdf",
+        "time": "2026-12-05 09:00",
+        "result": "Waiting for you",
+        "sender": "Musterwerk",
+        "category": "Rechnung",
+        "decided": "Rule r-0001",
+        "waiting": true,
+        "to": {
+          "page": "waiting",
+          "id": "rv-000001"
+        }
+      }
+    ],
+    "at": {
+      "page": 1,
+      "pages": 1,
+      "total": 4
+    }
+  }
+}

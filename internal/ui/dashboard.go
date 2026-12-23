@@ -15,6 +15,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/pipeline"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // Dashboard, the one start page (§18.5 UI rework, §19.4, C103): what needs attention, what waits
@@ -44,6 +45,8 @@ type queueRow struct {
 	ID, Name, Reason, Why, Dir, File, Open, Age string
 	Version                                     int64
 	Selectable                                  bool
+	place                                       wire.Place
+	open                                        []string
 }
 
 // newBody is the range after the seen cursor, one row per document (§19.4).
@@ -53,6 +56,8 @@ type newBody struct {
 	Hash        string
 	Rows        []docRow
 	More        string // files found in the archive, only counted
+	added       int    // how many
+	total       int    // documents
 	Changes     int    // events in the range that are not about a document
 	CSRF        string
 	Page, Pages int
@@ -71,15 +76,37 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, user string) 
 }
 
 func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user string, code int, fl *flash) {
+	b, err := s.loadDashboard(r.URL.Query())
+	if err != nil {
+		s.unavailable(w, r, user, "Dashboard", err)
+		return
+	}
+	v, now := s.b.View(), s.clk.Now()
+	b.Waiting.CSRF, b.New.CSRF = s.csrfToken(user, "/waiting/approve-selected", now), s.csrfToken(user, "/seen", now)
+	links(&b.Waiting.Page, b.Waiting.Pages, &b.Waiting.Prev, &b.Waiting.Next, func(n int) string { return dashboardURL(n, b.New.Page, b.New.To) })
+	links(&b.New.Page, b.New.Pages, &b.New.Prev, &b.New.Next, func(n int) string { return dashboardURL(b.Waiting.Page, n, b.New.To) })
+
+	desc := "What needs you, and the documents since your last visit."
+	if v.Policy.Runtime.Mode == config.ModeDryRun {
+		desc += " Dry run: " + modeBadges[config.ModeDryRun][2]
+	}
+	refresh := v.Policy.UI.Since.RefreshSeconds
+	if b.New.Page > 1 || b.Waiting.Page > 1 || code != http.StatusOK { // a refused form: its address has no page to load again
+		refresh = 0
+	}
+	s.render(w, r, code, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard", Desc: desc, Refresh: refresh,
+		Flash: fl, Body: b})
+}
+
+// loadDashboard builds the start page; q has wait, page, to and reveal.
+func (s *Server) loadDashboard(q url.Values) (dashboardBody, error) {
 	v := s.b.View()
-	show := masker(v.Policy, r)
+	show := masker(v.Policy, q)
 	dry := v.Policy.Runtime.Mode == config.ModeDryRun
-	q := r.URL.Query()
 	now := s.clk.Now()
 	b := dashboardBody{}
-	b.Waiting = waitingBody{Page: pageParam(q, "wait"), Disabled: locked(v), Bulk: v.Policy.Runtime.Mode == config.ModeSupervised,
-		CSRF: s.csrfToken(user, "/waiting/approve-selected", now)}
-	b.New = newBody{Page: pageParam(q, "page"), CSRF: s.csrfToken(user, "/seen", now)}
+	b.Waiting = waitingBody{Page: pageParam(q, "wait"), Disabled: locked(v), Bulk: v.Policy.Runtime.Mode == config.ModeSupervised}
+	b.New = newBody{Page: pageParam(q, "page")}
 	to, _ := strconv.ParseInt(q.Get("to"), 10, 64) // a later page shows the same range as the first one
 	var items []reviewItem
 	var docs []docState
@@ -97,14 +124,14 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user st
 		}
 		return nil
 	}); err != nil {
-		s.unavailable(w, r, user, "Dashboard", err)
-		return
+		return b, err
 	}
 	for _, it := range items {
 		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, now), Version: it.Version,
 			Open: "—", Selectable: b.Waiting.Bulk && !it.Virtual && it.complete()}
 		res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
 		row.Dir, row.File = show(shownDir(v.Policy, res.Dir)), show(res.File)
+		row.place, row.open = place(v.Policy, show, res.Dir, res.File, false), res.Open
 		if !res.complete() {
 			row.Open = strings.Join(res.Open, ", ")
 			row.Selectable = false // nothing to approve without a target
@@ -116,19 +143,7 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, user st
 	for i, d := range docs {
 		b.New.Rows = append(b.New.Rows, s.docRow(v.Policy, show, d, times[i]))
 	}
-	links(&b.Waiting.Page, b.Waiting.Pages, &b.Waiting.Prev, &b.Waiting.Next, func(n int) string { return dashboardURL(n, b.New.Page, b.New.To) })
-	links(&b.New.Page, b.New.Pages, &b.New.Prev, &b.New.Next, func(n int) string { return dashboardURL(b.Waiting.Page, n, b.New.To) })
-
-	desc := "What needs you, and the documents since your last visit."
-	if dry {
-		desc += " Dry run: " + modeBadges[config.ModeDryRun][2]
-	}
-	refresh := v.Policy.UI.Since.RefreshSeconds
-	if b.New.Page > 1 || b.Waiting.Page > 1 || code != http.StatusOK { // a refused form: its address has no page to load again
-		refresh = 0
-	}
-	s.render(w, r, code, "dashboard", "/", user, page{Title: "Dashboard", Crumb: "Dashboard", Desc: desc, Refresh: refresh,
-		Flash: fl, Body: b})
+	return b, nil
 }
 
 func pageParam(q url.Values, key string) int {
@@ -201,11 +216,13 @@ func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]doc
 	added := count(db, `SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ? AND seq <= ? AND event = 'archive_added'`, b.From, b.To)
 	listAdded := added <= maxAddedListed
 	if !listAdded {
+		b.added = added
 		b.More = fmt.Sprintf("%d files were found in the archive for the first time", added)
 	}
 	b.Changes = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceChanges, b.From, b.To)
 	size := max(v.Policy.UI.Since.MaxRows, 1)
 	total := count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, b.From, b.To, listAdded)
+	b.total = total
 	b.Pages = max((total+size-1)/size, 1)
 	b.Page = min(b.Page, b.Pages)
 	var ids, times []string // first the page, then each document: one connection may be all there is

@@ -1,0 +1,137 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 2,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 42
+  },
+  "page": {
+    "attention": [
+      {
+        "severity": "critical",
+        "text": "Files are blocked after repeated errors: 2",
+        "since": "2026-12-07 10:00",
+        "to": {
+          "page": "documents",
+          "with": {
+            "result": "blocked"
+          }
+        }
+      },
+      {
+        "severity": "warning",
+        "text": "The language model is not available (timeout)",
+        "since": "2026-12-07 08:00"
+      }
+    ],
+    "waiting": [
+      {
+        "id": "rv-000001",
+        "name": "scan LI78 •••• 3456.pdf",
+        "reason": "Your approval",
+        "why": "Supervised mode: every document is approved by you.",
+        "age": "2 h",
+        "place": {
+          "folder": "Rechnungen/2026",
+          "file": "2026-11-03_Musterwerk_Rechnung.pdf",
+          "full": "/Volumes/Archiv/Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf",
+          "exists": false
+        },
+        "version": 3,
+        "selectable": true
+      },
+      {
+        "id": "rv-000002",
+        "name": "<i>brief</i>.pdf",
+        "reason": "No date",
+        "why": "No document date was found.",
+        "age": "2 h",
+        "place": {
+          "folder": "Privat/Briefe/‹year›",
+          "file": "‹date›_Anna_Steuerdokument.pdf",
+          "full": "/Volumes/Archiv/Privat/Briefe/‹year›/‹date›_Anna_Steuerdokument.pdf",
+          "exists": false
+        },
+        "open": [
+          "date"
+        ],
+        "version": 1,
+        "selectable": false
+      }
+    ],
+    "waiting_at": {
+      "page": 1,
+      "pages": 1,
+      "total": 2
+    },
+    "bulk": true,
+    "since": "2026-12-06 19:00",
+    "new": [
+      {
+        "file_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "name": "alt.pdf",
+        "time": "2026-12-07 09:11",
+        "result": "Filed",
+        "sender": "Anna",
+        "category": "steuern",
+        "date": "2026-10-01",
+        "waiting": false,
+        "place": {
+          "folder": "Privat/Briefe/2026",
+          "file": "2026-10-01_Anna_Brief.pdf",
+          "full": "/Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf",
+          "exists": true
+        },
+        "to": {
+          "page": "document",
+          "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      {
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "scan LI78 •••• 3456.pdf",
+        "time": "2026-12-07 09:10",
+        "result": "Waiting for you",
+        "sender": "Musterwerk",
+        "category": "rechnung",
+        "waiting": true,
+        "to": {
+          "page": "waiting",
+          "id": "rv-000001"
+        }
+      },
+      {
+        "file_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "name": "x.pdf",
+        "time": "2026-12-07 09:00",
+        "result": "Filed",
+        "sender": "",
+        "waiting": false,
+        "place": {
+          "folder": "Rechnungen/2025",
+          "file": "Strom 2025-11-03 LI78 •••• 3456.pdf",
+          "full": "/Volumes/Archiv/Rechnungen/2025/Strom 2025-11-03 LI78 •••• 3456.pdf",
+          "exists": true
+        },
+        "to": {
+          "page": "document",
+          "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      }
+    ],
+    "new_at": {
+      "page": 1,
+      "pages": 1,
+      "total": 3
+    },
+    "from": 24,
+    "to": 42,
+    "hash": "7777777777777777777777777777777777777777777777777777777777777777",
+    "found_in_archive": 0,
+    "changes": 1
+  }
+}

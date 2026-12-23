@@ -1,0 +1,80 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 50
+  },
+  "page": {
+    "id": "r-0002",
+    "facts": [
+      {
+        "name": "Active",
+        "text": "yes"
+      },
+      {
+        "name": "Order",
+        "text": "50 (the lower number goes first)"
+      },
+      {
+        "name": "Conditions",
+        "text": "text_head contains \"Muster <b>\" and (qr_iban equals \"LI78 •••• 3456\" or not filename matches \"^x\")"
+      },
+      {
+        "name": "Category",
+        "text": "Rechnung"
+      },
+      {
+        "name": "Sender",
+        "text": "Musterwerk"
+      },
+      {
+        "name": "Date",
+        "text": "Datum: (\\S+) as 02.01.2006"
+      },
+      {
+        "name": "Note",
+        "text": "Strom"
+      },
+      {
+        "name": "Created",
+        "text": "2026-12-01 09:00"
+      },
+      {
+        "name": "Used",
+        "text": "12"
+      },
+      {
+        "name": "Last used",
+        "text": "2026-12-07 09:00"
+      },
+      {
+        "name": "Origin",
+        "text": "rv-000001",
+        "to": {
+          "page": "waiting",
+          "id": "rv-000001"
+        }
+      }
+    ],
+    "recent": [
+      {
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "scan LI78 •••• 3456.pdf",
+        "time": "2026-12-07 09:00",
+        "result": "",
+        "sender": "",
+        "waiting": false,
+        "to": {
+          "page": "document",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    ],
+    "masked": true
+  }
+}

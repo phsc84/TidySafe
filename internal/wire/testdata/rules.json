@@ -1,0 +1,43 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 50
+  },
+  "page": {
+    "path": "rules.yaml",
+    "rows": [
+      {
+        "id": "r-0002",
+        "active": true,
+        "order": 50,
+        "category": "Rechnung",
+        "sender": "Musterwerk",
+        "conditions": "text_head contains \"Muster <b>\" and (qr_iban equals \"LI78 •••• 3456\" or not filename matches \"^x\")",
+        "used": 12,
+        "last_used": "2026-12-07 09:00",
+        "origin": "rv-000001",
+        "to": {
+          "page": "waiting",
+          "id": "rv-000001"
+        }
+      },
+      {
+        "id": "r-0001",
+        "active": false,
+        "order": 90,
+        "category": "Steuerdokument",
+        "sender": "Muster",
+        "conditions": "text contains any of \"Police\", \"Prämie\"",
+        "used": 0,
+        "last_used": "never",
+        "origin": ""
+      }
+    ]
+  }
+}

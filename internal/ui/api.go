@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/pipeline"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // What the PC app asks for (§18.2): the journal anchor (§20.5), the summary for the notifier
@@ -74,13 +76,6 @@ func (s *Server) anchor(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type summaryAttention struct {
-	Kind     string `json:"kind"`
-	Severity string `json:"severity"`
-	Count    int    `json:"count"`
-	Since    string `json:"since"`
-}
-
 // summary answers the notifier. It accepts the API token only, never the UI password (§18.3).
 func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 	v := s.b.View()
@@ -104,25 +99,32 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}
-	out := struct {
-		V         int                  `json:"v"`
-		Tail      int64                `json:"tail_seq"`
-		After     int64                `json:"after"`
-		Mode      string               `json:"mode"`
-		Halted    bool                 `json:"halted"`
-		Capped    bool                 `json:"capped,omitempty"`
-		Version   string               `json:"version"`
-		Counts    pipeline.RangeCounts `json:"counts"`
-		Attention []summaryAttention   `json:"attention"`
-	}{V: 1, Mode: v.Policy.Runtime.Mode, Halted: v.Halted != nil, Version: s.version, Attention: []summaryAttention{}}
-	q := r.URL.Query()
+	out, err := s.loadSummary(r.URL.Query())
+	switch {
+	case errors.Is(err, errRange):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case err != nil:
+		w.WriteHeader(http.StatusServiceUnavailable)
+	default:
+		writeJSON(w, "application/json", struct {
+			V int `json:"v"`
+			wire.Summary
+		}{1, out})
+	}
+}
+
+// errRange: after is no number, or beyond the journal.
+var errRange = errors.New("after must be a number within the journal")
+
+// loadSummary counts what happened after a journal number, without naming a document (§20.7.3).
+func (s *Server) loadSummary(q url.Values) (wire.Summary, error) {
+	v := s.b.View()
+	out := wire.Summary{API: wire.API, Mode: v.Policy.Runtime.Mode, Halted: v.Halted != nil, Version: s.version, Attention: []wire.SummaryAttention{}}
 	after, perr := strconv.ParseInt(q.Get("after"), 10, 64)
 	if q.Has("after") && (perr != nil || after < 0) {
-		http.Error(w, "after must be a number", http.StatusBadRequest)
-		return
+		return out, errRange
 	}
-	bad := errors.New("after is beyond the journal")
-	err := s.b.Read(func(db *sql.DB) error {
+	return out, s.b.Read(func(db *sql.DB) error {
 		if err := db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&out.Tail); err != nil {
 			return err
 		}
@@ -130,32 +132,25 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 			after = out.Tail
 		}
 		if after > out.Tail {
-			return bad
+			return errRange
 		}
 		if out.Tail-after > maxSummaryRange {
 			after, out.Capped = out.Tail-maxSummaryRange, true
 		}
 		out.After = after
-		var err error
-		if out.Counts, err = pipeline.CountRange(db, out.Mode, after, out.Tail); err != nil {
+		counts, err := pipeline.CountRange(db, out.Mode, after, out.Tail)
+		if err != nil {
 			return err
 		}
+		out.Counts = wire.Counts(counts)
 		return each(db, `SELECT kind, severity, since FROM attention ORDER BY kind`, func(rows *sql.Rows) error {
-			var a summaryAttention
+			var a wire.SummaryAttention
 			err := rows.Scan(&a.Kind, &a.Severity, &a.Since)
 			a.Count = v.Counts[a.Kind]
 			out.Attention = append(out.Attention, a)
 			return err
 		})
 	})
-	switch {
-	case errors.Is(err, bad):
-		http.Error(w, bad.Error(), http.StatusBadRequest)
-	case err != nil:
-		w.WriteHeader(http.StatusServiceUnavailable)
-	default:
-		writeJSON(w, "application/json", out)
-	}
 }
 
 func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {

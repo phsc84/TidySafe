@@ -1,0 +1,80 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 31
+  },
+  "page": {
+    "file_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "name": "2026-10-01_Anna_Brief.pdf",
+    "status": "In the archive",
+    "label": "Filed as",
+    "place": {
+      "folder": "Privat/Briefe/2026",
+      "file": "2026-10-01_Anna_Brief.pdf",
+      "full": "/Volumes/Archiv/Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf",
+      "exists": true
+    },
+    "available": true,
+    "images": {
+      "pages": 1
+    },
+    "facts": [
+      {
+        "name": "Original name",
+        "text": "alt.pdf"
+      },
+      {
+        "name": "Category",
+        "text": "Steuerdokument"
+      },
+      {
+        "name": "Sender",
+        "text": "Anna"
+      },
+      {
+        "name": "Date",
+        "text": "2026-10-01"
+      },
+      {
+        "name": "Type",
+        "text": "pdf"
+      }
+    ],
+    "recognized": {
+      "name": "Recognized",
+      "text": "By you"
+    },
+    "masked": false,
+    "version": 1,
+    "archived": true,
+    "can_correct": true,
+    "steps": [
+      {
+        "time": "2026-12-04 09:00",
+        "who": "TidySafe",
+        "title": "Found in the inbox",
+        "lines": [
+          "Original name: alt.pdf"
+        ]
+      }
+    ],
+    "events": [
+      {
+        "seq": 22,
+        "time": "2026-12-04 09:00:00",
+        "text": "new file alt.pdf",
+        "by": "daemon",
+        "event": "file_detected",
+        "name": "alt.pdf",
+        "file_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "data": "{\n  \"original_name\": \"alt.pdf\"\n}"
+      }
+    ]
+  }
+}

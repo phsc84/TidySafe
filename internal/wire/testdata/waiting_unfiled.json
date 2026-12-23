@@ -1,0 +1,72 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "id": "rv-000003",
+    "file_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "name": "alt.pdf",
+    "status": "In review since 2026-12-07 09:00.",
+    "reason": "Unknown sender",
+    "reason_text": "No rule and no earlier document of this sender decides where it belongs.",
+    "note": "Left unfiled. The file stays in the review folder.",
+    "version": 2,
+    "position": 0,
+    "total": 2,
+    "can_file": false,
+    "can_try": false,
+    "can_reopen": true,
+    "images": {
+      "pages": 1
+    },
+    "values": {
+      "category": "",
+      "sender": "",
+      "date": "",
+      "month_only": false,
+      "payment": "",
+      "folder": "",
+      "file": "",
+      "suffix": "",
+      "learn": true
+    },
+    "ext": "pdf",
+    "preview": {
+      "place": {
+        "folder": "",
+        "file": "",
+        "full": "",
+        "exists": false
+      },
+      "folder": "",
+      "file": "",
+      "taken": false,
+      "paid": false,
+      "payment": "",
+      "only_user_knows": false
+    },
+    "folders": [
+      "Privat/Briefe/2026"
+    ],
+    "source": {
+      "name": "Proposal",
+      "text": "None. Please enter the values."
+    },
+    "facts": [
+      {
+        "name": "Type",
+        "text": "pdf"
+      }
+    ],
+    "masked": false,
+    "can_rule": false,
+    "several_kinds": false
+  }
+}

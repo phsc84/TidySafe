@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -77,8 +78,7 @@ func decidedBy(method, ruleID string) string {
 
 // findDocuments reads the filters and the documents they match, in the order asked for. A filter
 // that cannot be read is b.Error, and then nothing is listed.
-func (s *Server) findDocuments(r *http.Request, v pipeline.View) (documentsBody, *listState, []docItem, error) {
-	q := r.URL.Query()
+func (s *Server) findDocuments(q url.Values, v pipeline.View) (documentsBody, *listState, []docItem, error) {
 	get := func(k string) string { return strings.TrimSpace(q.Get(k)) }
 	b := documentsBody{From: get("from"), To: get("to"), Q: get("q"), Clear: "/documents"}
 	result, method, category := get("result"), get("method"), get("category")
@@ -228,18 +228,10 @@ func (s *Server) findDocuments(r *http.Request, v pipeline.View) (documentsBody,
 }
 
 func (s *Server) documents(w http.ResponseWriter, r *http.Request, user string) {
-	v := s.b.View()
-	b, l, items, err := s.findDocuments(r, v)
+	b, l, err := s.loadDocuments(r.URL.Query())
 	if err != nil {
 		s.unavailable(w, r, user, "Documents", err)
 		return
-	}
-	show := masker(v.Policy, r)
-	var lo, hi int
-	lo, hi, b.Pages, b.Prev, b.Next = l.pages(len(items))
-	b.Page = l.page
-	for _, it := range items[lo:hi] {
-		b.Rows = append(b.Rows, s.listedDoc(v.Policy, show, it))
 	}
 	b.Headers = l.headers()
 	b.CSV = strings.Replace(l.link(l.sort, l.dir, 1), "/documents", "/documents.csv", 1)
@@ -251,6 +243,23 @@ func (s *Server) documents(w http.ResponseWriter, r *http.Request, user string) 
 		Desc: "Every document that came in through the inbox, and what became of it.", Body: b})
 }
 
+// loadDocuments builds one page of the list.
+func (s *Server) loadDocuments(q url.Values) (documentsBody, *listState, error) {
+	v := s.b.View()
+	b, l, items, err := s.findDocuments(q, v)
+	if err != nil {
+		return b, l, err
+	}
+	show := masker(v.Policy, q)
+	var lo, hi int
+	lo, hi, b.Pages, b.Prev, b.Next = l.pages(len(items))
+	b.Page = l.page
+	for _, it := range items[lo:hi] {
+		b.Rows = append(b.Rows, s.listedDoc(v.Policy, show, it))
+	}
+	return b, l, nil
+}
+
 // listedDoc is the row of a listed document.
 func (s *Server) listedDoc(p *config.Policy, show func(string) string, it docItem) docRow {
 	row := s.docRow(p, show, it.d, localTime(it.arrived, p.Location))
@@ -260,17 +269,31 @@ func (s *Server) listedDoc(p *config.Policy, show func(string) string, it docIte
 
 // documentsCSV sends every matching document as CSV for a spreadsheet (C105).
 func (s *Server) documentsCSV(w http.ResponseWriter, r *http.Request, user string) {
-	v := s.b.View()
-	b, _, items, err := s.findDocuments(r, v)
+	data, problem, err := s.loadCSV(r.URL.Query())
 	switch {
 	case err != nil:
 		s.unavailable(w, r, user, "Documents", err)
-		return
-	case b.Error != "":
-		http.Error(w, b.Error, http.StatusUnprocessableEntity)
-		return
+	case problem != "":
+		http.Error(w, problem, http.StatusUnprocessableEntity)
+	default:
+		sendCSV(w, data)
 	}
-	show := masker(v.Policy, r)
+}
+
+func sendCSV(w http.ResponseWriter, data []byte) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="tidysafe-documents.csv"`)
+	w.Write(data)
+}
+
+// loadCSV lists every document the filters match; problem says which filter cannot be read.
+func (s *Server) loadCSV(q url.Values) (data []byte, problem string, err error) {
+	v := s.b.View()
+	b, _, items, err := s.findDocuments(q, v)
+	if err != nil || b.Error != "" {
+		return nil, b.Error, err
+	}
+	show := masker(v.Policy, q)
 	var buf bytes.Buffer
 	buf.WriteString("\ufeff") // Excel reads UTF-8 only with the BOM
 	c := csv.NewWriter(&buf)
@@ -297,13 +320,7 @@ func (s *Server) documentsCSV(w http.ResponseWriter, r *http.Request, user strin
 		c.Write(cells)
 	}
 	c.Flush()
-	if err := c.Error(); err != nil {
-		s.unavailable(w, r, user, "Documents", err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="tidysafe-documents.csv"`)
-	w.Write(buf.Bytes())
+	return buf.Bytes(), "", c.Error()
 }
 
 // safeCell keeps a spreadsheet from running a cell as a formula: document names are untrusted (I5).

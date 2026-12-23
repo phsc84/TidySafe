@@ -182,6 +182,14 @@ func (d *Daemon) ResolveItem(ctx context.Context, reviewID, action string, value
 	return res, err
 }
 
+// FileItem is ResolveItem for the window: the document goes to the place the user saw, or nowhere
+// (ErrTargetChanged). wanted gets the archive path right before the move is journaled.
+func (d *Daemon) FileItem(ctx context.Context, reviewID, action string, values *ResolveValues, version int64, actorID string, wanted func(rel string) bool) (ResolveResult, error) {
+	v, err := d.submit(ctx, func() (any, error) { return d.resolve(reviewID, action, values, version, actorID, wanted) })
+	res, _ := v.(ResolveResult)
+	return res, err
+}
+
 // BulkApproveItems runs BulkApprove in the worker, for the web UI.
 func (d *Daemon) BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (BulkResult, error) {
 	v, err := d.submit(ctx, func() (any, error) { return d.BulkApprove(ids, versions, actorID) })

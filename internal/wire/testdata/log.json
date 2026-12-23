@@ -1,0 +1,85 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 3,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 44
+  },
+  "page": {
+    "health": [
+      {
+        "name": "Language model",
+        "text": "Problem · timeout",
+        "tone": "critical"
+      },
+      {
+        "name": "Archive",
+        "text": "Not checked yet"
+      },
+      {
+        "name": "Disk",
+        "text": "OK · 812 GB free",
+        "tone": "ok"
+      },
+      {
+        "name": "Journal",
+        "text": "OK · seq 42 · 777777777777 · checked at start, 2026-12-07 11:00",
+        "tone": "ok"
+      }
+    ],
+    "last_check": "2026-12-07 09:13 · 6.4 s · 1 filed, 1 to review, 1 duplicate",
+    "filter": {
+      "sort": "time",
+      "desc": true
+    },
+    "filtered": false,
+    "categories": [
+      {
+        "id": "",
+        "label": "Every category"
+      },
+      {
+        "id": "settings",
+        "label": "Settings"
+      },
+      {
+        "id": "rules",
+        "label": "Rules"
+      },
+      {
+        "id": "safety",
+        "label": "Safety"
+      },
+      {
+        "id": "health",
+        "label": "Health"
+      },
+      {
+        "id": "uploads",
+        "label": "Uploads"
+      },
+      {
+        "id": "system",
+        "label": "System"
+      }
+    ],
+    "rows": [
+      {
+        "seq": 42,
+        "time": "2026-12-07 09:12",
+        "category": "Settings",
+        "text": "Mode dry_run → supervised",
+        "by": "TidySafe"
+      }
+    ],
+    "at": {
+      "page": 1,
+      "pages": 1,
+      "total": 1
+    }
+  }
+}
