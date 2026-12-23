@@ -28,7 +28,11 @@ type docState struct {
 	lastEvent string // the last notable event of the document
 	wouldFile bool   // dry run: the last decision files it
 	deferred  bool   // waiting since the last decision
+	trash     string // why it is in the trash: delete or return
 }
+
+// trashResults name a document in the trash by the reason it is there (C143).
+var trashResults = map[string]string{"delete": "In the trash", "return": "Moved to Downloads"}
 
 const fileFields = `f.file_id, f.original_name, COALESCE(f.type, ''), f.status, COALESCE(f.root, ''), COALESCE(f.rel_path, ''),
 	COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.method, ''), f.last_seq`
@@ -51,8 +55,9 @@ func loadDocState(db *sql.DB, dry bool, f fileRow) (docState, error) {
 		COALESCE((SELECT event FROM events WHERE file_id = ?1 AND notable = 1 ORDER BY seq DESC LIMIT 1), ''),
 		COALESCE((SELECT data->>'decision' FROM events WHERE file_id = ?1 AND event = 'decision' ORDER BY seq DESC LIMIT 1), '') = 'file',
 		EXISTS (SELECT 1 FROM events WHERE file_id = ?1 AND event = 'file_deferred'
-			AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE file_id = ?1 AND event = 'decision'), 0))`, f.id, dry).
-		Scan(&d.reviewID, &d.unfiled, &d.lastEvent, &d.wouldFile, &d.deferred)
+			AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE file_id = ?1 AND event = 'decision'), 0)),
+		COALESCE((SELECT t.why FROM trash t JOIN files f ON f.rel_path = t.rel_path AND f.root = 'trash' WHERE f.file_id = ?1), '')`, f.id, dry).
+		Scan(&d.reviewID, &d.unfiled, &d.lastEvent, &d.wouldFile, &d.deferred, &d.trash)
 	d.wouldFile = d.wouldFile && dry
 	return d, err
 }
@@ -74,6 +79,9 @@ func (d docState) result() string {
 	case "blocked":
 		return "Blocked"
 	case "gone":
+		if t := trashResults[d.trash]; t != "" {
+			return t
+		}
 		return "Removed"
 	}
 	switch {

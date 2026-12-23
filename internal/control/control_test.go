@@ -62,6 +62,7 @@ func TestDecodeRequest(t *testing.T) {
 		`{"id":"c6","cmd":"ingest_intent","args":{"src_name":"a.pdf","size":3,"file_id":"` + fid + `","dst_name":"a.pdf"}}`,
 		`{"id":"c7","cmd":"ingest_hello","args":{"version":"v0.1-3-gabc","source_ok":true}}`,
 		`{"id":"c8","cmd":"ingest_result","args":{"intent_seq":7,"status":"failed","error":"copy"}}`,
+		`{"id":"c10","cmd":"ingest_discarded","args":{"done_path":"_ingested/2026-12/a.pdf","status":"trashed"}}`,
 		`{"id":"c9","cmd":"ingest_deferred","args":{"src_name":"a.pdf","reason":"not_downloaded"}}`,
 	}
 	for _, g := range []string{
@@ -71,6 +72,8 @@ func TestDecodeRequest(t *testing.T) {
 		`{"cmd":"ingest_result","args":{"status":"ok"}}`,
 		`{"cmd":"ingest_result","args":{"intent_seq":7,"status":"failed","error":"No space: /Users/x"}}`,
 		`{"cmd":"ingest_deferred","args":{"src_name":"a.pdf","reason":"why"}}`,
+		`{"cmd":"ingest_discarded","args":{"done_path":"_ingested/2026-12/a.pdf","status":"deleted"}}`,
+		`{"cmd":"ingest_discarded","args":{"status":"trashed"}}`,
 		`{"cmd":"ingest_heartbeat","args":{"pending":-1}}`,
 	} {
 		if _, err := decodeRequest([]byte(g)); err == nil || err.Code != CodeBadRequest {

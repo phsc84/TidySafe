@@ -265,6 +265,7 @@ type Waiting struct {
 	CanFile      bool     `json:"can_file"`
 	CanTry       bool     `json:"can_try"` // dry run: the result is shown, nothing is filed
 	CanReopen    bool     `json:"can_reopen"`
+	CanDelete    bool     `json:"can_delete"` // and moved back to Downloads
 	Images       Images   `json:"images"`
 	Values       Values   `json:"values"`
 	Ext          string   `json:"ext"`
@@ -299,10 +300,17 @@ type Document struct {
 	Version    int64      `json:"version"`
 	Archived   bool       `json:"archived"` // Correct is offered
 	CanCorrect bool       `json:"can_correct"`
+	Trash      *Trash     `json:"trash,omitempty"`
 	Confirm    *Confirm   `json:"confirm,omitempty"`
 	Decided    []Decided  `json:"decided,omitempty"`
 	Steps      []Step     `json:"steps,omitempty"`
 	Events     []LogEntry `json:"events,omitempty"`
+}
+
+// Trash says that a document is in the trash and until when (§12.8).
+type Trash struct {
+	Text       string `json:"text"`
+	CanRestore bool   `json:"can_restore"`
 }
 
 // Confirm is the form for a file the user put into the archive (§12.7).
@@ -537,7 +545,7 @@ type FileRequest struct {
 	Expect  string `json:"expect"`
 }
 
-// VersionRequest is the body of unfile, reopen and correct.
+// VersionRequest is the body of unfile, reopen, delete, return, correct and restore.
 type VersionRequest struct {
 	Version int64 `json:"version"`
 }

@@ -73,10 +73,14 @@ func (g *gen) next() genEvent {
 		return genEvent{"decision", d, g.file(), map[string]any{"decision": g.pick("file", "review", "duplicate"), "date": fmt.Sprintf("2026-%02d-01", 1+g.r.IntN(12)),
 			"issuer_text": g.pick("musterwerk", "bank ag", ""), "mode": g.pick("dry_run", "live", "supervised")}}
 	case n < 55:
-		op := g.pick("file", "resolve", "undo", "to_review", "to_duplicates")
-		root := map[string]string{"file": "archive_root", "resolve": "archive_root", "undo": "review", "to_review": "review", "to_duplicates": "duplicates"}[op]
+		op := g.pick("file", "resolve", "undo", "to_review", "to_duplicates", "to_review", "delete", "return", "restore", "purge")
+		root := map[string]string{"file": "archive_root", "resolve": "archive_root", "undo": "review", "to_review": "review", "to_duplicates": "duplicates",
+			"delete": "trash", "return": "trash", "restore": "review", "purge": "trash"}[op]
 		status := g.pick("ok", "ok", "ok", "recovered_ok", "dry_run", "collision", "failed")
 		data := map[string]any{"op": op, "status": status, "dst": g.loc(root)}
+		if op == "purge" {
+			data["src"], data["dst"] = data["dst"], nil
+		}
 		if status == "failed" {
 			data["error"] = map[string]any{"code": g.pick("blocked", "io")}
 		}

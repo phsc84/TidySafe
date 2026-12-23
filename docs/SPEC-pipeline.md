@@ -68,6 +68,9 @@ Details (M1.10):
              ├──to_review───────────────────────┘  ├─ unfiled (still in review/)
              ├──to_duplicates──► duplicate         └─ vanished → gone
              └──3× failure────► blocked ──retry──► inbox
+
+ review (open or unfiled) ──delete/return──► gone, in the trash ──purge after 30 days──► gone
+                          ◄─────restore─────┘
 ```
 
 In `dry_run` the status stays `inbox`, and `dryrun_memo` holds the decision.
@@ -547,6 +550,10 @@ When the archive match (§10.8) uses this document as reference, its patterns re
 | `to_duplicates` | inbox → duplicates | decision `duplicate` | yes |
 | `resolve` | review → archive | user | no |
 | `undo` | archive → review | user | no |
+| `delete` | review → trash | user | no |
+| `return` | review → trash | user, after the PC has saved and checked its copy | no |
+| `restore` | trash → review | user | no |
+| `purge` | removed from the trash | 30 days in the trash (§12.8) | no |
 
 The halted state and the kill switch block **all** ops.
 
@@ -558,6 +565,7 @@ The halted state and the kill switch block **all** ops.
 | mkdir | `os.Root.Mkdir(rel, 0750)` per component; an existing entry is accepted only if `Lstat` shows a dir |
 | fsync dir | `open(dir, O_RDONLY)` + `Fsync` |
 | lock | `unix.Flock(fd, LOCK_EX\|LOCK_NB)` |
+| remove from the trash | `os.Root.Remove(name)` in the trash folder; one path segment, a regular file (§12.8) |
 
 Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe catches runtime incompatibility. Verified in M0.5 for `golang.org/x/sys` v0.50.0: `unix.RenamexNp(from, to string, flag uint32)`, `unix.RENAME_EXCL` (0x4), `unix.Statfs`/`Statfs_t.Fstypename`, `unix.Flock`. Outside macOS the primitives return `ErrUnsupported`; there is deliberately no non-atomic fallback (I2).
 
@@ -598,6 +606,8 @@ The source has the same identity if inode and size are those of the intent and t
 | yes | no | `recovered_not_moved` | processed normally later |
 | yes | yes | `recovered_conflict` | halted |
 | no | no | `recovered_missing` | halted |
+
+A `purge` has no destination: without its source it was carried out (`recovered_ok`); with it, `recovered_not_moved`, and it is repeated later.
 
 ### 12.6 Errors and the halted state
 
@@ -666,6 +676,20 @@ Details (M2.6):
 - **Only tracked** documents (no category) have nothing to learn from (`learned: null`). They are imported when their folder and name say what they are, after a move as after an addition; each is tried once per daemon start, and again by `index-archive`.
 - **Import by a learned scheme:** folder and name match the `dir_pattern`/`name_pattern` of a reference (the category default where one is not set) and the issuer is that reference's. The imported reference keeps the patterns, so that it does not reset the sender's scheme when it is the latest one.
 
+### 12.8 Trash
+
+For documents that should never have been taken in (C143).
+
+- **Place:** the folder `.trash` in `paths.review` (root `trash`), made with the first document. It is on the same volume, so moving is a rename (§12.3). No scan looks into it.
+- **In:** only a document in `review/` whose item is `open` or `unfiled`: *Delete* (op `delete`) or *Move back to Downloads* (op `return`). A filed document is corrected first (§14.1). The checks are those of every user move (§14.1): version, gate, not in `dry_run`, content unchanged. The name stays; if it is taken, `_2`, `_3` …
+- **Out:** *Restore* (op `restore`) moves it back to `review/`; its item is `open` again with the same proposal.
+- **Purge:** after each scan interval the worker removes what has been in the trash for 30 days, at most 20 files at a time. Not in `dry_run`, while halted, with the kill switch, or while the archive volume is missing. The file must be regular, have one link and the SHA-256 `file_id`; otherwise it stays (log, looked at again after a restart). Intent and result are journaled as for a move (I7), `src` is the place in the trash and `dst` is null. A file that is already gone counts as removed. Then the cached text and page images of the document are removed, too.
+- **What remains:** the journal, with the original name. Journals are never deleted (§15.6).
+- **The same document again:** it is a new document. The one in the trash stays there until it is purged.
+- **Nothing is learned** from these actions, and a document in the trash is no reference.
+- **The uploaded original** below `_ingested/` goes to the Mac's Trash (§22.4.7), unless the document is restored first.
+- **Backups** (Time Machine) keep their own copies.
+
 ---
 
 ## 13. Operating modes
@@ -688,7 +712,7 @@ Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). 
 ### 14.1 Review items
 
 - Created with `review_created` on entering `review/` (virtual in dry-run).
-- IDs `rv-` + 6 digits. Statuses: `open`, `resolved`, `unfiled`, `vanished`. `version` increments on each change.
+- IDs `rv-` + 6 digits. Statuses: `open`, `resolved`, `unfiled`, `vanished`, `trashed`. `version` increments on each change.
 
 | Action | Effect |
 |---|---|
@@ -696,6 +720,7 @@ Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). 
 | `file` | **correct and file**: the form shows the proposal pre-filled; the user may change category, issuer label and date, and set the folder and file name (§11.1), before filing (validated per §7.3(2), the date window and §11). `method: user`; `corrected: true` if any field differs from the proposal |
 | `unfile` | status `unfiled`; excluded from attention counts |
 | `reopen` | `unfiled` → `open` |
+| delete, move back to Downloads | `open` or `unfiled` → `trashed`; restoring makes it `open` (§12.8). No `review_resolved`: the `action_result` says it all |
 
 - **Bulk approve:** ≤ 50 IDs, each processed and logged individually; stops at the first error.
 - **Learning:** both actions make the file a confirmed reference for its sender (§10.8). A correction therefore changes the outcome for the next document from that sender. The issuer label entered by the user becomes the sender's label for future file names, and a learned folder and name scheme (§11.1) is reused for the sender's next documents.
@@ -844,6 +869,7 @@ Append(ev):
 | `ingest_stopped` | daemon | `reason` (`stale` when heartbeats stop) |
 | `ingest_intent` | ingest | `src_name`, `size`, `file_id`, `dst_name`, `known` (bool: `file_id` already known) |
 | `ingest_result` | ingest | `intent_seq`, `status` (ok/duplicate_skipped/content_changed/failed/recovered_ok/recovered_not_copied), `dst_name`, `done_path`, `error` |
+| `ingest_discarded` | ingest | `done_path`, `status` (`trashed`, `missing`, `changed`, `failed`; the last one once, then tried again) (§22.4.7) |
 | `ingest_deferred` | ingest | `src_name`, `reason` (`not_downloaded`, `not_stable`, `too_large`, `unsupported`), logged once per file+reason |
 | `kill_switch` | daemon | `present` |
 | `halted` | daemon | `reason`, `detail` |
@@ -910,6 +936,13 @@ CREATE TABLE approvals (issuer_cf TEXT, category TEXT, count INTEGER NOT NULL, P
 CREATE TABLE dryrun_memo (file_id TEXT, fingerprint TEXT, refs_version INTEGER, decision_json TEXT NOT NULL, seq INTEGER,
   PRIMARY KEY (file_id, fingerprint, refs_version));
 CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, key));
+
+-- migration 0003 (C143); it also adds the status 'trashed' to review_items
+CREATE TABLE trash (
+  rel_path TEXT PRIMARY KEY, file_id TEXT NOT NULL, review_id TEXT, at TEXT NOT NULL,
+  why TEXT NOT NULL CHECK (why IN ('delete','return')));
+CREATE INDEX idx_trash_at ON trash(at);
+CREATE TABLE upload_discard (done_path TEXT PRIMARY KEY, file_id TEXT NOT NULL);
 ```
 
 ### 16.3 Projection
@@ -924,6 +957,10 @@ CREATE TABLE stats_daily (day TEXT, key TEXT, value INTEGER, PRIMARY KEY (day, k
 | `classification` | `files.category/issuer/method/dir_pattern/name_pattern`; `rule_hits` += 1; `imported`: also `doc_date`, `issuer_text` and `refs_version` |
 | `decision` | `files.doc_date`, `files.issuer_text`; dry-run → `dryrun_memo` |
 | `action_result` ok/recovered_ok | location and status by op; `archived_seq`; `meta.refs_version = seq` when a reference is added or removed (§10.8) |
+| `action_result` ok/recovered_ok of `delete`/`return` | `files`: `gone` at its place in the trash; `trash` row; item `trashed`; `upload_discard` gets every `done_path` of the document |
+| … of `restore` | `files`: `review`; `trash` and `upload_discard` rows removed; item `open` |
+| … of `purge` | `trash` row removed; `files` loses the location if it still points there |
+| `ingest_discarded` | removes the `upload_discard` row, except with `failed` |
 | `action_result` failed with `error.code = blocked` | `files.status = blocked` |
 | `review_created` / `review_resolved` | `review_items`; on resolve also `files.category/issuer/issuer_text/doc_date/dir_pattern/name_pattern/method = user` and `refs_version` if the file is archived; approvals per §14.1 |
 | `retry` | `files.status = inbox` |

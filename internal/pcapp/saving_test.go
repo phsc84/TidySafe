@@ -88,3 +88,30 @@ func TestCleanSection(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// A document moved back to Downloads replaces nothing, and only the right content stays (C143).
+func TestSaveNew(t *testing.T) {
+	dir := t.TempDir()
+	const sum = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73" // "content"
+	write := func(s string) func(io.Writer) error {
+		return func(w io.Writer) error { _, err := io.WriteString(w, s); return err }
+	}
+	for _, want := range []string{"a.b.pdf", "a.b (2).pdf", "a.b (3).pdf"} {
+		dst, err := SaveNew(dir, "a.b.pdf", sum, write("content"))
+		if b, rerr := os.ReadFile(dst); err != nil || rerr != nil || filepath.Base(dst) != want || string(b) != "content" {
+			t.Fatalf("%s: %s %v %v %q", want, dst, err, rerr, b)
+		}
+	}
+	if _, err := SaveNew(dir, "x.pdf", sum, write("conten")); !errors.Is(err, ErrContent) {
+		t.Errorf("half a document: %v", err)
+	}
+	if _, err := SaveNew(dir, "x.pdf", sum, func(io.Writer) error { return io.ErrUnexpectedEOF }); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("broken off: %v", err)
+	}
+	if _, err := SaveNew(filepath.Join(dir, "missing"), "x.pdf", sum, write("content")); err == nil {
+		t.Error("a folder that does not exist")
+	}
+	if e, _ := os.ReadDir(dir); len(e) != 3 {
+		t.Errorf("left behind: %v", e)
+	}
+}

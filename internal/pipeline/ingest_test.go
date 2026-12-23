@@ -38,7 +38,7 @@ func (e *env) withIngest(t *testing.T) func(*Options) {
 func (e *env) agent(d *running) *ingest.Agent {
 	var p *config.Policy
 	d.do(func() { p = d.cfg.Policy })
-	return ingest.New(ingest.Options{PolicyPath: e.policy, Loaded: &config.Loaded{Policy: p}, Version: "v-test", Clock: e.clk})
+	return ingest.New(ingest.Options{PolicyPath: e.policy, Loaded: &config.Loaded{Policy: p}, Version: "v-test", Clock: e.clk, Trash: filepath.Join(e.root, "mactrash")})
 }
 
 func (e *env) upload(name string, data []byte) {

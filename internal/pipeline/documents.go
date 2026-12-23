@@ -53,7 +53,8 @@ func (d *Daemon) OpenDocument(fileID string) (*os.File, string, error) {
 		return nil, "", err
 	}
 	p := d.View().Policy.Paths
-	base := map[string]string{executor.RootInbox: p.Inbox, executor.RootReview: p.Review, executor.RootDuplicates: p.Duplicates, executor.RootArchive: p.ArchiveRoot}[root]
+	base := map[string]string{executor.RootInbox: p.Inbox, executor.RootReview: p.Review, executor.RootDuplicates: p.Duplicates, executor.RootArchive: p.ArchiveRoot,
+		executor.RootTrash: filepath.Join(p.Review, executor.TrashDir)}[root]
 	if base == "" {
 		return nil, "", ErrNoDocument
 	}

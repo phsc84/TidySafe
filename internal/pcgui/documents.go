@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"io"
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
@@ -192,7 +193,7 @@ func (p *waitingPage) ended(s *session, d wire.Done) {
 	switch {
 	case d.Next != nil && d.Next.Valid():
 		next = *d.Next
-	case wire.ReviewID(p.w.Next):
+	case p.w != nil && wire.ReviewID(p.w.Next):
 		next = wire.Target{Page: wire.PageWaiting, ID: p.w.Next}
 	}
 	p.stop()
@@ -230,6 +231,15 @@ func (p *waitingPage) act(s *session, a view.Act) {
 	case view.ActReopen:
 		s.run(action{name: a.Name, path: p.path("/reopen"), body: version, done: func(wire.Done) { s.reload() },
 			probe: p.became(s, "The document is open again.")})
+	case view.ActDelete:
+		if s.running != "" || !s.online() || !s.f.ask("Delete “"+p.w.Name+"”?", "The document goes to TidySafe's trash. You can restore it in Documents for 30 days; then it is removed for good. "+
+			"Its original in iCloud goes to the Trash of the Mac.", "Delete") {
+			return
+		}
+		s.run(action{name: a.Name, path: p.path("/delete"), body: version, done: func(d wire.Done) { p.ended(s, d) },
+			probe: p.became(s, p.w.Name+" was deleted.")})
+	case view.ActReturn:
+		p.toDownloads(s)
 	case view.ActReset:
 		p.st.Values, p.st.Errors, p.paid, p.st.More, p.needs = p.base, nil, false, false, false
 		p.changed()
@@ -245,6 +255,67 @@ func (p *waitingPage) act(s *session, a view.Act) {
 		s.save("/v1/documents/"+p.w.FileID+"/original", p.w.Name, true)
 	}
 }
+
+// toDownloads saves the document in Downloads, checks it, and only then lets the Mac give up its copy
+// (C143). If the Mac refuses, the document is in both places, and the message says so.
+func (p *waitingPage) toDownloads(s *session) {
+	if s.running != "" || !s.online() || !wire.FileID(p.w.FileID) {
+		return
+	}
+	failed := func(text string, err error) {
+		s.running = ""
+		s.message = &view.Message{Tone: wire.ToneWarning, Text: "Nothing was changed. " + text, Details: err.Error()}
+		s.f.render()
+	}
+	dir, err := s.f.downloads()
+	if err != nil {
+		failed("The Downloads folder of this PC was not found.", err)
+		return
+	}
+	id, version, path, probe := p.w.FileID, p.w.Version, p.path(""), p.became(s, "The document was moved back.")
+	s.running = view.ActReturn
+	s.message = &view.Message{Tone: wire.ToneInfo, Text: "Saving in Downloads…"}
+	s.f.render()
+	go func() {
+		var w wire.Waiting
+		var dst string
+		_, err := s.opt.Mac.Get(s.ctx, path+"?reveal=1", &w) // the file gets its own name back, not the masked one
+		if err == nil {
+			dst, err = pcapp.SaveNew(dir, pcapp.FileName(w.Name), id, func(f io.Writer) error {
+				return s.opt.Mac.Download(s.ctx, "/v1/documents/"+id+"/original", f)
+			})
+		}
+		s.f.post(func() {
+			if s.ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				s.opt.Log.Warn("window: move back to Downloads", "error", err.Error())
+				var no *pcapp.Refused
+				if errors.As(err, &no) {
+					failed(no.Message, err)
+				} else {
+					failed("The Mac did not send the whole document, or it could not be saved in Downloads.", err)
+				}
+				return
+			}
+			s.running = "" // run sets it again
+			if !s.online() {
+				s.message = &view.Message{Tone: wire.ToneWarning, Text: "The Mac could not be reached. The document still waits there." + copyKept(dst)}
+				s.f.render()
+				return
+			}
+			s.run(action{name: view.ActReturn, path: path + "/return", body: wire.VersionRequest{Version: version}, kept: copyKept(dst),
+				probe: probe,
+				done: func(d wire.Done) {
+					p.ended(s, d)
+					s.message = &view.Message{Tone: wire.ToneOK, Text: "Moved back to Downloads: " + dst}
+				}})
+		})
+	}()
+}
+
+func copyKept(dst string) string { return " A copy is in Downloads: " + dst }
 
 // refused shows the messages at their fields and goes to the first one (§18.3.4).
 func (p *waitingPage) refused(s *session, no *pcapp.Refused) bool {
@@ -341,6 +412,15 @@ func (p *documentPage) act(s *session, a view.Act) {
 		s.save(path+"/original", p.d.Name, true)
 	case view.ActCorrect:
 		s.run(action{name: a.Name, path: path + "/correct", body: wire.VersionRequest{Version: version}, probe: became("The document is back in review."),
+			done: func(d wire.Done) {
+				if d.Next != nil {
+					s.show(*d.Next, true)
+					return
+				}
+				s.reload()
+			}})
+	case view.ActRestore:
+		s.run(action{name: a.Name, path: path + "/restore", body: wire.VersionRequest{Version: version}, probe: became("The document waits for you again."),
 			done: func(d wire.Done) {
 				if d.Next != nil {
 					s.show(*d.Next, true)

@@ -22,6 +22,7 @@ var referenceMethods = map[string]bool{"rule": true, "user": true, "archive": tr
 var statusByOp = map[string]string{
 	"file": "archived", "resolve": "archived", "undo": "review",
 	"to_review": "review", "to_duplicates": "duplicate",
+	"delete": "gone", "return": "gone", "restore": "review",
 }
 
 var fold = cases.Fold()
@@ -201,6 +202,8 @@ func (p *projector) project() error {
 		return p.setMeta("ingest_state", "stopped:"+d.Reason)
 	case "ingest_result":
 		return p.ingestResult()
+	case "ingest_discarded":
+		return p.ingestDiscarded()
 	case "run_finished":
 		var d struct {
 			Counts map[string]int64 `json:"counts"`
@@ -391,6 +394,7 @@ func (p *projector) actionResult() error {
 	var d struct {
 		Op     string          `json:"op"`
 		Status string          `json:"status"`
+		Src    *loc            `json:"src"` // purge only
 		Dst    *loc            `json:"dst"`
 		Error  json.RawMessage `json:"error"`
 	}
@@ -418,6 +422,12 @@ func (p *projector) actionResult() error {
 		}
 		return nil
 	}
+	if d.Op == "purge" {
+		if d.Src == nil || d.Src.Path == "" {
+			return errors.New("purge without src")
+		}
+		return p.purged(id, d.Src.Path)
+	}
 	newStatus, ok := statusByOp[d.Op]
 	if !ok {
 		return fmt.Errorf("unknown op %q", d.Op)
@@ -431,6 +441,12 @@ func (p *projector) actionResult() error {
 	}
 	if !exists {
 		return fmt.Errorf("action_result for unknown file %s", id)
+	}
+	switch d.Op {
+	case "delete", "return":
+		return p.trashed(id, d.Op, *d.Dst)
+	case "restore":
+		return p.restored(id, *d.Dst)
 	}
 	// The duplicate is another file with the same content: the archived or reviewed file keeps
 	// its row, and with it its place in the reference set (§16.3).
@@ -456,6 +472,76 @@ func (p *projector) actionResult() error {
 		return p.bumpRefs()
 	}
 	return nil
+}
+
+// trashed: a waiting document is in the trash (C143). Everything follows from the move itself, so that
+// a move that recovery finds after a crash is complete, too. The uploaded originals go as well.
+func (p *projector) trashed(id, why string, to loc) error {
+	if err := p.claimLoc(id, to); err != nil {
+		return err
+	}
+	if err := p.exec(`INSERT INTO trash(rel_path, file_id, review_id, at, why) VALUES (?1, ?2,
+		(SELECT id FROM review_items WHERE file_id = ?2 AND status IN ('open', 'unfiled') AND virtual = 0 ORDER BY created_seq DESC LIMIT 1), ?3, ?4)
+		ON CONFLICT(rel_path) DO UPDATE SET file_id = excluded.file_id, review_id = excluded.review_id, at = excluded.at, why = excluded.why`,
+		to.Path, id, p.rec.TS, why); err != nil {
+		return err
+	}
+	actorID := any(nil)
+	if p.rec.ActorID != nil {
+		actorID = *p.rec.ActorID
+	}
+	if err := p.exec(`UPDATE review_items SET status = 'trashed', version = version + 1, resolved_at = ?, resolved_by = ?
+		WHERE id = (SELECT review_id FROM trash WHERE rel_path = ?)`, p.rec.TS, actorID, to.Path); err != nil {
+		return err
+	}
+	if err := p.exec(`INSERT OR IGNORE INTO upload_discard(done_path, file_id) SELECT DISTINCT data->>'$.done_path', file_id FROM events
+		WHERE file_id = ? AND event = 'ingest_result' AND COALESCE(data->>'$.done_path', '') <> ''`, id); err != nil {
+		return err
+	}
+	return p.exec(`UPDATE files SET status = 'gone', root = ?, rel_path = ?, last_seq = ? WHERE file_id = ?`, to.Root, to.Path, p.rec.Seq, id)
+}
+
+// restored: the document waits for the user again, with the item it had.
+func (p *projector) restored(id string, to loc) error {
+	const from = `(SELECT rel_path FROM files WHERE file_id = ? AND root = 'trash')`
+	if err := p.exec(`UPDATE review_items SET status = 'open', rel_path = ?, version = version + 1, resolved_at = NULL, resolved_by = NULL, resolution_json = NULL
+		WHERE id = (SELECT review_id FROM trash WHERE rel_path = `+from+`)`, to.Path, id); err != nil {
+		return err
+	}
+	if err := p.exec(`DELETE FROM trash WHERE rel_path = `+from, id); err != nil {
+		return err
+	}
+	if err := p.exec(`DELETE FROM upload_discard WHERE file_id = ?`, id); err != nil {
+		return err
+	}
+	if err := p.claimLoc(id, to); err != nil {
+		return err
+	}
+	return p.exec(`UPDATE files SET status = 'review', root = ?, rel_path = ?, last_seq = ? WHERE file_id = ?`, to.Root, to.Path, p.rec.Seq, id)
+}
+
+// purged: a file has left the trash for good. The same document may have arrived again meanwhile; then
+// its files row stands elsewhere and stays as it is.
+func (p *projector) purged(id, rel string) error {
+	if err := p.exec(`DELETE FROM trash WHERE rel_path = ?`, rel); err != nil {
+		return err
+	}
+	return p.exec(`UPDATE files SET root = NULL, rel_path = NULL, last_seq = ? WHERE file_id = ? AND root = 'trash' AND rel_path = ?`, p.rec.Seq, id, rel)
+}
+
+// ingestDiscarded: the agent has dealt with an uploaded original; after a failure it tries again.
+func (p *projector) ingestDiscarded() error {
+	var d struct {
+		DonePath string `json:"done_path"`
+		Status   string `json:"status"`
+	}
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	if d.Status == "failed" {
+		return nil
+	}
+	return p.exec(`DELETE FROM upload_discard WHERE done_path = ?`, d.DonePath)
 }
 
 func (p *projector) reviewCreated() error {

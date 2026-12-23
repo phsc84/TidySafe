@@ -93,7 +93,7 @@ func TestSchemaAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"meta", "files", "events", "review_items", "attention", "sender_keys",
-		"rule_hits", "approvals", "dryrun_memo", "stats_daily", "schema_migrations"} {
+		"rule_hits", "approvals", "dryrun_memo", "stats_daily", "trash", "upload_discard", "schema_migrations"} {
 		if q1(t, ix, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table) != table {
 			t.Errorf("table %s missing", table)
 		}
@@ -437,5 +437,81 @@ func TestBrokenMigrationFails(t *testing.T) {
 	db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
 	if n != 0 {
 		t.Errorf("schema_migrations has %d rows after a failed migration", n)
+	}
+}
+
+// Trash and restore follow from the result of the move alone (C143).
+func TestTrashProjection(t *testing.T) {
+	ix := openT(t)
+	c := &chain{t: t}
+	f := fid(7)
+	n := 0
+	apply := func() { t.Helper(); applyAll(t, ix, c.recs[n:]); n = len(c.recs) }
+	move := func(op, root, path string) {
+		c.add("action_result", journal.ActorUser, f, map[string]any{"op": op, "status": "ok", "dst": map[string]any{"root": root, "path": path}})
+	}
+	state := func() string {
+		return q1(t, ix, `SELECT status||' '||COALESCE(root, '-')||'/'||COALESCE(rel_path, '-') FROM files WHERE file_id = ?`, f) + ", " +
+			q1(t, ix, `SELECT status||' '||version||' '||rel_path FROM review_items WHERE id = 'rv-000001'`) + ", " +
+			q1(t, ix, `SELECT COALESCE(group_concat(rel_path||' '||why||' '||review_id), '') FROM trash`) + ", " +
+			q1(t, ix, `SELECT COALESCE(group_concat(done_path), '') FROM (SELECT done_path FROM upload_discard ORDER BY done_path)`)
+	}
+	want := func(what, s string) {
+		t.Helper()
+		if got := state(); got != s {
+			t.Errorf("%s: %s, want %s", what, got, s)
+		}
+	}
+	c.d("ingest_result", f, map[string]any{"status": "ok", "done_path": "_ingested/2026-12/a.pdf"})
+	c.d("ingest_result", f, map[string]any{"status": "duplicate_skipped", "done_path": "_ingested/2026-12/b.pdf"})
+	c.d("ingest_result", f, map[string]any{"status": "failed", "done_path": nil})
+	c.d("file_detected", f, map[string]any{"original_name": "a.pdf", "type": "pdf"})
+	move("to_review", "review", "f_a.pdf")
+	c.d("review_created", f, map[string]any{"review_id": "rv-000001", "reason": "no_rule", "virtual": false})
+	move("delete", "trash", "f_a.pdf")
+	apply()
+	want("delete", "gone trash/f_a.pdf, trashed 2 f_a.pdf, f_a.pdf delete rv-000001, _ingested/2026-12/a.pdf,_ingested/2026-12/b.pdf")
+	c.d("ingest_discarded", f, map[string]any{"done_path": "_ingested/2026-12/a.pdf", "status": "failed"})
+	c.d("ingest_discarded", f, map[string]any{"done_path": "_ingested/2026-12/b.pdf", "status": "trashed"})
+	apply()
+	want("discarded", "gone trash/f_a.pdf, trashed 2 f_a.pdf, f_a.pdf delete rv-000001, _ingested/2026-12/a.pdf")
+	move("restore", "review", "f_a_2.pdf")
+	apply()
+	want("restore", "review review/f_a_2.pdf, open 3 f_a_2.pdf, , ")
+	move("return", "trash", "f_a.pdf")
+	apply()
+	// The same document arrives again: its old file in the trash is still purged, and only that.
+	c.d("file_detected", f, map[string]any{"original_name": "a.pdf", "type": "pdf"})
+	c.d("action_result", f, map[string]any{"op": "purge", "status": "ok", "src": map[string]any{"root": "trash", "path": "f_a.pdf"}, "dst": nil})
+	apply()
+	want("purge", "inbox inbox/a.pdf, trashed 4 f_a_2.pdf, , _ingested/2026-12/a.pdf,_ingested/2026-12/b.pdf")
+}
+
+// An index from before C143 keeps its review items.
+func TestMigrateReviewItems(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tidysafe.db")
+	db, err := sql.Open("sqlite", dsn(path, false, "OFF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"migrations/0001.sql", "migrations/0002.sql"} {
+		b, _ := migrations.ReadFile(f)
+		if _, err := db.Exec(string(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+		INSERT INTO schema_migrations VALUES (1, 'x'), (2, 'x');
+		INSERT INTO review_items(id, file_id, rel_path, created_seq, created_at, reason, status, version) VALUES ('rv-000004', 'f', 'x.pdf', 9, 'now', 'no_rule', 'unfiled', 3)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	ix, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	if got := q1(t, ix, `SELECT id||' '||rel_path||' '||created_seq||' '||status||' '||version FROM review_items`); got != "rv-000004 x.pdf 9 unfiled 3" {
+		t.Error(got)
 	}
 }

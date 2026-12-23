@@ -127,6 +127,11 @@ type (
 		SrcName string `json:"src_name"`
 		Reason  string `json:"reason"`
 	}
+	// IngestDiscardedArgs say what became of an uploaded original the daemon named (C143).
+	IngestDiscardedArgs struct {
+		DonePath string `json:"done_path"`
+		Status   string `json:"status"`
+	}
 	IngestHeartbeatArgs struct {
 		Pending       int `json:"pending"`
 		NotDownloaded int `json:"not_downloaded"`
@@ -149,6 +154,14 @@ const (
 	IngestNotStable     = "not_stable"
 	IngestTooLarge      = "too_large"
 	IngestUnsupported   = "unsupported"
+)
+
+// Statuses of ingest_discarded (§15.5).
+const (
+	DiscardTrashed = "trashed"
+	DiscardMissing = "missing" // the user has removed or moved it
+	DiscardChanged = "changed" // another file has its name now
+	DiscardFailed  = "failed"  // tried again later
 )
 
 // Answers to the ingest agent (§17.1, §22.4.3).
@@ -181,6 +194,13 @@ type (
 	}
 	IngestHeartbeatResult struct {
 		Hello bool `json:"hello"` // the daemon does not know the agent (restart, changed policy): say hello
+		// Discard are the originals of documents the user has deleted or taken back (C143).
+		Discard []IngestDiscard `json:"discard,omitempty"`
+	}
+	// IngestDiscard is one original, relative to ingest.source, with the content it must have.
+	IngestDiscard struct {
+		DonePath string `json:"done_path"`
+		FileID   string `json:"file_id"`
 	}
 )
 
@@ -298,6 +318,18 @@ var commands = map[string]commandSpec{
 		}
 		if !validFileName(r.SrcName) {
 			return errors.New("src_name must be a file name")
+		}
+		return nil
+	}},
+	"ingest_discarded": {newArgs: func() any { return &IngestDiscardedArgs{} }, validate: func(a any) error {
+		r := a.(*IngestDiscardedArgs)
+		switch r.Status {
+		case DiscardTrashed, DiscardMissing, DiscardChanged, DiscardFailed:
+		default:
+			return errors.New("unknown status")
+		}
+		if r.DonePath == "" || len(r.DonePath) > 4096 || !utf8.ValidString(r.DonePath) {
+			return errors.New("invalid done_path")
 		}
 		return nil
 	}},

@@ -15,7 +15,7 @@ import (
 const sinceActivity = `e.notable = 1 AND e.seq > ?1 AND e.seq <= ?2 AND (
 	e.event IN ('review_created', 'review_resolved', 'undo', 'retry', 'archive_moved', 'archive_removed', 'ingest_result', 'error')
 	OR e.event = 'archive_added' AND ?3
-	OR e.event = 'action_result' AND json_extract(e.data, '$.op') NOT IN ('to_review', 'resolve', 'undo')
+	OR e.event = 'action_result' AND json_extract(e.data, '$.op') NOT IN ('to_review', 'resolve', 'undo', 'purge')
 	OR e.event = 'decision' AND e.seq IN (SELECT MAX(seq) FROM events WHERE event = 'decision' AND seq > ?1 AND seq <= ?2 GROUP BY file_id))`
 
 // sinceChanges are the notable events that are not about a document; the Log lists them (C106).

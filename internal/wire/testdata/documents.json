@@ -49,6 +49,14 @@
         "label": "Left unfiled"
       },
       {
+        "id": "trash",
+        "label": "In the trash"
+      },
+      {
+        "id": "returned",
+        "label": "Moved to Downloads"
+      },
+      {
         "id": "removed",
         "label": "Removed"
       },

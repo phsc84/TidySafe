@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
@@ -256,6 +258,10 @@ func (n *native) saveAs(name string) (string, bool) {
 		n.s.opt.Log.Error("window: save dialog", "error", err.Error())
 	}
 	return path, ok
+}
+
+func (n *native) downloads() (string, error) {
+	return windows.KnownFolderPath(windows.FOLDERID_Downloads, 0)
 }
 
 func (n *native) openFolder(path string) error { return win32.ShowInFolder(path) }

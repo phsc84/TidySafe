@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
@@ -32,10 +33,13 @@ func (s *Server) v1Actions(handle func(string, v1Handler)) {
 	action("POST /v1/waiting/{id}/file", s.v1File)
 	action("POST /v1/waiting/{id}/unfile", s.v1Unfile)
 	action("POST /v1/waiting/{id}/reopen", s.v1Reopen)
+	action("POST /v1/waiting/{id}/delete", func(w http.ResponseWriter, r *http.Request) error { return s.v1Trash(w, r, false) })
+	action("POST /v1/waiting/{id}/return", func(w http.ResponseWriter, r *http.Request) error { return s.v1Trash(w, r, true) })
 	action("POST /v1/waiting/approve", s.v1Approve)
 	action("POST /v1/waiting/{id}/rule", s.v1CreateRule)
 	action("POST /v1/documents/{file_id}/correct", s.v1Correct)
 	action("POST /v1/documents/{file_id}/confirm", s.v1Confirm)
+	action("POST /v1/documents/{file_id}/restore", s.v1Restore)
 }
 
 // wireValues are the values as the form of the window shows them.
@@ -245,6 +249,54 @@ func (s *Server) v1Resolve(w http.ResponseWriter, r *http.Request, action string
 		return err
 	}
 	return answer(s, w, done)
+}
+
+// v1Trash deletes a waiting document, or takes it out after the PC has saved it in Downloads (C143).
+func (s *Server) v1Trash(w http.ResponseWriter, r *http.Request, back bool) error {
+	var req wire.VersionRequest
+	if err := readBody(w, r, &req); err != nil {
+		return err
+	}
+	it, err := s.loadItem(r.PathValue("id"))
+	if err != nil {
+		return readError(err, noItemText)
+	}
+	next := s.afterItem(it.ID)
+	ctx, cancel := commandContext(r)
+	defer cancel()
+	if err := s.b.TrashItem(ctx, it.ID, back, req.Version, actorOf(r)); err != nil {
+		return err
+	}
+	p := s.b.View().Policy
+	name := masker(p, url.Values{})(it.Name)
+	text := name + " was deleted. You can restore it in Documents until " + trashEnd(s.clk.Now(), p.Location) + "."
+	if back {
+		text = name + " was moved back to Downloads."
+	}
+	return answer(s, w, wire.Done{Message: text, Tone: wire.ToneOK, Next: next})
+}
+
+func (s *Server) v1Restore(w http.ResponseWriter, r *http.Request) error {
+	var req wire.VersionRequest
+	if err := readBody(w, r, &req); err != nil {
+		return err
+	}
+	f, err := s.loadFile(r.PathValue("file_id"))
+	if err != nil {
+		return readError(err, noItemText)
+	}
+	ctx, cancel := commandContext(r)
+	defer cancel()
+	res, err := s.b.RestoreFile(ctx, f.id, req.Version, actorOf(r))
+	if err != nil {
+		return err
+	}
+	return answer(s, w, wire.Done{Message: "The document waits for you again.", Tone: wire.ToneOK, Next: target("/waiting/" + res.ReviewID)})
+}
+
+// trashEnd is the day a document put into the trash at t is removed for good.
+func trashEnd(t time.Time, loc *time.Location) string {
+	return t.Add(pipeline.TrashDays * 24 * time.Hour).In(loc).Format("2006-01-02")
 }
 
 func (s *Server) v1Approve(w http.ResponseWriter, r *http.Request) error {

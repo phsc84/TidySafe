@@ -184,7 +184,7 @@ func (s *Server) v1Waiting(w http.ResponseWriter, r *http.Request) error {
 	}
 	p := s.b.View().Policy
 	out := wire.Waiting{ID: b.ID, FileID: b.FileID, Name: b.Title, Status: b.Status, Reason: b.Reason, ReasonText: b.ReasonText, Check: b.Check, Note: b.Note,
-		Version: b.Version, Prev: b.Prev, Next: b.Next, Position: b.Pos, Total: b.Total, CanFile: b.CanFile, CanTry: b.CanTry, CanReopen: b.CanReopen,
+		Version: b.Version, Prev: b.Prev, Next: b.Next, Position: b.Pos, Total: b.Total, CanFile: b.CanFile, CanTry: b.CanTry, CanReopen: b.CanReopen, CanDelete: b.CanDelete,
 		Images: wireImages(b.Preview), Values: wireValues(p, it.values()), Ext: b.Ext, Payments: wireOptions(b.Payments), Senders: b.Senders, Known: b.Known,
 		Folders: b.Folders, Printed: b.Printed, Facts: wireFacts(b.Facts), Masked: b.Masked, CanRule: b.CanRule, SeveralKinds: b.SeveralKinds,
 		Source: wire.Fact{Name: "Proposal", Text: b.Source}}
@@ -261,7 +261,7 @@ func (s *Server) v1Document(w http.ResponseWriter, r *http.Request) error {
 	p := s.b.View().Policy
 	out := wire.Document{FileID: b.ID, Name: b.Title, Status: b.Status, Waiting: b.ReviewID, Available: b.Available, Images: wireImages(b.Preview),
 		Facts: wireFacts(b.Facts), Recognized: wire.Fact{Name: "Recognized", Text: b.How}, Masked: b.Masked, Version: b.Version,
-		Archived: b.CanCorrect, CanCorrect: b.CanCorrect && !b.DryRun}
+		Archived: b.CanCorrect, CanCorrect: b.CanCorrect && !b.DryRun, Trash: b.Trash}
 	if o := b.Outcome; o != nil {
 		out.Label, out.Place, out.Open = o.Label, &o.place, o.open
 		if o.ReviewID != "" {

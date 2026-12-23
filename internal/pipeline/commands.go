@@ -93,7 +93,7 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			dry = a.DryRun
 		}
 		fn = func() (any, error) { return d.runScan("run_once", dry), nil }
-	case "ingest_hello", "ingest_intent", "ingest_result", "ingest_deferred", "ingest_heartbeat":
+	case "ingest_hello", "ingest_intent", "ingest_result", "ingest_deferred", "ingest_discarded", "ingest_heartbeat":
 		fn, err := d.ingestCommand(c)
 		if err != nil {
 			return nil, err

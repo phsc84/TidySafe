@@ -51,6 +51,7 @@ func setupEnv(t *testing.T, root string) *env {
 		e.roots[name] = filepath.Join(root, dir)
 		os.MkdirAll(e.roots[name], 0o750)
 	}
+	e.roots[RootTrash] = filepath.Join(e.roots[RootReview], TrashDir) // made with the first document
 	os.WriteFile(filepath.Join(e.roots[RootArchive], fsx.MarkerName), []byte(archiveID+"\n"), 0o640)
 	j, _, err := journal.Open(e.audit, e.clk)
 	if err != nil {
@@ -454,5 +455,100 @@ func TestWantedPlace(t *testing.T) {
 	req.Wanted = func(dst Loc) bool { return dst.Path == "Rechnungen/2026/2026-11-03_Muster_Rechnung_2.pdf" }
 	if r, err := e.x.Move(req); err != nil || r.Status != StatusOK {
 		t.Errorf("the place on the screen: %+v %v", r, err)
+	}
+}
+
+// The trash (C143): only from review and back, and only its files are ever removed (I1, I2).
+func TestTrash(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootReview, "a.pdf", "%PDF-1.4 private")
+	req := MoveRequest{Op: OpDelete, FileID: fid, Src: src, Expect: id, Names: []string{"a.pdf", "a_2.pdf"}, Mode: "supervised", Actor: journal.ActorUser, ActorID: "pc:x"}
+	for _, root := range []string{RootInbox, RootArchive, RootDuplicates, RootTrash} {
+		bad := req
+		bad.Src.Root = root
+		if _, err := e.x.Move(bad); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("delete from %s: %v", root, err)
+		}
+	}
+	res, err := e.x.Move(req)
+	if err != nil || res.Status != StatusOK || res.Dst != (Loc{RootTrash, "a.pdf"}) || exists(filepath.Join(e.roots[RootReview], "a.pdf")) ||
+		!exists(filepath.Join(e.roots[RootReview], TrashDir, "a.pdf")) {
+		t.Fatalf("delete: %+v %v", res, err)
+	}
+	if got := names(e.events()); got != "mkdir,action_intent,action_result" {
+		t.Errorf("events: %s", got)
+	}
+	// The same document again gets another name.
+	_, req.Expect, _ = e.put(RootReview, "a.pdf", "%PDF-1.4 private")
+	if res, err := e.x.Move(req); err != nil || res.Dst.Path != "a_2.pdf" {
+		t.Fatalf("again: %+v %v", res, err)
+	}
+	info, _ := fsx.Lstat(filepath.Join(e.roots[RootTrash], "a_2.pdf"))
+	back := MoveRequest{Op: OpRestore, FileID: fid, Src: Loc{RootTrash, "a_2.pdf"}, Expect: info.Identity, Names: []string{"a.pdf"}, Mode: "supervised", Actor: journal.ActorUser}
+	if res, err := e.x.Move(back); err != nil || res.Dst != (Loc{RootReview, "a.pdf"}) {
+		t.Fatalf("restore: %+v %v", res, err)
+	}
+
+	purge := func(name, id string) string {
+		t.Helper()
+		res, err := e.x.Purge(id, name)
+		if err != nil {
+			return "error"
+		}
+		return res.Status
+	}
+	in := func(name string) bool { return exists(filepath.Join(e.roots[RootTrash], name)) }
+	n := len(e.events())
+	for _, name := range []string{"../a.pdf", "x/../../a.pdf", "", "..", "/etc/hosts"} {
+		if s := purge(name, fid); s != "error" && s != StatusRejected {
+			t.Errorf("purge %q: %s", name, s)
+		}
+	}
+	if s := purge("a.pdf", strings.Repeat("0", 64)); s != StatusRejected || !in("a.pdf") {
+		t.Errorf("another content: %s", s)
+	}
+	os.Symlink(filepath.Join(e.roots[RootReview], "a.pdf"), filepath.Join(e.roots[RootTrash], "link.pdf"))
+	if s := purge("link.pdf", fid); s != StatusRejected {
+		t.Errorf("symlink: %s", s)
+	}
+	e.gate = ReasonKillSwitch
+	if s := purge("a.pdf", fid); s != StatusDeferred || !in("a.pdf") {
+		t.Errorf("kill switch: %s", s)
+	}
+	e.gate = ""
+	check := e.x.CheckVolume
+	e.x.CheckVolume = func() error { return errors.New("not mounted") }
+	if s := purge("a.pdf", fid); s != StatusDeferred {
+		t.Errorf("no volume: %s", s)
+	}
+	e.x.CheckVolume = check
+	if len(e.events()) != n {
+		t.Error("a refused purge was journaled")
+	}
+	if s := purge("a.pdf", fid); s != StatusOK || in("a.pdf") || !exists(filepath.Join(e.roots[RootReview], "a.pdf")) {
+		t.Errorf("purge: %s", s)
+	}
+	if s := purge("a.pdf", fid); s != StatusOK { // already gone
+		t.Errorf("purge again: %s", s)
+	}
+	if got := names(e.events()[n:]); got != "action_intent,action_result,action_intent,action_result" {
+		t.Errorf("I7: %s", got)
+	}
+}
+
+// A purge that was broken off is finished or repeated, never a reason to halt.
+func TestRecoverPurge(t *testing.T) {
+	e := newEnv(t)
+	os.Mkdir(e.roots[RootTrash], 0o750)
+	for _, name := range []string{"done.pdf", "open.pdf"} {
+		src, id, fid := e.put(RootTrash, name, name)
+		e.j.Append(journal.Event{Event: "action_intent", Actor: "daemon", FileID: fid,
+			Data: map[string]any{"op": OpPurge, "src": src, "dst": nil, "mode": "", "expect": identityData(id)}})
+	}
+	os.Remove(filepath.Join(e.roots[RootTrash], "done.pdf"))
+	pending, _ := PendingIntents(e.events())
+	res, err := e.x.Recover(pending)
+	if err != nil || len(res) != 2 || res[0].Status != StatusRecoveredOK || res[1].Status != StatusRecoveredNotMoved {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

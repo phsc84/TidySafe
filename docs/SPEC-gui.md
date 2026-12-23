@@ -79,6 +79,8 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | POST | `/v1/waiting/{id}/preview` | `{values}` → target, what is missing, errors by field, name taken (§18.6.3). **Changes nothing**, is not journaled, never reaches the worker |
 | POST | `/v1/waiting/{id}/file` | `{version, values, expect}` |
 | POST | `/v1/waiting/{id}/unfile`, `/reopen` | `{version}` |
+| POST | `/v1/waiting/{id}/delete` | `{version}` → into the trash (§12.8) |
+| POST | `/v1/waiting/{id}/return` | `{version}`; the same, after the app has saved and checked the document in Downloads (§18.7) |
 | POST | `/v1/waiting/approve` | `{items: [{id, version}]}`, at most 50; `supervised` only |
 | GET | `/v1/waiting/{id}/rule?reveal=` | TidySafe's proposal for a rule |
 | POST | `/v1/waiting/{id}/rule/check` | `{rule}` → what it would do; stores nothing |
@@ -90,6 +92,7 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | GET | `/v1/documents/{file_id}/original` | the file; place, link count and hash are checked first (404 if moved or changed) |
 | POST | `/v1/documents/{file_id}/correct` | `{version}` → `{review_id}` |
 | POST | `/v1/documents/{file_id}/confirm` | `{version, values}` |
+| POST | `/v1/documents/{file_id}/restore` | `{version}` → out of the trash; it waits again |
 | GET | `/v1/rules?sort=&desc=&reveal=`, `/v1/rules/{id}?reveal=` | rules in force |
 | GET | `/v1/settings?sort=&desc=&reveal=` | settings in force, read-only (I6); `sort` and `desc` order the categories |
 | GET | `/v1/log?from=&to=&category=&q=&sort=&desc=&page=` | *Log* |
@@ -234,7 +237,7 @@ type Waiting struct {
 	Version                                      int64
 	Prev, Next                                   string
 	Position, Total                              int
-	CanFile, CanTry, CanReopen                   bool
+	CanFile, CanTry, CanReopen, CanDelete        bool // CanDelete: also move back to Downloads
 	Images                                       Images
 	Values                                       Values
 	Preview                                      Preview
@@ -253,7 +256,7 @@ type Images struct {
 }
 ```
 
-The other pages (`Document`, `Documents`, `RuleDraft`, `Rules`, `Rule`, `Settings`, `Log`, `Technical`) carry the fields of today's data objects in `internal/ui` (`fileBody`, `documentsBody`, `ruleDraftBody`, `rulesBody`, `ruleBody`, `configBody`, `logBody`), with these replacements: links → `Target`, previous/next links → `Pages`, `selected` flags → the value in the filter, everything about CSRF and forms → gone. All field names are lower snake case in JSON.
+The other pages (`Document`, `Documents`, `RuleDraft`, `Rules`, `Rule`, `Settings`, `Log`, `Technical`) carry the fields of today's data objects in `internal/ui` (`fileBody`, `documentsBody`, `ruleDraftBody`, `rulesBody`, `ruleBody`, `configBody`, `logBody`), with these replacements: links → `Target`, previous/next links → `Pages`, `selected` flags → the value in the filter, everything about CSRF and forms → gone. All field names are lower snake case in JSON. `Document` has `Trash {Text, CanRestore}` while the document is in the trash.
 
 Conventions:
 
@@ -329,7 +332,7 @@ Wireframes: Appendix J.2.
 
 #### 18.6.2 Documents
 
-Filters *From*, *To*, *Result*, *Decided by*, *Category*, *Text*; they apply when a choice is made, in text fields after 400 ms or Enter. *Clear* appears once a filter is set. Table and content as C105: arrived, original name, category, sender, date, decided by, result, place. Under it: page, number of documents, *Save as CSV…*. A filter that cannot be read shows its message and no rows.
+Filters *From*, *To*, *Result*, *Decided by*, *Category*, *Text*; they apply when a choice is made, in text fields after 400 ms or Enter. *Clear* appears once a filter is set. *Result* also has *In the trash* and *Moved to Downloads* (C143). Table and content as C105: arrived, original name, category, sender, date, decided by, result, place. Under it: page, number of documents, *Save as CSV…*. A filter that cannot be read shows its message and no rows.
 
 #### 18.6.3 A document that waits for you
 
@@ -351,6 +354,12 @@ Left the page images, right in this order: *File this document*, *What TidySafe 
 
 **Always the same?** → *Create a rule*, recommended for a sender with several kinds of documents.
 
+**Does not belong here?** (C143; for an open or unfiled document, not in `dry_run`)
+
+- *Move back to Downloads* saves the document in the Downloads folder of this PC and takes it out of TidySafe (§18.7). The message says where it is.
+- *Delete…* asks first, then puts it into the trash. The message says until when it can be restored.
+- Both open the next waiting document, like *File now*. A stopped daemon disables both.
+
 *Previous*, *n of m* and *Next* follow the order of the Dashboard.
 
 #### 18.6.4 Create a rule
@@ -361,7 +370,9 @@ Left *What the rule says*: conditions as sentences with check boxes, words the d
 
 Images and *Save original…* · *Document*: filed as / would be filed as, folder with *Open folder* and *Copy*, status, facts, how it was recognized · *Confirm this document* (files the user put into the archive, §12.7) · *Something is wrong?* with *Correct* (disabled in `dry_run`) · *Who decided what* (table) · *What happened* (steps in words, repeated checks counted) · *Technical log*, closed: file ID and events with their masked data.
 
-*Correct* opens the document as waiting (§18.6.3) with its values filled in.
+*Correct* opens the document as waiting (§18.6.3) with its values filled in. To delete a filed document, correct it first.
+
+A document in the trash has the card *In the trash*: when it was deleted or moved back, until when it is kept, and *Restore*, which opens it as waiting. Its history also says what became of the uploaded original (§22.4.7).
 
 #### 18.6.6 Rules, Settings, Log
 
@@ -374,6 +385,7 @@ Images and *Save original…* · *Document*: filed as / would be filed as, folde
 - **Open folder** shows the document selected in Explorer (`SHOpenFolderAndSelectItems`). Only for a document that is there (`exists`) and if `ui.archive_shown_as` is a path of the PC. It never opens the document itself.
 - **The path comes from the Mac, so it is checked:** the first use asks once "Open folders below `M:\Archive`?" and stores this folder in `config.json` (`archive_folder`). Afterwards only paths below it are opened, after cleaning (`..`, other drives, `\\?\`, streams and device names are refused). If the Mac names another root, the question comes again. A manipulated Mac could otherwise make Windows log in to a foreign server (`\\server\…`).
 - **Save original…, Save as CSV…:** the Windows dialog, name as proposed by the Mac after cleaning. The download goes to a temporary file in the same folder and is renamed at the end. The saved original gets the mark of a file from the Internet (`Zone.Identifier`, zone 3), because documents are untrusted; Office and Reader then open it protected.
+- **Move back to Downloads** (C143): the app saves the document under its original name in the Downloads folder of Windows (`FOLDERID_Downloads`), never over another file (`name (2).pdf`), with the same mark. Its SHA-256 must be the document's `file_id`; otherwise nothing is left behind and nothing changes on the Mac. Only when the file is on the disk does the app ask the Mac to give up its copy (`/return`). If the Mac refuses or cannot be reached, the document still waits there, and the message says that a copy is in Downloads.
 - Nothing else is written: no cache, no page images, no history.
 
 ### 18.8 Masking

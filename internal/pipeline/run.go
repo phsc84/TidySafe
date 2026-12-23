@@ -54,6 +54,7 @@ type runner struct {
 	trial      bool                   // runEvent journals nothing
 	asOf       *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
 	noPreview  map[string]bool        // documents the tools cannot render (§18.6.3)
+	keepTrash  map[string]bool        // files in the trash that are not the document any more (§12.8)
 	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
 	answersFor string                 // policy, model and prompt they belong to
 	llmWait    map[string]*llmWait    // inbox name → waiting for the model server
@@ -110,7 +111,7 @@ func (d *Daemon) initRun() error {
 	x.Versions = x.DetectVersions(ctx, filepath.Join(d.stateDir, "tmp"))
 	cancel()
 	roots := map[string]string{executor.RootInbox: p.Paths.Inbox, executor.RootReview: p.Paths.Review,
-		executor.RootDuplicates: p.Paths.Duplicates, executor.RootArchive: p.Paths.ArchiveRoot}
+		executor.RootDuplicates: p.Paths.Duplicates, executor.RootArchive: p.Paths.ArchiveRoot, executor.RootTrash: trashDir(p)}
 	ex := executor.New(roots, p.Paths.ArchiveRootID, uint64(p.Runtime.MinFreeDiskMB), p.Runtime.MaxMovesPerHour,
 		d.appendForExecutor, d.gate, d.clk)
 	ex.InArchive = p.Paths.InArchive // paths change only with a restart (§7.4)
@@ -119,7 +120,7 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		noPreview: map[string]bool{}, profiles: map[string]textProfile{}, forms: &forms{byID: map[string]form{}, ids: map[string]int32{}}, checked: map[string]string{},
+		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, profiles: map[string]textProfile{}, forms: &forms{byID: map[string]form{}, ids: map[string]int32{}}, checked: map[string]string{},
 		llmWait: map[string]*llmWait{}, waitSince: map[string]time.Time{},
 		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {

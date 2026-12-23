@@ -18,6 +18,9 @@ const (
 	ActSave    = "save_original"
 	ActCorrect = "correct"
 	ActConfirm = "confirm"
+	ActDelete  = "delete"
+	ActReturn  = "return"
+	ActRestore = "restore"
 )
 
 // WaitingState is what the window keeps for a waiting document.
@@ -106,6 +109,9 @@ func Waiting(w wire.Waiting, sh wire.Shell, s WaitingState) Page {
 		}
 	}
 	right := []Block{fileCard(w, sh, s), knownCard(w)}
+	if w.CanDelete {
+		right = append(right, removeCard(sh, s))
+	}
 	if w.CanRule {
 		text, label := "TidySafe learns from what you file. A rule is only needed for special cases.", "Create a rule"
 		if w.SeveralKinds {
@@ -170,6 +176,22 @@ func fileCard(w wire.Waiting, sh wire.Shell, s WaitingState) Card {
 			Disabled: s.Running != "" || sh.Stopped != nil}}})
 	}
 	return c
+}
+
+// removeCard is for a document that should not have been taken in (C143).
+func removeCard(sh wire.Shell, s WaitingState) Card {
+	off := s.Running != "" || sh.Stopped != nil
+	back := Button{ID: "return", Text: "Move back to Downloads", Act: Act{Name: ActReturn}, Disabled: off, Tip: "Saves the document in the Downloads folder of this PC and takes it out of TidySafe"}
+	del := Button{ID: "delete", Text: "Delete…", Act: Act{Name: ActDelete}, Disabled: off, Tip: "Puts the document into the trash; it can be restored for 30 days"}
+	switch s.Running {
+	case ActReturn:
+		back.Text = "Moving…"
+	case ActDelete:
+		del.Text = "Deleting…"
+	}
+	return Card{ID: "remove", Title: "Does not belong here?", Blocks: []Block{
+		Text{ID: "remove", Quiet: true, Text: "Both take the document out of TidySafe, and its original out of iCloud. TidySafe learns nothing from it."},
+		Row{ID: "remove", Items: []Button{back, del}}}}
 }
 
 func form(w wire.Waiting, s WaitingState) []Block {
@@ -282,6 +304,11 @@ func Document(d wire.Document, sh wire.Shell, s DocumentState) Page {
 	p := Page{Title: d.Name, Desc: d.Status, Crumbs: []Crumb{{Text: "Documents", To: wire.Target{Page: wire.PageDocuments}}}}
 	right := []Block{documentCard(d)}
 	busy := s.Running != "" || sh.Stopped != nil
+	if d.Trash != nil {
+		right = append(right, Card{ID: "trash", Title: "In the trash", Blocks: []Block{Text{ID: "trash", Text: d.Trash.Text, Quiet: true},
+			Row{ID: "trash", Items: []Button{{ID: "restore", Text: "Restore", Act: Act{Name: ActRestore}, Disabled: !d.Trash.CanRestore || busy,
+				Tip: "The document waits for you again"}}}}})
+	}
 	if d.Confirm != nil {
 		right = append(right, confirmCard(*d.Confirm, busy, s))
 	}

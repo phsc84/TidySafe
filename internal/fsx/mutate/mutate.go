@@ -2,8 +2,9 @@
 // the no-replace rename, mkdir confined to a root, directory fsync and the S5 probe. Only
 // executor, rulesrepo, journal and ingest may import it (§5.1, enforced by internal/archtest).
 //
-// Nothing here deletes or overwrites a user document (I2): RenameNoReplace fails with ErrExist
-// instead of replacing, and Probe removes only its own probe files.
+// Nothing here overwrites a user document (I2): RenameNoReplace fails with ErrExist instead of
+// replacing. RemoveTrashed is the only removal of one, for the purge of the trash (C143); Probe
+// removes only its own probe files.
 package mutate
 
 import (
@@ -73,6 +74,26 @@ func Mkdir(root, rel string) ([]string, error) {
 		}
 	}
 	return created, nil
+}
+
+// RemoveTrashed removes the file name from the trash folder dir and makes that durable. name is one
+// path segment; it cannot leave dir and is never a folder.
+func RemoveTrashed(dir, name string) error {
+	if err := fsx.CheckRel(name); err != nil || strings.Contains(name, "/") {
+		return fmt.Errorf("mutate: not a file name in the trash: %q", name)
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("mutate: %w", err)
+	}
+	defer r.Close()
+	if fi, err := r.Lstat(name); err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("mutate: not a regular file in the trash: %q", name)
+	}
+	if err := r.Remove(name); err != nil {
+		return fmt.Errorf("mutate: %w", err)
+	}
+	return SyncDir(dir)
 }
 
 // Probe is startup check S5 in dir (state_dir/tmp or archive_root/.tidysafe-probe): a
