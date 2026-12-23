@@ -10,6 +10,8 @@
     "tail_seq": 31
   },
   "page": {
+    "sort": "order",
+    "desc": false,
     "modes": [
       {
         "id": "dry_run",

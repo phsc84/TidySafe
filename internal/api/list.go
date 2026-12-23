@@ -1,11 +1,15 @@
 package api
 
 import (
+	"cmp"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/wire"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -102,3 +106,38 @@ func likeArg(s string) string {
 
 // sortText is a text as it sorts for people.
 func sortText(s string) string { return strings.ToLower(norm.NFC.String(s)) }
+
+// sorter is a column of a table that is always shown whole (C139), with how its rows compare.
+type sorter[T any] struct {
+	column
+	compare func(a, b T) int
+}
+
+func byText[T any](key string, text func(T) string) sorter[T] {
+	return sorter[T]{column{key, "asc"}, func(a, b T) int { return cmp.Compare(sortText(blank(text(a))), sortText(blank(text(b)))) }}
+}
+
+func byNumber[T any](key, first string, number func(T) int) sorter[T] {
+	return sorter[T]{column{key, first}, func(a, b T) int { return cmp.Compare(number(a), number(b)) }}
+}
+
+// sortRows sorts rows by the column q asks for, without one by the first of by. Equal rows stay as they are.
+func sortRows[T any](q url.Values, rows []T, by []sorter[T]) (wire.Sorted, error) {
+	columns := make([]column, len(by))
+	for i, s := range by {
+		columns[i] = s.column
+	}
+	l := newList(q, columns, columns[0].key)
+	if l.errorMessage != "" {
+		return wire.Sorted{}, refuse(http.StatusUnprocessableEntity, wire.CodeFields, l.errorMessage)
+	}
+	compare := by[slices.IndexFunc(columns, func(c column) bool { return c.key == l.key })].compare
+	desc := l.keyDir == "desc"
+	slices.SortStableFunc(rows, func(a, b T) int {
+		if desc {
+			a, b = b, a
+		}
+		return compare(a, b)
+	})
+	return wire.Sorted{Sort: l.key, Desc: desc}, nil
+}

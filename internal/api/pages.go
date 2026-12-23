@@ -381,11 +381,11 @@ func (s *Server) wireDraft(it reviewItem, dr pipeline.RuleDraft, q url.Values) w
 }
 
 func (s *Server) v1Rules(w http.ResponseWriter, r *http.Request) error {
-	b, err := s.loadRules(r.URL.Query())
+	b, err := s.loadRules(listQuery(r))
 	if err != nil {
 		return readError(err, "")
 	}
-	out := wire.Rules{Path: b.Path, Refused: b.Refused, Rows: []wire.RuleRow{}}
+	out := wire.Rules{Sorted: b.Order, Path: b.Path, Refused: b.Refused, Rows: []wire.RuleRow{}}
 	for _, r := range b.Rows {
 		out.Rows = append(out.Rows, wire.RuleRow{ID: r.ID, Active: r.Enabled, Order: r.Priority, Category: r.Category, Sender: r.Issuer, Conditions: r.Conditions,
 			Used: r.Hits, LastUsed: r.LastHit, Origin: blank(r.Origin), To: target(r.OriginLink)})
@@ -407,11 +407,11 @@ func (s *Server) v1Rule(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) v1Settings(w http.ResponseWriter, r *http.Request) error {
-	b, err := s.loadConfig(r.URL.Query())
+	b, err := s.loadConfig(listQuery(r))
 	if err != nil {
 		return readError(err, "")
 	}
-	out := wire.Settings{Refused: b.Refused, Path: b.PolicyPath, Masked: b.Masked, Modes: []wire.Mode{}, Categories: []wire.Category{}, Sections: []wire.Section{}}
+	out := wire.Settings{Sorted: b.Order, Refused: b.Refused, Path: b.PolicyPath, Masked: b.Masked, Modes: []wire.Mode{}, Categories: []wire.Category{}, Sections: []wire.Section{}}
 	for _, m := range b.Modes {
 		out.Modes = append(out.Modes, wire.Mode{ID: m.Name, What: m.What, Access: m.Access, Current: m.Current})
 	}

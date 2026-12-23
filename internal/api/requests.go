@@ -113,6 +113,9 @@ func (s *Server) refused(w http.ResponseWriter, r *http.Request, err error) {
 
 // readError is the answer when a page cannot be read.
 func readError(err error, notFound string) error {
+	if no := (*refusal)(nil); errors.As(err, &no) {
+		return no
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return refuse(http.StatusNotFound, wire.CodeNotFound, notFound)
 	}

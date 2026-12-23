@@ -310,6 +310,7 @@ The native interface (C137):
 24. The same document in two PCs, or corrected in the archive while it is open: *File now* refuses with a clear message.
 25. *Open folder* for a filed document: Explorer shows it selected. *Save original…*, open it in the PDF reader: protected view.
 26. 100, 150 and 200 %, a second screen, high contrast; Narrator reads a waiting document so that it can be filed.
-27. A week of normal use. What was better in the web page?
-28. Last, because it removes the app: `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
+27. **Sorting** (C139): click each header in *Rules* and in *Settings → Categories*, twice: the rows and the arrow follow, a selected rule stays selected, and the order is still there after a look at another page.
+28. A week of normal use. What was better in the web page?
+29. Last, because it removes the app: `uninstall`, then `uninstall --remove-data`: everything of §20.3 removed except `anchors.log`, and TidySafe's notifications are gone from the notification center.
 

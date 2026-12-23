@@ -164,3 +164,37 @@ func TestOpenFolder(t *testing.T) {
 	open(`\\other\share`, `\\other\share\a.pdf`)
 	f.until(t, "the message", func() bool { return s.message != nil })
 }
+
+// A click on a column of Rules or Categories asks the Mac for the order (C139).
+func TestSortPlainPages(t *testing.T) {
+	s, m, _, f := started(t)
+	click := func(table, column, want string) {
+		t.Helper()
+		s.input(inputSort+table, column, true)
+		f.until(t, want, func() bool { return m.count("GET "+want) == 1 })
+	}
+	answer := func(path, page string) {
+		m.set(func() { m.answer[path] = `{"api":1,"shell":{},"page":` + page + `}` })
+	}
+	answer("/v1/rules", `{"sort":"order","desc":false,"rows":[{"id":"r-0001"}]}`)
+	s.goTo(wire.Target{Page: wire.PageRules})
+	f.until(t, "Rules", s.page.loaded)
+	click("rules", "order", "/v1/rules?desc=1&sort=order") // the order in force: turned
+	answer("/v1/rules", `{"sort":"used","desc":true,"rows":[{"id":"r-0001"}]}`)
+	click("rules", "used", "/v1/rules?desc=1&sort=used") // the most used first
+	f.until(t, "the arrow", func() bool {
+		for _, b := range s.screen().page.Blocks {
+			if b, ok := b.(view.Table); ok {
+				return b.Sort == "used" && b.Desc
+			}
+		}
+		return false
+	})
+	s.act(view.Act{Name: view.ActReveal}) // the order stays
+	f.until(t, "the IBANs", func() bool { return m.count("GET /v1/rules?desc=1&reveal=1&sort=used") == 1 })
+
+	answer("/v1/settings", `{"sort":"order","desc":false}`)
+	s.goTo(wire.Target{Page: wire.PageSettings})
+	f.until(t, "Settings", s.page.loaded)
+	click("categories", "label", "/v1/settings?desc=0&sort=label")
+}
