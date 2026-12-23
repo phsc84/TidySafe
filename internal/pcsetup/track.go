@@ -19,6 +19,7 @@ const (
 	stepCopy    = "copy"
 	stepTest    = "test"
 	stepWindows = "windows"
+	stepRemove  = "remove"
 )
 
 // stepGroups are the headings, by the step that follows them.
@@ -41,7 +42,7 @@ func setupSteps() []InstallStep {
 func (e *Env) tracked(title string, steps []InstallStep) *Env {
 	groups := stepGroups
 	if steps[0].ID == stepLogin {
-		groups = map[string]string{stepLogin: stepGroups[stepScan], stepCopy: stepGroups[stepCopy], stepTest: stepGroups[stepTest]}
+		groups = map[string]string{stepLogin: stepGroups[stepScan], stepCopy: stepGroups[stepCopy], stepTest: stepGroups[stepTest], stepRemove: stepGroups[stepProgram]}
 	}
 	t := &track{ui: e.UI, page: ProgressPage{Title: title, Steps: steps, Groups: groups}}
 	te := *e

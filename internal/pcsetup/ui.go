@@ -147,6 +147,8 @@ type ProgressPage struct {
 	Stop func()
 	// StopText is what the question before Stop says.
 	StopText string
+	// StopTitle is that question; "" = Stop the installation?
+	StopTitle string
 	// Details returns the raw output; nil: none.
 	Details func() string
 }
@@ -180,6 +182,9 @@ type ResultPage struct {
 	Done    []string // what works now, each with a check mark (C142)
 	Text    []string // paragraphs; the first one has the sign of Kind
 	Notes   []string // warnings with what to do
+	Kept    []string // what stays on purpose (§20.3.3)
+	Todo    []string // numbered steps the user can do
+	Save    string   // the page as text, for Save as text…; "" = no such button
 	Details string   // for Copy details
 	Again   string   // text of the button that runs it again; "" = none
 	Close   string   // text of the other button; "" = Close

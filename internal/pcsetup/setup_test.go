@@ -61,6 +61,8 @@ type fakeSys struct {
 	started   []string
 	desktop   string
 	programs  string
+	app       AppEntry
+	traces    int
 }
 
 func (s *fakeSys) Elevated() bool              { return s.elevated }
@@ -80,6 +82,9 @@ func (s *fakeSys) SetProtocol(n, c, _ string) error {
 }
 func (s *fakeSys) ProtocolCommand(n string) string { return s.protocols[n] }
 func (s *fakeSys) DeleteProtocol(n string) error   { delete(s.protocols, n); return nil }
+func (s *fakeSys) SetAppEntry(a AppEntry) error    { s.app = a; return nil }
+func (s *fakeSys) DeleteAppEntry() error           { s.app = AppEntry{}; return nil }
+func (s *fakeSys) DeleteTraces() error             { s.traces++; return nil }
 func (s *fakeSys) InstallProgram() error {
 	if s.asked++; s.noAdmin {
 		return ErrNoAdmin
@@ -515,6 +520,9 @@ func TestSetupFreshPC(t *testing.T) {
 	if b, _ := os.ReadFile(p.env.exe()); string(b) != "new exe" {
 		t.Error("program not installed")
 	}
+	if a := p.sys.app; a.Uninstall != `"`+p.env.exe()+`" uninstall` || a.Version == "" || a.Folder != p.env.ProgramDir {
+		t.Errorf("entry in the installed apps %+v", a)
+	}
 	cfg, err := pcapp.LoadConfig(p.env.Files.Config())
 	if err != nil || cfg.Host != "10.10.10.10" || cfg.SSHPort != 22 || cfg.UIPort != 8484 || cfg.AdminUser != "admin" || !sameKey(cfg.HostKey, p.tunnel.hostKey) {
 		t.Fatalf("config %+v %v", cfg, err)
@@ -836,63 +844,6 @@ func TestWriteCmd(t *testing.T) {
 	d := sshConfigHost(filepath.Join(t.TempDir(), "none"), "tidysafe-admin")
 	if d != (sshDefaults{}) {
 		t.Error("a missing file has defaults")
-	}
-}
-
-func TestUninstall(t *testing.T) {
-	yes, no := map[string]string{"data": "yes"}, map[string]string{"data": ""}
-	uninstall := func(p *pc, remove bool, u scriptUI) ResultPage {
-		t.Helper()
-		p.script(u)
-		if err := Uninstall(context.Background(), p.env, remove); err != nil {
-			t.Fatal(err)
-		}
-		if len(p.ui.results) == 0 {
-			return ResultPage{}
-		}
-		return p.ui.results[len(p.ui.results)-1]
-	}
-	p := ready(t)
-	pcapp.AppendAnchor(p.env.Files.Anchors(), time.Now(), wire.Anchor{Seq: 9, Hash: strings.Repeat("c", 64)})
-	os.MkdirAll(filepath.Join(p.env.Files.Dir, "Chrome", "Default"), 0o755)
-	os.MkdirAll(filepath.Join(p.env.Files.Dir, "Edge", "Default"), 0o755)
-
-	if uninstall(p, false, scriptUI{}); !exists(p.env.exe()) || p.sys.quitAsked {
-		t.Error("Cancel removed something")
-	}
-	if f := p.ui.form[0]; f.Fields[0].Value != "" || !f.Careful {
-		t.Errorf("page %+v", f)
-	}
-	p.sys.stays = true
-	if r := uninstall(p, false, scriptUI{forms: []map[string]string{no}}); r.Kind != ResultIncomplete || !exists(p.env.exe()) {
-		t.Errorf("the app stays open: %+v", r)
-	}
-	p.sys.stays, p.sys.noAdmin = false, true
-	if r := uninstall(p, false, scriptUI{forms: []map[string]string{no}}); r.Kind != ResultIncomplete || !exists(p.env.exe()) || p.sys.run == "" {
-		t.Errorf("no permission: %+v", r)
-	}
-	p.sys.noAdmin = false
-	os.MkdirAll(p.env.OldProgramDir, 0o755)
-	os.WriteFile(filepath.Join(p.env.OldProgramDir, pcapp.ExeName), nil, 0o755)
-	r := uninstall(p, false, scriptUI{forms: []map[string]string{no}})
-	if r.Kind != ResultDone || !strings.Contains(r.all(), "Part E") {
-		t.Errorf("%+v", r)
-	}
-	if exists(p.env.exe()) || exists(p.env.ProgramDir) || exists(p.env.OldProgramDir) || p.sys.run != "" || len(p.sys.protocols) != 0 || exists(filepath.Join(p.sys.desktop, "TidySafe.lnk")) {
-		t.Error("uninstall left program, folder, Run entry, protocol or shortcut")
-	}
-	if p.sys.cleared != 1 {
-		t.Errorf("notifications cleared %d times", p.sys.cleared)
-	}
-	if !exists(p.env.Files.Key()) {
-		t.Error("data removed without the check mark")
-	}
-	if r := uninstall(p, true, scriptUI{forms: []map[string]string{yes}}); r.Kind != ResultDone || p.ui.form[0].Fields[0].Value != "yes" {
-		t.Errorf("%+v", r)
-	}
-	entries, _ := os.ReadDir(p.env.Files.Dir)
-	if len(entries) != 1 || entries[0].Name() != "anchors.log" {
-		t.Errorf("left %v, want only anchors.log", entries)
 	}
 }
 

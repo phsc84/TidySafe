@@ -41,7 +41,7 @@ const usage = `usage: tidysafe-pc [command]
   run [--logon]          the resident app (Run entry)
   open | quit
   status | diag | test-notify [--balloon] | version
-  uninstall [--remove-data]`
+  uninstall              Remove TidySafe…: from this PC, or from the Mac and this PC`
 
 func run(args []string) int {
 	if len(args) == 1 && (args[0] == cmdInstallProgram || args[0] == cmdRemoveProgram) {
@@ -76,19 +76,14 @@ func run(args []string) int {
 			return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error { return pcsetup.Plan(e, o) })
 		}
 		return windowCommand(pcgui.RequestSetup, files, func(ctx context.Context, e *pcsetup.Env) error { return pcsetup.Setup(ctx, e, o) })
-	case "uninstall":
-		fs := newFlags("uninstall")
-		removeData := fs.Bool("remove-data", false, "")
-		if !parse(fs, args) {
-			return 2
-		}
-		return windowCommand(pcgui.RequestUninstall, files, func(ctx context.Context, e *pcsetup.Env) error { return pcsetup.Uninstall(ctx, e, *removeData) })
-	case "mac-update", "edit-rules", "edit-settings", "status", "diag", "version":
+	case "uninstall", "mac-update", "edit-rules", "edit-settings", "status", "diag", "version":
 		if !parse(newFlags(cmd), args) {
 			return 2
 		}
 	}
 	switch cmd {
+	case "uninstall":
+		return windowCommand(pcgui.RequestUninstall, files, pcsetup.Uninstall)
 	case "mac-update":
 		return windowCommand(pcgui.RequestMacUpdate, files, pcsetup.MacUpdate)
 	case "edit-rules":
@@ -297,6 +292,11 @@ func (system) DeleteProtocol(n string) error    { return win.DeleteProtocol(n) }
 func (system) CreateShortcut(l, t, a, d string, toast bool) error {
 	return win.CreateShortcut(l, t, a, d, toast)
 }
+func (system) SetAppEntry(a pcsetup.AppEntry) error {
+	return win.SetAppEntry(a.Version, a.Icon, a.Folder, a.Uninstall, a.SizeKB)
+}
+func (system) DeleteAppEntry() error                  { return win.DeleteAppEntry() }
+func (system) DeleteTraces() error                    { return win.DeleteTraces() }
 func (system) InstallProgram() error                  { return elevate(cmdInstallProgram) }
 func (system) RemoveProgram() error                   { return elevate(cmdRemoveProgram) }
 func (system) TestNotify() (string, error)            { return testNotify() }

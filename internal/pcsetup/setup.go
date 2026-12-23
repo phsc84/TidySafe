@@ -784,6 +784,13 @@ func (e *Env) integrate() (notes []string, notified bool, err error) {
 			return nil, false, fmt.Errorf("the link %s: %w", name, err)
 		}
 	}
+	var size uint32
+	if fi, err := os.Stat(exe); err == nil {
+		size = uint32(fi.Size() / 1024)
+	}
+	if err := e.Sys.SetAppEntry(AppEntry{Version: e.versionText(e.Version), Icon: exe, Folder: e.ProgramDir, Uninstall: `"` + exe + `" uninstall`, SizeKB: size}); err != nil {
+		return nil, false, fmt.Errorf("the entry in the list of installed apps: %w", err)
+	}
 	desktop, programs, err := e.Sys.Folders()
 	if err != nil {
 		return nil, false, err

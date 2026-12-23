@@ -2,6 +2,7 @@ package pcsetup
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -34,6 +35,20 @@ var InstallSteps = []InstallStep{
 	{"pc", "Connect this PC"},
 }
 
+// UninstallSteps are the steps of uninstall.sh for everything, RevokeSteps the one for a single PC (§20.3.3).
+var (
+	UninstallSteps = []InstallStep{
+		{"stop", "Stop TidySafe"},
+		{"documents", "Keep your documents"},
+		{"archive", "Take back the access to the archive"},
+		{"llm", "Remove the language model"},
+		{"system", "Remove the program and its users"},
+		{"files", "Delete settings, keys and history"},
+		{"check", "Check that nothing is left"},
+	}
+	RevokeSteps = []InstallStep{{"revoke", "Take away the access of this PC"}}
+)
+
 // EventKind is the type of a line for the window.
 type EventKind string
 
@@ -45,12 +60,14 @@ const (
 	EventOK    EventKind = "ok"
 	EventWarn  EventKind = "warn"
 	EventInfo  EventKind = "info"
+	EventKept  EventKind = "kept"
+	EventTodo  EventKind = "todo"
 	EventStop  EventKind = "stop"
 	EventDone  EventKind = "done"
 )
 
 // fieldsOf is how many fields a line of each type has at least.
-var fieldsOf = map[EventKind]int{EventHello: 1, EventPlan: 2, EventAsk: 1, EventStep: 1, EventOK: 1, EventWarn: 1, EventInfo: 1, EventStop: 2, EventDone: 2}
+var fieldsOf = map[EventKind]int{EventHello: 1, EventPlan: 2, EventAsk: 1, EventStep: 1, EventOK: 1, EventWarn: 1, EventInfo: 1, EventKept: 1, EventTodo: 1, EventStop: 2, EventDone: 2}
 
 // Event is one line for the window. The fields are cleaned text.
 type Event struct {
@@ -134,7 +151,7 @@ func (p *Parser) note(e Event) {
 	case EventStep:
 		p.add("")
 		title := e.Fields[0]
-		for _, s := range InstallSteps {
+		for _, s := range slices.Concat(InstallSteps, UninstallSteps, RevokeSteps) {
 			if s.ID == title {
 				title = s.Title
 			}
@@ -144,6 +161,10 @@ func (p *Parser) note(e Event) {
 		p.add("  ok: " + e.Fields[0])
 	case EventWarn:
 		p.add("  WARNING: " + e.Fields[0])
+	case EventKept:
+		p.add("  kept: " + e.Fields[0])
+	case EventTodo:
+		p.add("  you can do: " + e.Fields[0])
 	case EventStop:
 		p.add("STOPPED: " + e.Fields[1])
 	}

@@ -343,7 +343,7 @@ older than the app, the window says so and offers the update too.
 | *the Mac refused the password* | the password of `ADMIN` on the Mac; after three tries the run ends, start it again |
 | *journal anchor mismatch* | the history on the Mac was changed or replaced, e.g. by restoring a backup. Check: part C, *Check the journal* |
 | *the Mac does not know this PC any more* | double-click `tidysafe-pc.exe` or run *Update the Mac…*: this PC gets a new access |
-| remove it from this PC | `tidysafe-pc.exe uninstall` (`--remove-data` also removes key, access and settings of this PC) |
+| remove it | part E |
 
 ### B7 Go-live checks
 
@@ -389,7 +389,7 @@ for you* and choose *Create a rule*; the page shows what the rule would do befor
 | Continue | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe resume"` |
 | Startup checks | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe doctor"` |
 | Which PCs have access | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets list"` |
-| Shut out one PC (its line in `authorized_keys` too: part E) | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets remove pc-token NAME"` |
+| Shut out one PC | `ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh --scope pc --pc NAME"` |
 | Check the journal | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe verify-log"` |
 | Read the keys again after changing `accounts` or `clients` (after *Edit settings…*) | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe index-archive --rekey"` |
 | Update the reading tools | `ssh -t ADMIN@10.10.10.10 "/opt/homebrew/bin/brew upgrade"` |
@@ -450,36 +450,40 @@ in the app's tray menu.
 
 ## Part E — remove TidySafe
 
-**PowerShell on the PC** (asks for the Mac password, twice):
-```powershell
-ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh"
-```
-On each PC first: `tidysafe-pc.exe uninstall --remove-data`.
+**On the PC:** Windows *Settings → Apps → Installed apps → TidySafe → Uninstall*, or in the TidySafe
+window *Settings → Remove TidySafe…*. Then choose:
 
-**Only one PC goes:** uninstall there, then take its access away on the Mac (`NAME` is the name of the
-PC; the first command shows the names):
+- **Only this PC:** the app goes, with its settings and keys, and the Mac does not let this PC in any
+  more. TidySafe on the Mac goes on filing.
+- **The Mac and this PC:** everything goes. The app asks for the Mac password and shows what it will
+  remove before it begins.
+
+**Your documents are never deleted.** What is not filed yet (inbox, review, duplicates, bin) is moved to
+the folder *TidySafe – not filed* beside the archive. The journal is deleted: it is the only record of what
+TidySafe filed, and when. *Save the history first* keeps a copy in your home folder on the Mac.
+
+The last page lists what you can do yourself, and *Save as text…* keeps it:
+
+| What stays | How to remove it |
+|---|---|
+| Full Disk Access | at the Mac's screen: *System Settings → Privacy & Security → Full Disk Access*: `tidysafe`, **−** |
+| Ollama, Poppler, Tesseract (without the check mark) | Terminal on the Mac: `brew uninstall ollama tesseract-lang tesseract poppler` |
+| the upload folder in iCloud Drive, if files are in it | delete it in the Finder |
+| Remote Login | *System Settings → General → Sharing* |
+| the Mac does not sleep | *System Settings → Energy* |
+| TidySafe on other PCs | uninstall it there too |
+| backups made until now | they still hold the settings with your IBANs, and the journal |
+
+**Without the app** (**PowerShell on the PC**, asks for the Mac password, twice). Everything on the Mac;
+`--history yes` saves the history, `--tools yes` also removes the Homebrew programs:
+```powershell
+ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh --history yes"
+```
+Only the access of one PC, for example of one that was lost (the first command shows the names):
 ```powershell
 ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets list"
-ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets remove pc-token NAME"
-ssh -t ADMIN@10.10.10.10 "sudo sed -i '' '/tidysafe-pc@NAME`$/d' /Users/tidysafe-tunnel/.ssh/authorized_keys"
+ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh --scope pc --pc NAME"
 ```
-
-**Everything goes:** the first command of this part. In detail:
-
-It stops TidySafe and removes the program, its four start entries, the language model's user and copy, its firewall rules, its certificate, its rights
-on the archive and its two hidden entries there. pf itself stays on until the next restart, with
-Apple's rules only. Documents stay where they are. **Look into TidySafe's own folder first:**
-documents in `inbox` and `review` are not in the archive yet.
-
-What is left, and how to remove it by hand when nothing in it is needed any more:
-
-| Left | Remove |
-|---|---|
-| journal, settings, own folder | `sudo rm -r /Users/tidysafe /usr/local/etc/tidysafe /usr/local/var/tidysafe` and TidySafe's own folder in Finder |
-| users and groups | `for n in tidysafe tidysafe-tunnel; do sudo dscl . -delete /Users/$n; sudo dscl . -delete /Groups/$n; done; sudo rm -r /Users/tidysafe-tunnel` |
-| permission | *Privacy & Security → Full Disk Access*: `tidysafe`, **−** |
-| tools | `brew services stop ollama; brew uninstall ollama poppler tesseract tesseract-lang` |
-| settings with your IBANs | `rm -r ~/tidysafe-install` |
 
 ## What is on the Mac afterwards
 
