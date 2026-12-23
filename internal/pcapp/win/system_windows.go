@@ -404,35 +404,17 @@ func ShortcutToastIDs(lnk string) (appID string, clsid windows.GUID, err error) 
 
 // --- Consoles (§20.4.1) ---
 
-// Console is the console of setup, uninstall, status and diag.
+// Console is where status, diag, version and setup --plan write to.
 type Console struct {
-	in, out  windows.Handle
-	inFile   *os.File
-	outFile  *os.File
-	redirect *os.File // stdout redirected to a file or pipe (status, diag, version)
-}
-
-// NewConsole allocates a console of its own, as setup and uninstall need (§20.4.1).
-func NewConsole(title string) (*Console, error) {
-	call(procFreeConsole)
-	if r, _, err := procAllocConsole.Call(); r == 0 {
-		return nil, fmt.Errorf("AllocConsole: %w", err)
-	}
-	call(procSetConsoleTitleW, uintptr(unsafe.Pointer(ptr(title))))
-	// The console takes the focus, so that an answer cannot go to the window that started setup
-	// (Explorer: Enter on the selected exe starts it again, §20.3, C82).
-	if h := call(procGetConsoleWindow); h != 0 {
-		call(procShowWindow, h, swShow)
-		call(procSetForegroundWindow, h)
-	}
-	return openConsole()
+	out      *os.File
+	redirect bool // stdout is a file or a pipe
 }
 
 // AttachConsole uses the caller's console, or allocates one if there is none (status, diag).
 func AttachConsole() (*Console, error) {
 	if h, err := windows.GetStdHandle(windows.STD_OUTPUT_HANDLE); err == nil && h != 0 && h != windows.InvalidHandle {
 		if t, _ := windows.GetFileType(h); t == windows.FILE_TYPE_DISK || t == windows.FILE_TYPE_PIPE {
-			return &Console{redirect: os.NewFile(uintptr(h), "stdout")}, nil
+			return &Console{out: os.NewFile(uintptr(h), "stdout"), redirect: true}, nil
 		}
 	}
 	const attachParentProcess = ^uintptr(0)
@@ -445,31 +427,22 @@ func AttachConsole() (*Console, error) {
 }
 
 func openConsole() (*Console, error) {
-	in, err := os.OpenFile("CONIN$", os.O_RDWR, 0)
-	if err != nil {
-		return nil, err
-	}
 	out, err := os.OpenFile("CONOUT$", os.O_RDWR, 0)
 	if err != nil {
-		in.Close()
 		return nil, err
 	}
-	return &Console{in: windows.Handle(in.Fd()), out: windows.Handle(out.Fd()), inFile: in, outFile: out}, nil
+	return &Console{out: out}, nil
 }
-
-// Files are the console's handles for a child process: ssh.exe -t reads the sudo password
-// from them (§20.4.1).
-func (c *Console) Files() (in, out *os.File) { return c.inFile, c.outFile }
 
 // Write writes UTF-8 text to the console.
 func (c *Console) Write(p []byte) (int, error) {
-	if c.redirect != nil {
-		return c.redirect.Write(p)
+	if c.redirect {
+		return c.out.Write(p)
 	}
 	u := utf16.Encode([]rune(strings.ReplaceAll(string(p), "\n", "\r\n")))
 	var done uint32
 	for len(u) > 0 {
-		if err := windows.WriteConsole(c.out, &u[0], uint32(len(u)), &done, nil); err != nil {
+		if err := windows.WriteConsole(windows.Handle(c.out.Fd()), &u[0], uint32(len(u)), &done, nil); err != nil {
 			return 0, err
 		}
 		u = u[done:]
@@ -477,53 +450,11 @@ func (c *Console) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// ReadLine reads one line (without the line end).
-func (c *Console) ReadLine() (string, error) {
-	if c.redirect != nil {
-		return "", errors.New("no console input")
-	}
-	var line []uint16
-	buf := make([]uint16, 1)
-	for {
-		var n uint32
-		if err := windows.ReadConsole(c.in, &buf[0], 1, &n, nil); err != nil {
-			return "", err
-		}
-		if n == 0 {
-			return "", errors.New("console closed")
-		}
-		if buf[0] == '\n' {
-			break
-		}
-		if buf[0] != '\r' {
-			line = append(line, buf[0])
-		}
-	}
-	return string(utf16.Decode(line)), nil
-}
-
-// ReadPassword reads a line without echo.
-func (c *Console) ReadPassword() (string, error) {
-	if c.redirect != nil {
-		return "", errors.New("no console input")
-	}
-	var mode uint32
-	if err := windows.GetConsoleMode(c.in, &mode); err != nil {
-		return "", err
-	}
-	windows.SetConsoleMode(c.in, mode&^windows.ENABLE_ECHO_INPUT)
-	defer windows.SetConsoleMode(c.in, mode)
-	s, err := c.ReadLine()
-	c.Write([]byte("\n"))
-	return s, err
-}
-
 // Close releases the console.
 func (c *Console) Close() {
-	if c.redirect != nil {
+	if c.redirect {
 		return
 	}
-	c.inFile.Close()
-	c.outFile.Close()
+	c.out.Close()
 	call(procFreeConsole)
 }

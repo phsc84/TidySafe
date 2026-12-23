@@ -65,11 +65,11 @@ type Handlers struct {
 	Settings             func() (showNotifications, openAtLogon bool)
 	Status               func() string
 	OpenLog              func()
-	// EditRules starts the maintenance run Edit rules… in its own console (§20.3.1, C132).
+	// EditRules starts the maintenance run Edit rules… in the maintenance window (§20.3.1, C132).
 	EditRules func()
-	// EditSettings starts the maintenance run Edit settings… in its own console (§20.3.1, C113).
+	// EditSettings starts the maintenance run Edit settings… in the maintenance window (§20.3.1, C113).
 	EditSettings func()
-	// UpdateMac starts the maintenance run Update the Mac… in its own console (§20.3.1).
+	// UpdateMac starts the maintenance run Update the Mac… in the maintenance window (§20.3.1).
 	UpdateMac func()
 	About     func()
 	// BalloonResult gets Windows' answer to each balloon (nil: accepted), on the tray's thread.

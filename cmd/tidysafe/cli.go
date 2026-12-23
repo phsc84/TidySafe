@@ -26,7 +26,7 @@ func usageErr(stderr io.Writer, line string) int {
 // cmdRules: `tidysafe rules check [--policy PATH] [FILE]` validates a rules file against the
 // policy's categories (§7.2, §7.3 1–2). FILE defaults to rules_repo/rules.yaml.
 func cmdRules(args []string, stdout, stderr io.Writer) int {
-	const use = "tidysafe rules check [--policy PATH] [FILE] | rules get | rules put"
+	const use = "tidysafe rules check [--policy PATH] [FILE | --json] | rules get | rules put"
 	if len(args) > 0 && (args[0] == "get" || args[0] == "put") {
 		return cmdRulesEdit(args[0], args[1:], os.Stdin, stdout, stderr)
 	}
@@ -36,12 +36,16 @@ func cmdRules(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("rules check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	policy := fs.String("policy", defaultPolicy, "policy file")
-	if err := fs.Parse(args[1:]); err != nil || fs.NArg() > 1 {
+	asJSON := fs.Bool("json", false, "check the text on stdin, for the PC app")
+	if err := fs.Parse(args[1:]); err != nil || fs.NArg() > 1 || *asJSON && fs.NArg() > 0 {
 		return usageErr(stderr, use)
 	}
 	p, rc := loadPolicy(*policy, stderr, "rules check")
 	if rc != exitOK {
 		return rc
+	}
+	if *asJSON {
+		return rulesCheckJSON(p, os.Stdin, stdout, stderr)
 	}
 	path := filepath.Join(p.Paths.RulesRepo, "rules.yaml")
 	if fs.NArg() == 1 {

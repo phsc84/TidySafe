@@ -190,8 +190,8 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		if toInternal && target == "fsx/mutate" && pkg != "fsx/mutate" && !mutateImporters[pkg] {
 			add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
 		}
-		if p == "os/exec" && !execImporters[pkg] && pkg != "pcsetup" && !pcExecFiles[rel] {
-			add("exec-importer", "only extract, rulesrepo, pcsetup and the browser launcher may import os/exec (§5.1)")
+		if p == "os/exec" && !execImporters[pkg] && !pcExecFiles[rel] {
+			add("exec-importer", "only extract, rulesrepo and the browser launcher may import os/exec (§5.1)")
 		}
 		if isPC {
 			own, _ := strings.CutPrefix(p, module+"/")

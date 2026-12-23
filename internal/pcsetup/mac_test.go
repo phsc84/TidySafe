@@ -176,30 +176,26 @@ func (m *testMac) run(cmd string, ch ssh.Channel) uint32 {
 	return 0
 }
 
-// lockedConsole is a console for the relay, which reads it from another goroutine.
-type lockedConsole struct {
-	mu      sync.Mutex
-	out     bytes.Buffer
-	answers []string
+// lockedBuffer takes the output of a run, which comes from another goroutine.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	out bytes.Buffer
 }
 
-func (c *lockedConsole) Write(p []byte) (int, error) {
+func (c *lockedBuffer) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.out.Write(p)
 }
-func (c *lockedConsole) String() string { c.mu.Lock(); defer c.mu.Unlock(); return c.out.String() }
-func (c *lockedConsole) ReadLine() (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.answers) == 0 {
-		return "", io.EOF
-	}
-	a := c.answers[0]
-	c.answers = c.answers[1:]
-	return a, nil
+func (c *lockedBuffer) String() string { c.mu.Lock(); defer c.mu.Unlock(); return c.out.String() }
+
+// runInstaller runs the installer and gives one answer.
+func runInstaller(m Mac, settings, answer string) (string, error) {
+	out, in := &lockedBuffer{}, make(chan string, 1)
+	in <- answer
+	err := m.Run(context.Background(), installerCmd(settings, ""), []byte("secret"), Terminal{Out: out, In: in})
+	return out.String(), err
 }
-func (c *lockedConsole) ReadPassword() (string, error) { return c.ReadLine() }
 
 // The admin login over the real SSH client: password, the pinned host key, fixed commands, the
 // installer with a PTY and the password sent only to sudo -S.
@@ -227,18 +223,17 @@ func TestSSHLogin(t *testing.T) {
 	if err := macWrite(ctx, m, "pc-tunnel.pub", []byte("ssh-ed25519 AAAA pc\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Output(ctx, "/bin/sh -c id", nil); err == nil || !strings.Contains(err.Error(), "command not found") {
-		t.Errorf("stderr in the error: %v", err)
+	var ce *CommandError
+	if _, err := m.Output(ctx, "/bin/sh -c id", nil); !errors.As(err, &ce) || ce.Status != 127 || ce.Message != "command not found" {
+		t.Errorf("status and stderr in the error: %v", err)
 	}
 
-	con := &lockedConsole{answers: []string{"yes"}}
-	if err := m.Interactive(ctx, installerCmd("in-force", ""), []byte("secret"), con); err != nil {
-		t.Fatalf("installer: %v\n%s", err, con.String())
+	if out, err := runInstaller(m, "in-force", "yes"); err != nil {
+		t.Fatalf("installer: %v\n%s", err, out)
 	}
-	con = &lockedConsole{answers: []string{"no"}}
 	var ee *ssh.ExitError
-	if err := m.Interactive(ctx, installerCmd("", ""), []byte("secret"), con); !errors.As(err, &ee) || ee.ExitStatus() != 1 || !strings.Contains(con.String(), "STOPPED: not confirmed") {
-		t.Errorf("declined: %v\n%s", err, con.String())
+	if out, err := runInstaller(m, "", "no"); !errors.As(err, &ee) || ee.ExitStatus() != 1 || !strings.Contains(out, "STOPPED: not confirmed") {
+		t.Errorf("declined: %v\n%s", err, out)
 	}
 
 	mac.mu.Lock()
@@ -264,7 +259,7 @@ func TestSSHLogin(t *testing.T) {
 func TestInstallerSudo(t *testing.T) {
 	old := sudoTimeout
 	defer func() { sudoTimeout = old }()
-	run := func(sudo string) (*testMac, *lockedConsole, error) {
+	run := func(sudo string) (*testMac, string, error) {
 		mac := newTestMac(t, "secret")
 		mac.sudo = sudo
 		m, err := SSHLogin(context.Background(), mac.cfg("admin"), []byte("secret"))
@@ -272,11 +267,11 @@ func TestInstallerSudo(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer m.Close()
-		con := &lockedConsole{answers: []string{"yes"}}
-		return mac, con, m.Interactive(context.Background(), installerCmd("in-force", ""), []byte("secret"), con)
+		out, err := runInstaller(m, "in-force", "yes")
+		return mac, out, err
 	}
-	if _, con, err := run(""); err != nil || strings.Contains(con.String(), "tidysafe-sudo") || !strings.Contains(con.String(), "[summary] Continue?") {
-		t.Errorf("asked: %v\n%s", err, con.String())
+	if _, out, err := run(""); err != nil || strings.Contains(out, "tidysafe-sudo") || !strings.Contains(out, "[summary] Continue?") {
+		t.Errorf("asked: %v\n%s", err, out)
 	}
 	if mac, _, err := run("nopasswd"); err != nil || strings.Join(mac.sudoPW, "") != "" || strings.Join(mac.answered, ",") != "yes" {
 		t.Errorf("no password needed: %v %q %q", err, mac.sudoPW, mac.answered)

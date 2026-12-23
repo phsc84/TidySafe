@@ -753,7 +753,7 @@ Details (M3.2): the rule is created only if it decides its document and the user
 
 ### 14.5 Edit by the user (C107, C132)
 
-The user edits the whole `rules.yaml` in Notepad on the PC (*Edit rules…*, §20.3.1); the daemon checks and saves it (I1 (f)). The web page has no editor: rules and settings are changed the same way.
+The user edits the whole `rules.yaml` in the editor of the PC app (*Edit rules…*, §20.3.1); the daemon checks and saves it (I1 (f)). The web page has no editor: rules and settings are changed the same way.
 
 1. `rules_read` (§17.1) answers with the text and `version`, the sha256 of the file.
 2. `rules_save` carries the edited text and that `version`. If the file's sha256 is no longer `version`, it is refused (`conflict`, "rules.yaml changed meanwhile …").

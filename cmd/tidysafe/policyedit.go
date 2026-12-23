@@ -31,6 +31,7 @@ type policyAnswer struct {
 	Problems       []config.Problem `json:"problems"`
 	NeedsInstaller []string         `json:"needs_installer,omitempty"` // nothing was written
 	Changed        []string         `json:"changed,omitempty"`
+	Mode           string           `json:"mode,omitempty"` // of policy check: runtime.mode of the text
 	Saved          bool             `json:"saved"`
 	Applied        bool             `json:"applied"` // false: saved, in force when the daemon starts
 }
@@ -106,8 +107,7 @@ func cmdPolicy(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return fail(exitUsage, fmt.Errorf("JSON with the text is expected on stdin: %w", err))
 		}
 		if verb == "check" {
-			_, probs := e.check([]byte(in.Text))
-			return printJSON(stdout, policyAnswer{Problems: probs})
+			return printJSON(stdout, e.compare([]byte(in.Text)))
 		}
 		ans, err := e.put([]byte(in.Text), in.Version)
 		if err != nil {
@@ -161,6 +161,22 @@ func (e policyEditor) check(text []byte) (*config.Policy, []config.Problem) {
 		probs = append(probs, config.Problem{Key: "categories", Text: err.Error()})
 	}
 	return next, probs
+}
+
+// compare is `policy check`: the problems, or what a save would change. It writes nothing.
+func (e policyEditor) compare(text []byte) policyAnswer {
+	next, probs := e.check(text)
+	ans := policyAnswer{Problems: probs}
+	if len(probs) > 0 {
+		return ans
+	}
+	ans.Mode = next.Runtime.Mode
+	if old, err := os.ReadFile(e.path); err == nil { // none before the first installation
+		if was, err := config.ParseLoose(old); err == nil {
+			ans.Changed, ans.NeedsInstaller = config.Changed(was, next)
+		}
+	}
+	return ans
 }
 
 // put saves text and has the daemon take it over (§17.2). version is the sha256 of the file the edit

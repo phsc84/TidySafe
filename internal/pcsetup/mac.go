@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"os/signal"
 	"regexp"
 	"strings"
 	"sync"
@@ -26,8 +24,6 @@ import (
 type Mac interface {
 	// Output runs one fixed command and returns its standard output.
 	Output(ctx context.Context, cmd string, stdin []byte) ([]byte, error)
-	// Interactive runs the installer with a terminal; the console is relayed line by line.
-	Interactive(ctx context.Context, cmd string, password []byte, con Console) error
 	// Run runs the installer with a terminal for the maintenance window (§20.3.2).
 	Run(ctx context.Context, cmd string, password []byte, t Terminal) error
 	Close() error
@@ -156,64 +152,32 @@ func (m *sshMac) Output(ctx context.Context, cmd string, stdin []byte) ([]byte, 
 		s.Close()
 		return nil, ctx.Err()
 	}
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return out.Bytes(), fmt.Errorf("%w: %s", err, msg)
-		}
+	var ee *ssh.ExitError
+	if errors.As(err, &ee) {
+		return out.Bytes(), &CommandError{Status: ee.ExitStatus(), Message: strings.TrimSpace(stderr.String())}
 	}
 	return out.Bytes(), err
 }
 
-// Interactive relays the console line by line, and Ctrl+C as ^C.
-func (m *sshMac) Interactive(ctx context.Context, cmd string, password []byte, con Console) error {
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	defer signal.Stop(interrupt)
-	stop, end := make(chan struct{}), make(chan struct{})
-	defer close(end)
-	go func() {
-		for {
-			select {
-			case <-interrupt:
-				select {
-				case stop <- struct{}{}:
-				case <-end:
-					return
-				}
-			case <-end:
-				return
-			}
-		}
-	}()
-	in := make(chan string)
-	var r *lineRelay
-	err := m.run(ctx, cmd, password, Terminal{Out: con, In: in, Interrupt: stop}, func() {
-		r = relay(con)
-		go func() {
-			for l := range r.lines {
-				select {
-				case in <- l:
-				case <-end:
-					return
-				}
-			}
-		}()
-	})
-	if r != nil {
-		r.finish(con)
+// CommandError: a command on the Mac ran and refused; Message is what it wrote to stderr.
+type CommandError struct {
+	Status  int
+	Message string
+}
+
+func (e *CommandError) Error() string {
+	s := fmt.Sprintf("the command ended with status %d", e.Status)
+	if e.Message != "" {
+		s += ": " + e.Message
 	}
-	return err
+	return s
 }
 
-func (m *sshMac) Run(ctx context.Context, cmd string, password []byte, t Terminal) error {
-	return m.run(ctx, cmd, password, t, func() {})
-}
-
-// run runs cmd with a PTY and the remote echo off. The password goes out only when sudo asks for it
+// Run runs cmd with a PTY and the remote echo off. The password goes out only when sudo asks for it
 // with sudoMarker: sudo discards what arrived on the terminal before that, so a password sent at
 // once is lost and sudo waits without a word. It is cleared as soon as it is sent. Then the answers
 // are passed on.
-func (m *sshMac) run(ctx context.Context, cmd string, password []byte, t Terminal, started func()) error {
+func (m *sshMac) Run(ctx context.Context, cmd string, password []byte, t Terminal) error {
 	s, err := m.c.NewSession()
 	if err != nil {
 		return err
@@ -255,7 +219,6 @@ func (m *sshMac) run(ctx context.Context, cmd string, password []byte, t Termina
 		return ctx.Err()
 	}
 
-	started()
 	for {
 		select {
 		case err := <-done:
@@ -279,7 +242,7 @@ const sudoMarker = "[tidysafe-sudo]"
 // sudoTimeout is how long sudo may stay silent at the start; tests shorten it.
 var sudoTimeout = 30 * time.Second
 
-// sudoOutput passes the output on to the console without sudoMarker and reports each marker.
+// sudoOutput passes the output on without sudoMarker and reports each marker.
 type sudoOutput struct {
 	w       io.Writer
 	asked   chan struct{} // sudo waits for the password
@@ -317,7 +280,7 @@ func (o *sudoOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// pass writes the first n bytes of buf to the console.
+// pass passes the first n bytes of buf on.
 func (o *sudoOutput) pass(n int) error {
 	if n == 0 {
 		return nil
@@ -337,50 +300,10 @@ func (o *sudoOutput) flush() {
 	o.pass(len(o.buf))
 }
 
-// lineRelay reads the console in the background while the installer runs.
-type lineRelay struct {
-	lines   chan string
-	mu      sync.Mutex
-	waiting bool // a ReadLine is pending
-}
-
-func relay(con Console) *lineRelay {
-	r := &lineRelay{lines: make(chan string)}
-	go func() {
-		for {
-			r.mu.Lock()
-			r.waiting = true
-			r.mu.Unlock()
-			l, err := con.ReadLine()
-			r.mu.Lock()
-			r.waiting = false
-			r.mu.Unlock()
-			if err != nil {
-				close(r.lines)
-				return
-			}
-			r.lines <- l
-		}
-	}()
-	return r
-}
-
-// finish ends the relay. A ReadLine that is still pending would take the next answer, so the
-// user ends it with Enter.
-func (r *lineRelay) finish(con Console) {
-	r.mu.Lock()
-	pending := r.waiting
-	r.mu.Unlock()
-	if pending {
-		fmt.Fprint(con, "\nThe installer has ended. Press Enter to go on.")
-		<-r.lines
-	}
-}
-
 // --- The fixed commands (§20.3.1) ---
 
 const (
-	macVersionCmd = "/usr/local/bin/tidysafe version"
+	macVersionCmd = macTidySafe + " version"
 	macPolicyCmd  = "/bin/cat /usr/local/etc/tidysafe/policy.yaml"
 )
 
@@ -441,81 +364,4 @@ func parseVersion(s string) string {
 		return f[1]
 	}
 	return ""
-}
-
-// copyKit writes the kit to ~/tidysafe-install; policy.yaml and rules.yaml only if they are missing.
-func (e *Env) copyKit(ctx context.Context, m Mac) (newPolicy bool, err error) {
-	k := e.Kit
-	if k == nil {
-		k = EmbeddedKit
-	}
-	e.step("copy TidySafe to the Mac (~/" + kit + ")")
-	for _, f := range kitFiles {
-		if f.missing {
-			if _, err := m.Output(ctx, existsCmd(f.name), nil); err == nil {
-				continue // the user's own file
-			}
-		}
-		b, err := k.Read(f.src)
-		if err != nil {
-			return false, err
-		}
-		if err := macWrite(ctx, m, f.name, b); err != nil {
-			return false, err
-		}
-		if f.missing {
-			e.done("new " + f.name + " from the example")
-			newPolicy = newPolicy || f.name == "policy.yaml"
-		}
-	}
-	e.done("copied")
-	return newPolicy, nil
-}
-
-// login asks for the Mac password and logs in; three wrong answers end the run.
-func (e *Env) login(ctx context.Context, cfg pcapp.Config) (Mac, []byte, error) {
-	if cfg.AdminUser == "" {
-		return nil, nil, errors.New("config.json has no admin_user: run setup")
-	}
-	login := e.Login
-	if login == nil {
-		login = SSHLogin
-	}
-	for try := 1; ; try++ {
-		e.printf("Mac password for %s: ", cfg.AdminUser)
-		pw, err := e.Con.ReadPassword()
-		e.printf("\n")
-		if err != nil {
-			return nil, nil, err
-		}
-		p := []byte(pw)
-		m, err := login(ctx, cfg, p)
-		switch {
-		case err == nil:
-			return m, p, nil
-		case errors.Is(err, ErrWrongPassword) && try < 3:
-			clear(p)
-			e.printf("   The Mac refused the password. Try again.\n")
-			continue
-		case errors.Is(err, pcapp.ErrHostKey):
-			clear(p)
-			return nil, nil, errors.New("the Mac's identity has changed: run setup, which shows the new fingerprint")
-		}
-		clear(p)
-		return nil, nil, err
-	}
-}
-
-// runInstaller runs install.sh on the Mac with the console relayed.
-func (e *Env) runInstaller(ctx context.Context, m Mac, password []byte, settings string) error {
-	e.step("installer on the Mac")
-	e.printf("   It shows what it will do and asks you to type yes.\n\n")
-	if err := m.Interactive(ctx, installerCmd(settings, ""), password, e.Con); err != nil {
-		var ee *ssh.ExitError
-		if errors.As(err, &ee) {
-			return fmt.Errorf("the installer on the Mac stopped (exit %d); its last lines above say why", ee.ExitStatus())
-		}
-		return fmt.Errorf("the installer on the Mac: %w", err)
-	}
-	return nil
 }

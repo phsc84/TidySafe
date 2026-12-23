@@ -1,8 +1,9 @@
 // Package pcsetup is the PC app's setup and uninstall (SPEC §20.3): install or update the program,
 // pair the PC with the Mac over the admin login, store key and token with DPAPI, test the
-// connection and integrate with Windows; and the other maintenance runs (Update the Mac, Edit
-// settings, §20.3.1). It is the only PC package that opens SSH session channels, for the admin
-// login with the password typed for the run (C111), and that runs a program: notepad.exe (§5.1). Windows calls go through System (pcapp/win in the program, fakes in tests).
+// connection and integrate with Windows; and the other maintenance runs of §20.3.1. It is the only PC
+// package that opens SSH session channels, for the admin login with the password typed for the run
+// (C111). It runs no program. What the user sees and answers goes through UI, Windows calls go through
+// System (pcgui and pcapp/win in the program, fakes in tests).
 package pcsetup
 
 import (
@@ -11,20 +12,12 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
-
-// Console is setup's own console window (§20.4.1).
-type Console interface {
-	io.Writer
-	ReadLine() (string, error)
-	ReadPassword() (string, error)
-}
 
 // System is what setup needs from Windows.
 type System interface {
@@ -62,8 +55,8 @@ type Env struct {
 	Version    string
 	Zone       *time.Location // for the date of a version; nil means the PC's
 	Sys        System
-	Con        Console
-	UI         UI // the maintenance window (C136)
+	Out        io.Writer // the caller's console: --plan, status, diag
+	UI         UI        // the maintenance window (C136)
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
 	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.
@@ -72,8 +65,6 @@ type Env struct {
 	Login MacLogin
 	// Kit is the Mac kit; nil means the embedded one.
 	Kit Kit
-	// Editor opens the copy of policy.yaml or rules.yaml (Notepad, C113, C132).
-	Editor Editor
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration
 	// TestTimeout is how long the daemon has to answer after an installation (30 s).
@@ -90,16 +81,4 @@ func (e *Env) dialer(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer {
 	return &pcapp.SSHDialer{Addr: c.SSHAddr(), HostKey: hk, Key: key, UIAddr: c.UIAddr()}
 }
 
-func (e *Env) printf(format string, a ...any) { fmt.Fprintf(e.Con, format, a...) }
-
-func (e *Env) step(s string) { e.printf("== %s\n", s) }
-
-func (e *Env) done(s string) { e.printf("   %s\n", s) }
-
-// ask asks a question that is answered by typing yes, as in the Mac installer; anything else,
-// an empty line too, is no (§20.3, C82). A stray Enter can never say yes.
-func (e *Env) ask(q string) bool {
-	e.printf("%s Type yes: ", q)
-	l, err := e.Con.ReadLine()
-	return err == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
-}
+func (e *Env) printf(format string, a ...any) { fmt.Fprintf(e.out(), format, a...) }

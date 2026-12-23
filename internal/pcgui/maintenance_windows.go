@@ -1,6 +1,7 @@
 package pcgui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -80,11 +81,16 @@ type maintenance struct {
 	moved   bool // the user has moved the focus on this page
 	focus   win32.HWND
 	bodyFns map[uint16]func() // commands of controls in the content
+	editFns map[uint16]func() // changes of fields in the content
+	editor  *editorPage       // while a text is edited, also behind other pages
 	stop    context.CancelFunc
 	ended   bool
-	// confirm asks the question before Stop; tests replace it.
-	confirm func(text string) bool
+	// confirm asks a question before something is lost; tests replace it.
+	confirm func(q question) bool
 }
+
+// question has two answers; yes is the one that loses something, no the default.
+type question struct{ title, text, yes, no string }
 
 // page is what the window shows.
 type page struct {
@@ -99,21 +105,34 @@ type page struct {
 	focus   func() win32.HWND
 	tick    func() // every second
 	busy    bool   // the Mac is being changed: no sleep, no silent logoff
+	editor  *editorPage
 }
 
 type pageButton struct {
 	text string
 	do   func()
 	hwnd win32.HWND
+	off  bool // disabled
+}
+
+// press does what a click does.
+func (b *pageButton) press() {
+	if b.hwnd != 0 && win32.IsEnabled(b.hwnd) {
+		b.do()
+	}
 }
 
 func newMaintenance(r Request) (*maintenance, error) {
-	w, err := newWindow(maintenanceClass, "TidySafe", 760, 600, 760, 560)
+	width, height := int32(760), int32(600)
+	if r == RequestEditRules || r == RequestEditSettings {
+		width, height = 980, 760
+	}
+	w, err := newWindow(maintenanceClass, "TidySafe", width, height, 760, 560)
 	if err != nil {
 		return nil, err
 	}
 	m := &maintenance{w: w, request: r, front: frontMessage(), stop: func() {}}
-	m.confirm = m.askStop
+	m.confirm = m.askQuestion
 	pal := w.theme.Palette
 	for _, p := range []struct {
 		to   **widget.Panel
@@ -184,6 +203,10 @@ func (m *maintenance) message(msg uint32, wparam, lparam uintptr) (uintptr, bool
 }
 
 func (m *maintenance) command(id, code uint16) {
+	if code == win32.EN_CHANGE && m.page != nil && m.editFns[id] != nil {
+		m.editFns[id]()
+		return
+	}
 	if code != win32.BN_CLICKED {
 		return
 	}
@@ -193,9 +216,9 @@ func (m *maintenance) command(id, code uint16) {
 	case id == win32.IDCANCEL:
 		m.cancel()
 	case id >= idFirstButton && int(id) < idFirstButton+len(p.buttons):
-		p.buttons[id-idFirstButton].do()
+		p.buttons[id-idFirstButton].press()
 	case p.left != nil && id == idBody-1:
-		p.left.do()
+		p.left.press()
 	case m.bodyFns[id] != nil:
 		m.bodyFns[id]()
 	}
@@ -218,6 +241,11 @@ func (m *maintenance) preview(msg *win32.Msg) bool {
 	case win32.WM_LBUTTONDOWN:
 		m.moved = true
 	case win32.WM_KEYDOWN:
+		if m.page.editor != nil {
+			if m.page.editor.key(msg.WParam) {
+				return true
+			}
+		}
 		switch msg.WParam {
 		case win32.VK_RETURN:
 			return m.page.guarded && !m.moved
@@ -264,7 +292,11 @@ func (m *maintenance) watchFocus() {
 // show replaces the page.
 func (m *maintenance) show(p *page) {
 	m.page, m.moved, m.focus = p, false, 0
-	m.bodyFns = map[uint16]func(){}
+	m.bodyFns, m.editFns = map[uint16]func(){}, map[uint16]func(){}
+	if m.editor != nil {
+		m.editor.show(p.editor != nil)
+	}
+	m.body.Show(p.editor == nil)
 	for _, q := range []*widget.Panel{m.head, m.body, m.foot} {
 		q.Clear()
 	}
@@ -295,6 +327,7 @@ func (m *maintenance) show(p *page) {
 		} else {
 			b.hwnd = m.foot.Button(b.text, id)
 		}
+		win32.Enable(b.hwnd, !b.off)
 		cells = append(cells, cell{hwnd: b.hwnd, auto: true, pad: 28, height: widget.ButtonHeight})
 	}
 	m.footSt.add(0, widget.ButtonHeight, cells...)
@@ -320,7 +353,7 @@ func (m *maintenance) setFocus() {
 	switch {
 	case p.focus != nil:
 		h = p.focus()
-	case p.primary >= 0 && !p.guarded:
+	case p.primary >= 0 && !p.guarded && !p.buttons[p.primary].off:
 		h = p.buttons[p.primary].hwnd
 	case len(p.buttons) > 0:
 		h = p.buttons[0].hwnd
@@ -334,6 +367,9 @@ func (m *maintenance) setFocus() {
 func (m *maintenance) freeze() {
 	for _, b := range m.page.buttons {
 		win32.Enable(b.hwnd, false)
+	}
+	if m.page.editor != nil && m.page.left != nil {
+		win32.Enable(m.page.left.hwnd, false)
 	}
 	m.page.cancel = func() {}
 }
@@ -349,7 +385,11 @@ func (m *maintenance) layout() {
 	footH := 2*vpad + m.footSt.height(width)
 	win32.SetWindowPos(m.head.HWND(), win32.Rect{Right: c.Right, Bottom: headH})
 	win32.SetWindowPos(m.foot.HWND(), win32.Rect{Top: c.Bottom - footH, Right: c.Right, Bottom: c.Bottom})
-	win32.SetWindowPos(m.body.HWND(), win32.Rect{Top: headH, Right: c.Right, Bottom: max(c.Bottom-footH, headH)})
+	content := win32.Rect{Top: headH, Right: c.Right, Bottom: max(c.Bottom-footH, headH)}
+	win32.SetWindowPos(m.body.HWND(), content)
+	if m.page.editor != nil {
+		m.page.editor.layout(content)
+	}
 	m.headSt.place(pad, pad, width)
 	m.footSt.place(pad, vpad, width)
 	m.placeBody()
@@ -372,6 +412,9 @@ func (m *maintenance) restyle(colors bool) {
 		m.head.SetBack(pal.Surface)
 		m.body.SetBack(pal.Surface)
 		m.foot.SetBack(pal.SurfaceAlt)
+		if m.editor != nil {
+			m.editor.restyle(true)
+		}
 		if m.page != nil {
 			m.show(m.page)
 		}
@@ -380,11 +423,14 @@ func (m *maintenance) restyle(colors bool) {
 	for _, p := range []*widget.Panel{m.head, m.body, m.foot} {
 		p.Restyle()
 	}
+	if m.editor != nil {
+		m.editor.restyle(false)
+	}
 }
 
-func (m *maintenance) askStop(text string) bool {
-	b, _, err := win32.TaskDialog{Title: "TidySafe", Instruction: "Stop the installation?", Content: text, Icon: win32.TD_WARNING_ICON,
-		Buttons: []win32.TaskButton{{ID: 10, Text: "Stop"}, {ID: 11, Text: "Continue"}}, Default: 11}.Show(m.w.hwnd)
+func (m *maintenance) askQuestion(q question) bool {
+	b, _, err := win32.TaskDialog{Title: "TidySafe", Instruction: q.title, Content: q.text, Icon: win32.TD_WARNING_ICON,
+		Buttons: []win32.TaskButton{{ID: 10, Text: q.yes}, {ID: 11, Text: q.no}}, Default: 11}.Show(m.w.hwnd)
 	return err == nil && b == 10
 }
 
@@ -570,17 +616,121 @@ func (u pageUI) Password(ctx context.Context, p pcsetup.PasswordPage) ([]byte, e
 	return a.secret, nil
 }
 
+// Form implements pcsetup.UI. A field says what is wrong while the user types; the button works when
+// every value is right.
+func (u pageUI) Form(ctx context.Context, p pcsetup.FormPage) (map[string]string, error) {
+	m := u.m
+	v, err := ask(ctx, m, func(answer func(map[string]string)) *page {
+		type entry struct {
+			def  pcsetup.FormField
+			hwnd win32.HWND
+			bad  *row
+		}
+		var fields []entry
+		typed := map[string]string{} // kept when the page is built again after a change of the colors
+		for _, d := range p.Fields {
+			typed[d.ID] = d.Value
+		}
+		value := func(f entry) string { return strings.TrimSpace(typed[f.def.ID]) }
+		pg := &page{title: p.Title, text: p.Text, primary: 1, guarded: p.Careful, cancel: func() { answer(nil) }}
+		pg.buttons = []pageButton{{text: "Cancel", do: func() { answer(nil) }}, {text: p.Button, do: func() {
+			out := map[string]string{}
+			for _, f := range fields {
+				out[f.def.ID] = value(f)
+			}
+			answer(out)
+		}}}
+		check := func(s *stack) {
+			off := false
+			for _, f := range fields {
+				if f.def.Check == nil {
+					continue
+				}
+				problem := f.def.Check(value(f))
+				off = off || problem != ""
+				if shown := value(f) != "" && problem != ""; f.bad != nil {
+					if shown {
+						win32.SetText(f.bad.cells[2].hwnd, problem)
+					}
+					win32.SetAccessibleDescription(f.hwnd, map[bool]string{true: problem}[shown])
+					s.show(f.bad, shown)
+				}
+			}
+			b := &pg.buttons[pg.primary]
+			if b.off = off; b.hwnd != 0 {
+				win32.Enable(b.hwnd, !off)
+			}
+		}
+		pg.build = func(s *stack) {
+			pal := s.t.Palette
+			fields = nil
+			m.blocks(s, p.Blocks)
+			for i, d := range p.Fields {
+				id := uint16(idBody + 50 + i)
+				if d.Box {
+					h := s.panel.Checkbox(d.Label, uintptr(id))
+					win32.SetChecked(h, typed[d.ID] == "yes")
+					m.onBody(id, func() { typed[d.ID] = map[bool]string{true: "yes"}[win32.Checked(h)] })
+					s.add(16, widget.ButtonHeight, cell{hwnd: h, auto: true, pad: 28, style: widget.TextBody, height: widget.ButtonHeight}, cell{fill: true})
+					fields = append(fields, entry{d, h, nil})
+					continue
+				}
+				label := s.text(d.Label, widget.TextBody, pal.TextSecondary)
+				label.fill, label.dip, label.height = false, 110, lineHeight
+				h := s.panel.Edit(win32.ES_AUTOHSCROLL, widget.TextBody, uintptr(id))
+				win32.SetAccessibleName(h, d.Label)
+				win32.SetText(h, typed[d.ID])
+				s.add([]int32{14, 6}[min(i, 1)], widget.EditHeight, label, cell{hwnd: h, dip: 320, height: widget.EditHeight - 2})
+				if d.Hint != "" {
+					s.add(4, 0, cell{dip: 110}, s.text(d.Hint, widget.TextSmall, pal.TextSecondary))
+				}
+				ic, _ := s.icon(widget.GlyphError, pal.Error, "Error")
+				bad := s.add(4, lineHeight, cell{dip: 110}, ic, s.text(".", widget.TextBody, pal.Text))
+				s.show(bad, false)
+				fields = append(fields, entry{d, h, bad})
+				m.editFns[id] = func() { typed[d.ID] = win32.Text(h); check(s); m.placeBody() }
+			}
+			if p.Note != "" {
+				s.para(16, p.Note, widget.TextSmall, pal.TextSecondary)
+			}
+			check(s)
+		}
+		pg.focus = func() win32.HWND {
+			for _, f := range fields {
+				if !f.def.Box && f.def.Check != nil && f.def.Check(value(f)) != "" {
+					return f.hwnd
+				}
+			}
+			if p.Careful {
+				return pg.buttons[0].hwnd
+			}
+			return pg.buttons[1].hwnd
+		}
+		return pg
+	})
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, pcsetup.ErrCancelled
+	}
+	return v, nil
+}
+
 // Choose implements pcsetup.UI.
 func (u pageUI) Choose(ctx context.Context, p pcsetup.ChoicePage) (int, error) {
 	m := u.m
 	return ask(ctx, m, func(answer func(int)) *page {
 		pg := &page{title: p.Title, primary: p.Primary, guarded: p.Primary < 0, cancel: func() { answer(p.Cancel) }}
+		if p.Cancel < 0 {
+			pg.cancel = m.stop // ErrCancelled
+		}
 		pg.build = func(s *stack) { m.blocks(s, p.Blocks) }
 		for i, b := range p.Buttons {
 			pg.buttons = append(pg.buttons, pageButton{text: b, do: func() { answer(i) }})
 		}
 		if pg.guarded {
-			pg.focus = func() win32.HWND { return pg.buttons[p.Cancel].hwnd }
+			pg.focus = func() win32.HWND { return pg.buttons[max(p.Cancel, 0)].hwnd }
 		}
 		return pg
 	})
@@ -604,7 +754,14 @@ func (m *maintenance) blocks(s *stack, blocks []pcsetup.Block) {
 		case pcsetup.BlockCode:
 			s.add(4, widget.ButtonHeight, cell{dip: 16}, m.code(s, b.Text), m.copyButton(s, "Copy", func() string { return b.Text }))
 		case pcsetup.BlockFact:
+			if i > 0 && blocks[i-1].Kind == pcsetup.BlockFact {
+				gap = 4
+			}
 			m.factRow(s, gap, b.Name, b.Text)
+		case pcsetup.BlockBullet:
+			m.bullets(s, []string{b.Text})
+		case pcsetup.BlockMono:
+			s.add(4, 0, cell{dip: 16}, s.text(b.Text, widget.TextMono, pal.Text))
 		default:
 			s.para(gap, b.Text, widget.TextBody, pal.Text)
 		}
@@ -696,7 +853,7 @@ func (u pageUI) Result(ctx context.Context, p pcsetup.ResultPage) (pcsetup.Actio
 		if p.Details != "" {
 			pg.left = &pageButton{text: "Copy details", do: func() { m.copy(pg.left.hwnd, p.Details) }}
 		}
-		last := pageButton{text: "Close", do: func() { answer(pcsetup.ActionClose) }}
+		last := pageButton{text: cmp.Or(p.Close, "Close"), do: func() { answer(pcsetup.ActionClose) }}
 		if p.Again != "" {
 			pg.buttons = []pageButton{last, {text: p.Again, do: func() { answer(pcsetup.ActionAgain) }}}
 		} else if p.Open {
@@ -965,7 +1122,7 @@ func (p *progress) Fail() { p.do(func() { p.finish(stepFailed) }) }
 func (p *progress) Done() { p.do(func() { p.finish(stepDone); p.skipUntil("") }) }
 
 func (p *progress) stop() {
-	if !p.m.confirm(p.def.StopText) || p.m.page != p.page {
+	if !p.m.confirm(question{"Stop the installation?", p.def.StopText, "Stop", "Continue"}) || p.m.page != p.page {
 		return
 	}
 	p.m.freeze()

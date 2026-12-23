@@ -35,8 +35,8 @@ const usage = `usage: tidysafe-pc [command]
   (none)                 setup when not set up or started from outside the install folder, else open
   setup [--new-token] [--new-key] [--plan]
   mac-update             Update the Mac…: copy TidySafe to the Mac and run its installer
-  edit-rules             Edit rules…: the rules in force in Notepad; TidySafe checks and saves them
-  edit-settings          Edit settings…: the settings in force in Notepad, then the installer
+  edit-rules             Edit rules…: TidySafe on the Mac checks and saves them
+  edit-settings          Edit settings…: the same; the installer runs only if it is needed
   run [--logon]          the resident app (Run entry)
   open | quit
   status | diag | test-notify [--balloon] | version
@@ -60,44 +60,50 @@ func run(args []string) int {
 	}
 	switch cmd {
 	case "setup":
-		fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+		fs := newFlags("setup")
 		var o pcsetup.Options
 		fs.BoolVar(&o.NewToken, "new-token", false, "")
 		fs.BoolVar(&o.NewKey, "new-key", false, "")
-		fs.BoolVar(&o.Plan, "plan", false, "")
-		return consoleCommand("TidySafe setup", files, fs, args, true, func(ctx context.Context, e *pcsetup.Env) error {
-			return pcsetup.Setup(ctx, e, o)
-		})
+		plan := fs.Bool("plan", false, "")
+		if !parse(fs, args) {
+			return 2
+		}
+		if *plan {
+			return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error { return pcsetup.Plan(e, o) })
+		}
+		return windowCommand(pcgui.RequestSetup, files, func(ctx context.Context, e *pcsetup.Env) error { return pcsetup.Setup(ctx, e, o) })
 	case "uninstall":
-		fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+		fs := newFlags("uninstall")
 		removeData := fs.Bool("remove-data", false, "")
-		return consoleCommand("TidySafe uninstall", files, fs, args, true, func(_ context.Context, e *pcsetup.Env) error {
-			return pcsetup.Uninstall(e, *removeData)
-		})
+		if !parse(fs, args) {
+			return 2
+		}
+		return windowCommand(pcgui.RequestUninstall, files, func(ctx context.Context, e *pcsetup.Env) error { return pcsetup.Uninstall(ctx, e, *removeData) })
+	case "mac-update", "edit-rules", "edit-settings", "status", "diag", "version":
+		if !parse(newFlags(cmd), args) {
+			return 2
+		}
+	}
+	switch cmd {
 	case "mac-update":
-		return windowCommand(pcgui.RequestMacUpdate, files, args, pcsetup.MacUpdate)
+		return windowCommand(pcgui.RequestMacUpdate, files, pcsetup.MacUpdate)
 	case "edit-rules":
-		return consoleCommand("TidySafe: edit rules", files, flag.NewFlagSet("edit-rules", flag.ContinueOnError), args, true, pcsetup.EditRules)
+		return windowCommand(pcgui.RequestEditRules, files, pcsetup.EditRules)
 	case "edit-settings":
-		return consoleCommand("TidySafe: edit settings", files, flag.NewFlagSet("edit-settings", flag.ContinueOnError), args, true, pcsetup.EditSettings)
+		return windowCommand(pcgui.RequestEditSettings, files, pcsetup.EditSettings)
 	case "status":
-		return consoleCommand("", files, flag.NewFlagSet("status", flag.ContinueOnError), args, false, func(_ context.Context, e *pcsetup.Env) error {
-			pcsetup.Status(e)
-			return nil
-		})
+		return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error { pcsetup.Status(e); return nil })
 	case "diag":
-		return consoleCommand("", files, flag.NewFlagSet("diag", flag.ContinueOnError), args, false, pcsetup.Diag)
+		return consoleCommand(files, pcsetup.Diag)
 	case "version":
-		return consoleCommand("", files, flag.NewFlagSet("version", flag.ContinueOnError), args, false, func(_ context.Context, e *pcsetup.Env) error {
-			fmt.Fprintf(e.Con, "tidysafe-pc %s (commit %s, %s)\n", version, commit(), runtime.Version())
+		return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error {
+			fmt.Fprintf(e.Out, "tidysafe-pc %s (commit %s, %s)\n", version, commit(), runtime.Version())
 			return nil
 		})
 	case "test-notify":
-		fs := flag.NewFlagSet("test-notify", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newFlags("test-notify")
 		balloon := fs.Bool("balloon", false, "")
-		if fs.Parse(args) != nil || fs.NArg() != 0 {
-			win.MessageBox(usage, true)
+		if !parse(fs, args) {
 			return 2
 		}
 		var err error
@@ -124,17 +130,30 @@ func run(args []string) int {
 		}
 		return runApp(files, false, cmd)
 	case "run":
-		fs := flag.NewFlagSet("run", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newFlags("run")
 		logon := fs.Bool("logon", false, "")
-		if fs.Parse(args) != nil || fs.NArg() != 0 {
-			win.MessageBox(usage, true)
+		if !parse(fs, args) {
 			return 2
 		}
 		return runApp(files, *logon, 0)
 	}
 	win.MessageBox("TidySafe: unknown command "+cmd+"\n\n"+usage, true)
 	return 2
+}
+
+func newFlags(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// parse reads the options of a command, or shows the usage.
+func parse(fs *flag.FlagSet, args []string) bool {
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		win.MessageBox(usage, true)
+		return false
+	}
+	return true
 }
 
 func isSetUp(f pcapp.Files) bool {
@@ -176,45 +195,21 @@ func commit() string {
 	return "unknown"
 }
 
-// consoleCommand runs a command in a console: its own for setup and uninstall (wait for Enter
-// before it closes), else the caller's (§20.4.1).
-func consoleCommand(title string, files pcapp.Files, fs *flag.FlagSet, args []string, own bool, f func(context.Context, *pcsetup.Env) error) int {
-	var con *win.Console
-	var err error
-	if own {
-		con, err = win.NewConsole(title)
-	} else {
-		con, err = win.AttachConsole()
-	}
+// consoleCommand runs a command that writes to the console it was started from (§20.4.1).
+func consoleCommand(files pcapp.Files, f func(context.Context, *pcsetup.Env) error) int {
+	con, err := win.AttachConsole()
 	if err != nil {
 		win.MessageBox("TidySafe: no console: "+err.Error(), true)
 		return 1
 	}
 	defer con.Close()
-	fs.SetOutput(con)
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		fmt.Fprintln(con, usage)
-		if own {
-			waitEnter(con)
-		}
-		return 2
-	}
 	env := setupEnv(files)
-	env.Con, env.Editor = con, pcsetup.Notepad{WinDir: os.Getenv("WINDIR")}
-	err = f(context.Background(), env)
-	code := 0
-	switch {
-	case errors.Is(err, pcsetup.ErrStopped):
-	case err != nil:
+	env.Out = con
+	if err := f(context.Background(), env); err != nil {
 		fmt.Fprintf(con, "\nERROR: %v\n", err)
-		code = 1
-	case own:
-		fmt.Fprintln(con, "\nDone.")
+		return 1
 	}
-	if own {
-		waitEnter(con)
-	}
-	return code
+	return 0
 }
 
 func setupEnv(files pcapp.Files) *pcsetup.Env {
@@ -224,11 +219,7 @@ func setupEnv(files pcapp.Files) *pcsetup.Env {
 }
 
 // windowCommand is a maintenance run in the maintenance window (§20.3.1, D35).
-func windowCommand(r pcgui.Request, files pcapp.Files, args []string, f func(context.Context, *pcsetup.Env) error) int {
-	if len(args) != 0 {
-		win.MessageBox(usage, true)
-		return 2
-	}
+func windowCommand(r pcgui.Request, files pcapp.Files, f func(context.Context, *pcsetup.Env) error) int {
 	env := setupEnv(files)
 	err := pcgui.Maintain(r, func(ctx context.Context, ui pcsetup.UI) error {
 		env.UI = ui
@@ -244,11 +235,6 @@ func windowCommand(r pcgui.Request, files pcapp.Files, args []string, f func(con
 // maintenanceCommands start the maintenance window for each request.
 var maintenanceCommands = map[pcgui.Request]string{pcgui.RequestMacUpdate: "mac-update", pcgui.RequestEditRules: "edit-rules",
 	pcgui.RequestEditSettings: "edit-settings", pcgui.RequestSetup: "setup", pcgui.RequestUninstall: "uninstall"}
-
-func waitEnter(con *win.Console) {
-	fmt.Fprint(con, "Press Enter to close this window.")
-	con.ReadLine()
-}
 
 // system is pcsetup.System on Windows.
 type system struct{}

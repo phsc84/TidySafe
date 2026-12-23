@@ -15,26 +15,56 @@ import (
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
-// Uninstall removes the app (§20.3): Run entry, protocol, shortcuts and program; with removeData
-// also key, token, configuration, state, app.log and the browser profiles. anchors.log and the
-// data folder holding it are always kept.
-func Uninstall(e *Env, removeData bool) error {
-	e.step("uninstall")
-	if e.Sys.InstanceRunning() {
-		e.Sys.AskQuit()
-		timeout := e.QuitTimeout
-		if timeout == 0 {
-			timeout = 10 * time.Second
+// Uninstall removes the app from this PC (§20.3), in the maintenance window; removeData ticks the box
+// (--remove-data).
+func Uninstall(ctx context.Context, e *Env, removeData bool) error {
+	const data = "data"
+	page := FormPage{Title: "Remove TidySafe from this PC", Button: "Uninstall", Careful: true,
+		Text: "TidySafe on the Mac and your documents stay as they are.",
+		Blocks: []Block{{Text: "This removes the program, its shortcuts, its links, the start at logon and its notifications."},
+			{Text: "Without the check mark below, the settings and keys stay, and a new installation connects without questions. The file anchors.log stays in any case: it proves that the journal on the Mac was not changed."},
+			{Kind: BlockFact, Name: "Settings", Text: e.Files.Dir}},
+		Fields: []FormField{{ID: data, Label: "Also delete the settings and keys of this PC", Box: true}}}
+	if removeData {
+		page.Fields[0].Value = "yes"
+	}
+	v, err := e.UI.Form(ctx, page)
+	if err != nil {
+		return ended(err)
+	}
+	for {
+		p := e.UI.Progress(ProgressPage{Title: "Removing TidySafe", Steps: []InstallStep{{"remove", "Remove the program"}}})
+		p.Begin("remove")
+		if err = e.uninstall(v[data] == "yes"); err == nil {
+			p.Done()
+			break
 		}
-		if !e.Sys.WaitGone(timeout) {
-			return errors.New("TidySafe did not quit: close it in the tray (Quit) and run uninstall again")
+		p.Fail()
+		a, rerr := e.UI.Result(ctx, ResultPage{Kind: ResultIncomplete, Title: "TidySafe is not removed completely", Again: "Try again",
+			Text: append([]string{"This is left:"}, strings.Split(err.Error(), "\n")...)})
+		if rerr != nil || a != ActionAgain {
+			return ended(rerr)
 		}
+	}
+	text := "The settings and keys are still in " + e.Files.Dir + "."
+	if v[data] == "yes" {
+		text = "The settings and keys are deleted. Only anchors.log is left in " + e.Files.Dir + "."
+	}
+	_, err = e.UI.Result(ctx, ResultPage{Kind: ResultDone, Title: "TidySafe is removed from this PC", Text: []string{text,
+		"One thing is left to do on the Mac: this PC may still connect there. INSTALL-MAC.md, Part E, says how to take that away."}})
+	return ended(err)
+}
+
+// uninstall removes Run entry, protocols, shortcuts and program; with removeData also key, token,
+// configuration, state, app.log and the browser profiles. anchors.log and the data folder holding it
+// are always kept. It can be run again after an error.
+func (e *Env) uninstall(removeData bool) error {
+	if e.Sys.InstanceRunning() && !e.quitApp() {
+		return errors.New("TidySafe is still open. Choose Quit in its menu in the tray, then try again")
 	}
 	var errs []error
 	// Before the shortcuts go: the notification center finds TidySafe by its app ID (§20.7.4).
-	if err := e.Sys.ClearNotifications(); err != nil {
-		e.done("notifications not cleared: " + err.Error())
-	}
+	e.Sys.ClearNotifications() //nolint:errcheck // they go away by themselves
 	errs = append(errs, e.Sys.DeleteRunEntry())
 	for _, l := range protocols {
 		errs = append(errs, e.Sys.DeleteProtocol(l.name))
@@ -46,10 +76,9 @@ func Uninstall(e *Env, removeData bool) error {
 			}
 		}
 	}
-	e.done("notifications, Run entry, protocols and shortcuts removed")
 
 	exe := e.exe()
-	if samePath(e.Self, exe) {
+	if samePath(e.Self, exe) && exists(exe) {
 		// A running program cannot delete its own file, but it can move it away (same volume).
 		tmp := filepath.Join(os.TempDir(), fmt.Sprintf("tidysafe-pc-uninstalled-%d.exe", time.Now().UnixNano()))
 		if err := os.Rename(exe, tmp); err != nil {
@@ -59,9 +88,7 @@ func Uninstall(e *Env, removeData bool) error {
 		errs = append(errs, err)
 	}
 	os.Remove(exe + ".new")
-	if err := os.Remove(e.ProgramDir); err == nil || errors.Is(err, os.ErrNotExist) {
-		e.done("program removed")
-	}
+	os.Remove(e.ProgramDir)
 
 	if removeData {
 		f := e.Files
@@ -72,14 +99,10 @@ func Uninstall(e *Env, removeData bool) error {
 		}
 		for _, p := range f.Profiles() {
 			if err := os.RemoveAll(p); err != nil || exists(p) {
-				errs = append(errs, fmt.Errorf("%s could not be deleted completely: close the TidySafe window and run uninstall --remove-data again", p))
+				errs = append(errs, fmt.Errorf("%s could not be deleted completely: close the TidySafe window, then try again", p))
 			}
 		}
-		e.done("key, token, configuration, state, log and browser profiles removed; anchors.log kept in " + f.Dir)
-	} else {
-		e.done("data kept in " + e.Files.Dir + " (uninstall --remove-data deletes it, except anchors.log)")
 	}
-	e.printf("On the Mac, remove this PC's line from authorized_keys (docs/INSTALL-MAC.md, Part E).\n")
 	return errors.Join(errs...)
 }
 
