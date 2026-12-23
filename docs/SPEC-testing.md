@@ -80,7 +80,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 
 **M6 tests** (C136, D35):
 - **Protocol:** every line type; unknown types ignored, an unknown `ask` answered with `stop`; wrong or missing nonce, a line split at any byte, `\r\n`, overlong lines, control characters; end without `done`. Fuzz target.
-- **Runs** with a scripted window and a fake Mac: update, repair, older app, first setup, changed host key, wrong password three times, refusal before and after `BEGUN`, connection lost, disk access, *Stop*; which result is shown, and that the password was cleared. It appears in no output, log or error text.
+- **Runs** with a scripted window and a fake Mac: update, repair, older app, first setup, changed host key, wrong password three times, refusal before and after `BEGUN`, connection lost, disk access, *Stop*; which result is shown, and that the password was cleared. It appears in no output, log or error text. One list of steps over all questions, on the result page too, with the failed step; *Try again*; an update that is declined (C140).
 - **Editor:** unchanged text byte for byte (LF, CRLF, with and without a last line end, umlauts); line of a problem → position in the field; conflict and lost connection keep the text.
 - **`policy put` and `policy check`, `rules check --json`:** conflict, problems with lines, each key of the installer list, plain change, a daemon that refuses (old file back) or is stopped, owner and mode of the new file, rules that name a removed category; the checks write nothing.
 - **`install.sh`:** its functions with the Mac's own bash and `tr` (`mac-test.ps1`); every `step` ID is known to the window and in its order; no question outside `ask`.
@@ -278,7 +278,7 @@ Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters on
 
 On the user's PC, with the Mac running. Notifications are checked where they appear: on screen and afterwards in the notification center (C79). A shortened `offline_notify_after_seconds` (minimum 60) is allowed for items 4 and 9; reset it afterwards. The app is restarted by the user (tray *Quit*, then the Start menu), not from a developer's shell.
 
-1. Double-click `dist\tidysafe-pc.exe`. Setup's window has the focus; Windows asks once for the permission to copy the program to `C:\Program Files\TidySafe` (C138), and *No* changes nothing; the connection test says OK, the test notification appears and stays in the notification center, the window opens.
+1. Double-click `dist\tidysafe-pc.exe`. Setup's window has the focus; Windows asks once for the permission to copy the program to `C:\Program Files\TidySafe` (C138), and *No* changes nothing; the connection test says OK, the test notification appears and stays in the notification center, the window opens. All steps are in one list, also those before the password; *Steps* on the last page shows them again (C140).
 2. Build a new version and double-click `dist\tidysafe-pc.exe` again: the running app quits, is replaced and starts again; nothing else changes.
 3. Log off and on: tray icon, window opens without any prompt (G6).
 4. Network off: *Offline* within 2 minutes; the open window keeps its page and shows the bar of §18.4, and recovers by itself; one notification after 10 minutes, "Connection restored" afterwards, which replaces it in the notification center.
@@ -296,7 +296,7 @@ On the user's PC, with the Mac running. Notifications are checked where they app
 
 The windows for the Mac (C136):
 
-16. *Update the Mac…*: the overview names only what changes; each step gets its check mark; *Details* shows the raw output; at the end *TidySafe is up to date*. No console appears.
+16. *Update the Mac…*: the overview names only what changes; each step gets its check mark, *Sign in to the Mac* first (C140); *Details* shows the raw output; at the end *TidySafe is up to date*. No console appears.
 17. *Edit settings…*, from the *Settings* page and from the tray: change a label → in force at once, without a second password. A typing error in `mode` → problem with its line, a click goes there, nothing was saved. `dry_run` → `supervised` → password, overview with "write access", progress (only when the time for `supervised` has come).
 18. *Edit rules…*, from the *Rules* page and from the tray: as 17, without the installer.
 19. Pull the network cable while the language model starts: *The connection to the Mac was lost*; afterwards *Try again* completes the installation.

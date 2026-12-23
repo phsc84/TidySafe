@@ -61,6 +61,7 @@ type Env struct {
 	Sys           System
 	Out           io.Writer // the caller's console: --plan, status, diag
 	UI            UI        // the maintenance window (C136)
+	track         *track    // the steps of this run (tracked); nil: none
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
 	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.
