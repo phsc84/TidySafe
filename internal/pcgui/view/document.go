@@ -203,7 +203,10 @@ func form(w wire.Waiting, s WaitingState) []Block {
 		date.Note = strings.TrimSpace("The day it was paid. " + w.Printed)
 		f.Fields = append(f.Fields, date, Field{ID: "payment", Label: "Paid with", Kind: Choice, Value: v.Payment, Options: choose(w.Payments), Error: s.err("payment")})
 	} else {
-		f.Fields = append(f.Fields, date, Field{ID: "month_only", Label: "Only month and year", Kind: Check, Value: flag(v.MonthOnly)})
+		f.Fields = append(f.Fields, date)
+		if !s.Preview.NoDay || v.MonthOnly || w.Values.MonthOnly { // else it would change nothing (C145)
+			f.Fields = append(f.Fields, Field{ID: "month_only", Label: "Only month and year", Kind: Check, Value: flag(v.MonthOnly)})
+		}
 	}
 	ext := ""
 	if w.Ext != "" {

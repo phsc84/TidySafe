@@ -25,6 +25,7 @@
     "taken": false,
     "paid": false,
     "payment": "",
-    "only_user_knows": false
+    "only_user_knows": false,
+    "no_day": true
   }
 }

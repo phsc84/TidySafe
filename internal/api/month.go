@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
 // Dates without a day in the forms (SPEC §18.6, C133). A calendar always has a day;
@@ -23,6 +24,30 @@ func dayField(date string) string {
 		return d.Last().String()
 	}
 	return date
+}
+
+// noDay reports whether folder and file name are the same with and without the day of the date, so
+// that the box would change nothing (C145). It is false while they are not known.
+func (it reviewItem) noDay(p *config.Policy, v pipeline.ResolveValues, text string) bool {
+	d, err := dates.Parse(v.Date)
+	if err != nil {
+		return false
+	}
+	target := func(day int) (dir, name string, ok bool) {
+		d.D = day
+		v.Date = d.String()
+		dir, name, ok = it.computed(p, v, text)
+		if v.Dir != "" {
+			dir = v.Dir
+		}
+		if v.Name != "" {
+			name = v.Name
+		}
+		return dir, name, ok
+	}
+	dir, name, ok := target(max(d.D, 1))
+	monthDir, monthName, monthOK := target(0)
+	return ok && monthOK && dir == monthDir && name == monthName
 }
 
 // monthOnly reports whether the box is ticked.
