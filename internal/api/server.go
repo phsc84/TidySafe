@@ -148,7 +148,7 @@ func stopped(v pipeline.View) (text, why, code string) {
 func (s *Server) counts(v pipeline.View) (review, unseen int) {
 	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
 		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
-		unseen = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
+		unseen = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
 		return nil
 	})
 	return review, unseen

@@ -154,13 +154,13 @@ func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]doc
 	}
 	b.Changes = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceChanges, b.From, b.To)
 	size := max(v.Policy.UI.Since.MaxRows, 1)
-	total := count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity+` AND e.file_id IS NOT NULL`, b.From, b.To, listAdded)
+	total := count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity, b.From, b.To, listAdded)
 	b.total = total
 	b.Pages = pagesOf(total, size)
 	b.Page = min(b.Page, b.Pages)
 	var ids, times []string // first the page, then each document: one connection may be all there is
 	if err := each(db, `SELECT l.file_id, (SELECT ts FROM events WHERE seq = l.last) FROM (SELECT e.file_id, MAX(e.seq) AS last FROM events e
-		WHERE `+sinceActivity+` AND e.file_id IS NOT NULL GROUP BY e.file_id) l ORDER BY l.last DESC LIMIT ?4 OFFSET ?5`, func(rows *sql.Rows) error {
+		WHERE `+sinceActivity+` GROUP BY e.file_id) l ORDER BY l.last DESC LIMIT ?4 OFFSET ?5`, func(rows *sql.Rows) error {
 		var id, ts string
 		err := rows.Scan(&id, &ts)
 		ids, times = append(ids, id), append(times, localTime(ts, v.Policy.Location))
