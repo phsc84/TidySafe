@@ -249,8 +249,8 @@ One set of windows on the PC instead of web pages, console and Notepad (C136, C1
 
 ## Refactoring before 1.0
 
-[PLAN-refactoring.md](PLAN-refactoring.md): proposed 2026-12-23, waits for the user's decisions.
+[PLAN-refactoring.md](PLAN-refactoring.md): agreed 2026-12-24, all phases before the user's test.
 
 ## Open inputs from the user
 
-- The four questions in [PLAN-refactoring.md](PLAN-refactoring.md) section 9. SPEC §25 has no open question (checked at the start of M5).
+- None. SPEC §25 has no open question (checked at the start of M5).

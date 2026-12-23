@@ -300,12 +300,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `golang.org/x/sys` | rename flags, flock, peer creds, rlimits; PC app: `windows` (DPAPI, registry, tray, shell) | BSD-3 |
 | `golang.org/x/text` | NFC, case folding | BSD-3 |
 | `golang.org/x/crypto` | PC app: `ssh`, `ssh/knownhosts` | BSD-3 |
-| `go.yaml.in/yaml/v3` (or `gopkg.in/yaml.v3`) | strict YAML | MIT/Apache-2.0 |
+| `go.yaml.in/yaml/v3` | strict YAML | MIT/Apache-2.0 |
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
-| `github.com/makiuchi-d/gozxing` | QR decode (after v1, C95; not in `go.mod`) | Apache-2.0 |
 
-Adding a module requires updating this table. `make check` runs `govulncheck`.
+Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `make check` runs `govulncheck`.
+
+`modernc.org/libc` (indirect) has exactly the version in the `go.mod` of the `modernc.org/sqlite` in use, as its documentation demands; both change together. Dependabot leaves it alone, and `internal/archtest` compares the two.
 
 
 ---

@@ -128,9 +128,6 @@ type RangeCounts struct {
 	Errors       int `json:"errors"`
 }
 
-// Filed is the number of all filed documents.
-func (c RangeCounts) Filed() int { return c.FiledRule + c.FiledArchive + c.FiledLLM + c.FiledUser }
-
 // CountRange counts the events with after < seq ≤ to.
 func CountRange(db *sql.DB, mode string, after, to int64) (RangeCounts, error) {
 	var c RangeCounts

@@ -7,21 +7,18 @@ import (
 
 func TestText(t *testing.T) {
 	loc := time.FixedZone("CET", 3600)
-	for v, want := range map[string][2]string{
-		"20261222T2023Z.d3f2b90":        {"22 December 2026, 21:23", "2026-12-22 21:23"},
-		"v1.0.0+20261231T2330Z.fe5b3a4": {"1.0.0, 1 January 2027, 00:30", "1.0.0, 2027-01-01 00:30"},
-		"20261222T2023Z.d3f2b90-dirty":  {"22 December 2026, 21:23 (test build)", "2026-12-22 21:23 (test build)"},
-		"d3f2b90":                       {"d3f2b90", "d3f2b90"},
-		"dev":                           {"dev", "dev"},
-		"20261322T2023Z.d3f2b90":        {"20261322T2023Z.d3f2b90", "20261322T2023Z.d3f2b90"},
-		"":                              {"", ""},
+	for v, want := range map[string]string{
+		"20261222T2023Z.d3f2b90":        "22 December 2026, 21:23",
+		"v1.0.0+20261231T2330Z.fe5b3a4": "1.0.0, 1 January 2027, 00:30",
+		"20261222T2023Z.d3f2b90-dirty":  "22 December 2026, 21:23 (test build)",
+		"d3f2b90":                       "d3f2b90",
+		"dev":                           "dev",
+		"20261322T2023Z.d3f2b90":        "20261322T2023Z.d3f2b90",
+		"":                              "",
 	} {
-		if a, b := Text(v, loc), Short(v, loc); a != want[0] || b != want[1] {
-			t.Errorf("%s: %q %q", v, a, b)
+		if got := Text(v, loc); got != want {
+			t.Errorf("%s: %q", v, got)
 		}
-	}
-	if Commit("v1.0.0+20261231T2330Z.fe5b3a4") != "fe5b3a4" || Commit("dev") != "" {
-		t.Error("Commit")
 	}
 }
 

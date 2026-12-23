@@ -227,6 +227,24 @@ func firstDiff(a, b string) string {
 func TestReplayEqualsLive(t *testing.T) {
 	recs := genRecords(t, 42)
 	dir := t.TempDir()
+
+	// The replay is a database of its own, so it is built beside the live one.
+	replay, err := Open(filepath.Join(dir, "replay.db"), withSynchronousOff())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Close()
+	replayed := make(chan error, 1)
+	go func() {
+		for _, rec := range recs {
+			if err := replay.Apply(rec); err != nil {
+				replayed <- fmt.Errorf("replay seq %d (%s): %w", rec.Seq, rec.Event, err)
+				return
+			}
+		}
+		replayed <- nil
+	}()
+
 	path := filepath.Join(dir, "live.db")
 	live, err := Open(path, withSynchronousOff())
 	if err != nil {
@@ -250,13 +268,9 @@ func TestReplayEqualsLive(t *testing.T) {
 		}
 	}
 	defer live.Close()
-
-	replay, err := Open(filepath.Join(dir, "replay.db"), withSynchronousOff())
-	if err != nil {
+	if err := <-replayed; err != nil {
 		t.Fatal(err)
 	}
-	defer replay.Close()
-	applyAll(t, replay, recs)
 
 	a, b := dump(t, live), dump(t, replay)
 	if a != b {

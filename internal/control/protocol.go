@@ -341,15 +341,6 @@ var commands = map[string]commandSpec{
 	}},
 }
 
-// Commands returns the names of all known commands.
-func Commands() []string {
-	out := make([]string, 0, len(commands))
-	for name := range commands {
-		out = append(out, name)
-	}
-	return out
-}
-
 // decodeRequest parses and validates one request line.
 func decodeRequest(line []byte) (Command, *Error) {
 	var req Request

@@ -1,0 +1,9 @@
+# Lowest test coverage on the Mac, in percent, of the packages that move documents or keep the record
+# of it (docs/SPEC-refactoring.md). Read by run-tests.sh: test binary, percent.
+executor 83
+fsx 80
+index 72
+ingest 77
+journal 75
+mutate 65
+pipeline 83

@@ -196,7 +196,11 @@ func TestRuleCheckSpeed(t *testing.T) {
 		d.checkRule(&dr, nr.compiled, rules.Doc{Text: "Firma Muster", TextHead: "Firma Muster"})
 		took := time.Since(start)
 		t.Logf("10,000 texts in %s", took)
-		if took > 5*time.Second || dr.Matches != 10000 || dr.Changed != 10000 || len(dr.Changes) != maxRuleChanges {
+		limit := 5 * time.Second
+		if raceEnabled {
+			limit *= 12
+		}
+		if took > limit || dr.Matches != 10000 || dr.Changed != 10000 || len(dr.Changes) != maxRuleChanges {
 			t.Errorf("%s, %d matches, %d changed, %d listed", took, dr.Matches, dr.Changed, len(dr.Changes))
 		}
 	})

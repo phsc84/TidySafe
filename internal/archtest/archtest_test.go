@@ -155,6 +155,50 @@ func TestRepository(t *testing.T) {
 	}
 }
 
+// TestAllowedModulesInUse: §4.5 permits no module that go.mod does not require.
+func TestAllowedModulesInUse(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	_, direct, err := readGoMod(filepath.Join(filepath.Dir(file), "..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := set(direct...)
+	for m := range AllowedModules {
+		if !used[m] {
+			t.Errorf("%s is permitted (§4.5) but not in go.mod", m)
+		}
+	}
+}
+
+// TestLibcMatchesSQLite: modernc.org/sqlite works only with the libc version of its own go.mod (§4.5).
+func TestLibcMatchesSQLite(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..")
+	list := func(format, module string) string {
+		cmd := exec.Command("go", "list", "-m", "-f", format, module)
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list -m %s: %v", module, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	gomod, err := os.ReadFile(list("{{.GoMod}}", "modernc.org/sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ""
+	for line := range strings.Lines(string(gomod)) {
+		f := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "require "))
+		if len(f) >= 2 && f[0] == "modernc.org/libc" {
+			want = f[1]
+		}
+	}
+	if got := list("{{.Version}}", "modernc.org/libc"); want == "" || got != want {
+		t.Errorf("modernc.org/libc is %s, modernc.org/sqlite needs exactly %q: go get modernc.org/libc@%s", got, want, want)
+	}
+}
+
 // TestPCBinaryDeps: the PC binary links no SQLite and no daemon package (§5.1, I17).
 func TestPCBinaryDeps(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)

@@ -83,9 +83,6 @@ func New(o Options) (*Server, error) {
 	return s, nil
 }
 
-// Handler returns the complete handler, request guard included.
-func (s *Server) Handler() http.Handler { return s.handler }
-
 // Serve answers requests on ln until ctx is cancelled; running requests get 5 s to finish.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: s.handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

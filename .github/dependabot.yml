@@ -7,6 +7,9 @@ updates:
     allow:
       # Allow both direct and indirect updates for all packages.
       - dependency-type: "all"
+    ignore:
+      # Must match the version in the go.mod of modernc.org/sqlite (SPEC 4.5, archtest).
+      - dependency-name: "modernc.org/libc"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

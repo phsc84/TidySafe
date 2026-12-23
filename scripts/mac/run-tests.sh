@@ -18,21 +18,33 @@ chmod +x bin/tidysafe tests/*.test 2>/dev/null
 mkdir -p logs
 
 echo "== Test binaries"
-for t in tests/*.test; do
-  [ -e "$t" ] || { bad "no test binaries staged"; break; }
-  name=$(basename "$t" .test)
+[ -e "$(echo tests/*.test | cut -d' ' -f1)" ] || bad "no test binaries staged"
+# Four at a time; each leaves its output and exit code in logs/.
+run_one='
+  name=$(basename "$1" .test)
   work=$(mktemp -d "${TMPDIR:-/tmp}/tidysafe-test.XXXXXX")
-  bin="$PWD/$t"
+  bin="$PWD/$1"
   (cd "$work" && "$bin" -test.v -test.count=1 -test.timeout=10m) >"logs/$name.log" 2>&1
-  rc=$?
-  rm -rf "$work"
+  echo $? >"logs/$name.rc"
+  rm -rf "$work"'
+ls tests/*.test 2>/dev/null | xargs -n 1 -P 4 bash -c "$run_one" run_one
+for t in tests/*.test; do
+  [ -e "$t" ] || break
+  name=$(basename "$t" .test)
+  rc=$(cat "logs/$name.rc" 2>/dev/null || echo 99)
   passed=$(grep -c -- '^--- PASS' "logs/$name.log")
   skipped=$(grep -c -- '--- SKIP' "logs/$name.log")
   failed=$(grep -c -- '--- FAIL' "logs/$name.log")
   line="$name: $passed passed, $failed failed, $skipped skipped"
+  # Coverage: none in binaries built with the race detector.
+  cover=$(sed -n 's/^coverage: \([0-9]*\)\.[0-9]*% .*/\1/p' "logs/$name.log" | tail -1)
+  floor=$(awk -v n="$name" '$1 == n {print $2}' coverage-floors.txt)
+  [ -z "$cover" ] || line="$line, $cover % covered"
   if [ "$rc" -ne 0 ]; then
     bad "$line (exit $rc)"
-    grep -E -- '--- FAIL|panic:|_test.go:[0-9]+' "logs/$name.log" | head -20 | sed 's/^/        /'
+    grep -E -- '--- FAIL|panic:|DATA RACE|_test.go:[0-9]+' "logs/$name.log" | head -20 | sed 's/^/        /'
+  elif [ -n "$cover" ] && [ -n "$floor" ] && [ "$cover" -lt "$floor" ]; then
+    bad "$line; at least $floor % expected (scripts/mac/coverage-floors.txt)"
   elif [ "$skipped" -ne 0 ]; then
     # On the Mac nothing may skip: platform tests exist to run here (SPEC §23.1).
     bad "$line"

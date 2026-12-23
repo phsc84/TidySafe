@@ -3,7 +3,6 @@ package pcgui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"image"
 	"image/color"
 	"io"
@@ -51,7 +50,10 @@ func (m *fakeMac) do(ctx context.Context, method, path string, body, v any) (wir
 	b, _ := json.Marshal(body)
 	m.bodies = append(m.bodies, string(b))
 	addr, _, _ := strings.Cut(path, "?")
-	err := errors.Join(m.fail[""], m.fail[method+" "+addr])
+	err := m.fail[method+" "+addr]
+	if e := m.fail[""]; e != nil {
+		err = e
+	}
 	name, hold := m.answer[addr], m.hold
 	if method == "POST" && !strings.HasSuffix(addr, "/preview") && !strings.HasSuffix(addr, "/check") {
 		name = m.posted
@@ -64,11 +66,8 @@ func (m *fakeMac) do(ctx context.Context, method, path string, body, v any) (wir
 			return wire.Shell{}, ctx.Err()
 		}
 	}
-	if e := m.fail[""]; e != nil {
-		return wire.Shell{}, e
-	}
 	if err != nil {
-		return wire.Shell{}, m.fail[method+" "+addr]
+		return wire.Shell{}, err
 	}
 	raw := []byte(name)
 	if !strings.HasPrefix(name, "{") {
