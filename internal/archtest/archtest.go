@@ -50,11 +50,11 @@ var testOnlyModules = map[string]bool{}
 var (
 	mutateImporters = set("executor", "rulesrepo", "journal", "ingest")
 	execImporters   = set("extract", "rulesrepo")
-	httpPackages    = set("llm", "ui", "pcapp") // ui serves HTTP; llm and the PC app's pcapp are clients
+	httpPackages    = set("llm", "api", "pcapp") // api serves HTTP; llm and the PC app's pcapp are clients
 	httpClients     = set("llm", "pcapp")
 	pureInternal    = set("rules", "dates", "grounding", "decide", "naming", "version", "wire", "pcgui/view")
 	ingestInternal  = set("config", "fsx", "fsx/mutate", "control", "clock")
-	noExecutor      = set("ui", "control")
+	noExecutor      = set("api", "control")
 )
 
 // PC side (§5.1, I17): cmd/tidysafe-pc, pcapp (with pcapp/win), pcsetup and pcgui import only the
@@ -78,13 +78,11 @@ var (
 	sshSessionCalls = set("NewSession", "RequestPty", "OpenChannel", "RequestSubsystem")
 	// Only the admin login of the maintenance runs opens session channels (§20.3.1, C111, I17).
 	pcSessionFiles = set("internal/pcsetup/mac.go")
-	// Only the browser launcher of pcapp/win runs a program (§20.7.1).
-	pcExecFiles = set("internal/pcapp/win/launch_windows.go")
 )
 
 // Imports a pure package must not use (§5.1: no filesystem, network or clock access).
 var pureForbiddenStd = []string{"os", "io/fs", "io/ioutil", "path/filepath", "net", "syscall", "unsafe", "golang.org/x/sys"}
-var pureForbiddenInternal = set("clock", "fsx", "fsx/mutate", "journal", "index", "llm", "executor", "extract", "rulesrepo", "control", "pipeline", "ui", "ingest", "secrets")
+var pureForbiddenInternal = set("clock", "fsx", "fsx/mutate", "journal", "index", "llm", "executor", "extract", "rulesrepo", "control", "pipeline", "api", "ingest", "secrets")
 
 // Functions of package time that read the wall clock or start timers.
 var clockFuncs = set("Now", "Since", "Until", "After", "AfterFunc", "Tick", "NewTicker", "NewTimer", "Sleep")
@@ -190,8 +188,11 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		if toInternal && target == "fsx/mutate" && pkg != "fsx/mutate" && !mutateImporters[pkg] {
 			add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
 		}
-		if p == "os/exec" && !execImporters[pkg] && !pcExecFiles[rel] {
-			add("exec-importer", "only extract, rulesrepo and the browser launcher may import os/exec (§5.1)")
+		if p == "os/exec" && !execImporters[pkg] {
+			add("exec-importer", "only extract and rulesrepo may import os/exec; the PC app runs no program this way (§5.1)")
+		}
+		if p == "html/template" || p == "text/template" {
+			add("no-templates", "%s: the interface has no web page (D36)", p)
 		}
 		if isPC {
 			own, _ := strings.CutPrefix(p, module+"/")
@@ -210,10 +211,10 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 			add("daemon-imports-pc", "a daemon package must not import %s (§5.1)", p)
 		}
 		if (p == "net/http" || strings.HasPrefix(p, "net/http/")) && !httpPackages[pkg] {
-			add("http-importer", "only llm (client) and ui (server) may import %s (§5.1, I11)", p)
+			add("http-importer", "only llm (client), api (server) and pcapp (client) may import %s (§5.1, I11)", p)
 		}
 		if noExecutor[pkg] && toInternal && target == "executor" {
-			add("ui-control-executor", "%s must submit commands to pipeline, not call executor (§5.1)", pkg)
+			add("api-control-executor", "%s must submit commands to pipeline, not call executor (§5.1)", pkg)
 		}
 		if pkg == "ingest" {
 			if toInternal && !ingestInternal[target] {
@@ -246,6 +247,16 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok && sshSessionCalls[sel.Sel.Name] && (hasSSH || pcPackages[pkg]) && !pcSessionFiles[rel] {
 				add("pc-ssh-session", "%s: the PC app opens only direct-tcpip channels; only pcsetup/mac.go opens sessions for the maintenance runs (I15, I17, D30, C111)", sel.Sel.Name)
+			}
+			return true
+		})
+	}
+	if netName, ok := localNames["net"]; ok && isPC {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "Listen") {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == netName || sel.Sel.Name == "ListenConfig" {
+					add("pc-listen", "net.%s: the PC app opens no port (I17)", sel.Sel.Name)
+				}
 			}
 			return true
 		})

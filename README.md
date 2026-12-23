@@ -12,7 +12,7 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Audit journal (`internal/journal`): JCS encoding, hash chain, fsync, lock, torn-tail repair, `verify-log` with anchors | done, tested |
 | LLM layer (`internal/llm`): provider interface, `ollama` and `openai_compat` backends, classifier, strict output validation | done, tested |
 | Config (`internal/config`): strict `policy.yaml` loader, all constraints of §7.1, fingerprint (§8.5) | done, tested |
-| Secrets (`internal/secrets`): `secrets.yaml` (bcrypt), API token, `sender.key` | done, tested on the Mac |
+| Secrets (`internal/secrets`): `secrets.yaml` with one token per PC (SHA-256), `sender.key` | done, tested on the Mac |
 | Filesystem (`internal/fsx`, `fsx/mutate`): identity, root confinement, no-replace rename, mkdir, volume and marker checks, S5 probe | done, tested on the Mac |
 | Index (`internal/index`): SQLite projection of the journal, catch-up, `reindex`, tail check | done, tested (replay == live on 10k events) |
 | Control socket (`internal/control`): NDJSON, peer UID check, client | done, tested on the Mac |
@@ -21,8 +21,9 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | Architecture rules (`internal/archtest`) | done, tested |
 | Test fixtures (`internal/testutil/docgen`): text and scanned PDFs, PNG/JPEG/TIFF/HEIC, adversarial corpus | done, tested on the Mac |
 | Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
-| Web UI (`internal/ui`): request guard, login, CSRF, shell in DeskSafe's look, dashboard, review, history, file, rules and config pages | done, tested on the Mac; *Since* and the summary API in M4 |
-| PC app `tidysafe-pc` (`cmd/tidysafe-pc`, `internal/pcapp`, `pcsetup`): tray app with its own SSH tunnel, offline page, notifications, setup and uninstall; `scripts\build.ps1` | done, checklist passed on your PC (4b.8); findings of 4b.9 done |
+| API (`internal/api`, `internal/wire`): token per PC, request guard, the data of every page, live result while typing (C137) | done, tested on the Mac |
+| Native window (`internal/pcgui`): Dashboard, waiting documents, documents, rules, settings, log; maintenance window with editor, setup and uninstall (C136, C137) | done, tested on the PC with example data |
+| PC app `tidysafe-pc` (`cmd/tidysafe-pc`, `internal/pcapp`, `pcsetup`): tray app with its own SSH tunnel, notifications, setup and uninstall; `scripts\build.ps1` | done, checklist passed on your PC (4b.8); findings of 4b.9 done |
 | **M0 foundations** | **done (2026-12-08)** |
 | **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |
 | Executor live, review actions, archive match, `index-archive`, archive reconciliation (M2.1–2.6) | done, tested on the Mac |
@@ -33,7 +34,8 @@ The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document ma
 | **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
 | M5 hardening and go-live | in progress: pf, egress check S16, own certificate, shorter "once per Mac" done (C93–C97); go-live checks (5.4, C100, C101) passed on the target; then M5b, then release 1.0 and `supervised` (5.6) |
 | M5b UI usability | coded (C103–C113, PRs #64–#70): Dashboard as the start page, Documents, Log, rules editor (replaced by C132), Settings with the mode steps; the PC app installs and updates the Mac and edits its settings (no shell commands for users); waits for the user's test |
-| M5c review of 2026-12-22 | coded (C115–C132): fixes for learned folders, unknown senders, model pin, recovery and dates; tables with adjustable columns, one look; C123–C127: model server as its own user, reading tools in a sandbox, precedents from the archive, measured confidence, self-test on the archive; rules and settings edited the same way (C132); waits for the user's test |
+| M5c review of 2026-12-22 | coded (C115–C134): fixes for learned folders, unknown senders, model pin, recovery and dates; tables with adjustable columns, one look; C123–C127: model server as its own user, reading tools in a sandbox, precedents from the archive, measured confidence, self-test on the archive; rules and settings edited the same way (C132); waits for the user's test |
+| M6 native interface | coded (C136, C137): windows instead of web pages, console and Notepad; a token per PC instead of the password; no port on the PC; waits for the user's test together with M5b and M5c |
 
 ## Getting started
 
@@ -84,5 +86,5 @@ Mac is a separate local git repository without a remote.
 ## License
 
 TidySafe is licensed under the GNU General Public License v3.0; see [LICENSE](LICENSE).
-The UI styles start from [DeskSafe](https://github.com/phsc84/DeskSafe) (GPL-3.0); the
-request guard follows DeskSafe's security rules.
+The look of the window starts from [DeskSafe](https://github.com/phsc84/DeskSafe) (GPL-3.0); its
+controls come from RestoreSafe (GPL-3.0).

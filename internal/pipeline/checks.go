@@ -184,15 +184,12 @@ func RunChecks(env CheckEnv) []CheckResult {
 		}
 		return "", nil
 	})
-	add("S9", "secrets.yaml mode and owner; UI password set; API token if ui.api.enabled", OnRefuse, func() (string, error) {
+	add("S9", "secrets.yaml mode, owner and entries", OnRefuse, func() (string, error) {
 		if root {
 			return asDaemon, errSkip
 		}
-		f, err := secrets.Load(p.Secrets.File, env.UID)
-		if err != nil {
-			return "", err
-		}
-		return "", f.Check(p.UI.API.Enabled)
+		_, err := secrets.Load(p.Secrets.File, env.UID)
+		return "", err
 	})
 	add("S10", "rules repo is a git repo without remotes; no state in a repo with a remote", OnRefuse, func() (string, error) {
 		if err := rulesrepo.CheckRulesRepo(p.Paths.RulesRepo); err != nil {

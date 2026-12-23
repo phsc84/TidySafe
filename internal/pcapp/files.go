@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// DataEnv overrides the data folder, for tests only (App. I.1). The mutex, the port, the Run entry
-// and the protocol stay the same, so it is no way to run a second instance.
+// DataEnv overrides the data folder, for tests only (App. I.1). The mutex, the Run entry and
+// the protocol stay the same, so it is no way to run a second instance.
 const DataEnv = "TIDYSAFE_PC_DATA"
 
 // Files are the paths in the data folder (§20.3 "What is on the PC afterwards").
@@ -39,10 +39,19 @@ func (f Files) Token() string   { return filepath.Join(f.Dir, "token.dpapi") }
 func (f Files) Anchors() string { return filepath.Join(f.Dir, "anchors.log") }
 func (f Files) Log() string     { return filepath.Join(f.Dir, "app.log") }
 
-// Profiles are the browser profiles of the app window (§20.7.1): Chrome, and the Edge profile an
-// earlier version may have left (C85); uninstall --remove-data removes both.
+// Profiles are the browser profiles from before C137, with the saved password of the web pages.
 func (f Files) Profiles() []string {
 	return []string{filepath.Join(f.Dir, "Chrome"), filepath.Join(f.Dir, "Edge")}
+}
+
+// DeleteProfiles deletes them. A browser window that is still open keeps files in use; then the next
+// start tries again.
+func (f Files) DeleteProfiles() error {
+	var errs []error
+	for _, p := range f.Profiles() {
+		errs = append(errs, os.RemoveAll(p))
+	}
+	return errors.Join(errs...)
 }
 
 // ProgramDir is %LOCALAPPDATA%\Programs\TidySafe, the install folder (§20.3 step 1). It does
@@ -122,10 +131,9 @@ func SaveState(path string, s State) error {
 	return WriteFileAtomic(path, append(b, '\n'))
 }
 
-// The links Windows passes to the app (§20.3): one for each fixed command, registered without %1, so
-// a page that opens one can start that command and pass nothing.
-const (
-	ProtocolOpen         = "tidysafe"
-	ProtocolEditRules    = "tidysafe-edit-rules"    // the button on Rules (C132)
-	ProtocolEditSettings = "tidysafe-edit-settings" // the button on Settings (C132)
-)
+// ProtocolOpen is the link Windows passes to the app when a notification is clicked (§20.3). It is
+// registered without %1, so a page that opens it can bring up the window and pass nothing.
+const ProtocolOpen = "tidysafe"
+
+// OldProtocols started a maintenance run from the web pages (C132); setup removes them.
+var OldProtocols = []string{"tidysafe-edit-rules", "tidysafe-edit-settings"}

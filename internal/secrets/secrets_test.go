@@ -9,11 +9,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"golang.org/x/crypto/bcrypt"
+	"time"
 )
 
-const goodPassword = "correct horse battery"
+var testNow = time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 
 // requireUnix: mode and owner checks exist only on unix; they run on the Mac (D28).
 func requireUnix(t *testing.T) {
@@ -25,125 +24,11 @@ func requireUnix(t *testing.T) {
 
 func tempPath(t *testing.T) string { return filepath.Join(t.TempDir(), "secrets.yaml") }
 
-func TestSetAndCheckPassword(t *testing.T) {
-	path := tempPath(t)
-	me := os.Getuid()
-	if err := SetUIPassword(path, me, []byte(goodPassword)); err != nil {
-		t.Fatal(err)
-	}
-	f, err := Load(path, me)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cost, _ := bcrypt.Cost([]byte(f.UIPasswordBcrypt)); cost != BcryptCost {
-		t.Errorf("cost = %d", cost)
-	}
-	if !f.PasswordOK([]byte(goodPassword)) || f.PasswordOK([]byte(goodPassword+"x")) {
-		t.Error("PasswordOK wrong")
-	}
-	if err := f.Check(false); err != nil {
-		t.Errorf("Check(false) = %v", err)
-	}
-	if err := f.Check(true); !errors.Is(err, ErrMissing) {
-		t.Errorf("Check(true) without token = %v, want ErrMissing (S9)", err)
-	}
-	if err := (&File{}).Check(false); !errors.Is(err, ErrMissing) {
-		t.Errorf("empty file Check = %v", err)
-	}
-	data, _ := os.ReadFile(path)
-	if strings.Contains(string(data), goodPassword) {
-		t.Error("plain password stored")
-	}
-}
-
-func TestAPIToken(t *testing.T) {
-	path := tempPath(t)
-	me := os.Getuid()
-	if err := SetUIPassword(path, me, []byte(goodPassword)); err != nil {
-		t.Fatal(err)
-	}
-	tok1, err := NewAPIToken(path, me, bytes.NewReader(bytes.Repeat([]byte{1}, 32)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(tok1, TokenPrefix) || len(tok1) != len(TokenPrefix)+43 {
-		t.Errorf("token format %q", tok1)
-	}
-	f, _ := Load(path, me)
-	if !f.TokenOK(tok1) || f.TokenOK(tok1[len(TokenPrefix):]) || f.TokenOK("ts_wrong") {
-		t.Error("TokenOK wrong")
-	}
-	if !f.PasswordOK([]byte(goodPassword)) {
-		t.Error("setting the token lost the password")
-	}
-	if err := f.Check(true); err != nil {
-		t.Errorf("Check(true) = %v", err)
-	}
-	tok2, err := NewAPIToken(path, me, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, _ = Load(path, me)
-	if f.TokenOK(tok1) || !f.TokenOK(tok2) {
-		t.Error("a new token must replace the old one (§6.5)")
-	}
-	data, _ := os.ReadFile(path)
-	if strings.Contains(string(data), tok2) {
-		t.Error("plain token stored")
-	}
-	if _, err := NewAPIToken(path, me, bytes.NewReader(nil)); err == nil {
-		t.Error("short random source: expected error")
-	}
-}
-
-func TestCheckPassword(t *testing.T) {
-	for name, pw := range map[string]string{
-		"short":   "elevenchars",
-		"long":    strings.Repeat("a", 73),
-		"control": "twelve chars\x01",
-		"utf8":    "twelve chars\xff",
-	} {
-		if err := CheckPassword([]byte(pw)); !errors.Is(err, ErrWeakPassword) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	for _, pw := range []string{"twelve chars", "äöüäöüäöüäöü", strings.Repeat("a", 72)} {
-		if err := CheckPassword([]byte(pw)); err != nil {
-			t.Errorf("%q: %v", pw, err)
-		}
-	}
-	if err := SetUIPassword(tempPath(t), os.Getuid(), []byte("short")); !errors.Is(err, ErrWeakPassword) {
-		t.Errorf("SetUIPassword weak: %v", err)
-	}
-}
-
-func TestLoadMalformed(t *testing.T) {
-	low, _ := bcrypt.GenerateFromPassword([]byte(goodPassword), bcrypt.MinCost)
-	for name, content := range map[string]string{
-		"unknown key": "ui_password_bcrypt: \"\"\nextra: 1\n",
-		"not a hash":  "ui_password_bcrypt: \"plain\"\n",
-		"low cost":    "ui_password_bcrypt: \"" + string(low) + "\"\n",
-		"not yaml":    "[[[",
-	} {
-		path := tempPath(t)
-		if err := os.WriteFile(path, []byte(content), FileMode); err != nil {
-			t.Fatal(err)
-		}
-		os.Chmod(path, FileMode) // umask
-		if _, err := Load(path, os.Getuid()); !errors.Is(err, ErrMalformed) {
-			t.Errorf("%s: %v, want ErrMalformed", name, err)
-		}
-	}
-	if _, err := Load(tempPath(t), os.Getuid()); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("missing file: %v", err)
-	}
-}
-
 func TestInsecureFilesRefused(t *testing.T) {
 	requireUnix(t)
 	me := os.Getuid()
 	path := tempPath(t)
-	if err := SetUIPassword(path, me, []byte(goodPassword)); err != nil {
+	if _, err := NewPCToken(path, me, "PC", testNow, nil); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != FileMode {
@@ -160,7 +45,7 @@ func TestInsecureFilesRefused(t *testing.T) {
 	}
 	// Updating an insecure file is refused and leaves it unchanged.
 	before, _ := os.ReadFile(path)
-	if _, err := NewAPIToken(path, me, nil); !errors.Is(err, ErrInsecure) {
+	if _, err := NewPCToken(path, me, "PC", testNow, nil); !errors.Is(err, ErrInsecure) {
 		t.Errorf("update of insecure file: %v", err)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
@@ -224,36 +109,86 @@ func TestSenderKeyInsecure(t *testing.T) {
 	}
 }
 
-func TestReadPasswordPiped(t *testing.T) {
-	for in, want := range map[string]string{
-		goodPassword + "\nsecond line\n": goodPassword,
-		goodPassword + "\r\n":            goodPassword,
-		goodPassword:                     goodPassword,
-	} {
-		f := pipedFile(t, in)
-		got, err := ReadPassword(f, &bytes.Buffer{}, "Password: ")
-		if err != nil || string(got) != want {
-			t.Errorf("%q: %q, %v", in, got, err)
-		}
+// Each PC has its own token; a new one for the same name replaces only that one (§6.5, C137).
+func TestPCTokens(t *testing.T) {
+	path, me := tempPath(t), os.Getuid()
+	if f, err := Load(path, me); err != nil || len(f.PCTokens) != 0 {
+		t.Errorf("without a file: %+v %v", f, err)
 	}
-	if _, err := ReadPassword(pipedFile(t, ""), &bytes.Buffer{}, ""); err == nil {
-		t.Error("empty input: expected error")
-	}
-	if _, err := ReadPassword(pipedFile(t, strings.Repeat("a", 5000)), &bytes.Buffer{}, ""); err == nil {
-		t.Error("overlong input: expected error")
-	}
-}
-
-func pipedFile(t *testing.T, content string) *os.File {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "in")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+	// What was there before C137 is read, opens nothing and goes with the first token.
+	if err := os.WriteFile(path, []byte("ui_password_bcrypt: \"$2a$12$x\"\napi_token_bcrypt: \"$2a$12$y\"\n"), FileMode); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(p)
+	tok1, err := NewPCToken(path, me, "DESK", testNow, bytes.NewReader(bytes.Repeat([]byte{1}, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { f.Close() })
-	return f
+	if !strings.HasPrefix(tok1, TokenPrefix) || len(tok1) != len(TokenPrefix)+43 {
+		t.Errorf("token format %q", tok1)
+	}
+	if data, _ := os.ReadFile(path); strings.Contains(string(data), "bcrypt") || strings.Contains(string(data), tok1) {
+		t.Errorf("old entries or a plain token: %s", data)
+	}
+	tok2, err := NewPCToken(path, me, "LAP_top-2", testNow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc := func(token string) string {
+		t.Helper()
+		f, err := Load(path, me)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, ok := f.PC(token)
+		if ok != (name != "") {
+			t.Errorf("%q %v", name, ok)
+		}
+		return name
+	}
+	if pc(tok1) != "DESK" || pc(tok2) != "LAP_top-2" || pc(tok1[len(TokenPrefix):]) != "" || pc("ts_wrong") != "" || pc("") != "" {
+		t.Error("PC wrong")
+	}
+	tok3, err := NewPCToken(path, me, "DESK", testNow, nil)
+	if err != nil || pc(tok1) != "" || pc(tok3) != "DESK" || pc(tok2) != "LAP_top-2" {
+		t.Errorf("replaced: %v", err)
+	}
+	if err := RemovePCToken(path, me, "DESK"); err != nil || pc(tok3) != "" || pc(tok2) == "" {
+		t.Errorf("removed: %v", err)
+	}
+	if err := RemovePCToken(path, me, "DESK"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("removed twice: %v", err)
+	}
+	for _, name := range []string{"", "a b", "ä", "../x", strings.Repeat("x", 33)} {
+		if _, err := NewPCToken(path, me, name, testNow, nil); !errors.Is(err, ErrName) {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	if tok, err := NewPCToken(path, me, "x", testNow, bytes.NewReader(nil)); err == nil || tok != "" {
+		t.Error("short random source: expected error")
+	}
+}
+
+func TestLoadMalformed(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	entry := func(name, sha, created string) string {
+		return "- {name: \"" + name + "\", sha256: \"" + sha + "\", created: \"" + created + "\"}\n"
+	}
+	const at = "2026-12-01T08:00:00Z"
+	for name, content := range map[string]string{
+		"unknown key": "extra: 1\n",
+		"name":        "pc_tokens:\n" + entry("a b", hash, at),
+		"no hash":     "pc_tokens:\n" + entry("a", "plain", at),
+		"no time":     "pc_tokens:\n" + entry("a", hash, "yesterday"),
+		"same name":   "pc_tokens:\n" + entry("a", hash, at) + entry("a", hash, at),
+		"not yaml":    "[[[",
+	} {
+		path := tempPath(t)
+		if err := os.WriteFile(path, []byte(content), FileMode); err != nil {
+			t.Fatal(err)
+		}
+		os.Chmod(path, FileMode) // umask
+		if _, err := Load(path, os.Getuid()); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v, want ErrMalformed", name, err)
+		}
+	}
 }

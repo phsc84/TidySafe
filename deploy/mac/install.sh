@@ -46,6 +46,15 @@ ask() {
   IFS= read -r ANSWER || die "The connection ended before the answer."
 }
 # --- app end ---
+# --- pc begin (tested by deploy/mac/install_test.go) ---
+# pc_name: the name of the PC that wants a token (SPEC 6.5), from its request, else from its key.
+pc_name() {
+  pn=$(head -n 1 pc-wants-token)
+  [ -n "$pn" ] || pn=$(sed -nE 's/^[^ ]+ [^ ]+ tidysafe-pc@(.+)$/\1/p' pc-tunnel.pub 2>/dev/null || true)
+  pn=$(printf '%s' "$pn" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-' | cut -c 1-32)
+  printf '%s' "${pn:-PC}"
+}
+# --- pc end ---
 trap 'die "An unexpected error (line $LINENO). No document was changed; the installation can be run again."' ERR
 trap 'ended $?' EXIT
 
@@ -210,7 +219,7 @@ same_or_ask() { # file here, installed file, policy|rules
   echo; echo "$1 here differs from the one in force ($2)."
   case "$SETTINGS:$3" in
     new:policy) a=here ;;
-    new:*|in-force:*) a="" ;; # rules.yaml: the rules in force, which the web page edits (C107)
+    new:*|in-force:*) a="" ;; # rules.yaml: the rules in force, which rules made in the window change (C107)
     *) ask settings 'Use the one in force (Enter), or the one here (type here)? '; a=$ANSWER ;;
   esac
   if [ "$a" = here ]; then echo "  using the one here"; return 0; fi
@@ -224,17 +233,13 @@ if [ ! -f "$ETC/policy.yaml" ]; then # first installation: what the Mac knows (C
 fi
 same_or_ask policy.yaml "$ETC/policy.yaml" policy; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml" rules
 
-# A PC was set up (the PC app tidysafe-pc.exe, SPEC 20.3): its key is here. The notifications need the
-# interface for them, which is off by default.
-PC_KEY=""; API=no
+# A PC was set up (the PC app tidysafe-pc.exe, SPEC 20.3): its key is here, and pc-wants-token if
+# it needs a token.
+PC_KEY=""
 if [ -f pc-tunnel.pub ]; then
   PC_KEY=$(cat pc-tunnel.pub)
   printf '%s\n' "$PC_KEY" | grep -qE '^ssh-ed25519 [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$' || die "The key of this PC is damaged. Run setup on the PC again."
-  if [ "$(val ui.api.enabled)" = false ]; then
-    API=switch; sed -i '' -E 's/^( +api: *\{ *enabled: *)false/\1true/' policy.yaml; expect ui.api.enabled true
-  fi
 fi
-[ "$API" = switch ] || [ "$(val ui.api.enabled)" = false ] || API=on
 
 as_admin bin/tidysafe rules check --policy "$SRC/policy.yaml" "$SRC/rules.yaml" || die "The settings or rules are not valid; the details say where."
 ARCHIVE=$(val paths.archive_root); ID=$(val paths.archive_root_id); INBOX=$(val paths.inbox); REVIEW=$(val paths.review); DUPS=$(val paths.duplicates)
@@ -298,7 +303,7 @@ if [ -z "$OLD_MODE" ]; then plan new "Mode: $(mode_name "$MODE"). $WHAT"
 elif [ "$OLD_MODE" = "$MODE" ]; then plan same "Mode: $(mode_name "$MODE"). $WHAT"
 else plan new "Mode: $(mode_name "$OLD_MODE") → $(mode_name "$MODE"). $WHAT"; fi
 if [ -f "$ETC/policy.yaml" ] && ! cmp -s policy.yaml "$ETC/policy.yaml"; then plan new "Your changed settings are in force"; fi
-if [ $API = switch ]; then plan new "The PC gets the numbers for its notifications"; fi
+[ ! -f pc-wants-token ] || plan new "This PC gets an access of its own for its window and notifications"
 user_there() { has_user tidysafe && dseditgroup -o checkmember -m "$ADMIN" tidysafe >/dev/null 2>&1; }
 plan_if user_there "TidySafe gets a hidden user of its own, and you may read its folders" "TidySafe has a hidden user of its own"
 folders_there() { [ -d "$HOME_TS/state" ] && [ -d "$RUN" ] && [ -d "$INBOX" ] && [ -d "$REVIEW" ] && [ -d "$DUPS" ]; }
@@ -569,22 +574,12 @@ if [ "$OWN" = "$DISK" ]; then
 fi
 
 step protect "Firewall and access for this PC"
-say "Password for the web page"
-if [ -f "$HOME_TS/state/secrets.yaml" ]; then echo "kept as it is"
-elif [ -n "$APP" ]; then # until C137 step 9
-  ask web-password ""; printf '%s\n%s\n' "$ANSWER" "$ANSWER" | as_ts "$BIN" secrets set ui-password || { ANSWER=""; die "This password cannot be used: it needs at least 12 characters."; }
-  ANSWER=""
-else echo "Choose a password for TidySafe (at least 12 characters, user name: $(val ui.username))."; as_ts "$BIN" secrets set ui-password; fi
-
-if [ $API != no ]; then
-  say "Access for notifications on the PC"
-  if as_ts grep -q '^api_token_bcrypt:' "$HOME_TS/state/secrets.yaml" && [ ! -f pc-wants-token ]; then echo "kept as it is"
-  else # the PC's setup script fetches the token from here and deletes it
-    install -o "$ADMIN" -m 0600 /dev/null api-token
-    as_ts "$BIN" secrets set api-token | grep -oE 'ts_[A-Za-z0-9_-]{20,}' | head -1 >api-token
-    [ -s api-token ] || { rm -f api-token; die "The access of this PC could not be created; the details say why."; }
-    rm -f pc-wants-token; echo "new token created; the PC fetches it"
-  fi
+if [ -f pc-wants-token ]; then # the PC app fetches the token from here and deletes it
+  say "Access of this PC"
+  install -o "$ADMIN" -m 0600 /dev/null api-token
+  as_ts "$BIN" secrets set pc-token "$(pc_name)" | grep -oE 'ts_[A-Za-z0-9_-]{20,}' | head -1 >api-token
+  [ -s api-token ] || { rm -f api-token; die "The access of this PC could not be created; the details say why."; }
+  rm -f pc-wants-token; echo "new token created; the PC fetches it"
 fi
 
 say "Firewall for TidySafe (pf)"

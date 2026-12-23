@@ -211,7 +211,7 @@ func (s *session) linkChanged() {
 	old := s.link
 	s.link = s.opt.App.Link()
 	switch {
-	case s.link.State == pcapp.LinkUp && old.State != pcapp.LinkUp:
+	case s.link.State == pcapp.LinkUp && (old.State != pcapp.LinkUp || s.link.Mac != old.Mac):
 		s.silent, s.version = time.Time{}, view.Up
 		s.reload()
 	case s.link.State == pcapp.LinkUp && s.link.Tail != old.Tail:
@@ -432,7 +432,7 @@ func (s *session) connection(err error) {
 	case errors.Is(err, pcapp.ErrMacNewer):
 		s.version = view.MacNewer
 	case errors.Is(err, pcapp.ErrTokenRejected):
-		s.link = pcapp.Link{State: pcapp.LinkError, Cause: "The Mac rejected the token of this PC. Run setup."}
+		s.link = pcapp.Link{State: pcapp.LinkError, Cause: "The Mac does not know this PC any more. Run setup."}
 	case errors.Is(err, pcapp.ErrTooLarge):
 		s.message = &view.Message{Tone: wire.ToneCritical, Text: strange, Details: err.Error()}
 	default:

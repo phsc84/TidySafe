@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/clock"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 type fakeShell struct {
@@ -28,9 +29,7 @@ type fakeShell struct {
 	toastErr error    // Toast's answer when set
 	fallback []string // notifications shown as balloons
 	alerts   []string
-	opened   []string
-	openErr  error  // OpenWindow's answer when set
-	owner    string // PortOwner's answer
+	opened   []bool // OpenWindow's argument each time
 }
 
 func (f *fakeShell) SetIcon(i Icon, tip string) {
@@ -54,16 +53,11 @@ func (f *fakeShell) Balloon(title, text string) {
 	f.mu.Unlock()
 }
 func (f *fakeShell) Alert(text string) { f.mu.Lock(); f.alerts = append(f.alerts, text); f.mu.Unlock() }
-func (f *fakeShell) OpenWindow(url string) error {
+func (f *fakeShell) OpenWindow(dashboard bool) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.openErr != nil {
-		return f.openErr
-	}
-	f.opened = append(f.opened, url)
-	return nil
+	f.opened = append(f.opened, dashboard)
+	f.mu.Unlock()
 }
-func (f *fakeShell) PortOwner(int) string { f.mu.Lock(); defer f.mu.Unlock(); return f.owner }
 
 // take returns and clears the toasts shown so far.
 func (f *fakeShell) take() []string {
@@ -80,15 +74,17 @@ func (f *fakeShell) state() (Icon, string) {
 	return f.icon, f.tooltip
 }
 
-// fakeDaemon answers /api/summary and /anchor like the UI (§20.7.3, §20.5).
+// fakeDaemon answers /v1/summary and /v1/anchor like the daemon (§20.7.3, §20.5).
 type fakeDaemon struct {
 	mu      sync.Mutex
 	status  int // != 0: answer every summary with it
-	summary Summary
+	summary wire.Summary
 	afters  []string
 	anchors map[int64]string
 	tail    int64
 	auth    []string
+	token   string // != "": the only one it knows
+	older   bool   // from before C137: asks for a password
 }
 
 func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -99,25 +95,37 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/api/summary":
+	case "/v1/summary":
 		d.auth = append(d.auth, r.Header.Get("Authorization"))
 		if r.URL.Query().Has("after") {
 			d.afters = append(d.afters, r.URL.Query().Get("after"))
 		} else {
 			d.afters = append(d.afters, "-")
 		}
+		if d.older {
+			w.Header().Set("WWW-Authenticate", "Basic")
+			w.WriteHeader(401)
+			return
+		}
+		if d.token != "" && r.Header.Get("Authorization") != "Bearer "+d.token {
+			w.WriteHeader(401)
+			return
+		}
 		if d.status != 0 {
 			w.WriteHeader(d.status)
 			return
 		}
 		s := d.summary
-		s.V, s.Tail = 1, d.tail
+		s.Tail = d.tail
+		if s.API == 0 {
+			s.API = wire.API
+		}
 		if s.Attention == nil {
-			s.Attention = []Attention{}
+			s.Attention = []wire.SummaryAttention{}
 		}
 		json.NewEncoder(w).Encode(s)
-		d.summary.Counts = Counts{} // counted once
-	case "/anchor":
+		d.summary.Counts = wire.Counts{} // counted once
+	case "/v1/anchor":
 		seq := d.tail
 		if q := r.URL.Query().Get("seq"); q != "" {
 			fmt.Sscan(q, &seq)
@@ -127,7 +135,7 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		json.NewEncoder(w).Encode(Anchor{Seq: seq, Hash: h, TS: "2026-12-04T13:31:08.000Z"})
+		json.NewEncoder(w).Encode(wire.Anchor{Seq: seq, Hash: h, TS: "2026-12-04T13:31:08.000Z"})
 	default:
 		http.NotFound(w, r)
 	}
@@ -145,6 +153,7 @@ type harness struct {
 	daemon *fakeDaemon
 	conn   *fakeConn
 	ctx    context.Context
+	token  string // in token.dpapi
 }
 
 func newHarness(t *testing.T) *harness {
@@ -156,12 +165,13 @@ func newHarness(t *testing.T) *harness {
 	conn.dialUI = func(context.Context) (net.Conn, error) { return net.Dial("tcp", srv.Listener.Addr().String()) }
 	clk := clock.NewFake(time.Date(2026, 12, 4, 9, 0, 0, 0, time.Local))
 	shell := &fakeShell{}
+	h := &harness{t: t, shell: shell, clk: clk, daemon: d, conn: conn, ctx: context.Background(), token: "ts_" + strings.Repeat("x", 24)}
 	cfg := DefaultConfig()
 	cfg.Host, cfg.HostKey = "10.10.10.10", testHostKeyLine(t)
-	a := &App{Cfg: cfg, Files: Files{Dir: t.TempDir()}, Token: "ts_" + strings.Repeat("x", 24), Clock: clk,
+	h.app = &App{Cfg: cfg, Files: Files{Dir: t.TempDir()}, LoadToken: func() (string, error) { return h.token, nil }, Clock: clk,
 		Log: slog.New(slog.NewTextHandler(testWriter{t}, nil)), Shell: shell}
-	a.Init()
-	return &harness{t: t, app: a, shell: shell, clk: clk, daemon: d, conn: conn, ctx: context.Background()}
+	h.app.Init()
+	return h
 }
 
 // up connects and waits until the anchor check and the first poll are done.
@@ -202,8 +212,8 @@ func TestAppFirstRunThenSummaries(t *testing.T) {
 
 	h.daemon.set(func(d *fakeDaemon) {
 		d.tail = 110
-		d.summary.Counts = Counts{FiledRule: 2, FiledArchive: 1, Review: 1}
-		d.summary.Attention = []Attention{{Kind: "review_open", Severity: "info", Count: 1}}
+		d.summary.Counts = wire.Counts{FiledRule: 2, FiledArchive: 1, Review: 1}
+		d.summary.Attention = []wire.SummaryAttention{{Kind: "review_open", Severity: "info", Count: 1}}
 	})
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
@@ -218,10 +228,10 @@ func TestAppFirstRunThenSummaries(t *testing.T) {
 		t.Errorf("tooltip %q", tip)
 	}
 	// Within notify_min_interval the counts accumulate until shown.
-	h.daemon.set(func(d *fakeDaemon) { d.tail = 111; d.summary.Counts = Counts{FiledUser: 1} })
+	h.daemon.set(func(d *fakeDaemon) { d.tail = 111; d.summary.Counts = wire.Counts{FiledUser: 1} })
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
-	h.daemon.set(func(d *fakeDaemon) { d.tail = 112; d.summary.Counts = Counts{FiledLLM: 1, Duplicate: 2} })
+	h.daemon.set(func(d *fakeDaemon) { d.tail = 112; d.summary.Counts = wire.Counts{FiledLLM: 1, Duplicate: 2} })
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
 	if b := h.shell.take(); len(b) != 0 {
@@ -238,7 +248,7 @@ func TestAppAttentionBalloons(t *testing.T) {
 	h := newHarness(t)
 	h.up()
 	h.daemon.set(func(d *fakeDaemon) {
-		d.summary.Attention = []Attention{{Kind: "file_blocked", Severity: "warning", Count: 2}, {Kind: "review_open", Severity: "info", Count: 4}}
+		d.summary.Attention = []wire.SummaryAttention{{Kind: "file_blocked", Severity: "warning", Count: 2}, {Kind: "review_open", Severity: "info", Count: 4}}
 	})
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
@@ -277,7 +287,7 @@ func TestAppAttentionBalloons(t *testing.T) {
 	// Notifications off: no balloons, the state still changes.
 	h.app.SetShowNotifications(false)
 	h.daemon.set(func(d *fakeDaemon) {
-		d.summary.Attention = append(d.summary.Attention, Attention{Kind: "llm_unavailable", Severity: "warning"})
+		d.summary.Attention = append(d.summary.Attention, wire.SummaryAttention{Kind: "llm_unavailable", Severity: "warning"})
 	})
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
@@ -298,20 +308,11 @@ func TestAppErrorsAndDaemonDown(t *testing.T) {
 	h.poll()
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
-	if b := h.shell.take(); len(b) != 1 || !strings.Contains(b[0], "rejected the API token") {
+	if b := h.shell.take(); len(b) != 1 || !strings.Contains(b[0], "does not know this PC any more. Run setup.") {
 		t.Errorf("401: %v", b)
 	}
-	if icon, tip := h.shell.state(); icon != IconError || !strings.Contains(tip, "setup --new-token") {
+	if icon, tip := h.shell.state(); icon != IconError || !strings.Contains(tip, "does not know this PC any more: run setup") {
 		t.Errorf("401 state %v %q", icon, tip)
-	}
-	h.daemon.set(func(d *fakeDaemon) { d.status = 429 })
-	h.clk.Advance(2 * time.Minute)
-	h.poll()
-	n := len(h.daemon.afters)
-	h.clk.Advance(9 * time.Minute)
-	h.poll()
-	if len(h.daemon.afters) != n {
-		t.Error("429 must pause polling for 10 minutes")
 	}
 	h.daemon.set(func(d *fakeDaemon) { d.status = 500 })
 	for range 3 {
@@ -359,9 +360,6 @@ func TestAppOfflineAndRestored(t *testing.T) {
 	if v.Icon != IconOffline || !strings.HasPrefix(v.Status, "Offline since 09:00") {
 		t.Errorf("offline view %+v", v)
 	}
-	if info := h.app.OfflineInfo(false); info.DaemonDown || info.Since != "09:00" || !strings.Contains(info.Cause, "not reachable") {
-		t.Errorf("offline page info %+v", info)
-	}
 	h.clk.Advance(8 * time.Minute)
 	h.app.refresh()
 	h.app.refresh()
@@ -390,7 +388,7 @@ func TestAppOfflineAndRestored(t *testing.T) {
 	}
 }
 
-func TestAppBlockedAndPortTaken(t *testing.T) {
+func TestAppBlocked(t *testing.T) {
 	h := newHarness(t)
 	h.app.OnDown(ErrHostKey)
 	h.app.refresh()
@@ -401,20 +399,14 @@ func TestAppBlockedAndPortTaken(t *testing.T) {
 	if b := h.shell.take(); len(b) != 1 || b[0] != "TidySafe: blocked | "+blockedText {
 		t.Errorf("one notification per cause: %v", b)
 	}
-	h2 := newHarness(t)
-	h2.up()
-	h2.app.OnListen(fmt.Errorf("listen tcp 127.0.0.1:8484: bind: address in use"))
-	if v := h2.app.View(); v.Icon != IconError || !strings.Contains(v.Cause, "port 8484 taken") {
-		t.Errorf("port taken %+v", v)
-	}
-	h2.app.OnListen(nil)
-	if v := h2.app.View(); v.Icon != IconConnected {
-		t.Errorf("port free again %+v", v)
-	}
 	h3 := newHarness(t)
 	h3.app.DataErr = fmt.Errorf("key.dpapi %w", ErrUnreadable)
 	if v := h3.app.View(); v.Icon != IconError || !strings.Contains(v.Cause, "run setup again") {
 		t.Errorf("unreadable data %+v", v)
+	}
+	h3.app.Open(h3.ctx) // the window says what is wrong
+	if len(h3.shell.opened) != 1 {
+		t.Error("no window")
 	}
 }
 
@@ -434,11 +426,15 @@ func TestAppAnchorsAndOpen(t *testing.T) {
 	if v := h.app.View(); v.Icon != IconCritical {
 		t.Errorf("mismatch icon %v", v.Icon)
 	}
-	if h.shell.opened[0] != "http://127.0.0.1:8484/" {
+	if len(h.shell.opened) != 1 || h.shell.opened[0] {
 		t.Errorf("opened %v", h.shell.opened)
 	}
 	// Next check without a mismatch ends Critical; Open moves the poller's last_seq to the tail.
-	h.daemon.set(func(d *fakeDaemon) { d.tail = 130; d.anchors[130] = hash(130); d.summary.Counts = Counts{FiledRule: 9} })
+	h.daemon.set(func(d *fakeDaemon) {
+		d.tail = 130
+		d.anchors[130] = hash(130)
+		d.summary.Counts = wire.Counts{FiledRule: 9}
+	})
 	h.app.Open(h.ctx)
 	if v := h.app.View(); v.Icon != IconConnected {
 		t.Errorf("after a good check %v", v.Icon)
@@ -455,7 +451,7 @@ func TestAppAnchorsAndOpen(t *testing.T) {
 	if r.Outcome != AnchorMismatch || !strings.Contains(r.Detail, "truncation") {
 		t.Errorf("truncation %+v", r)
 	}
-	// 429 and network errors are no mismatch and append nothing.
+	// Refusals and network errors are no mismatch and append nothing.
 	before, _ := os.ReadFile(h.app.Files.Anchors())
 	h.daemon.set(func(d *fakeDaemon) { d.anchors = map[int64]string{} })
 	if r := h.app.checkAnchor(h.ctx); r.Outcome != AnchorSkipped {
@@ -474,17 +470,17 @@ func TestLastAnchorSkipsBadLines(t *testing.T) {
 	if err != nil || !ok || last.Seq != 9 || last.Hash != hash(9) || len(bad) != 2 {
 		t.Errorf("got %+v %v %v %v", last, ok, bad, err)
 	}
-	if err := AppendAnchor(path, time.Now(), Anchor{Seq: 0, Hash: hash(1)}); err == nil {
+	if err := AppendAnchor(path, time.Now(), wire.Anchor{Seq: 0, Hash: hash(1)}); err == nil {
 		t.Error("seq 0 is no anchor (verify-log would reject the line)")
 	}
 }
 
 func TestSummaryTextDryRun(t *testing.T) {
-	title, text := SummaryText(Counts{FiledRule: 3, Review: 1}, true)
+	title, text := SummaryText(wire.Counts{FiledRule: 3, Review: 1}, true)
 	if title != "TidySafe: 3 would be filed · 1 would need you" || text != "3 by rule. Dry run: nothing was moved" {
 		t.Errorf("%q %q", title, text)
 	}
-	title, text = SummaryText(Counts{Ingested: 1, RulesCreated: 2}, false)
+	title, text = SummaryText(wire.Counts{Ingested: 1, RulesCreated: 2}, false)
 	if title != "TidySafe: activity" || text != "1 upload taken in. 2 new rules" {
 		t.Errorf("%q %q", title, text)
 	}
@@ -510,8 +506,8 @@ func TestAppToastKindsAndFallback(t *testing.T) {
 	h.up()
 	h.daemon.set(func(d *fakeDaemon) {
 		d.tail = 110
-		d.summary.Counts = Counts{FiledRule: 1}
-		d.summary.Attention = []Attention{{Kind: "halted", Severity: "critical"}}
+		d.summary.Counts = wire.Counts{FiledRule: 1}
+		d.summary.Attention = []wire.SummaryAttention{{Kind: "halted", Severity: "critical"}}
 	})
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
@@ -526,7 +522,7 @@ func TestAppToastKindsAndFallback(t *testing.T) {
 	h.shell.mu.Lock()
 	h.shell.toastErr = errors.New("Start menu shortcut missing")
 	h.shell.mu.Unlock()
-	h.app.notify(note{KindSummary, "TidySafe: 1 filed", "1 by rule"})
+	h.app.notify(note{KindSummary, "TidySafe: 1 filed", "1 by rule", false})
 	h.shell.mu.Lock()
 	fb := slices.Clone(h.shell.fallback)
 	h.shell.toastErr = ErrNotificationsOff
@@ -534,8 +530,8 @@ func TestAppToastKindsAndFallback(t *testing.T) {
 	if len(fb) != 1 || fb[0] != "TidySafe: 1 filed | 1 by rule" {
 		t.Errorf("fallback balloons %v", fb)
 	}
-	h.app.notify(note{KindSummary, "TidySafe: 2 filed", ""})
-	h.app.notify(note{KindSummary, "TidySafe: 3 filed", ""})
+	h.app.notify(note{KindSummary, "TidySafe: 2 filed", "", false})
+	h.app.notify(note{KindSummary, "TidySafe: 3 filed", "", false})
 	h.shell.mu.Lock()
 	fb = slices.Clone(h.shell.fallback)
 	h.shell.toastErr = nil
@@ -543,7 +539,7 @@ func TestAppToastKindsAndFallback(t *testing.T) {
 	if len(fb) != 1 {
 		t.Errorf("turned off in Windows: no balloon either, got %v", fb)
 	}
-	h.app.notify(note{KindSummary, "TidySafe: 4 filed", ""})
+	h.app.notify(note{KindSummary, "TidySafe: 4 filed", "", false})
 	if b := h.shell.take(); len(b) != 1 || b[0] != "TidySafe: 4 filed | " {
 		t.Errorf("toasts again: %v", b)
 	}
@@ -589,33 +585,89 @@ func TestAppDaemonDownPollsEvery15s(t *testing.T) {
 	tick(n) // back to poll_interval_seconds after a success
 }
 
-// *Open* while another program holds the UI port shows a message naming the port and starts no
-// browser (§20.4.6, C84); without Chrome it says so (C85).
-func TestAppOpenPortTakenAndNoChrome(t *testing.T) {
+// A Mac with another version: the app stays connected and says so, asks every 15 s, and returns to normal
+// after the update, with the new token a maintenance run has fetched (§20.4.4, C137).
+func TestAppMacVersions(t *testing.T) {
 	h := newHarness(t)
 	h.up()
-	h.app.OnListen(fmt.Errorf("listen tcp 127.0.0.1:8484: bind: address in use"))
-	h.shell.mu.Lock()
-	h.shell.owner = "other.exe"
-	h.shell.mu.Unlock()
-	h.app.Open(h.ctx)
-	h.shell.mu.Lock()
-	opened, alerts := slices.Clone(h.shell.opened), slices.Clone(h.shell.alerts)
-	h.shell.mu.Unlock()
-	if len(opened) != 0 || len(alerts) != 1 || !strings.Contains(alerts[0], "Port 8484 on this PC is used by another program: other.exe.") {
-		t.Errorf("port taken: opened %v, alerts %q", opened, alerts)
+	h.daemon.set(func(d *fakeDaemon) { d.older = true })
+	h.clk.Advance(2 * time.Minute)
+	h.poll()
+	if v := h.app.View(); v.Icon != IconConnected || v.Name != "Mac older than the app" || h.app.Link().Mac != -1 {
+		t.Errorf("older %+v", v)
 	}
+	if b := h.shell.take(); len(b) != 0 {
+		t.Errorf("an older Mac is no refusal: %v", b)
+	}
+	h.token = "ts_" + strings.Repeat("n", 24)
+	h.daemon.set(func(d *fakeDaemon) { d.older, d.token = false, h.token })
+	h.app.Tick(h.ctx) // at once, without a new start
+	waitFor(t, func() bool { return h.app.View().Name == "Connected" })
+	if h.app.Token() != h.token || h.app.Link().Mac != 0 {
+		t.Errorf("token %q, %+v", h.app.Token(), h.app.Link())
+	}
+	h.daemon.set(func(d *fakeDaemon) { d.summary.API = wire.API + 1 })
+	h.clk.Advance(2 * time.Minute)
+	h.poll()
+	if v := h.app.View(); v.Icon != IconConnected || v.Name != "Mac newer than the app" || h.app.Link().Mac != 1 {
+		t.Errorf("newer %+v", v)
+	}
+}
 
-	h2 := newHarness(t)
-	h2.up()
-	h2.shell.mu.Lock()
-	h2.shell.openErr = ErrNoChrome
-	h2.shell.mu.Unlock()
-	h2.app.Open(h2.ctx)
-	h2.shell.mu.Lock()
-	alerts = slices.Clone(h2.shell.alerts)
-	h2.shell.mu.Unlock()
-	if len(alerts) != 1 || alerts[0] != NoChromeText {
-		t.Errorf("no Chrome: %q", alerts)
+// Without a new token the refusal stays; one that a maintenance run fetches is taken over.
+func TestAppNewToken(t *testing.T) {
+	h := newHarness(t)
+	h.daemon.set(func(d *fakeDaemon) { d.token = "ts_" + strings.Repeat("n", 24) })
+	h.app.OnUp(h.conn)
+	waitFor(t, func() bool { return h.app.View().Icon == IconError })
+	h.app.newToken()
+	if h.app.Token() != h.token {
+		t.Error("another token")
+	}
+	h.token = h.daemon.token
+	h.app.Tick(h.ctx)
+	waitFor(t, func() bool { return h.app.View().Icon == IconConnected })
+}
+
+// A click on a notification about a document that waits leads to the Dashboard, once; every other one
+// opens the window as it is (§20.4.6).
+func TestAppOpenNote(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.daemon.set(func(d *fakeDaemon) {
+		d.tail, d.anchors[110] = 110, hash(110)
+		d.summary.Counts = wire.Counts{Review: 1}
+	})
+	h.clk.Advance(2 * time.Minute)
+	h.poll()
+	h.app.OpenNote(h.ctx)
+	h.app.OpenNote(h.ctx)
+	h.daemon.set(func(d *fakeDaemon) {
+		d.tail, d.anchors[120] = 120, hash(120)
+		d.summary.Counts = wire.Counts{FiledRule: 1}
+	})
+	h.clk.Advance(20 * time.Minute)
+	h.poll()
+	h.app.OpenNote(h.ctx)
+	if want := []bool{true, false, false}; !slices.Equal(h.shell.opened, want) {
+		t.Errorf("opened %v, want %v", h.shell.opened, want)
+	}
+}
+
+// At logon the window opens before the Mac answers, if it is switched on; else never by itself.
+func TestAppWindowAtLogon(t *testing.T) {
+	for _, c := range []struct {
+		logon, on bool
+		want      int
+	}{{true, true, 1}, {true, false, 0}, {false, true, 0}} {
+		h := newHarness(t)
+		h.app.Cfg.OpenAtLogon = c.on
+		h.app.DataErr = ErrUnreadable // Run then only waits
+		ctx, cancel := context.WithCancel(h.ctx)
+		cancel()
+		h.app.Run(ctx, nil, c.logon)
+		if len(h.shell.opened) != c.want {
+			t.Errorf("logon %v, switch %v: %v", c.logon, c.on, h.shell.opened)
+		}
 	}
 }

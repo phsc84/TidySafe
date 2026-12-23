@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -452,5 +453,55 @@ func TestSignIn(t *testing.T) {
 	update(t, p)
 	if u.result(0).Title != "Setup is not finished" {
 		t.Errorf("%+v", u.results)
+	}
+}
+
+// An update from before C137, or of a Mac that does not know this PC's token: the installer makes a new
+// token, the app gets it. A token that works stays (§20.3.1).
+func TestMacUpdateToken(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		older bool
+		token string // on the PC, "" = the Mac's
+	}{{name: "works"}, {name: "older Mac", older: true}, {name: "refused", token: "ts_" + strings.Repeat("Z", 30)}} {
+		p, u := paired(t)
+		if c.token != "" {
+			pcapp.SaveToken(fakeDPAPI{}, p.env.Files.Token(), c.token)
+		}
+		p.older, p.mac.asked = c.older, nil
+		p.mac.script = func(tm Terminal, nonce string) error {
+			p.older = false
+			return play(whole...)(tm, nonce)
+		}
+		u.passwords, u.overviews = []string{"pw"}, []error{nil}
+		update(t, p)
+		if r := u.result(0); r.Kind != ResultDone {
+			t.Errorf("%s: %+v", c.name, r)
+		}
+		if asked := string(p.mac.asked) == "PC1\n"; asked != (c.name != "works") {
+			t.Errorf("%s: asked for a token: %v", c.name, asked)
+		}
+		if tok, err := pcapp.LoadToken(fakeDPAPI{}, p.env.Files.Token()); err != nil || tok != p.token || p.mac.token != "" {
+			t.Errorf("%s: token %q %v", c.name, tok, err)
+		}
+	}
+}
+
+// The new program is started on a PC of an earlier version, with a Mac from before C137: one password and
+// one overview, then both have the new version and this PC a token of its own.
+func TestSetupFromBeforeTokens(t *testing.T) {
+	p := ready(t)
+	os.WriteFile(p.env.Self, []byte("newer exe"), 0o755)
+	pcapp.SaveToken(fakeDPAPI{}, p.env.Files.Token(), "ts_"+strings.Repeat("Z", 30))
+	p.sys.protocols = map[string]string{"tidysafe": "old", "tidysafe-edit-rules": "old", "tidysafe-edit-settings": "old"}
+	p.older, p.mac.version, p.mac.asked = true, "v-old", nil
+	p.mac.script = func(tm Terminal, nonce string) error {
+		p.older = false
+		return play(whole...)(tm, nonce)
+	}
+	r := p.setup(Options{}, scriptUI{choices: []int{1}, passwords: []string{"pw"}, overviews: []error{nil}, actions: []Action{ActionOpen}})
+	tok, _ := pcapp.LoadToken(fakeDPAPI{}, p.env.Files.Token())
+	if r.Kind != ResultDone || tok != p.token || string(p.mac.asked) != "PC1\n" || p.mac.logins != 1 || len(p.sys.protocols) != 1 {
+		t.Errorf("%+v, token %q, asked %q, %d logins, links %v", r, tok, p.mac.asked, p.mac.logins, p.sys.protocols)
 	}
 }

@@ -21,7 +21,7 @@ func Uninstall(ctx context.Context, e *Env, removeData bool) error {
 	const data = "data"
 	page := FormPage{Title: "Remove TidySafe from this PC", Button: "Uninstall", Careful: true,
 		Text: "TidySafe on the Mac and your documents stay as they are.",
-		Blocks: []Block{{Text: "This removes the program, its shortcuts, its links, the start at logon and its notifications."},
+		Blocks: []Block{{Text: "This removes the program, its shortcuts, its link, the start at logon and its notifications."},
 			{Text: "Without the check mark below, the settings and keys stay, and a new installation connects without questions. The file anchors.log stays in any case: it proves that the journal on the Mac was not changed."},
 			{Kind: BlockFact, Name: "Settings", Text: e.Files.Dir}},
 		Fields: []FormField{{ID: data, Label: "Also delete the settings and keys of this PC", Box: true}}}
@@ -56,7 +56,7 @@ func Uninstall(ctx context.Context, e *Env, removeData bool) error {
 }
 
 // uninstall removes Run entry, protocols, shortcuts and program; with removeData also key, token,
-// configuration, state, app.log and the browser profiles. anchors.log and the data folder holding it
+// configuration, state, app.log and what an earlier version left of its browser window. anchors.log and the data folder holding it
 // are always kept. It can be run again after an error.
 func (e *Env) uninstall(removeData bool) error {
 	if e.Sys.InstanceRunning() && !e.quitApp() {
@@ -66,8 +66,8 @@ func (e *Env) uninstall(removeData bool) error {
 	// Before the shortcuts go: the notification center finds TidySafe by its app ID (§20.7.4).
 	e.Sys.ClearNotifications() //nolint:errcheck // they go away by themselves
 	errs = append(errs, e.Sys.DeleteRunEntry())
-	for _, l := range protocols {
-		errs = append(errs, e.Sys.DeleteProtocol(l.name))
+	for _, name := range append([]string{pcapp.ProtocolOpen}, pcapp.OldProtocols...) {
+		errs = append(errs, e.Sys.DeleteProtocol(name))
 	}
 	if desktop, programs, err := e.Sys.Folders(); err == nil {
 		for _, d := range []string{desktop, programs} {
@@ -97,10 +97,8 @@ func (e *Env) uninstall(removeData bool) error {
 				errs = append(errs, err)
 			}
 		}
-		for _, p := range f.Profiles() {
-			if err := os.RemoveAll(p); err != nil || exists(p) {
-				errs = append(errs, fmt.Errorf("%s could not be deleted completely: close the TidySafe window, then try again", p))
-			}
+		if err := f.DeleteProfiles(); err != nil {
+			errs = append(errs, fmt.Errorf("the browser data of an earlier version could not be deleted completely: close its TidySafe window, then try again (%w)", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -121,7 +119,7 @@ func Diag(ctx context.Context, e *Env) error {
 	if err != nil {
 		return fmt.Errorf("%w: run setup", err)
 	}
-	e.printf("Mac %s, UI port %d\n", cfg.SSHAddr(), cfg.UIPort)
+	e.printf("Mac %s, port %d on the Mac\n", cfg.SSHAddr(), cfg.UIPort)
 	seq, _, err := ConnectionTest(ctx, e.dialer(cfg, key), cfg, token)
 	if err != nil {
 		return err
@@ -147,7 +145,7 @@ func Status(e *Env) {
 		if k, err := cfg.HostPublicKey(); err == nil {
 			fp = ssh.FingerprintSHA256(k)
 		}
-		e.printf("config:   Mac %s, UI port %d, host key %s, notifications %v, open at logon %v\n",
+		e.printf("config:   Mac %s, port %d on the Mac, host key %s, notifications %v, open at logon %v\n",
 			cfg.SSHAddr(), cfg.UIPort, fp, cfg.ShowNotifications, cfg.OpenAtLogon)
 	}
 	p := e.Sys.Protector()

@@ -1,6 +1,6 @@
 # TidySafe — Spec proposal C137: a native user interface
 
-Based on commit `3c271bd` (C134) and on PROPOSAL-C136. Status: **proposal, not implemented.** For 1.0 (decided by the user 2026-12-23).
+Based on commit `3c271bd` (C134) and on PROPOSAL-C136. Status: **implemented (M6)**; the specification counts. For 1.0 (decided by the user 2026-12-23).
 For the repository: `docs/PROPOSAL-C137.md`. The interface itself is specified in full in **`SPEC-gui.md`**, which replaces `SPEC-webui.md`. This document says what changes everywhere else, and in which order.
 
 **C137 replaces C135 (WebView2).** The C135 patch is not merged. Section 7 says what can be taken from it. If the numbers C137 or D36 are already used, take the next free ones.

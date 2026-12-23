@@ -32,12 +32,6 @@ const (
 	KindTest       Kind = "test"  // setup's and test-notify's test notification
 )
 
-// ErrNoChrome: Google Chrome is not installed; the window opens in Chrome only (D24, C85).
-var ErrNoChrome = errors.New("chrome.exe not found in App Paths")
-
-// NoChromeText is the message when Chrome is missing (§20.7.1).
-const NoChromeText = "TidySafe needs Google Chrome: install it from google.com/chrome"
-
 // ErrNotificationsOff is a Notifier's answer when the user or a policy turned TidySafe's
 // notifications off in Windows: no balloon either, that is the user's choice (§20.7.4).
 var ErrNotificationsOff = errors.New("notifications for TidySafe are turned off in Windows")

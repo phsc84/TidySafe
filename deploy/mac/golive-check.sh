@@ -119,11 +119,11 @@ else
   printf '        close what holds the disk (Finder windows; for smbd switch File Sharing off in System Settings > General > Sharing), then run this again\n'
 fi
 
-say "5. pf: TidySafe reaches nothing outside, its web page answers"
+say "5. pf: TidySafe reaches nothing outside, its interface answers"
 if as_ts /usr/bin/curl -s -m 5 -o /dev/null https://example.com; then fail "the user tidysafe reached https://example.com"
 else pass "the user tidysafe reaches no web site"; fi
-code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" 2>/dev/null || true)
-if [ "$code" != 000 ]; then pass "the web page answers (HTTP $code)"; else fail "the web page does not answer"; fi
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true)
+if [ "$code" = 200 ]; then pass "the interface answers"; else fail "the interface does not answer (HTTP $code)"; fi
 
 say "6. Model server: a user of its own, without documents, settings or network"
 as_llm() { (cd / && sudo -u tidysafe-llm "$@"); }
@@ -143,11 +143,11 @@ else
   else pass "it cannot change its own model"; fi
   if as_llm /usr/bin/curl -s -m 5 -o /dev/null https://example.com; then fail "it reached https://example.com"
   else pass "it reaches no web site"; fi
-  if as_llm /usr/bin/curl -s -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz"; then fail "it reached the web page of TidySafe"
-  else pass "it does not reach the web page of TidySafe"; fi
+  if as_llm /usr/bin/curl -s -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz"; then fail "it reached the interface of TidySafe"
+  else pass "it does not reach the interface of TidySafe"; fi
 fi
 
-say "7. Tunnel: no password, no terminal, only the forward to the web page"
+say "7. Tunnel: no password, no terminal, only the forward to the interface"
 o=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 tidysafe-tunnel@127.0.0.1 true 2>&1)
 if printf '%s' "$o" | grep -q 'Permission denied (publickey)'; then pass "only a key opens it (sshd offers publickey only)"
 else fail "unexpected answer of sshd: $(printf '%s' "$o" | tail -1)"; fi

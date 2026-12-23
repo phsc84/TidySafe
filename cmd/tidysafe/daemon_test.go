@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -22,7 +21,7 @@ import (
 )
 
 // installation is a complete temporary installation that passes the startup checks (§6.7).
-func installation(t *testing.T, bind string) (policy, root string) {
+func installation(t *testing.T, bind string) (policy, root, token string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -47,8 +46,7 @@ func installation(t *testing.T, bind string) (policy, root string) {
 	must(os.WriteFile(filepath.Join(root, "rules", ".git", "config"), []byte("[core]\n\tbare = false\n"), 0o640))
 	must(os.WriteFile(filepath.Join(root, "rules", "rules.yaml"), configs.RulesExample, 0o640))
 	sf := filepath.Join(root, "state", "secrets.yaml")
-	must(secrets.SetUIPassword(sf, os.Getuid(), []byte("correct horse battery")))
-	_, err = secrets.NewAPIToken(sf, os.Getuid(), nil)
+	token, err = secrets.NewPCToken(sf, os.Getuid(), "TEST-PC", time.Now(), nil)
 	must(err)
 
 	src := strings.NewReplacer("/opt/homebrew/bin/", root+"/tools/", "/usr/bin/git", root+"/tools/git", "/usr/bin/sips", root+"/tools/sips",
@@ -60,7 +58,7 @@ func installation(t *testing.T, bind string) (policy, root string) {
 	must(os.WriteFile(policy, []byte(src), 0o440))
 	must(os.Chmod(filepath.Join(root, "etc"), 0o550)) // S6: not writable for the daemon user
 	t.Cleanup(func() { os.Chmod(filepath.Join(root, "etc"), 0o750) })
-	return policy, root
+	return policy, root, token
 }
 
 // httpGet is a plain request: no package but llm may use an HTTP client (I11).
@@ -73,7 +71,7 @@ func httpGet(addr, path, auth string) string {
 	c.SetDeadline(time.Now().Add(20 * time.Second))
 	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n", path, addr)
 	if auth != "" {
-		fmt.Fprintf(c, "Authorization: Basic %s\r\n", base64.StdEncoding.EncodeToString([]byte(auth)))
+		fmt.Fprintf(c, "Authorization: Bearer %s\r\n", auth)
 	}
 	io.WriteString(c, "\r\n")
 	b, _ := io.ReadAll(c)
@@ -135,7 +133,7 @@ func TestDaemonServesUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	policy, root := installation(t, addr)
+	policy, root, token := installation(t, addr)
 	var stderr bytes.Buffer
 	if rc := cmdDaemon([]string{"--policy", policy}, &stderr); rc != exitError || !strings.Contains(stderr.String(), "address already in use") {
 		t.Fatalf("port taken: %d %s", rc, stderr.String())
@@ -161,12 +159,12 @@ func TestDaemonServesUI(t *testing.T) {
 		}
 	}
 	if !up {
-		t.Fatal("the web UI does not answer")
+		t.Fatal("the port does not answer")
 	}
-	if r := httpGet(addr, "/", ""); !strings.HasPrefix(r, "HTTP/1.1 401") {
-		t.Errorf("without login: %.100s", r)
+	if r := httpGet(addr, "/v1/dashboard", ""); !strings.HasPrefix(r, "HTTP/1.1 401") {
+		t.Errorf("without a token: %.100s", r)
 	}
-	if r := httpGet(addr, "/", "admin:correct horse battery"); !strings.HasPrefix(r, "HTTP/1.1 200") || !strings.Contains(r, "Waiting for you") {
+	if r := httpGet(addr, "/v1/dashboard", token); !strings.HasPrefix(r, "HTTP/1.1 200") || !strings.Contains(r, `"attention":[`) {
 		t.Errorf("dashboard: %.300s", r)
 	}
 	editRulesOverSocket(t, policy, filepath.Join(root, "rules", "rules.yaml"))

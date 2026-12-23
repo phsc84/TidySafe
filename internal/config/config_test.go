@@ -51,7 +51,7 @@ func TestDefaultsApply(t *testing.T) {
 	for _, line := range []string{
 		"  scan_interval: 60s\n",
 		"\n    num_ctx: 8192\n",
-		"  bind: 127.0.0.1:8484             # loopback only; remote access via SSH tunnel (§20)\n",
+		"  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)\n",
 		"  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }\n",
 		"secrets:\n  file: /Users/tidysafe/state/secrets.yaml\n",
 	} {
@@ -205,7 +205,7 @@ func TestConstraints(t *testing.T) {
 		{"timezone local", "  timezone: Europe/Zurich", "  timezone: Local", "ui.timezone"},
 		{"max rows", "max_rows: 500", "max_rows: 10", "ui.since.max_rows"},
 		{"refresh", "refresh_seconds: 60", "refresh_seconds: 5", "ui.since.refresh_seconds"},
-		{"api rate", "rate_limit_per_hour: 60", "rate_limit_per_hour: 1000", "ui.api.rate_limit_per_hour"},
+		{"api rate", "\nui:\n", "\nui:\n  api: { rate_limit_per_hour: 1000 }\n", "ui.api.rate_limit_per_hour"},
 		{"attention zero", "  review_older_than: 168h", "  review_older_than: 0s", "attention.review_older_than"},
 		{"sync interval", "  interval: 15m", "  interval: 30s", "archive_sync.interval"},
 		{"sync ratio", "  max_missing_ratio: 0.2", "  max_missing_ratio: 0", "archive_sync.max_missing_ratio"},

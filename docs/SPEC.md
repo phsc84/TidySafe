@@ -4,7 +4,7 @@ Status: **v0.12** (2026-12-15; v0.10 plus the changes C9–C73 in `CHANGES.md`) 
 Audience: implementers (Go). Language of UI, logs and code: English.
 Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
 
-The specification is split into files by area (see "Documents" below). Together they are self-contained: every file that must exist in the repository at M0 is reproduced in the appendices (A–J). The UI is specified as wireframes in Appendix J.2 (`SPEC-webui.md`); an HTML mockup (`docs/mockups/ui-mockup.html`) is optional.
+The specification is split into files by area (see "Documents" below). Together they are self-contained: every file that must exist in the repository at M0 is reproduced in the appendices (A–J). The user interface is specified in `SPEC-gui.md`, with wireframes in Appendix J.2.
 
 **Documents.** Section (§) and appendix numbers are global across the files; a reference such as §10.2 or App. I is found via this map.
 
@@ -13,8 +13,7 @@ The specification is split into files by area (see "Documents" below). Together 
 | `SPEC.md` (this file) | 0–5 overview, decisions, invariants, architecture, repository, package design; 21 security model; 24 milestones; 25 open questions | A `.gitignore`, B privacy guard |
 | `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist, K model server |
 | `SPEC-pipeline.md` | 8 pipeline; 9 extraction; 10 classification and LLM; 11 naming; 12 executor; 13 modes; 14 review and rules; 15 journal; 16 index | E system prompt |
-| `SPEC-gui.md` | 18 native user interface and its API (C137): §18.3 in force since M6 6.4, the rest with 6.9, when it replaces `SPEC-webui.md` | J.2 wireframes |
-| `SPEC-webui.md` | 18 web UI (incl. 18.7 alignment with DeskSafe); 19 since and attention | J.2 wireframes |
+| `SPEC-gui.md` | 18 native user interface and its API (C137): 19 since and attention | J.2 wireframes |
 | `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup; 20.8 shared with DeskSafe) | I PC files |
 | `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
 | `CHANGES.md` | change log (C1 …) | — |
@@ -49,8 +48,8 @@ The following are out of scope for v1:
 - self-modification, or learning without explicit approval;
 - recursive inbox scanning, near-duplicate detection;
 - multi-user operation, Keychain secrets;
-- resuming from a halted state via the web UI;
-- a native GUI on the PC: every view is the web UI in a browser app window; the PC app (`tidysafe-pc`, §20) only keeps the tunnel, shows the state and notifications, and sets itself up.
+- resuming from a halted state in the window;
+- an interface for other devices or systems than Windows.
 
 ### 1.3 Terms
 
@@ -75,8 +74,8 @@ The following are out of scope for v1:
 | ID | Decision | Rationale |
 |---|---|---|
 | D1 | Document languages are German and English (`deu+eng`). French can be added via config. | Expected corpus |
-| D2 | The UI binds to **`127.0.0.1` only** (never `localhost`, `::1` or `0.0.0.0`). Remote access happens **only** through an SSH tunnel. LAN binding is not supported in v1. | Smallest exposure, no TLS certificates; an IP literal avoids IPv6-first resolution and a second Host form |
-| D3 | Secrets use a file backend (`secrets.yaml`, 0600, owner `tidysafe`) and contain only bcrypt hashes (UI password, API token). | A headless LaunchDaemon has no unlocked login keychain |
+| D2 | The API binds to **`127.0.0.1` only** (never `localhost`, `::1` or `0.0.0.0`). Remote access happens **only** through an SSH tunnel. LAN binding is not supported in v1. | Smallest exposure, no TLS certificates; an IP literal avoids IPv6-first resolution and a second Host form |
+| D3 | Secrets use a file backend (`secrets.yaml`, 0600, owner `tidysafe`) and contain only hashes (tokens of the PCs). | A headless LaunchDaemon has no unlocked login keychain |
 | D4 | The archive volume MUST be APFS, verified by a no-replace rename probe at startup. | `RENAME_EXCL`, case-insensitive collisions |
 | D5 | HEIC is supported. A copy is converted with `/usr/bin/sips` for OCR; the original is archived. | Phone uploads |
 | D6 | Swiss QR-bill decoding is **not in v1** (C95; was: ships in M4, disabled by default). The rule fields `qr_iban` and `qr_creditor` stay and never match while nothing decodes them (§7.2). | The IBAN of a QR-bill is printed as text too, so the gain is small |
@@ -84,7 +83,7 @@ The following are out of scope for v1:
 | D8 | Minimal dependencies (§4.5). | Smaller supply-chain surface |
 | D9 | The LLM is the **best-suited open-weight model** for the hardware, served by any supported local model server (§10.2). It is selected at the end of M3/M4 using the procedure in §23.8; until then, any small instruct model serves for development. | Measured, not guessed; open source as required |
 | D10 | Rule history lives in a local git repo **without a remote**, enforced by the daemon. | Rules contain private data |
-| D11 | The daemon sends no e-mail or push notifications. Reporting is pull-based: the Dashboard (§19, C103) and, on the PC, the PC app, which polls `/api/summary` through the tunnel and shows tray balloons (§20.7, D32). | No egress from the daemon, no data leaves home |
+| D11 | The daemon sends no e-mail or push notifications. Reporting is pull-based: the Dashboard (§19, C103) and, on the PC, the PC app, which polls `/v1/summary` through the tunnel and shows notifications (§20.7, D32). | No egress from the daemon, no data leaves home |
 | D12 | **Superseded by D30** (v0.12). Was: the tunnel key has a passphrase and is held by the Windows OpenSSH agent. | — |
 | D13 | The PC is unmanaged. The PC app is installed per user without administrator rights and starts at logon through its `HKCU` Run entry (D29). | Confirmed by the user |
 | D14 | Initial categories: `rechnung` (invoices), `kontoauszug` (bank account statements), `versicherung` (insurance documents), `steuern` (tax statements and all tax-relevant documents), `kreditauszug` (bank credit statements). Further categories are added by editing `policy.yaml` (§7.5). | Confirmed by the user |
@@ -97,18 +96,19 @@ The following are out of scope for v1:
 | D21 | Advanced Data Protection is **enabled** for the Apple account (before go-live). | Confirmed by the user; end-to-end encryption of uploaded documents in iCloud |
 | D22 | The system is **LLM-agnostic**: model and model server are policy settings behind a provider interface. Default server: Ollama. | Confirmed by the user; allows switching models and servers without code changes |
 | D23 | The product name is **TidySafe** (`tidysafe`). | Confirmed by the user |
-| D24 | On the PC, the UI opens in an app window of **Chrome only** (1000 × 900), with **its own profile** in `%LOCALAPPDATA%\TidySafe\Chrome` (§20.7.1); one window at a time, brought to the front by *Open* (§20.4.6). No browser setting. Without Chrome, setup stops and *Open* says so (C85). The same rule as DeskSafe (its AR-2). | Confirmed by the user; changed by the user in 4b.9 (C85), for both tools: one browser means no fallbacks, less testing and no compatibility issues; a new Edge profile signs in to the Windows Microsoft account by itself and syncs, which would copy the saved UI password to the cloud, and the default browser is often Edge with the user's own synced profile. The own profile is required: a running browser takes an `--app` window over and ignores its size (tested with Chrome and Edge 158, 2026-12-07) |
-| D25 | TidySafe is **aligned with DeskSafe**: same look and shell, request guard and headers, browser rule with own profile, `127.0.0.1`, license (GPL-3.0), Go version and repo conventions. On the PC, `tidysafe-pc` shares DeskSafe's browser launcher, data folder conventions, Windows resources and build (§20.8). Lifecycle, authentication and the no-JS requirement stay different (§18.7, §20.8). Code is copied with an origin note, not shared as a module; a change to one copy is made to the other. | Confirmed by the user |
+| D24 | **Superseded by D36** (C137). It said that the interface opens in an app window of Chrome only, with its own profile (C85). | – |
+| D25 | TidySafe is **aligned with DeskSafe**: look, license (GPL-3.0), Go version, repository conventions and the Windows parts of §20.8. Code is copied with an origin note, not shared as a module; a change to one copy is made to the other. DeskSafe keeps its browser window (C137). | Confirmed by the user |
 | D26 | **Classification order:** explicit rules, then the archive match (latest confirmed document of the same sender), then the LLM. The system learns from approvals and corrections; rules are only needed where one sender sends several kinds of documents. | Confirmed by the user |
 | D27 | The user organizes the archive **from the PC via SMB**. TidySafe reconciles the archive with its index and treats moves and renames as corrections it learns from. | Confirmed by the user |
 | D28 | **Development happens on the Windows PC; the Mac has no source checkout.** The PC cross-compiles (`CGO_ENABLED=0`, darwin/arm64) the release binary and the test binaries (`go test -c`), copies them to the Mac with `scp` as the admin user and runs them there over `ssh` (`scripts/mac-test.ps1`, §23.6). The installed binary also comes from the PC build. | Confirmed by the user; no Go toolchain or source on the Mac, one place to build |
 | D29 | The PC side is **one Go program, `tidysafe-pc.exe`**: a resident tray app (no window of its own) that is also its own setup and uninstaller, built from this repository (`cmd/tidysafe-pc`). No scripts, no scheduled task, no administrator rights. | Confirmed by the user (2026-12-15): fewer parts, a supervised tunnel, one double-click |
-| D30 | The tunnel uses an **embedded SSH client** (`golang.org/x/crypto/ssh`). The tunnel key and the API token are stored with **DPAPI** (user scope); the UI password is not stored by the app. At run time neither OpenSSH nor the ssh-agent is used; setup uses the admin login (`tidysafe-admin`, which installing and updating needs anyway) once per PC. Supersedes D12. **Since C111** the admin login of setup and of the other maintenance runs (*Update the Mac*, *Edit rules*, *Edit settings*, §20.3.1) also uses the embedded client, with the Mac password typed in the maintenance window and never stored; OpenSSH stays for development only (D28). | Confirmed by the user: no dependency on the agent service; offline theft of the key file stays useless; same exposure as the agent in a compromised session. Setup stays on OpenSSH (confirmed by the user, 2026-12-15): the PC needs it anyway for installing, updating and development, so `x/crypto/ssh` for setup would remove no dependency; the interactive installer run (`sudo`, questions) is what `ssh.exe -t` does well, while Go would need an agent client, an `ssh_config` parser and a PTY with a raw console; and the program then contains no code that opens an SSH session, so admin rights on the Mac stay with OpenSSH, the agent and its passphrase (checked by `archtest`, §5.1) |
-| D31 | The PC app **supervises the tunnel**: keepalive, reconnect, sleep/resume, state in the tray icon within about 2 minutes, a balloon after 10 minutes offline, an offline page on the local port. | A silently dead tunnel hid even critical attention items |
+| D30 | The tunnel uses an **embedded SSH client** (`golang.org/x/crypto/ssh`). The tunnel key and the token are stored with **DPAPI** (user scope). At run time neither OpenSSH nor the ssh-agent is used; setup uses the admin login (`tidysafe-admin`, which installing and updating needs anyway) once per PC. Supersedes D12. **Since C111** the admin login of setup and of the other maintenance runs (*Update the Mac*, *Edit rules*, *Edit settings*, §20.3.1) also uses the embedded client, with the Mac password typed in the maintenance window and never stored; OpenSSH stays for development only (D28). | Confirmed by the user: no dependency on the agent service; offline theft of the key file stays useless; same exposure as the agent in a compromised session. Setup stays on OpenSSH (confirmed by the user, 2026-12-15): the PC needs it anyway for installing, updating and development, so `x/crypto/ssh` for setup would remove no dependency; the interactive installer run (`sudo`, questions) is what `ssh.exe -t` does well, while Go would need an agent client, an `ssh_config` parser and a PTY with a raw console; and the program then contains no code that opens an SSH session, so admin rights on the Mac stay with OpenSSH, the agent and its passphrase (checked by `archtest`, §5.1) |
+| D31 | The PC app **supervises the tunnel**: keepalive, reconnect, sleep/resume, state in the tray icon within about 2 minutes, a notification after 10 minutes offline, the state in the window. | A silently dead tunnel hid even critical attention items |
 | D32 | Notifications are **tray icon states plus balloons**; the app polls every 2 minutes. | Confirmed by the user |
 | D33 | **Backups:** Time Machine on the Mac (everything, Part D of `INSTALL-MAC.md`) and **RestoreSafe** on the PC (the archive, through the archive drive, encrypted). TidySafe makes no backups itself. | Confirmed by the user (RestoreSafe); Time Machine already covers journal, rules and settings, so no export command is needed |
-| D34 | **The model server is an untrusted compute service** (C123). It gets text over loopback and returns text. It runs as a hidden user of its own, `tidysafe-llm`, which can read no document, cannot reach the control socket or the UI, cannot change its own model and has no network (App. G, App. K). | Confirmed by the user (2026-12-22). As the admin user it could have read every document, answered *resolve* and *undo* over the control socket and changed files that later run with `sudo` |
+| D34 | **The model server is an untrusted compute service** (C123). It gets text over loopback and returns text. It runs as a hidden user of its own, `tidysafe-llm`, which can read no document, cannot reach the control socket or the API, cannot change its own model and has no network (App. G, App. K). | Confirmed by the user (2026-12-22). As the admin user it could have read every document, answered *resolve* and *undo* over the control socket and changed files that later run with `sudo` |
 | D35 | **Everything the user does on the Mac from the PC happens in one native window**, the *maintenance window* (§20.3.1): setup, *Update the Mac…*, *Edit rules…*, *Edit settings…*, uninstall. It is a native window in a process of its own. `install.sh` stays the installer on the Mac and reports to the window line by line (§20.3.2). No console and no Notepad. | Confirmed by the user (C136): the console is hard to read. A process of its own, so that the resident app with the tunnel key never holds the Mac password |
+| D36 | **The user interface is native** (C137): Win32 windows in the PC app, from RestoreSafe's window code. The daemon has an API and no web page. **The Mac decides, the PC draws:** the app has no domain logic, and both programs share only the pure packages `wire`, `version` and `clock`. Replaces D24. | Decided by the user (2026-12-23): Chrome was the most annoying part; no browser engine, no diagnostic data, a smaller attack surface and full integration into Windows are worth the effort |
 
 
 ---
@@ -129,13 +129,13 @@ Each invariant MUST be covered by automated tests (§23.4).
 | I8 | **Dry-run by default.** A missing or unknown `runtime.mode` means `dry_run`. |
 | I9 | **Rate limit and circuit breaker.** N consecutive errors → halted. The halted state persists across restarts. |
 | I10 | **Kill switch.** While the kill-switch file exists, no move happens. The daemon cannot create or remove it. |
-| I11 | **No outbound network.** The daemon's only network peer is the configured LLM endpoint on loopback. The UI listens on loopback only. (The PC app has its own limit, I17.) |
+| I11 | **No outbound network.** The daemon's only network peer is the configured LLM endpoint on loopback. The API listens on loopback only. (The PC app has its own limit, I17.) |
 | I12 | **Single writer.** One process holds the journal lock and performs moves. CLI mutations go through the control socket. |
-| I13 | **Attributed user actions.** Every user mutation is authenticated and logged with `actor: user` and an `actor_id`. |
+| I13 | **Attributed user actions.** Every user mutation is authenticated with the token of a paired PC or by the peer UID of the control socket, and logged with `actor: user` and an `actor_id`. |
 | I14 | **No private data in the source repo.** Policy, rules, state, secrets, journals, documents, evaluation sets, SSH keys and anchors are never tracked. This is enforced by `.gitignore` and the pre-commit privacy guard. The daemon refuses to commit rules into a repo that has a remote. |
 | I15 | **Remote access is tunnel-only.** The tunnel user can forward exclusively to `127.0.0.1:<ui port>` and cannot get a shell, a TTY, agent forwarding or other ports. Password authentication is disabled for it. |
 | I16 | **Closed ingest action set.** The ingest agent may only: (a) copy a completed file from the upload folder into the inbox (temp file, then no-replace rename); (b) rename the original within the upload folder into `_ingested/YYYY-MM/`; (c) remove its **own** temp files (`inbox/.tidysafe-ingest-*.part`). It never deletes or modifies user files and never parses document content. It acts only after the daemon has journaled its `ingest_intent`, and it stops while the daemon is halted or the kill switch is present. |
-| I17 | **PC app confinement.** `tidysafe-pc` connects only to the paired Mac (SSH, pinned host key, never trust on first use) and through the tunnel only to `127.0.0.1:<ui port>`; the resident app opens no SSH session channel; only the maintenance runs the user starts (setup, *Update the Mac*, *Edit rules*, *Edit settings*; §20.3.1, C111) log in as the admin user, with the password typed for that run in the maintenance window, and run only their fixed commands. It listens only on `127.0.0.1:<ui port>`. It never stores the UI password and never adds credentials to browser requests. It writes only below its data and program folders, `HKCU` and its shortcuts. It imports no daemon package (§5.1); it carries the Mac kit as embedded data, which it never runs on the PC (C111). |
+| I17 | **PC app confinement.** `tidysafe-pc` connects only to the paired Mac (SSH, pinned host key, never trust on first use) and through the tunnel only to `127.0.0.1:<ui port>`; the resident app opens no SSH session channel; only the maintenance runs the user starts (setup, *Update the Mac*, *Edit rules*, *Edit settings*; §20.3.1, C111) log in as the admin user, with the password typed for that run in the maintenance window, and run only their fixed commands. **It opens no port.** It stores its token with DPAPI and sends it only through the tunnel. It starts no program with data from the Mac; Explorer is opened only below the folder the user has confirmed (§18.7). It writes only below its data and program folders, `HKCU`, its shortcuts and where the user saves a file. It imports no daemon package (§5.1); it carries the Mac kit as embedded data, which it never runs on the PC (C111). |
 
 
 ---
@@ -150,11 +150,11 @@ Each invariant MUST be covered by automated tests (§23.4).
  ┌───────────────────────────────┐        ┌──────────── tidysafe daemon (user tidysafe) ────────────┐
  │ tidysafe-pc.exe (tray app)    │        │ scan → extract → classify (rules | archive | LLM)       │
  │  ├ embedded SSH, key in DPAPI │  SSH   │      → decide → executor (only mover)                   │
- │  ├ 127.0.0.1:8484 ────────────┼───────►│ sshd (tidysafe-tunnel) → 127.0.0.1:8484                 │
- │  ├ anchor check, poller       │        │   ui: /, /documents, /log, …      api: /api/summary  │
+ │  ├ direct-tcpip ──────────────┼───────►│ sshd (tidysafe-tunnel) → 127.0.0.1:8484                 │
+ │  ├ anchor check, poller       │        │   api: /v1/… (JSON, PNG), token per PC                  │
  │  ├ tray icon + toasts         │        │ journal (JSONL, hash chain) → index (SQLite)            │
- │  └ Chrome app window          │        │ control socket ◄── tidysafe CLI (admin user)            │
- │    (own profile)              │        └─────────────────────────────────────────────────────────┘
+ │  └ native window (pcgui)      │        │ control socket ◄── tidysafe CLI (admin user)            │
+ │    no port, no browser        │        └─────────────────────────────────────────────────────────┘
  └───────────────────────────────┘         /usr/local/etc/tidysafe/policy.yaml   /Users/tidysafe/rules (local git)
 ```
 
@@ -171,7 +171,7 @@ The source repository is **public on GitHub**. Everything pushed is public, incl
 |---|---|
 | Go source, tests, synthetic fixture generators | `policy.yaml`, `rules.yaml`, the rules repo |
 | `configs/*.example.yaml` with fictitious values (App. C, D) | `state/` (index, journal, caches, `halt.json`, secrets) |
-| `docs/SPEC.md`, the mockup with sample data | Real documents, previews, text caches |
+| `docs/SPEC.md` | Real documents, previews, text caches |
 | Deploy templates with placeholders (App. F–I) | Evaluation sets, screenshots of real data |
 | System prompt (App. E) | SSH private keys, `anchors.log` on the PC |
 
@@ -187,10 +187,10 @@ tidysafe/
 │   ├── cli/          config/       fsx/ (+ fsx/mutate/)   scan/      extract/
 │   ├── rules/        dates/        llm/ (+ prompt/system.txt)         grounding/
 │   ├── decide/       naming/       executor/              journal/   index/
-│   ├── review/       rulesrepo/    control/               ui/ (+ static/app.css, secure.go)  attention/
+│   ├── review/       rulesrepo/    control/               api/       attention/
 │   ├── secrets/      pipeline/     eval/                  clock/     archtest/     version/
 │   ├── ingest/       (iCloud upload → inbox agent)
-│   ├── pcapp/        (PC app: tunnel, local port, poller, states; pcapp/win = Windows-only layer)
+│   ├── pcapp/        (PC app: tunnel, client, poller, states; pcapp/win = Windows-only layer)
 │   ├── pcsetup/      (PC app setup, uninstall and maintenance runs)
 │   ├── pcgui/        (windows of the PC app; win32 and widget = toolkit from RestoreSafe)
 │   ├── wire/         (types of the API between both programs; testdata = one example answer per page)
@@ -212,8 +212,7 @@ tidysafe/
 ├── docs/INSTALL-MAC.md             # every step on the Mac
 ├── docs/CHANGES.md                 # change log (C1 …)
 ├── docs/SPEC.md                    # overview + document map
-├── docs/SPEC-{mac,pipeline,webui,pc,testing}.md
-├── docs/mockups/ui-mockup.html    # optional
+├── docs/SPEC-{mac,pipeline,gui,pc,testing}.md
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
@@ -252,13 +251,13 @@ tidysafe/
 | `review` | review items, rule drafts, impact analysis |
 | `rulesrepo` | append and commit, remote check |
 | `control` | Unix socket |
-| `ui` | handlers, templates, assets, auth, CSRF; the API `/v1/…` for the PC app (SPEC-gui §18.3) |
+| `api` | the API `/v1/…` for the PC app: handlers, token check, limits, the data of each page (SPEC-gui §18.3) |
 | `attention` | since view, attention conditions |
-| `secrets` | file backend |
+| `secrets` | the tokens of the PCs, `secrets.yaml` (§6.5) |
 | `ingest` | iCloud upload folder → inbox agent (§22.4) |
-| `pcapp` | PC app: supervisor, local port and offline page, poller, balloon rules, state machine, anchor check; `pcapp/win`: tray, balloons, DPAPI, registry, shortcuts, browser launch |
+| `pcapp` | PC app: supervisor, client of the API, poller, notification rules, state machine, anchor check; `pcapp/win`: tray, notifications, DPAPI, registry, shortcuts |
 | `pcsetup` | PC app setup, uninstall and maintenance runs (§20.3); it talks to an interface `UI`, not to a window |
-| `pcgui` | the windows of the PC app: the maintenance window (§20.3.1, D35) and the user interface (SPEC-gui); `pcgui/view`: its pages as data, without Windows, I/O or clock; | the windows of the PC app: the maintenance window (§20.3.1, D35); `pcgui/win32` and `pcgui/widget`: the toolkit, copied from RestoreSafe (commit `c1e81bf`) |
+| `pcgui` | the windows of the PC app: the maintenance window (§20.3.1, D35) and the user interface (SPEC-gui); `pcgui/view`: its pages as data, without Windows, I/O or clock; `pcgui/win32` and `pcgui/widget`: the toolkit, copied from RestoreSafe (commit `c1e81bf`) |
 | `pipeline` | run loop, halted state, kill switch |
 | `eval` | evaluation runner |
 | `archtest` | dependency-rule tests |
@@ -288,7 +287,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w -H=windowsgui -X main.version=$VERSION" -o dist/tidysafe-pc.exe ./cmd/tidysafe-pc
 ```
 
-`VERSION` (C134, `scripts\version.ps1`) is `[<release tag>+]<time of the commit, UTC>.<commit>[-dirty]`, e.g. `20261222T2101Z.fe5b3a4` or `v1.0.0+20270110T0900Z.0a1b2c3`; with uncommitted changes the time is that of the build. People see it as a date (`22 December 2026, 22:01`; on the web pages `2026-12-22 22:01`), after a release with its number; the log, the journal, `tidysafe version` and `tidysafe-pc status` keep the whole text. A version without a date is from before C134 and counts as older.
+`VERSION` (C134, `scripts\version.ps1`) is `[<release tag>+]<time of the commit, UTC>.<commit>[-dirty]`, e.g. `20261222T2101Z.fe5b3a4` or `v1.0.0+20270110T0900Z.0a1b2c3`; with uncommitted changes the time is that of the build. People see it as a date (`22 December 2026, 22:01`; in the window also `2026-12-22 22:01`), after a release with its number; the log, the journal, `tidysafe version` and `tidysafe-pc status` keep the whole text. A version without a date is from before C134 and counts as older.
 
 `scripts\build.ps1` runs both on the PC (C66). Go ≥ 1.27, pinned in `go.mod` (`go 1.27`), the same version as DeskSafe. `tidysafe version` prints the version, commit and Go version.
 
@@ -298,7 +297,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 |---|---|---|
 | `golang.org/x/sys` | rename flags, flock, peer creds, rlimits; PC app: `windows` (DPAPI, registry, tray, shell) | BSD-3 |
 | `golang.org/x/text` | NFC, case folding | BSD-3 |
-| `golang.org/x/crypto` | bcrypt; PC app: `ssh`, `ssh/knownhosts` | BSD-3 |
+| `golang.org/x/crypto` | PC app: `ssh`, `ssh/knownhosts` | BSD-3 |
 | `go.yaml.in/yaml/v3` (or `gopkg.in/yaml.v3`) | strict YAML | MIT/Apache-2.0 |
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
@@ -316,17 +315,17 @@ Adding a module requires updating this table. `make check` runs `govulncheck`.
 - Only `executor`, `rulesrepo`, `journal` and `ingest` may import `fsx/mutate`.
 - `ingest` may import only `config`, `fsx`, `fsx/mutate`, `control` (client) and `clock`. It must not import `extract`, `llm`, `rules`, `index` or `journal`, and it must not open network connections other than the control socket.
 - `rules`, `dates`, `grounding`, `decide` and `naming` are pure: no filesystem, network or clock access except via parameters. `llm` may only talk HTTP to the configured endpoint. It contains the `Provider` interface and one file per backend; no other package knows which backend is in use.
-- `ui` and `control` never call `executor`. They submit commands to `pipeline` through a channel.
+- `api` and `control` never call `executor`. They submit commands to `pipeline` through a channel. No daemon package imports `html/template` or `text/template`: there is no web page (D36).
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
-- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` | the windows of the PC app: the maintenance window (§20.3.1, D35) and the user interface (SPEC-gui); `pcgui/view`: its pages as data, without Windows, I/O or clock; (with `win32` and `widget`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `widget` imports only `win32`, `view` only `wire`. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
-- On the PC only `pcapp/win/launch_windows.go` may import `os/exec` (the browser, §20.7.1); `pcsetup` runs no program (C136; before, `notepad.exe`, and before C111 `ssh.exe` and `scp.exe`). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). Opening `app.log`, the default browser and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
+- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `view`, `win32` and `widget`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `widget` imports only `win32`, `view` only `wire`. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
+- No PC package imports `os/exec` or calls `net.Listen` (or any other listener): the app opens no port (I17). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). Opening `app.log` and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
 - Windows-only code is in `pcapp/win` (build tag `windows`); the rest of `pcapp` is platform-neutral behind interfaces (SSH dialer, clock, Windows layer).
 
 ### 5.2 Concurrency model
 
 - **Worker goroutine** (`pipeline`): owns the executor, the journal writer and index writes. It processes scan runs and commands (UI resolutions, `seen`, control commands) sequentially from one queue.
-- **UI and control goroutines**: read via a read-only SQLite connection. They send `Command{Kind, Args, Actor, Reply chan Result}` to the worker and wait up to 60 s (HTTP 504 / socket `timeout`; the command still completes and is logged).
+- **API and control goroutines**: read via a read-only SQLite connection. They send `Command{Kind, Args, Actor, Reply chan Result}` to the worker and wait up to 60 s (HTTP 504 / socket `timeout`; the command still completes and is logged).
 - **Health goroutine**: probes the LLM endpoint (`Provider.Info`), the archive volume and the disk every 60 s. It submits `health` and `attention_changed` events to the worker on change.
 - At most one extractor child process and one LLM request run at a time.
 
@@ -386,7 +385,7 @@ type AttentionItem struct {
     Since    time.Time
     Detail   string     // codes only, no document content
     Count    int        // e.g. open review items
-    Link     string     // UI path
+    Link     string     // page of the window
 }
 ```
 
@@ -431,7 +430,7 @@ type MoveRequest struct {
 - OS separation and permissions (§6), verified by `doctor`, the startup checks and `config_tamper` on every scan.
 - No shell: allowlisted tools through `internal-exec` with fixed argv, in a file sandbox (§9).
 - Prompt injection: no tools, enum output, nonce delimiters, grounding, the approvals gate, human approval of rules.
-- UI per §18.3; tunnel per §20; journal tamper evidence per §15 and §20.5; secrets per §6.5.
+- API per §18.3; tunnel per §20; journal tamper evidence per §15 and §20.5; secrets per §6.5.
 - Data at rest: FileVault on the boot disk; an encrypted APFS archive volume that auto-mounts at boot without a GUI login.
 
 ### 21.2 Threats
@@ -439,24 +438,25 @@ type MoveRequest struct {
 | Threat | Mitigation |
 |---|---|
 | Document text steering the LLM | I4, I5, schema, grounding, review and approvals gates |
-| Compromised model server or model file | user of its own without access to documents, socket, UI or network; read-only model, checked by digest (D34, App. K, C119, C123) |
+| Compromised model server or model file | user of its own without access to documents, socket, API or network; read-only model, checked by digest (D34, App. K, C119, C123) |
 | Malicious file exploiting a parser | child process, file sandbox (§9.1, C124), rlimits, timeout, no network, tmp copy |
 | Inbox tricks (symlinks, hard links, dirs, swapped files) | skip rules, identity check, post-move verification |
 | Unmounted volume → writes to the boot disk | `st_dev` + marker before every move |
 | Compromised daemon rewriting the policy | ownership (I6), `config_tamper` halt |
 | Journal tampering or truncation | hash chain, tail vs index, PC anchors, `verify-log --anchors-file` |
-| Network attacker | UI on loopback only; SSH key (DPAPI) and pinned host key; restricted tunnel user; no daemon egress |
-| Stolen PC key file | DPAPI blob, useless on another PC or account; revocation in `authorized_keys`; UI password |
+| Network attacker | API on loopback only; SSH key (DPAPI) and pinned host key; restricted tunnel user; no daemon egress |
+| Stolen PC key file | DPAPI blob, useless on another PC or account; the token is needed too; both are removed on the Mac |
+| A web page or program on the PC | no port on the PC; on the Mac no request without the token, none from a browser (§18.3) |
 | Private data on GitHub | I14 guard layers |
 
 ### 21.3 Egress firewall
 
-The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback and to answer the UI. It is loaded at boot as `com.apple/tidysafe`, without editing `/etc/pf.conf`, and S16 tells the daemon whether it is active (C93). Go-live verification:
+The pf anchor (App. G) allows `tidysafe` only to reach Ollama on loopback and to answer the PC app. It is loaded at boot as `com.apple/tidysafe`, without editing `/etc/pf.conf`, and S16 tells the daemon whether it is active (C93). Go-live verification:
 
 - `sudo -u tidysafe /usr/bin/curl -m 5 https://example.com` must fail;
-- the UI must still work through the tunnel.
+- the interface must still work through the tunnel.
 
-The same anchor limits the model server (user `tidysafe-llm`, C123) to connections from `127.0.0.1` to `127.0.0.1`, without the ports of SSH, file sharing, screen sharing and the UI. S17 tells the daemon whether the server runs as that user.
+The same anchor limits the model server (user `tidysafe-llm`, C123) to connections from `127.0.0.1` to `127.0.0.1`, without the ports of SSH, file sharing, screen sharing and the API. S17 tells the daemon whether the server runs as that user.
 
 
 ---
@@ -472,6 +472,7 @@ The same anchor limits the model server (user `tidysafe-llm`, C123) to connectio
 | M4 | Attention evaluation, `/since` + seen, `/anchor`, tunnel setup (App. H), `/api/summary`, web app manifest, eval tooling, QR-bill (optional), **model selection (§23.8)** | since/seen/anchor tests; eval reports for all candidates; model chosen and pinned |
 | M4b | **PC app** (`cmd/tidysafe-pc`, §20): supervisor with the embedded SSH client, local port and offline page, poller and balloons, tray, DPAPI, setup and uninstall; `build.ps1` | PC app tests green in `check.ps1`; PC checklist §23.9 passed on the user's PC; the C59 scripts removed from the repo |
 | M5 | Hardening: pf, install checklist, go-live | §23.7 criteria met; `mode: live` |
+| M6 | **Native interface** (C136, C137): maintenance window, API `/v1/…`, window with all pages, a token per PC; web pages, local port and Chrome removed | tests of §23.4 (M6, native interface) green; items 16–27 of §23.9 passed by the user |
 
 
 ---

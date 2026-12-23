@@ -259,7 +259,7 @@ The same checks are re-implemented in Go: the date must be a real calendar date,
 
 Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A date outside `date_window` (relative to `Clock.Now()` in `ui.timezone`) is discarded at every stage.
 
-**Dates without a day** (C133). Some documents state only their month, e.g. a payslip for September 2026. Their date is `YYYY-MM`, in the journal, the index and the file name; no day is made up. It comes from a rule (`date.format` without a day, §7.2) or from the user (§18.5). It lies in the window if a day of the month does. In order it stands before the days of its month. The sources (2) and (3) give full dates only. The payment date of an invoice (C44) always needs its day.
+**Dates without a day** (C133). Some documents state only their month, e.g. a payslip for September 2026. Their date is `YYYY-MM`, in the journal, the index and the file name; no day is made up. It comes from a rule (`date.format` without a day, §7.2) or from the user (§18.6.3). It lies in the window if a day of the month does. In order it stands before the days of its month. The sources (2) and (3) give full dates only. The payment date of an invoice (C44) always needs its day.
 
 **Generic extractor**
 
@@ -606,7 +606,7 @@ The source has the same identity if inode and size are those of the intent and t
 - **Circuit breaker:** consecutive per-file errors ≥ threshold → halted.
 - **Halted:**
   - The daemon writes `halt.json` (`reason`, `since`, `detail`, `seq`) atomically, logs `halted`, and raises a critical attention item.
-  - The UI shows a banner and disables mutations.
+  - The window shows a bar and disables its actions.
   - `tidysafe resume` (socket) requires no kill switch; it removes `halt.json`, logs `resumed` and resets the counter.
   - Details (M0.9): halting while halted changes nothing (the first reason stays). After `index_failure` or `chain_mismatch`, `resume` first re-checks journal and index (§15.4) and answers `conflict` ("run tidysafe reindex first") if they still disagree; `reindex` repairs the index but does not resume. After `journal_failure` the journal stays closed until the daemon is restarted (`resume` answers `conflict`); `halt.json` then has `seq: 0`. An unreadable `halt.json` still means halted (reason `unknown`).
 - **Halt reasons:** `circuit_breaker`, `journal_failure`, `index_failure`, `recovery_conflict`, `recovery_missing`, `chain_mismatch`, `config_tamper`.
@@ -638,7 +638,7 @@ With `paths.archive_folders` (C41), only these folders are walked; nothing else 
 | new path, unknown hash | **added** by the user | `archive_added` |
 | new path, known hash of an archived file at another path | copy | `archive_added` with `copy_of` |
 
-Every event carries `from`/`to` (Loc), `file_id` and the effect on learning (below). All are notable (§19.2), so the user sees on `/since` what TidySafe noticed.
+Every event carries `from`/`to` (Loc), `file_id` and the effect on learning (below). All are notable (§19.2), so the user sees on the Dashboard what TidySafe noticed.
 
 **What TidySafe learns from it** (`archive_sync.learn`, default `true`):
 
@@ -699,7 +699,7 @@ Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). 
 
 - **Bulk approve:** ≤ 50 IDs, each processed and logged individually; stops at the first error.
 - **Learning:** both actions make the file a confirmed reference for its sender (§10.8). A correction therefore changes the outcome for the next document from that sender. The issuer label entered by the user becomes the sender's label for future file names, and a learned folder and name scheme (§11.1) is reused for the sender's next documents.
-- **Correcting a filed document:** the UI action *Correct* on an archived file (§18.2) moves it back to review (`undo`, I1(c)) and opens its review item with the current values pre-filled. After the user files it again, the corrected values are the latest reference. Blocked while halted or the kill switch is present.
+- **Correcting a filed document:** the action *Correct* on an archived file (§18.6.5) moves it back to review (`undo`, I1(c)) and opens its review item with the current values pre-filled. After the user files it again, the corrected values are the latest reference. Blocked while halted or the kill switch is present.
 - **Approvals:** `+1` for (issuer_cf, category) when a resolution equals a proposal of method `llm`, or a rule or archive proposal in `supervised`.
 - **Vanished:** at each scan, open items whose file is missing are closed as `vanished` (`actor: daemon`).
 - Details (M2.3): `approve`, `file`, `undo` and *Correct* move first and journal `review_resolved` or `undo` only after a successful move, so a refused or failed move leaves the item unchanged (409 with the reason; an identical file at the target is refused as well). Before a user move the file is checked at its index location (regular, one link, same hash), so a file the user moved or edited is not moved (`action_failed`). Moves are refused in `dry_run` and while halted or with the kill switch; `unfile` and `reopen` move nothing and stay allowed. `values.dir`/`values.name` in the event are what the user entered (empty = computed). `approve` keeps the proposal's `issuer_text` (nothing new was entered); `file` uses the rule of §10.8. `undo` takes a seq of any event of the file or a `file_id`; the new item has reason `undone` and the file's current values as proposal. Resolving sets `files.doc_date` from `values.date`, and resolving a file that is then archived bumps `refs_version` (it became a user reference).
@@ -753,7 +753,7 @@ Details (M3.2): the rule is created only if it decides its document and the user
 
 ### 14.5 Edit by the user (C107, C132)
 
-The user edits the whole `rules.yaml` in the editor of the PC app (*Edit rules…*, §20.3.1); the daemon checks and saves it (I1 (f)). The web page has no editor: rules and settings are changed the same way.
+The user edits the whole `rules.yaml` in the editor of the PC app (*Edit rules…*, §20.3.1); the daemon checks and saves it (I1 (f)). Settings are changed the same way.
 
 1. `rules_read` (§17.1) answers with the text and `version`, the sha256 of the file.
 2. `rules_save` carries the edited text and that `version`. If the file's sha256 is no longer `version`, it is refused (`conflict`, "rules.yaml changed meanwhile …").

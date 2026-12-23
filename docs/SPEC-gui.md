@@ -1,5 +1,3 @@
-<!-- In force with M6 6.9/6.10 (IMPLEMENTATION-PLAN). Until then SPEC-webui.md describes the pages; the API below exists since 6.4. -->
-
 # TidySafe — Specification: User interface and "Since your last visit"
 
 Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
@@ -54,8 +52,6 @@ Import rules (§5.1, enforced by `archtest`): `view` imports `wire` and the stan
 - **Answers:** `application/json`, `image/png`, `text/csv` or `application/octet-stream`; always `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. No HTML at any address.
 - **Limits:** request body 64 KiB, strict JSON (unknown field → 400); answer at most 8 MiB in the client, except downloads. At most 4 requests at once per token.
 - Pages never wait for the worker: state from the snapshot, data from the read-only index, as before. During a `reindex` → 503.
-
-*Until M6 6.9:* `/v1/…` accepts today's API token (§6.5) while `ui.api.enabled` is on; `actor_id` is `pc:app`; the PC still uses its local port for the web pages.
 
 #### 18.3.2 Version
 

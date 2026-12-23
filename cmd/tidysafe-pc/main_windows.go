@@ -1,8 +1,7 @@
 //go:build windows
 
 // Command tidysafe-pc is TidySafe's PC app (SPEC §20, D29): a resident tray app that keeps the
-// SSH tunnel to the Mac, serves the local port, polls for notifications and opens the app
-// window. The same exe is its own setup and uninstaller (App. I.3).
+// SSH tunnel to the Mac, polls for notifications and shows the window. It opens no port. The same exe is its own setup and uninstaller (App. I.3).
 package main
 
 import (
@@ -121,9 +120,14 @@ func run(args []string) int {
 		win.PostCommand(win.CmdQuit)
 		return 0
 	case "open":
+		fs := newFlags("open")
+		note := fs.Bool("note", false, "") // a click on a notification
+		if !parse(fs, args) {
+			return 2
+		}
 		cmd := win.CmdOpen
-		if len(args) == 1 && args[0] == "--native" { // for trying, until M6 6.9
-			cmd = win.CmdOpenNative
+		if *note {
+			cmd = win.CmdOpenNote
 		}
 		if win.PostCommand(cmd) {
 			return 0
@@ -255,7 +259,6 @@ func (system) CreateShortcut(l, t, a, d string, toast bool) error {
 }
 func (system) TestNotify() (string, error)            { return testNotify() }
 func (system) ClearNotifications() error              { return win.ClearToasts() }
-func (system) ChromeInstalled() bool                  { return win.ChromeInstalled() }
 func (system) Start(exe string, args ...string) error { return win.StartProgram(exe, args...) }
 func (system) Folders() (string, string, error) {
 	f, err := win.KnownFolders()
@@ -294,13 +297,12 @@ func testBalloon() error {
 // shell is pcapp.Shell on Windows.
 type shell struct {
 	*win.Tray
-	dataDir string
+	window *pcgui.Window
 }
 
 func (s shell) Alert(text string)                            { go win.MessageBox(text, false) }
 func (s shell) Toast(k pcapp.Kind, title, text string) error { return win.ShowToast(k, title, text) }
-func (s shell) OpenWindow(url string) error                  { return win.OpenWindow(url, s.dataDir) }
-func (s shell) PortOwner(port int) string                    { return win.PortOwner(port) }
+func (s shell) OpenWindow(dashboard bool)                    { s.window.Open(dashboard) }
 
 // runApp is the resident app (§20.4.2); open is the command to start with, 0 = none.
 func runApp(files pcapp.Files, logon bool, open int) int {
@@ -336,16 +338,13 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 		app.DataErr = fmt.Errorf("%w; run setup again", err)
 	} else if k, err := pcapp.LoadKey(win.DPAPI{}, files.Key()); err != nil {
 		app.DataErr = err
-	} else if t, err := pcapp.LoadToken(win.DPAPI{}, files.Token()); err != nil {
-		app.DataErr = err
 	} else {
-		key, app.Token = k, t
+		key = k
 	}
+	app.LoadToken = func() (string, error) { return pcapp.LoadToken(win.DPAPI{}, files.Token()) }
 	hostKey, _ := cfg.HostPublicKey()
 	sup := &pcapp.Supervisor{Clock: clock.System{}, OnUp: app.OnUp, OnDown: app.OnDown,
 		Dialer: &pcapp.SSHDialer{Addr: cfg.SSHAddr(), HostKey: hostKey, Key: key, UIAddr: cfg.UIAddr()}}
-	lp := &pcapp.LocalPort{Addr: cfg.UIAddr(), Tunnel: sup.Current, Offline: app.OfflineInfo,
-		OnListen: app.OnListen, OnRefused: app.OnRefused}
 	app.Tunnel, app.Reconnect = sup.Current, sup.Reconnect
 
 	maintain := func(r pcgui.Request) {
@@ -357,11 +356,11 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 		Reconnect: sup.Reconnect, Maintain: maintain, Log: log})
 	var tray *win.Tray
 	tray = win.NewTray(win.Handlers{
-		OpenNative: window.Open,
-		Open:       func() { app.Open(ctx) },
-		Quit:       func() { log.Info("quit"); cancel(); tray.Close() },
-		Reconnect:  sup.Reconnect,
-		Resume:     app.Resume,
+		Open:      func() { app.Open(ctx) },
+		OpenNote:  func() { app.OpenNote(ctx) },
+		Quit:      func() { log.Info("quit"); cancel(); tray.Close() },
+		Reconnect: sup.Reconnect,
+		Resume:    app.Resume,
 		SetShowNotifications: func(on bool) {
 			if err := app.SetShowNotifications(on); err != nil {
 				log.Warn("config.json not written", "error", err.Error())
@@ -400,16 +399,20 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 			log.Info("tray icon updated after a retry")
 		},
 	})
-	app.Shell = shell{Tray: tray, dataDir: files.Dir}
+	app.Shell = shell{Tray: tray, window: window}
 	app.Init()
+	// What the browser window of earlier versions left, with its saved password (C137).
+	if err := files.DeleteProfiles(); err != nil {
+		log.Warn("browser profile not deleted, trying again at the next start", "error", err.Error())
+	}
 	err = tray.Run(func() {
 		win.WatchAddressChanges(app.AddressChanged)
-		go app.Run(ctx, sup, lp, logon)
+		go app.Run(ctx, sup, logon)
 		switch open {
 		case win.CmdOpen:
 			go app.Open(ctx)
-		case win.CmdOpenNative:
-			window.Open()
+		case win.CmdOpenNote:
+			go app.OpenNote(ctx)
 		}
 	})
 	if err != nil {

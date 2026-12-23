@@ -1,38 +1,37 @@
-// Package secrets is the file backend for the UI password and API token hashes (SPEC §6.5, D3)
-// and for the HMAC key of the IBAN sender keys (state/sender.key, §10.8).
+// Package secrets is the file backend for the tokens of the paired PCs (SPEC §6.5, D3) and for the
+// HMAC key of the IBAN sender keys (state/sender.key, §10.8).
 //
-// secrets.yaml contains only bcrypt hashes. Both files must be regular files with mode 0600
-// owned by the daemon user; anything else is refused (S9). Writes are atomic (temp file, fsync,
-// rename, directory fsync). sender.key is created once and never replaced: replacing it would
-// invalidate every learned IBAN sender key.
+// secrets.yaml contains only hashes. Both files must be regular files with mode 0600 owned by the
+// daemon user; anything else is refused (S9). Writes are atomic (temp file, fsync, rename,
+// directory fsync). sender.key is created once and never replaced: replacing it would invalidate
+// every learned IBAN sender key.
 package secrets
 
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
-	"unicode/utf8"
+	"time"
 
 	"go.yaml.in/yaml/v3"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
-	// BcryptCost is the bcrypt cost for stored hashes (§6.5).
-	BcryptCost = 12
 	// FileMode is the required permission of secrets.yaml and sender.key.
 	FileMode fs.FileMode = 0o600
-	// MinPasswordChars and MaxPasswordBytes bound the UI password (§6.5; bcrypt reads 72 bytes).
-	MinPasswordChars = 12
-	MaxPasswordBytes = 72
-	// TokenPrefix starts every API token; the token is 32 random bytes, base64url (§6.5).
+	// TokenPrefix starts every token; the token is 32 random bytes, base64url (§6.5).
 	TokenPrefix = "ts_"
 	tokenBytes  = 32
 	// SenderKeyName is the file name of the HMAC key below state_dir; it has SenderKeyLen bytes.
@@ -43,24 +42,44 @@ const (
 var (
 	// ErrInsecure: wrong file type, mode or owner. The daemon refuses to start (S9).
 	ErrInsecure = errors.New("secrets: insecure file")
-	// ErrMalformed: the content is not valid (unknown keys, bad hash, wrong key length).
+	// ErrMalformed: the content is not valid (unknown keys, bad entry, wrong key length).
 	ErrMalformed = errors.New("secrets: malformed file")
-	// ErrMissing: a required secret is not set (S9).
-	ErrMissing = errors.New("secrets: secret not set")
-	// ErrWeakPassword: the password does not meet MinPasswordChars or MaxPasswordBytes.
-	ErrWeakPassword = errors.New("secrets: password does not meet the requirements")
+	// ErrName: the name of a PC has another form.
+	ErrName = errors.New("secrets: the name of a PC has 1 to 32 characters: letters, digits, _ and -")
+	// ErrUnknown: no token has this name.
+	ErrUnknown = errors.New("secrets: no PC has this name")
 )
 
 // File is the content of secrets.yaml.
 type File struct {
-	UIPasswordBcrypt string `yaml:"ui_password_bcrypt,omitempty"`
-	APITokenBcrypt   string `yaml:"api_token_bcrypt,omitempty"`
+	PCTokens []PCToken `yaml:"pc_tokens,omitempty"`
+
+	// The password of the web pages and their only token, from before C137. They open nothing any
+	// more; the first token of a PC removes them.
+	OldPassword string `yaml:"ui_password_bcrypt,omitempty"`
+	OldToken    string `yaml:"api_token_bcrypt,omitempty"`
 }
 
+// PCToken is the token of one paired PC. SHA-256 is enough for 256 random bits.
+type PCToken struct {
+	Name    string `yaml:"name"`
+	SHA256  string `yaml:"sha256"`
+	Created string `yaml:"created"`
+}
+
+var (
+	nameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+	hashRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
 // Load reads secrets.yaml after checking that it is a regular file with mode 0600 owned by
-// owner (the daemon's uid; ignored where uids do not exist). A missing file wraps fs.ErrNotExist.
+// owner (the daemon's uid; ignored where uids do not exist) and that every entry is well-formed (S9).
+// Without the file there is no token, and nobody can use the interface.
 func Load(path string, owner int) (*File, error) {
 	data, err := readChecked(path, owner)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &File{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -70,71 +89,36 @@ func Load(path string, owner int) (*File, error) {
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: %s: %v", ErrMalformed, path, err)
 	}
-	for name, h := range map[string]string{"ui_password_bcrypt": f.UIPasswordBcrypt, "api_token_bcrypt": f.APITokenBcrypt} {
-		if h == "" {
-			continue
+	seen := map[string]bool{}
+	for i, t := range f.PCTokens {
+		_, terr := time.Parse(time.RFC3339, t.Created)
+		if !nameRE.MatchString(t.Name) || !hashRE.MatchString(t.SHA256) || terr != nil || seen[t.Name] {
+			return nil, fmt.Errorf("%w: %s: entry %d of pc_tokens is not valid", ErrMalformed, path, i+1)
 		}
-		if cost, err := bcrypt.Cost([]byte(h)); err != nil || cost < BcryptCost {
-			return nil, fmt.Errorf("%w: %s: %s is not a bcrypt hash with cost >= %d", ErrMalformed, path, name, BcryptCost)
-		}
+		seen[t.Name] = true
 	}
 	return &f, nil
 }
 
-// Check is startup check S9 for the content: the UI password is set, and the API token is set
-// when the API is enabled (ui.api.enabled).
-func (f *File) Check(apiEnabled bool) error {
-	if f.UIPasswordBcrypt == "" {
-		return fmt.Errorf("%w: ui-password (run: tidysafe secrets set ui-password)", ErrMissing)
+// PC returns the name of the PC the token belongs to. The comparison takes the same time for
+// every token.
+func (f *File) PC(token string) (name string, ok bool) {
+	sum := sha256.Sum256([]byte(token))
+	got := []byte(hex.EncodeToString(sum[:]))
+	for _, t := range f.PCTokens {
+		if subtle.ConstantTimeCompare(got, []byte(t.SHA256)) == 1 {
+			name, ok = t.Name, true
+		}
 	}
-	if apiEnabled && f.APITokenBcrypt == "" {
-		return fmt.Errorf("%w: api-token, required by ui.api.enabled (run: tidysafe secrets set api-token)", ErrMissing)
-	}
-	return nil
+	return name, ok && strings.HasPrefix(token, TokenPrefix)
 }
 
-// PasswordOK reports whether pw matches the stored UI password.
-func (f *File) PasswordOK(pw []byte) bool {
-	return f.UIPasswordBcrypt != "" && bcrypt.CompareHashAndPassword([]byte(f.UIPasswordBcrypt), pw) == nil
-}
-
-// TokenOK reports whether token matches the stored API token.
-func (f *File) TokenOK(token string) bool {
-	return f.APITokenBcrypt != "" && strings.HasPrefix(token, TokenPrefix) &&
-		bcrypt.CompareHashAndPassword([]byte(f.APITokenBcrypt), []byte(token)) == nil
-}
-
-// CheckPassword enforces the password requirements: at least MinPasswordChars characters,
-// at most MaxPasswordBytes bytes, valid UTF-8, no control characters.
-func CheckPassword(pw []byte) error {
-	switch {
-	case !utf8.Valid(pw):
-		return fmt.Errorf("%w: not valid UTF-8", ErrWeakPassword)
-	case utf8.RuneCount(pw) < MinPasswordChars:
-		return fmt.Errorf("%w: at least %d characters", ErrWeakPassword, MinPasswordChars)
-	case len(pw) > MaxPasswordBytes:
-		return fmt.Errorf("%w: at most %d bytes", ErrWeakPassword, MaxPasswordBytes)
-	case bytes.ContainsFunc(pw, func(r rune) bool { return r < 0x20 || r == 0x7f }):
-		return fmt.Errorf("%w: no control characters", ErrWeakPassword)
+// NewPCToken generates a token for a PC, stores its hash (replacing the one with this name, which
+// stops working at once) and returns the token. It is shown once and never stored (§6.5).
+func NewPCToken(path string, owner int, name string, now time.Time, rnd io.Reader) (string, error) {
+	if !nameRE.MatchString(name) {
+		return "", ErrName
 	}
-	return nil
-}
-
-// SetUIPassword stores the bcrypt hash of pw, keeping the API token (§6.5).
-func SetUIPassword(path string, owner int, pw []byte) error {
-	if err := CheckPassword(pw); err != nil {
-		return err
-	}
-	h, err := bcrypt.GenerateFromPassword(pw, BcryptCost)
-	if err != nil {
-		return fmt.Errorf("secrets: %w", err)
-	}
-	return update(path, owner, func(f *File) { f.UIPasswordBcrypt = string(h) })
-}
-
-// NewAPIToken generates a token, stores its bcrypt hash (replacing the old one, which stops
-// working at the next reload) and returns the token. It is shown once and never stored (§6.5).
-func NewAPIToken(path string, owner int, rnd io.Reader) (string, error) {
 	if rnd == nil {
 		rnd = rand.Reader
 	}
@@ -143,26 +127,47 @@ func NewAPIToken(path string, owner int, rnd io.Reader) (string, error) {
 		return "", fmt.Errorf("secrets: random: %w", err)
 	}
 	token := TokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
-	h, err := bcrypt.GenerateFromPassword([]byte(token), BcryptCost)
-	if err != nil {
-		return "", fmt.Errorf("secrets: %w", err)
-	}
-	if err := update(path, owner, func(f *File) { f.APITokenBcrypt = string(h) }); err != nil {
+	sum := sha256.Sum256([]byte(token))
+	entry := PCToken{Name: name, SHA256: hex.EncodeToString(sum[:]), Created: now.UTC().Format(time.RFC3339)}
+	if err := update(path, owner, func(f *File) error {
+		f.OldPassword, f.OldToken = "", ""
+		if i := f.index(name); i >= 0 {
+			f.PCTokens[i] = entry
+		} else {
+			f.PCTokens = append(f.PCTokens, entry)
+		}
+		return nil
+	}); err != nil {
 		return "", err
 	}
 	return token, nil
 }
 
-// update loads the file (or starts empty if it does not exist), applies fn and writes atomically.
-func update(path string, owner int, fn func(*File)) error {
+// RemovePCToken shuts one PC out.
+func RemovePCToken(path string, owner int, name string) error {
+	return update(path, owner, func(f *File) error {
+		i := f.index(name)
+		if i < 0 {
+			return ErrUnknown
+		}
+		f.PCTokens = slices.Delete(f.PCTokens, i, i+1)
+		return nil
+	})
+}
+
+func (f *File) index(name string) int {
+	return slices.IndexFunc(f.PCTokens, func(t PCToken) bool { return t.Name == name })
+}
+
+// update loads the file, applies fn and writes atomically.
+func update(path string, owner int, fn func(*File) error) error {
 	f, err := Load(path, owner)
-	if errors.Is(err, fs.ErrNotExist) {
-		f, err = &File{}, nil
+	if err == nil {
+		err = fn(f)
 	}
 	if err != nil {
 		return err
 	}
-	fn(f)
 	data, err := yaml.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("secrets: %w", err)

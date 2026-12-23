@@ -25,8 +25,8 @@ const ClassName = "TidySafePC"
 const (
 	CmdOpen = 1
 	CmdQuit = 2
-	// CmdOpenNative opens the native window until it replaces the web pages (M6 6.9).
-	CmdOpenNative = 3
+	// CmdOpenNote is *Open* after a click on a notification (§20.4.6).
+	CmdOpenNote = 3
 )
 
 const commandMessageName = "TidySafePC.Command"
@@ -55,8 +55,9 @@ const (
 // Handlers are what the tray's clicks and the window's messages do. Each runs on its own
 // goroutine, never on the window's thread.
 type Handlers struct {
-	Open                 func()
-	OpenNative           func()
+	Open func()
+	// OpenNote is a click on a notification.
+	OpenNote             func()
 	Quit                 func()
 	Reconnect            func()
 	Resume               func()
@@ -411,8 +412,10 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 	switch {
 	case m == callbackMsg:
 		switch lparam & 0xFFFF {
-		case ninSelect, ninKeySelect, ninBalloonUserClick:
+		case ninSelect, ninKeySelect:
 			run(t.h.Open)
+		case ninBalloonUserClick:
+			run(t.h.OpenNote)
 		case wmContextMenu:
 			t.menu()
 		}
@@ -431,10 +434,8 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 		switch wparam {
 		case CmdOpen:
 			run(t.h.Open)
-		case CmdOpenNative:
-			if t.h.OpenNative != nil {
-				t.h.OpenNative()
-			}
+		case CmdOpenNote:
+			run(t.h.OpenNote)
 		case CmdQuit:
 			run(t.h.Quit)
 		}

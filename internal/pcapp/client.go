@@ -60,17 +60,18 @@ func (e *Refused) Error() string { return fmt.Sprintf("HTTP %d %s: %s", e.Status
 // Client is the window's side of the API (§18.3). It uses the live connection of the supervisor,
 // never one of its own, and opens no port.
 type Client struct {
-	base, token string
-	tunnel      func() Conn
-	tr          *http.Transport
-	c           *http.Client
+	base   string
+	token  func() string
+	tunnel func() Conn
+	tr     *http.Transport
+	c      *http.Client
 
 	mu    sync.Mutex
 	hello Conn // the connection whose daemon has the right API number
 }
 
 // NewClient returns a client that dials through the connection tunnel returns at that moment.
-func NewClient(tunnel func() Conn, uiAddr, token string) *Client {
+func NewClient(tunnel func() Conn, uiAddr string, token func() string) *Client {
 	c := &Client{base: "http://" + uiAddr, token: token, tunnel: tunnel}
 	c.tr = &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -163,7 +164,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any) (resp 
 	if err != nil {
 		return nil, false, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+c.token())
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -222,7 +223,7 @@ func sameAPI(n int) error {
 
 func (c *Client) refused(resp *http.Response) error {
 	if resp.StatusCode == http.StatusUnauthorized {
-		return ErrTokenRejected
+		return unauthorized(resp)
 	}
 	no := &Refused{Status: resp.StatusCode}
 	var f wire.Failure

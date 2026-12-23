@@ -1,7 +1,7 @@
 # TidySafe — Spec proposal C136: a window for setup, the installer, rules and settings
 
 Based on commit `3c271bd` (C134). Belongs together with **PROPOSAL-C137** (native user interface), which replaces C135.
-Status: **proposal, not implemented.** For the repository: `docs/PROPOSAL-C136.md`. If the number C136 or D35 is already
+Status: **implemented (M6)**; the specification counts. For the repository: `docs/PROPOSAL-C136.md`. If the number C136 or D35 is already
 used, take the next free one.
 
 *Changed on 2026-12-23 for C137:* no password for web pages, a token per PC, no WebView2, common order of work.

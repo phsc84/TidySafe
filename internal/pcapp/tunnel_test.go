@@ -32,9 +32,9 @@ func TestSSHDialerOnlyDirectTCPIP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	api := NewAPI(conn, "127.0.0.1:8484", "")
+	api := NewAPI(conn, "127.0.0.1:8484", func() string { return "" })
 	var got struct{}
-	err = api.get(ctx, "/x", false, &got) // body is not JSON; we only want the request through
+	err = api.get(ctx, "/x", &got) // body is not JSON; we only want the request through
 	if err == nil {
 		t.Fatal("want a decode error")
 	}

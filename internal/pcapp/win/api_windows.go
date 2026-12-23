@@ -37,18 +37,10 @@ var (
 	procDestroyMenu              = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
 	procAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
-	procShowWindow               = user32.NewProc("ShowWindow")
-	procIsIconic                 = user32.NewProc("IsIconic")
-	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
-	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
-	procEnumWindows              = user32.NewProc("EnumWindows")
-	procGetExtendedTcpTable      = iphlpapi.NewProc("GetExtendedTcpTable")
 	procGetCursorPos             = user32.NewProc("GetCursorPos")
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
 	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
-	procSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
-	procGetDpiForSystem          = user32.NewProc("GetDpiForSystem")
 	procShellNotifyIconW         = shell32.NewProc("Shell_NotifyIconW")
 	procAllocConsole             = kernel32.NewProc("AllocConsole")
 	procAttachConsole            = kernel32.NewProc("AttachConsole")
@@ -104,9 +96,6 @@ const (
 	smCXSmIcon = 49
 	smCYSmIcon = 50
 	smCXIcon   = 11
-
-	swShow    = 5
-	swRestore = 9
 )
 
 type wndClassEx struct {

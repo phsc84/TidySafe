@@ -40,13 +40,18 @@ type Window struct {
 // NewWindow returns the window, still closed.
 func NewWindow(opt Options) *Window { return &Window{opt: opt} }
 
-// Open shows the window on the page it was on, else a new one on the Dashboard (§20.4.6). It returns
-// at once.
-func (w *Window) Open() {
+// Open shows the window on the page it was on, else a new one on the Dashboard; with
+// dashboard it goes there in any case (§20.4.6). It returns at once.
+func (w *Window) Open(dashboard bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if n := w.open; n != nil {
-		n.w.post(n.toFront)
+		n.w.post(func() {
+			n.toFront()
+			if dashboard && !n.s.open && n.s.running == "" {
+				n.s.goTo(wire.Target{Page: wire.PageDashboard})
+			}
+		})
 		return
 	}
 	if w.busy {

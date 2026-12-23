@@ -26,7 +26,7 @@ import (
 // user ticks them and adds words; every draft is tried on the document itself and on the whole
 // archive before it can be created. It moves nothing, so it works in dry run, too.
 
-// Keys of proposed conditions. The browser sends only the key back, never an IBAN.
+// Keys of proposed conditions. The app sends only the key back, never an IBAN.
 const (
 	CondIBAN   = "iban"
 	CondSender = "sender"

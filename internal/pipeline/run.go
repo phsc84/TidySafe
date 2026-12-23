@@ -53,7 +53,7 @@ type runner struct {
 	checked    map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
 	trial      bool                   // runEvent journals nothing
 	asOf       *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
-	noPreview  map[string]bool        // documents the tools cannot render (§18.5)
+	noPreview  map[string]bool        // documents the tools cannot render (§18.6.3)
 	answers    map[string]llmAnswer   // of the language model, by document and hint (llm.go)
 	answersFor string                 // policy, model and prompt they belong to
 	llmWait    map[string]*llmWait    // inbox name → waiting for the model server

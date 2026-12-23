@@ -11,7 +11,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
-// What the web UI reads while the worker works (§5.2).
+// What the interface reads while the worker works (§5.2).
 func TestViewAndRead(t *testing.T) {
 	e := newEnv(t)
 	d := e.startProcessing(t)
