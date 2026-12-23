@@ -301,8 +301,8 @@ left out. `dry_run` is the default, and an update never changes the mode.
 5. The documents from the inbox are now under *Waiting for you*. Until you decide, they lie in
    `review` in TidySafe's own folder, with a short code in front of their name. Nothing is in the
    archive yet.
-6. Open **one**, check *Full path*, add what is marked, and press **File now**. The next document
-   opens by itself.
+6. Open **one**, check *Full path* and *File name*, add what is marked, and press **File now**.
+   The next document opens by itself.
 7. Look at the filed document in the archive, from the PC (*Copy* beside its folder, then paste it
    into Explorer): right folder, right name, and you can rename it there. Only then go on with the
    others. On the *Dashboard*, several complete documents can be approved at once.

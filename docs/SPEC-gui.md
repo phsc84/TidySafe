@@ -11,7 +11,7 @@ This file replaces `SPEC-webui.md` (C137). The user interface is a native Window
 ### 18.1 Principles
 
 1. **The Mac decides, the PC draws.** Everything that needs knowledge of documents, rules or settings is computed on the Mac: proposals, targets, reasons, results, masking, order, counts and their words. The app has no domain logic and computes no folder, name or date.
-2. **What the window shows is what happens.** *File now* files exactly the full path on the screen; the Mac refuses if its own result differs (§18.6.3).
+2. **What the window shows is what happens.** *File now* files exactly to the full path and file name on the screen; the Mac refuses if its own result differs (§18.6.3).
 3. **One primary button per page.** Nothing that moves files happens without a click on a button that says so.
 4. **Nothing typed is lost** by a refresh, a refusal or a lost connection.
 5. **Plain words.** Internal names, event names and file IDs are only in the *Technical* view and the *Technical log*.
@@ -337,10 +337,10 @@ Left the page images, right in this order: *File this document*, *What TidySafe 
 
 **File this document**
 
-- Reason in words, what to check, then the **result**: folder, file name, *please add*, full path. Values still missing stand as ‹…› and are highlighted.
+- Reason in words, what to check, then the **result**: full path (of the folder, without the file name), file name, *please add* (C141). Values still missing stand as ‹…› and are highlighted.
 - **Fields:** category (by precedence), sender (suggestions: possible senders first, then known ones), date with *Only month and year* (C133), and for invoices named by payment *Paid on* and *Paid with* instead. *Other folder or file name, suffix* is folded away; it opens by itself if one of these has a value or an error, the name is taken, or only the user knows the folder. The computed folder and name are the cue texts of their fields. *Use this folder and name scheme for future documents from this sender*.
 - **Live result:** 200 ms after the last input the app sends the fields to `/preview` and shows the answer. One request at a time; a newer input cancels the older one. The result comes from the same code that files the document. The copy of these rules in `app.js` is gone.
-- **File now** is enabled when nothing is missing, no field has an error, and the result on the screen belongs to the present input. It sends the input, the item's version and `expect`, the full path shown. If the Mac's own result differs from `expect`, it files nothing → 409: "The target has changed. Check it again."
+- **File now** is enabled when nothing is missing, no field has an error, and the result on the screen belongs to the present input. It sends the input, the item's version and `expect`, the full path and file name shown. If the Mac's own result differs from `expect`, it files nothing → 409: "The target has changed. Check it again."
 - While the action runs, the button says "Filing…" and nothing can be sent twice.
 - **Leave unfiled:** the file stays in the review folder; it can be reopened.
 - **After filing** the next waiting document opens, after the last one the Dashboard, with the message what was filed where. A learned name without a date is mentioned (§11.1).
@@ -498,10 +498,10 @@ Normative for content, order and words, not for pixels.
 │ IMG_2210.heic                                                                     │
 │ ┌ Preview ──────────────┐ ┌ File this document ───────────────────────────────┐   │
 │ │                       │ │ Check the proposal of the language model          │   │
-│ │  page 1               │ │ Folder      Versicherungen\2026                   │   │
+│ │  page 1               │ │ Full path   M:\Archive\Versicherungen\2026        │   │
 │ │                       │ │ File name   2026-11-20_Versicherung-Muster_….heic │   │
 │ │                       │ │ Please add  Nothing, this is complete.            │   │
-│ │  page 2               │ │ Full path   M:\Archive\Versicherungen\2026\…      │   │
+│ │  page 2               │ │                                                   │   │
 │ │                       │ │                                                   │   │
 │ │                       │ │ Category  [Versicherung                        ▾] │   │
 │ │              1 / 2    │ │ Sender    [Versicherung Muster AG              ▾] │   │
