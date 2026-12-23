@@ -25,6 +25,8 @@ const ClassName = "TidySafePC"
 const (
 	CmdOpen = 1
 	CmdQuit = 2
+	// CmdOpenNative opens the native window until it replaces the web pages (M6 6.9).
+	CmdOpenNative = 3
 )
 
 const commandMessageName = "TidySafePC.Command"
@@ -54,6 +56,7 @@ const (
 // goroutine, never on the window's thread.
 type Handlers struct {
 	Open                 func()
+	OpenNative           func()
 	Quit                 func()
 	Reconnect            func()
 	Resume               func()
@@ -428,6 +431,10 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 		switch wparam {
 		case CmdOpen:
 			run(t.h.Open)
+		case CmdOpenNative:
+			if t.h.OpenNative != nil {
+				t.h.OpenNative()
+			}
 		case CmdQuit:
 			run(t.h.Quit)
 		}

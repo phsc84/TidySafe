@@ -18,17 +18,6 @@ import (
 // The maintenance window (§20.3.1, D35): one window of a process of its own that shows the pages of
 // pcsetup.UI one after the other. The run works in another goroutine and waits for the answers.
 
-// Request is what a maintenance window was opened for.
-type Request uint32
-
-const (
-	RequestMacUpdate Request = iota + 1
-	RequestEditRules
-	RequestEditSettings
-	RequestSetup
-	RequestUninstall
-)
-
 const (
 	maintenanceClass = "TidySafeMaintenance"
 	maintenanceMutex = `Local\TidySafePCMaintenance`

@@ -59,7 +59,7 @@ func TestListHeaderIsDrawnInTheTheme(t *testing.T) {
 	win32.ListSetup(lv)
 	win32.ListInsertColumn(lv, 0, "Folder", 120, false)
 	win32.ListInsertColumn(lv, 1, "Size", 80, true)
-	StyleListHeader(th, lv)
+	StyleListHeader(th, lv, nil)
 	header := win32.ListHeader(lv)
 	h := win32.ClientRect(header).Height()
 	if h <= 2 {

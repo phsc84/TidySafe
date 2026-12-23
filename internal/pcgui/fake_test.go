@@ -1,0 +1,205 @@
+package pcgui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/wire"
+	"github.com/phsc84/tidysafe/internal/wire/testdata"
+)
+
+// fakeMac answers with the examples both programs share (internal/wire/testdata).
+type fakeMac struct {
+	mu     sync.Mutex
+	answer map[string]string // address without the query → example
+	fail   map[string]error  // "GET /v1/…", or "" for everything
+	calls  []string
+	bodies []string
+	hold   chan struct{} // answers wait for it
+	posted string        // example or JSON of the next action's page
+}
+
+func newFakeMac() *fakeMac {
+	return &fakeMac{answer: map[string]string{"/v1/dashboard": "dashboard", "/v1/documents": "documents"}, fail: map[string]error{}}
+}
+
+func (m *fakeMac) set(f func()) { m.mu.Lock(); f(); m.mu.Unlock() }
+
+func (m *fakeMac) called() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.calls)
+}
+
+func example(name string) ([]byte, error) { return testdata.Files.ReadFile(name + ".json") }
+
+func (m *fakeMac) do(ctx context.Context, method, path string, body, v any) (wire.Shell, error) {
+	m.mu.Lock()
+	call := method + " " + path
+	m.calls = append(m.calls, call)
+	b, _ := json.Marshal(body)
+	m.bodies = append(m.bodies, string(b))
+	addr, _, _ := strings.Cut(path, "?")
+	err := errors.Join(m.fail[""], m.fail[method+" "+addr])
+	name, hold := m.answer[addr], m.hold
+	if method == "POST" && !strings.HasSuffix(addr, "/preview") && !strings.HasSuffix(addr, "/check") {
+		name = m.posted
+	}
+	m.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return wire.Shell{}, ctx.Err()
+		}
+	}
+	if e := m.fail[""]; e != nil {
+		return wire.Shell{}, e
+	}
+	if err != nil {
+		return wire.Shell{}, m.fail[method+" "+addr]
+	}
+	raw := []byte(name)
+	if !strings.HasPrefix(name, "{") {
+		if raw, err = example(name); err != nil {
+			return wire.Shell{}, &pcapp.Refused{Status: 404, Code: wire.CodeNotFound, Message: "?"}
+		}
+	}
+	var env wire.Envelope[json.RawMessage]
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return wire.Shell{}, err
+	}
+	if err := json.Unmarshal(env.Page, v); err != nil {
+		return wire.Shell{}, err
+	}
+	pcapp.Clean(v)
+	return env.Shell, nil
+}
+
+func (m *fakeMac) Get(ctx context.Context, path string, v any) (wire.Shell, error) {
+	return m.do(ctx, "GET", path, nil, v)
+}
+func (m *fakeMac) Post(ctx context.Context, path string, body, v any) (wire.Shell, error) {
+	return m.do(ctx, "POST", path, body, v)
+}
+func (m *fakeMac) Image(_ context.Context, path string) (image.Image, error) {
+	m.set(func() { m.calls = append(m.calls, "IMG "+path) })
+	img := image.NewRGBA(image.Rect(0, 0, 300, 420))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	for y := 40; y < 380; y += 12 {
+		for x := 30; x < 270-y%50; x++ {
+			img.Set(x, y, color.Gray{90})
+		}
+	}
+	return img, nil
+}
+func (m *fakeMac) Download(_ context.Context, path string, w io.Writer) error {
+	m.set(func() { m.calls = append(m.calls, "FILE "+path) })
+	_, err := io.WriteString(w, "content")
+	return err
+}
+
+// fakeApp is the resident app.
+type fakeApp struct {
+	mu       sync.Mutex
+	link     pcapp.Link
+	watch    func()
+	place    *pcapp.WindowPlace
+	columns  map[string][]int
+	asked    int
+	maintain []Request
+}
+
+func newFakeApp() *fakeApp {
+	return &fakeApp{link: pcapp.Link{State: pcapp.LinkUp, Tail: 42}, columns: map[string][]int{}}
+}
+
+func (a *fakeApp) Link() pcapp.Link             { a.mu.Lock(); defer a.mu.Unlock(); return a.link }
+func (a *fakeApp) Watch(f func())               { a.mu.Lock(); a.watch = f; a.mu.Unlock() }
+func (a *fakeApp) Unanswered()                  { a.mu.Lock(); a.asked++; a.mu.Unlock() }
+func (a *fakeApp) Place() *pcapp.WindowPlace    { return a.place }
+func (a *fakeApp) SetPlace(p pcapp.WindowPlace) { a.place = &p }
+func (a *fakeApp) Columns(t string, n int) []int {
+	if w := a.columns[t]; len(w) == n {
+		return w
+	}
+	return nil
+}
+func (a *fakeApp) SetColumns(t string, w []int) { a.columns[t] = w }
+
+func (a *fakeApp) set(l pcapp.Link) {
+	a.mu.Lock()
+	a.link = l
+	f := a.watch
+	a.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+var testNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.Local)
+
+func testOptions(m *fakeMac, a *fakeApp) Options {
+	return Options{App: a, Mac: m, Reconnect: func() {}, Maintain: func(r Request) { a.maintain = append(a.maintain, r) }, Now: func() time.Time { return testNow }}
+}
+
+// fakeFront runs the session without a window: the test handles what is posted.
+type fakeFront struct {
+	posted chan func()
+	copied string
+	yes    bool
+	saved  string
+	opened []string
+	asked  []string
+}
+
+func newFakeFront() *fakeFront { return &fakeFront{posted: make(chan func(), 1000), yes: true} }
+
+func (f *fakeFront) post(g func()) { f.posted <- g }
+func (f *fakeFront) render()       {}
+func (f *fakeFront) copy(s string) { f.copied = s }
+func (f *fakeFront) ask(title, text, yes string) bool {
+	f.asked = append(f.asked, title+" "+text)
+	return f.yes
+}
+func (f *fakeFront) saveAs(name string) (string, bool) { return f.saved, f.saved != "" }
+func (f *fakeFront) openFolder(p string) error         { f.opened = append(f.opened, p); return nil }
+
+// until handles posted functions until ok.
+func (f *fakeFront) until(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for !ok() {
+		select {
+		case g := <-f.posted:
+			g()
+		case <-deadline:
+			t.Fatal("not reached: " + what)
+		}
+	}
+}
+
+func refusedWith(code, message string) error {
+	return &pcapp.Refused{Status: 409, Code: code, Message: message}
+}
+
+func newTestSession(t *testing.T) (*session, *fakeMac, *fakeApp, *fakeFront) {
+	t.Helper()
+	m, a, f := newFakeMac(), newFakeApp(), newFakeFront()
+	s := newSession(testOptions(m, a), f)
+	s.every = 5 * time.Millisecond
+	t.Cleanup(s.close)
+	return s, m, a, f
+}

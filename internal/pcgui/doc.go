@@ -5,3 +5,15 @@
 // All windows of a process live on one thread. Work that can wait (network, files) runs in other
 // goroutines, which hand their results back with window.post.
 package pcgui
+
+// Request is what a maintenance window was opened for.
+type Request uint32
+
+// Requests.
+const (
+	RequestMacUpdate Request = iota + 1
+	RequestEditRules
+	RequestEditSettings
+	RequestSetup
+	RequestUninstall
+)

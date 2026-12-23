@@ -30,8 +30,26 @@ type Sidebar struct {
 	// keyboard: only then does the selected row show the focus outline,
 	// as in standard Windows controls.
 	keyboard bool
-	// OnSelect is called when the user selects another item.
+	counts   []counts
+	// OnSelect is called when the user selects another item, also when a click or Enter chooses the
+	// selected one again.
 	OnSelect func(index int)
+	// OnHover is called with the row under the mouse, -1 for none.
+	OnHover func(index int)
+}
+
+// counts stand at the right of an item: how much waits and how much is new.
+type counts struct{ waiting, fresh, name string }
+
+// SetCounts shows two counts at item index, "" for none; name says them in words for screen readers.
+func (s *Sidebar) SetCounts(index int, waiting, fresh, name string) {
+	c := counts{waiting, fresh, name}
+	if s.counts[index] == c {
+		return
+	}
+	s.counts[index] = c
+	s.announce()
+	win32.Invalidate(s.hwnd)
 }
 
 // Sidebar padding around the rows, in DIPs.
@@ -39,7 +57,7 @@ const sidebarPadding = 8
 
 // NewSidebar creates the navigation on parent.
 func NewSidebar(t *Theme, parent win32.HWND, id uintptr, items []SidebarItem) (*Sidebar, error) {
-	s := &Sidebar{theme: t, items: items, hidden: make([]bool, len(items)), hover: -1}
+	s := &Sidebar{theme: t, items: items, hidden: make([]bool, len(items)), counts: make([]counts, len(items)), hover: -1}
 	hwnd, err := create(s, classSidebar, parent, win32.WS_TABSTOP, 0, id)
 	if err != nil {
 		return nil, err
@@ -81,18 +99,31 @@ func (s *Sidebar) Hidden(index int) bool { return s.hidden[index] }
 // announce names the sidebar for screen readers after the selected item.
 func (s *Sidebar) announce() {
 	if len(s.items) > 0 {
-		win32.SetAccessibleName(s.hwnd, "Navigation: "+s.items[s.selected].Text)
+		name := "Navigation: " + s.items[s.selected].Text
+		for _, c := range s.counts {
+			if c.name != "" {
+				name += ", " + c.name
+			}
+		}
+		win32.SetAccessibleName(s.hwnd, name)
 	}
 }
 
 // choose selects index and tells the owner.
 func (s *Sidebar) choose(index int) {
-	if index < 0 || index >= len(s.items) || index == s.selected || s.hidden[index] {
+	if index < 0 || index >= len(s.items) || s.hidden[index] {
 		return
 	}
 	s.Select(index)
 	if s.OnSelect != nil {
 		s.OnSelect(index)
+	}
+}
+
+// move is choose for the arrow keys: at the end nothing happens.
+func (s *Sidebar) move(index int) {
+	if index != s.selected {
+		s.choose(index)
 	}
 }
 
@@ -210,7 +241,7 @@ func (s *Sidebar) paint(hdc uintptr, r win32.Rect) {
 			fill(hdc, bar, pal.SelectionBar)
 		}
 		glyph := row
-		glyph.Left += sc.Px(12)
+		glyph.Left += sc.Px(8)
 		glyph.Right = glyph.Left + sc.Px(20)
 		style := TextIconSmall
 		if !s.theme.Fonts.Glyphs {
@@ -218,7 +249,24 @@ func (s *Sidebar) paint(hdc uintptr, r win32.Rect) {
 		}
 		text(hdc, s.theme, s.theme.Fonts.GlyphText(item.Glyph), glyph, style, color, win32.DT_CENTER|win32.DT_VCENTER|win32.DT_SINGLELINE|win32.DT_NOPREFIX)
 		label := row
-		label.Left = glyph.Right + sc.Px(8)
+		label.Left = glyph.Right + sc.Px(4)
+		right := row.Right - sc.Px(2)
+		for _, c := range []struct {
+			text       string
+			fore, back Color
+		}{{s.counts[i].fresh, pal.Text, pal.Lines}, {s.counts[i].waiting, pal.OnAccent, pal.Accent}} {
+			if c.text == "" {
+				continue
+			}
+			w, h := s.theme.Fonts.Measure(c.text, TextCaption)
+			pill := win32.Rect{Left: right - max(w+sc.Px(7), sc.Px(17)), Right: right}
+			pill.Top = row.Top + (row.Height()-h-sc.Px(3))/2
+			pill.Bottom = pill.Top + h + sc.Px(3)
+			roundRect(hdc, pill, pill.Height(), c.back, c.back)
+			text(hdc, s.theme, c.text, pill, TextCaption, c.fore, win32.DT_CENTER|win32.DT_VCENTER|win32.DT_SINGLELINE|win32.DT_NOPREFIX)
+			right = pill.Left - sc.Px(3)
+		}
+		label.Right = right
 		text(hdc, s.theme, item.Text, label, TextBody, color, win32.DT_LEFT|win32.DT_VCENTER|win32.DT_SINGLELINE|win32.DT_NOPREFIX|win32.DT_END_ELLIPSIS)
 	}
 }
@@ -234,13 +282,13 @@ func (s *Sidebar) message(hwnd win32.HWND, msg uint32, wparam, lparam uintptr) (
 		}
 		switch wparam {
 		case win32.VK_UP:
-			s.choose(s.step(-1))
+			s.move(s.step(-1))
 		case win32.VK_DOWN:
-			s.choose(s.step(+1))
+			s.move(s.step(+1))
 		case win32.VK_HOME:
-			s.choose(s.end(-1))
+			s.move(s.end(-1))
 		case win32.VK_END:
-			s.choose(s.end(+1))
+			s.move(s.end(+1))
 		default:
 			return 0, false
 		}
@@ -292,5 +340,8 @@ func (s *Sidebar) setHover(i int) {
 		win32.TrackMouseLeave(s.hwnd)
 	}
 	s.hover = i
+	if s.OnHover != nil {
+		s.OnHover(i)
+	}
 	win32.Invalidate(s.hwnd)
 }

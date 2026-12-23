@@ -60,6 +60,8 @@ type child struct {
 	// tip is the child's own tip; tool whether the tooltip knows it.
 	tip  string
 	tool bool
+	// tipFunc returns the tip when it is about to show, for a control with parts.
+	tipFunc func() string
 }
 
 // NewPanel creates a panel as a child of parent.
@@ -243,6 +245,10 @@ func (p *Panel) message(hwnd win32.HWND, msg uint32, wparam, lparam uintptr) (ui
 			return 0, true
 		}
 	case win32.WM_DESTROY:
+		if p.tip != 0 { // it belongs to the top window, not to the panel
+			win32.DestroyWindow(p.tip)
+			p.tip = 0
+		}
 		if p.brush != 0 {
 			win32.DeleteObject(p.brush)
 			p.brush = 0
@@ -362,6 +368,9 @@ func (p *Panel) tipOf(hwnd win32.HWND) string {
 	c := p.find(hwnd)
 	if c == nil {
 		return ""
+	}
+	if c.tipFunc != nil {
+		return c.tipFunc()
 	}
 	var lines []string
 	if c.cuts {

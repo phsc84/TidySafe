@@ -165,7 +165,7 @@ func TestPCBinaryDeps(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 	const mod = "github.com/phsc84/tidysafe/"
-	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/pcgui", mod + "internal/clock", mod + "internal/version", mod + "deploy/pc/icons"}
+	allowed := []string{mod + "cmd/tidysafe-pc", mod + "internal/pcapp", mod + "internal/pcsetup", mod + "internal/pcgui", mod + "internal/clock", mod + "internal/version", mod + "internal/wire", mod + "deploy/pc/icons"}
 	for _, p := range strings.Fields(string(out)) {
 		switch {
 		case strings.HasPrefix(p, "modernc.org/"):

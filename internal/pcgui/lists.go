@@ -1,0 +1,242 @@
+package pcgui
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
+	"github.com/phsc84/tidysafe/internal/wire"
+)
+
+// dashboardPage is §18.6.1.
+type dashboardPage struct {
+	lists
+	d       *wire.Dashboard
+	waiting int // pages
+	news    int
+}
+
+func (p *dashboardPage) loaded() bool { return p.d != nil }
+
+func (p *dashboardPage) load(s *session) {
+	q := url.Values{}
+	pageQuery(q, "waiting_page", p.waiting)
+	pageQuery(q, "page", p.news)
+	if p.news > 1 && p.d != nil {
+		q.Set("to", strconv.FormatInt(p.d.To, 10)) // the next pages of the same range
+	}
+	fetch(s, query("/v1/dashboard", q), func(d wire.Dashboard) {
+		p.d, p.waiting, p.news = &d, d.WaitingAt.Page, d.NewAt.Page
+		if p.Selected == nil {
+			p.lists = newLists()
+		}
+		keep := map[string]bool{} // what was filed meanwhile is not checked any more
+		for _, i := range view.CheckedItems(d, p.Checked) {
+			keep[i.ID] = true
+		}
+		p.Checked = keep
+	})
+}
+
+// mayRefresh: not while rows are checked.
+func (p *dashboardPage) mayRefresh(*session) bool { return len(p.Checked) == 0 && p.news <= 1 }
+
+func (p *dashboardPage) view(s *session) view.Page {
+	if p.d == nil {
+		return view.Page{Title: "Dashboard", Desc: "What needs you, and what is new."}
+	}
+	return view.Dashboard(*p.d, s.shell, p.state(s))
+}
+
+func (p *dashboardPage) act(s *session, a view.Act) {
+	if p.d == nil {
+		return
+	}
+	switch a.Name {
+	case view.ActPage:
+		switch list, n := pageArg(a.Arg); list {
+		case "waiting_page":
+			p.waiting, p.Checked = n, map[string]bool{}
+		case "new_page":
+			p.news = n
+		}
+		s.reload()
+	case view.ActSeen:
+		to := p.d.To
+		s.run(action{name: view.ActSeen, path: "/v1/seen", body: wire.Seen{ToSeq: to},
+			done: func(wire.Done) { p.news = 1; s.message = nil; s.reload() },
+			probe: func(ctx context.Context) (bool, string, error) {
+				var d wire.Dashboard
+				_, err := s.opt.Mac.Get(ctx, "/v1/dashboard", &d)
+				return d.From >= to, "", err
+			}})
+	case view.ActApprove:
+		items := view.CheckedItems(*p.d, p.Checked)
+		if len(items) == 0 {
+			return
+		}
+		s.run(action{name: view.ActApprove, path: "/v1/waiting/approve", body: wire.ApproveRequest{Items: items},
+			done: func(wire.Done) { p.Checked = map[string]bool{}; p.waiting = 1; s.reload() },
+			probe: func(ctx context.Context) (bool, string, error) {
+				last := items[len(items)-1] // they are filed one after the other
+				var w wire.Waiting
+				_, err := s.opt.Mac.Get(ctx, "/v1/waiting/"+last.ID, &w)
+				return w.Version != last.Version, "The selected documents were filed.", err
+			}})
+	}
+}
+
+func (p *dashboardPage) input(s *session, field, value string, _ bool) {
+	if p.Selected == nil {
+		return
+	}
+	switch {
+	case strings.HasPrefix(field, inputSelect):
+		p.Selected[strings.TrimPrefix(field, inputSelect)] = value
+	case strings.HasPrefix(field, inputCheck):
+		id := strings.TrimPrefix(field, inputCheck)
+		if value == "" {
+			delete(p.Checked, id)
+		} else {
+			p.Checked[id] = true
+		}
+	default:
+		return
+	}
+	s.f.render()
+}
+
+// filterPage is what the pages with filters share.
+type filterPage struct {
+	lists
+	filter wire.ListFilter
+	n      int // the page
+	typed  int // the last input; older pauses are over
+}
+
+func (p *filterPage) setFilters(with map[string]string) {
+	p.filter, p.n = wire.ListFilter{}, 1
+	for k, v := range with {
+		p.set(k, v)
+	}
+}
+
+// set changes a filter and reports whether it is another value.
+func (p *filterPage) set(name, value string) bool {
+	f := map[string]*string{"from": &p.filter.From, "to": &p.filter.To, "result": &p.filter.Result, "method": &p.filter.Method,
+		"category": &p.filter.Category, "event": &p.filter.Event, "file": &p.filter.File, "q": &p.filter.Q}[name]
+	if f == nil || *f == value {
+		return false
+	}
+	*f = value
+	return true
+}
+
+func (p *filterPage) query() url.Values {
+	q := url.Values{}
+	f := p.filter
+	for k, v := range map[string]string{"from": f.From, "to": f.To, "result": f.Result, "method": f.Method, "category": f.Category,
+		"event": f.Event, "file": f.File, "q": f.Q} {
+		if v = strings.TrimSpace(v); v != "" {
+			q.Set(k, v)
+		}
+	}
+	if f.Sort != "" {
+		q.Set("sort", f.Sort)
+		q.Set("desc", map[bool]string{true: "1", false: "0"}[f.Desc])
+	}
+	return q
+}
+
+// sorted takes over the order the Mac used.
+func (p *filterPage) sorted(f wire.ListFilter, at wire.Pages) {
+	p.filter.Sort, p.filter.Desc, p.n = f.Sort, f.Desc, at.Page
+	if p.Selected == nil {
+		p.lists = newLists()
+	}
+}
+
+// actList handles the actions and inputs of every list; it reports whether it was one of them.
+func (p *filterPage) actList(s *session, a view.Act) bool {
+	switch a.Name {
+	case view.ActPage:
+		_, p.n = pageArg(a.Arg)
+	case view.ActClear:
+		sort, desc := p.filter.Sort, p.filter.Desc
+		p.filter, p.n = wire.ListFilter{Sort: sort, Desc: desc}, 1
+	default:
+		return false
+	}
+	s.reload()
+	s.f.render()
+	return true
+}
+
+func (p *filterPage) input(s *session, field, value string, done bool) {
+	switch {
+	case strings.HasPrefix(field, inputSelect):
+		if p.Selected != nil {
+			p.Selected[strings.TrimPrefix(field, inputSelect)] = value
+			s.f.render()
+		}
+		return
+	case strings.HasPrefix(field, inputSort): // the same column again turns the direction
+		if p.filter.Sort == value {
+			p.filter.Desc = !p.filter.Desc
+		} else {
+			p.filter.Sort, p.filter.Desc = value, value == "arrived" || value == "date" || value == "time" || value == "last_used"
+		}
+		p.n = 1
+		s.reload()
+		return
+	}
+	changed := p.set(field, value)
+	if changed {
+		p.typed++
+	} else if !done || p.typed == 0 {
+		return
+	}
+	text := field == "q" || field == "from" || field == "to"
+	apply := func() { p.typed, p.n = 0, 1; s.reload(); s.f.render() }
+	switch {
+	case !text || done:
+		apply()
+	case field == "q" || value == "" || len(value) == len("2026-12-23"): // half a date is no filter yet
+		typed := p.typed
+		s.after(typingPause, func() {
+			if typed == p.typed {
+				apply()
+			}
+		})
+	}
+}
+
+// documentsPage is §18.6.2.
+type documentsPage struct {
+	filterPage
+	d *wire.Documents
+}
+
+func newDocumentsPage() *documentsPage { return &documentsPage{} }
+
+func (p *documentsPage) loaded() bool { return p.d != nil }
+
+func (p *documentsPage) load(s *session) {
+	q := p.query()
+	pageQuery(q, "page", p.n)
+	fetch(s, query("/v1/documents", q), func(d wire.Documents) {
+		p.d = &d
+		p.sorted(d.Filter, d.At)
+	})
+}
+
+func (p *documentsPage) view(s *session) view.Page {
+	if p.d == nil {
+		return view.Documents(wire.Documents{}, p.filter, p.state(s))
+	}
+	return view.Documents(*p.d, p.filter, p.state(s))
+}
+
+func (p *documentsPage) act(s *session, a view.Act) { p.actList(s, a) }
