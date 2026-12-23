@@ -49,7 +49,7 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 
 **Prerequisites** (C111, C112): Remote Login is on for the admin user on the Mac (`INSTALL-MAC.md` A2). Nothing else: no browser (C137), no extra Windows feature, module or service; not the Windows OpenSSH client either (C111, C112; development still uses it, D28).
 
-**Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup runs in the maintenance window (§20.3.1, C136; before, in a console). It is idempotent, and pages that have nothing to ask are not shown: a second run on a working PC changes nothing and is one page with the result. Hand edits in `config.json` are kept. `setup --plan` writes the steps it would take to the caller's console and changes nothing.
+**Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup runs in the maintenance window (§20.3.1, C136; before, in a console). It is idempotent, and pages that have nothing to ask are not shown: a second run on a working PC changes nothing and is one page with the result. All steps are in **one list** (C140): *This PC* (Copy the program) · *Connection* (Find the Mac, Check the connection, Sign in to the Mac) · *The Mac* (Copy TidySafe to the Mac and the steps of §20.3.2) · *Finish* (Test the connection, Set up Windows). Hand edits in `config.json` are kept. `setup --plan` writes the steps it would take to the caller's console and changes nothing.
 
 | Page | Content | Step |
 |---|---|---|
@@ -59,7 +59,8 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 | Is this your Mac? | the fingerprint in groups of four, the command for the Mac with *Copy*, *They differ* / *Both are the same*. Enter does nothing until the user has moved to a button (C82). A changed key shows both fingerprints and the warning of C81 | 3 |
 | Mac password | §20.3.1 | 6 |
 | Settings for TidySafe | only for a first installation: the editor with the example | 6 |
-| Overview, progress, result | §20.3.1; the last steps are *Test the connection to the Mac* and *Set up Windows* | 6–10 |
+| Overview, result | §20.3.1 | 6–10 |
+| Progress | the list of steps, before, between and after these pages (C140) | 1–9 |
 
 *Cancel* leaves the PC as it was, except for what the pages before have saved: the program (page 1), the address and the host key (after *Both are the same*). A new key or token replaces the old one only when the Mac gets it. If setup closed the running app and does not get to its end, it starts the app again.
 
@@ -119,9 +120,9 @@ They all run in the **maintenance window** (D35, C136), as does uninstall. There
 - Network and disk work never runs on the window's thread.
 - **Sign in:** Mac, user and a password field. A wrong password is said in the same place; after three the run ends. "The Mac is not reachable" and "The Mac's identity has changed" are pages of their own with what to do. The field is read once into bytes and overwritten; the bytes are cleared as soon as the installer has them.
 - **Overview:** the versions, *What changes* (only what differs from the Mac as it is), *Already set up, only checked (n)*, *Names from your settings*, warnings. Nothing to change → the button is *Repair*. An app older than the Mac → a warning, and the button *Install older version* is not the primary one.
-- **Progress:** the steps of §20.3.2 between *Copy TidySafe to the Mac* and *Test the connection*, each with a sign and, for screen readers, a word (open, running, done, warning, failed, not needed). A running step shows its time after 10 s. *Details* shows the raw output with *Copy*; it is not saved, because it can hold account names. Windows does not go to sleep, and logging off is announced as blocked. *Stop…* and the close button ask first, then send Ctrl+C.
+- **Progress:** one list of steps for the whole run (C140), with headings: *Sign in to the Mac*, *Copy TidySafe to the Mac*, the steps of §20.3.2, *Test the connection*; setup has more before and after them (§20.3). A question has a page of its own; afterwards the list is there again with everything that happened. *Try again* starts a new list. The running step scrolls into view. An editor that only signs in shows that alone. *Details* and *Stop…* are there from the start of the installer on. Each step has a sign and, for screen readers, a word (open, running, done, warning, failed, not needed). A running step shows its time after 10 s. *Details* shows the raw output with *Copy*; it is not saved, because it can hold account names. Windows does not go to sleep, and logging off is announced as blocked. *Stop…* and the close button ask first, then send Ctrl+C.
 - **Question in between** if macOS blocks the external disk (B3): the steps at the Mac's screen, *Stop* or *Check again*.
-- **Result:** *TidySafe is up to date*; *TidySafe runs, with n notes*; *Nothing was changed* with the reason; *The installation is not complete* with whether TidySafe runs now (asked with `tidysafe status`, not guessed); *The connection to the Mac was lost*. The last three offer *Try again*, and every result *Copy details*.
+- **Result:** *TidySafe is up to date*; *TidySafe runs, with n notes*; *Nothing was changed* with the reason; *The installation is not complete* with whether TidySafe runs now (asked with `tidysafe status`, not guessed); *The connection to the Mac was lost*. The last three offer *Try again*, and every result *Copy details*. A result has the list of the run in *Steps*, closed at first, with the step that failed (C140).
 - **A fresh installer for every run:** the whole kit is copied before each run, except `policy.yaml` and `rules.yaml`.
 
 Common to all maintenance runs:
@@ -153,7 +154,7 @@ Lines for the app begin with `@NONCE`, then fields separated by a tab. All other
 
 Answers are one line: `yes` to go on, or `stop`. An unknown `ask` is answered with `stop`. A run that ends without `done` or `stop` counts as stopped on the way if a `step` was seen, whatever its exit code is; exit code 0 without `done` is not a success. An error the script did not expect also ends with `stop` (traps `ERR` and, for errors inside functions, `EXIT`).
 
-Steps, in this order: `prepare` Prepare the Mac · `program` Install TidySafe · `access` Give access to your documents · `verify` Check the access · `protect` Firewall and access for this PC · `model` Start the language model · `start` Start TidySafe · `pc` Connect this PC (only with `pc-tunnel.pub`). The app adds *Copy TidySafe to the Mac* before them and *Test the connection* after them.
+Steps, in this order: `prepare` Prepare the Mac · `program` Install TidySafe · `access` Give access to your documents · `verify` Check the access · `protect` Firewall and access for this PC · `model` Start the language model · `start` Start TidySafe · `pc` Connect this PC (only with `pc-tunnel.pub`). The app adds its own steps before and after them (§20.3.1).
 
 The app's parser (`pcsetup/protocol.go`) has no I/O. It takes lines up to 4 KiB (a longer one is cut and never an event), keeps the last 4 MiB for *Details*, and removes control characters, ANSI sequences and characters that change the writing direction. Unknown lines are ignored.
 

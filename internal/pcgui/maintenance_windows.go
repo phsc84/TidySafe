@@ -123,7 +123,7 @@ func (b *pageButton) press() {
 }
 
 func newMaintenance(r Request) (*maintenance, error) {
-	width, height := int32(760), int32(600)
+	width, height := int32(760), int32(720) // the steps of an update; less on a small screen
 	if r == RequestEditRules || r == RequestEditSettings {
 		width, height = 980, 760
 	}
@@ -276,9 +276,13 @@ func (m *maintenance) watchFocus() {
 		return
 	}
 	m.focus = h
-	if h == 0 || win32.Parent(h) != m.body.HWND() {
-		return
+	if h != 0 && win32.Parent(h) == m.body.HWND() {
+		m.reveal(h)
 	}
+}
+
+// reveal scrolls a control of the content into view.
+func (m *maintenance) reveal(h win32.HWND) {
 	r, view := win32.WindowRect(h), win32.WindowRect(m.body.HWND())
 	gap := m.w.theme.Scale.Px(cellGap)
 	switch {
@@ -828,6 +832,11 @@ func (u pageUI) Result(ctx context.Context, p pcsetup.ResultPage) (pcsetup.Actio
 	m := u.m
 	return ask(ctx, m, func(answer func(pcsetup.Action)) *page {
 		pg := &page{title: p.Title, cancel: func() { answer(pcsetup.ActionClose) }}
+		var steps *stepList
+		if p.Track != nil {
+			steps = newStepList(m, p.Track.Steps, p.Track.Groups)
+			p.Track.Show(steps)
+		}
 		pg.build = func(s *stack) {
 			pal := s.t.Palette
 			g, color, name := widget.GlyphCheck, pal.Success, "Done"
@@ -848,6 +857,9 @@ func (u pageUI) Result(ctx context.Context, p pcsetup.ResultPage) (pcsetup.Actio
 			}
 			for _, n := range p.Notes {
 				s.note(12, widget.GlyphWarning, pal.Warning, "Warning", n)
+			}
+			if steps != nil {
+				m.expander(s, "Steps", func() []*row { return steps.build(s) }, nil)
 			}
 		}
 		if p.Details != "" {
@@ -885,15 +897,30 @@ var (
 	glyphSkipped = widget.Glyph{Code: 0xE738, Fallback: "–"}
 )
 
-// progress is a progress page; its fields belong to the window's thread.
+// stepList is a list of steps, on a progress page (C136) or a result page (C140). It implements
+// pcsetup.Progress on the window's thread.
+type stepList struct {
+	m      *maintenance
+	steps  []*progressStep
+	groups map[string]string
+	now    func() time.Time
+}
+
+func newStepList(m *maintenance, steps []pcsetup.InstallStep, groups map[string]string) *stepList {
+	l := &stepList{m: m, groups: groups, now: time.Now}
+	for _, s := range steps {
+		l.steps = append(l.steps, &progressStep{def: s})
+	}
+	return l
+}
+
+// progress is a progress page; its fields belong to the window's thread, its methods do not.
 type progress struct {
-	m     *maintenance
+	*stepList
 	page  *page
 	def   pcsetup.ProgressPage
-	steps []*progressStep
 	field win32.HWND // the details, when open
 	shown int        // length of the details shown
-	now   func() time.Time
 }
 
 type progressStep struct {
@@ -909,10 +936,7 @@ type progressStep struct {
 
 // Progress implements pcsetup.UI.
 func (u pageUI) Progress(def pcsetup.ProgressPage) pcsetup.Progress {
-	pr := &progress{m: u.m, def: def, now: time.Now}
-	for _, s := range def.Steps {
-		pr.steps = append(pr.steps, &progressStep{def: s})
-	}
+	pr := &progress{stepList: newStepList(u.m, def.Steps, def.Groups), def: def}
 	u.m.w.post(func() {
 		pr.page = &page{title: def.Title, primary: -1, guarded: true, busy: def.Stop != nil, tick: pr.tick, build: pr.build, cancel: pr.stop}
 		if def.Stop == nil {
@@ -925,11 +949,16 @@ func (u pageUI) Progress(def pcsetup.ProgressPage) pcsetup.Progress {
 	return pr
 }
 
-func (p *progress) build(s *stack) {
-	for i, st := range p.steps {
+// build adds the rows of the steps.
+func (l *stepList) build(s *stack) (rows []*row) {
+	for i, st := range l.steps {
 		gap := int32(8)
 		if i == 0 {
 			gap = 0
+		}
+		if g := l.groups[st.def.ID]; g != "" {
+			rows = append(rows, s.para(2*gap, g, widget.TextStrong, s.t.Palette.Text))
+			gap = 6
 		}
 		var ic cell
 		ic, st.icon = s.icon(glyphOpen, s.t.Palette.TextSecondary, "Open")
@@ -938,9 +967,14 @@ func (p *progress) build(s *stack) {
 		note := s.text("", widget.TextBody, s.t.Palette.TextSecondary)
 		note.weight = 1
 		st.note = note.hwnd
-		s.add(gap, lineHeight, ic, title, note)
-		p.draw(st)
+		rows = append(rows, s.add(gap, lineHeight, ic, title, note))
+		l.draw(st)
 	}
+	return rows
+}
+
+func (p *progress) build(s *stack) {
+	p.stepList.build(s)
 	p.field, p.shown = 0, 0
 	if p.def.Details == nil {
 		return
@@ -1014,12 +1048,12 @@ func (s *progressStep) line(now time.Time) string {
 	return s.text
 }
 
-func (p *progress) draw(s *progressStep) {
+func (l *stepList) draw(s *progressStep) {
 	if s.icon != nil {
-		g, c, word := s.look(p.m.w.theme.Palette)
+		g, c, word := s.look(l.m.w.theme.Palette)
 		s.icon.Set(g, c, widget.NoCircle, word)
 	}
-	if t := s.line(p.now()); win32.Text(s.note) != t {
+	if t := s.line(l.now()); s.note != 0 && win32.Text(s.note) != t {
 		win32.SetText(s.note, t)
 	}
 }
@@ -1046,8 +1080,8 @@ func (p *progress) do(f func()) {
 	})
 }
 
-func (p *progress) running() *progressStep {
-	for _, s := range p.steps {
+func (l *stepList) running() *progressStep {
+	for _, s := range l.steps {
 		if s.state == stepRunning {
 			return s
 		}
@@ -1056,8 +1090,8 @@ func (p *progress) running() *progressStep {
 }
 
 // finish ends the running step.
-func (p *progress) finish(state stepState) {
-	s := p.running()
+func (l *stepList) finish(state stepState) {
+	s := l.running()
 	if s == nil {
 		return
 	}
@@ -1065,61 +1099,66 @@ func (p *progress) finish(state stepState) {
 		state = stepWarned
 	}
 	s.state = state
-	p.draw(s)
+	l.draw(s)
 }
 
 // skipUntil marks open steps before the step with id as not needed; "" means all.
-func (p *progress) skipUntil(id string) {
-	for _, s := range p.steps {
+func (l *stepList) skipUntil(id string) {
+	for _, s := range l.steps {
 		if s.def.ID == id {
 			return
 		}
 		if s.state == stepOpen {
 			s.state = stepSkipped
-			p.draw(s)
+			l.draw(s)
 		}
 	}
 }
 
-// Begin implements pcsetup.Progress.
+func (l *stepList) text(f func(s *progressStep)) {
+	if s := l.running(); s != nil {
+		f(s)
+		l.draw(s)
+	}
+}
+
+func (l *stepList) Begin(id string) {
+	l.finish(stepDone)
+	l.skipUntil(id)
+	for _, s := range l.steps {
+		if s.def.ID == id {
+			s.state, s.begun, s.text, s.warnings = stepRunning, l.now(), "", nil
+			l.draw(s)
+		}
+	}
+}
+
+func (l *stepList) OK(t string)   { l.text(func(s *progressStep) { s.text = t }) }
+func (l *stepList) Info(t string) { l.text(func(s *progressStep) { s.text = t }) }
+func (l *stepList) Warn(t string) {
+	l.text(func(s *progressStep) { s.warnings = append(s.warnings, t) })
+}
+func (l *stepList) End()  { l.finish(stepDone) }
+func (l *stepList) Fail() { l.finish(stepFailed) }
+func (l *stepList) Done() { l.finish(stepDone); l.skipUntil("") }
+
+// Begin implements pcsetup.Progress. The step comes into view, unless the user reads the details.
 func (p *progress) Begin(id string) {
-	p.do(func() {
-		p.finish(stepDone)
-		p.skipUntil(id)
-		for _, s := range p.steps {
-			if s.def.ID == id {
-				s.state, s.begun = stepRunning, p.now()
-				p.draw(s)
-			}
+	p.do(func() { p.stepList.Begin(id) })
+	p.do(func() { // after the rows got their places
+		if s := p.running(); s != nil && s.note != 0 && p.field == 0 {
+			p.m.reveal(s.note)
 		}
 	})
 }
 
-func (p *progress) text(f func(s *progressStep)) {
-	p.do(func() {
-		if s := p.running(); s != nil {
-			f(s)
-			p.draw(s)
-		}
-	})
-}
-
-// OK implements pcsetup.Progress.
-func (p *progress) OK(t string) { p.text(func(s *progressStep) { s.text = t }) }
-
-// Info implements pcsetup.Progress.
-func (p *progress) Info(t string) { p.text(func(s *progressStep) { s.text = t }) }
-
-// Warn implements pcsetup.Progress.
-func (p *progress) Warn(t string) {
-	p.text(func(s *progressStep) { s.warnings = append(s.warnings, t) })
-}
-
-// Fail implements pcsetup.Progress.
-func (p *progress) Fail() { p.do(func() { p.finish(stepFailed) }) }
-
-// Done implements pcsetup.Progress.
-func (p *progress) Done() { p.do(func() { p.finish(stepDone); p.skipUntil("") }) }
+// The other methods of pcsetup.Progress.
+func (p *progress) OK(t string)   { p.do(func() { p.stepList.OK(t) }) }
+func (p *progress) Info(t string) { p.do(func() { p.stepList.Info(t) }) }
+func (p *progress) Warn(t string) { p.do(func() { p.stepList.Warn(t) }) }
+func (p *progress) End()          { p.do(p.stepList.End) }
+func (p *progress) Fail()         { p.do(p.stepList.Fail) }
+func (p *progress) Done()         { p.do(p.stepList.Done) }
 
 func (p *progress) stop() {
 	if !p.m.confirm(question{"Stop the installation?", p.def.StopText, "Stop", "Continue"}) || p.m.page != p.page {

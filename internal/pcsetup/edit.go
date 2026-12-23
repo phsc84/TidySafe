@@ -320,17 +320,19 @@ func (ed *editor) install(ctx context.Context, text string, keys []string) EditA
 		return nothing
 	}
 	for {
+		e := e.tracked("Installing the new settings", macSteps())
 		m, pw, err := e.signIn(ctx, ed.s.cfg, "To install the new settings, TidySafe needs your Mac password.")
 		if err != nil {
 			return nothing
 		}
+		e.track.Begin(stepCopy)
 		if err := macWrite(ctx, m, "policy.yaml", []byte(text)); err != nil {
 			clear(pw)
 			m.Close()
 			return EditAnswer{Text: "Nothing was saved. " + sentence(err.Error())}
 		}
 		mac := macVersion(ctx, m)
-		r := &installRun{e: e, settings: "new", title: "Installing on the Mac", back: back, overview: func(plan []Event) OverviewPage {
+		r := &installRun{e: e, settings: "new", back: back, overview: func(plan []Event) OverviewPage {
 			p := e.versionPage(mac, plan)
 			if mac == e.Version {
 				p.Title, p.Facts = "Install the new settings", nil
@@ -342,10 +344,10 @@ func (ed *editor) install(ctx context.Context, text string, keys []string) EditA
 			m.Close()
 			return EditAnswer{Text: "Nothing was saved. " + sentence(err.Error())}
 		}
-		p, err := r.run(ctx, m, pw)
+		err = r.run(ctx, m, pw)
 		if err == nil {
-			r.noteConnection(ctx, m, p, ed.s.cfg)
-			p.Done()
+			r.noteConnection(ctx, m, ed.s.cfg)
+			e.track.Done()
 			e.UI.Result(ctx, r.donePage("The new settings are in force"))
 			m.Close()
 			return EditAnswer{Done: true}

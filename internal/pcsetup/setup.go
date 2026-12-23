@@ -32,23 +32,16 @@ const (
 	kitToken = kit + "/api-token"
 )
 
-// The steps setup adds to those of the installer.
-const (
-	stepProgram = "app"
-	stepWindows = "windows"
-)
-
-var windowsStep = InstallStep{stepWindows, "Set up Windows"}
-
 // setupRun is one run of setup (§20.3) in the maintenance window.
 type setupRun struct {
-	e        *Env
+	e        *Env // tracked, a new one for each try
 	o        Options
 	cfg      pcapp.Config
 	key      ed25519.PrivateKey
 	newKey   bool // key is not stored yet
 	token    string
 	accepted bool // the Mac knows the key
+	copied   bool // the program was copied
 	changed  bool // the running app has to start again
 	quit     bool // the running app was closed
 	started  bool
@@ -74,6 +67,7 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 		}
 	}()
 	for {
+		r.e = e.tracked("Setting up TidySafe", setupSteps())
 		if err := r.once(ctx); !errors.Is(err, errAgain) {
 			return ended(err)
 		}
@@ -96,9 +90,9 @@ func (r *setupRun) once(ctx context.Context) error {
 		r.token = t
 	}
 
-	p := e.UI.Progress(ProgressPage{Title: "Setting up TidySafe", Steps: []InstallStep{{stepTest, "Test the connection to the Mac"}, windowsStep}})
-	p.Begin(stepTest)
+	p := e.track
 	if !r.newKey {
+		p.Begin(stepProbe)
 		switch c, err := e.dialer(r.cfg, r.key).Dial(ctx); {
 		case err == nil:
 			c.Close()
@@ -108,7 +102,6 @@ func (r *setupRun) once(ctx context.Context) error {
 		case errors.Is(err, pcapp.ErrHostKey):
 			return e.stopPage(ctx, "The Mac's identity has changed", "It changed while setup was running. Start setup again: it shows both keys and asks which one is right.")
 		default:
-			p.Fail()
 			return again(e.unreachablePage(ctx, r.cfg, err), nil)
 		}
 	}
@@ -119,7 +112,6 @@ func (r *setupRun) once(ctx context.Context) error {
 		case errors.Is(err, errTokenRejected):
 			r.token = ""
 		case err != nil:
-			p.Fail()
 			return r.failed(ctx, "The connection to TidySafe on the Mac does not work", sentence(err.Error()))
 		case mac != "" && version.Compare(mac, e.Version) == version.Newer: // never a step back (C134)
 			r.notes = append(r.notes, "This app is older than TidySafe on the Mac ("+e.versionText(mac)+"). Please use the newer tidysafe-pc.exe.")
@@ -127,16 +119,20 @@ func (r *setupRun) once(ctx context.Context) error {
 			other = mac
 		}
 	}
+	if !r.newKey {
+		p.OK("Connected")
+		if !r.accepted || r.token == "" {
+			p.OK("This PC needs access")
+		}
+		p.End()
+	}
 	if !r.accepted || r.token == "" || other != "" {
 		done, err := r.handOver(ctx, other)
 		if done || err != nil {
 			return err
 		}
-		p = e.UI.Progress(ProgressPage{Title: "Setting up TidySafe", Steps: []InstallStep{windowsStep}})
-	} else {
-		p.OK("Connected")
 	}
-	return r.finish(ctx, p, nil)
+	return r.finish(ctx, nil)
 }
 
 // errAgain: the user chose Try again on a page.
@@ -160,12 +156,11 @@ func (r *setupRun) failed(ctx context.Context, title string, text ...string) err
 }
 
 // finish is the integration and the last page. ir is the run of the installer, if there was one.
-func (r *setupRun) finish(ctx context.Context, p Progress, ir *installRun) error {
-	e := r.e
+func (r *setupRun) finish(ctx context.Context, ir *installRun) error {
+	e, p := r.e, r.e.track
 	p.Begin(stepWindows)
 	notes, err := e.integrate()
 	if err != nil {
-		p.Fail()
 		return r.failed(ctx, "Windows could not be set up", sentence(err.Error()), "The connection to the Mac works. Try again completes the setup.")
 	}
 	// Nothing in Windows points to the old folder any more (C138).
@@ -216,6 +211,9 @@ func (r *setupRun) program(ctx context.Context) error {
 	_, cerr := os.Stat(e.Files.Config())
 	fresh := errors.Is(cerr, os.ErrNotExist)
 	if same && !fresh || r.changed { // changed: a second try
+		if r.copied {
+			e.track.did(stepProgram)
+		}
 		return nil
 	}
 	page := ChoicePage{Title: "Install TidySafe on this PC", Primary: 1, Cancel: -1, Buttons: []string{"Cancel", "Install"}, Blocks: []Block{
@@ -235,17 +233,14 @@ func (r *setupRun) program(ctx context.Context) error {
 	if same {
 		return nil
 	}
-	p := e.UI.Progress(ProgressPage{Title: page.Title, Steps: []InstallStep{{stepProgram, "Copy the program"}}})
-	p.Begin(stepProgram)
+	e.track.Begin(stepProgram)
 	if e.Sys.InstanceRunning() && !r.closeApp() {
-		p.Fail()
 		r.changed = false
 		a, err := e.UI.Result(ctx, ResultPage{Kind: ResultUnchanged, Title: "TidySafe is still open", Again: "Try again",
 			Text: []string{"The program can only be replaced when TidySafe is closed. Choose Quit in its menu in the tray, then try again."}})
 		return again(a == ActionAgain, err)
 	}
 	if err := e.Sys.InstallProgram(); err != nil {
-		p.Fail()
 		r.changed = false
 		if errors.Is(err, ErrNoAdmin) {
 			a, err := e.UI.Result(ctx, ResultPage{Kind: ResultUnchanged, Title: "Windows did not get your permission", Again: "Try again",
@@ -254,7 +249,8 @@ func (r *setupRun) program(ctx context.Context) error {
 		}
 		return r.failed(ctx, "The program could not be copied", sentence(err.Error()))
 	}
-	p.Done()
+	r.copied = true
+	e.track.End()
 	return nil
 }
 
@@ -424,14 +420,16 @@ func (r *setupRun) hostKey(ctx context.Context, cfg *pcapp.Config, pinned ssh.Pu
 	if scan == nil {
 		scan = ScanHostKey
 	}
-	e.UI.Progress(ProgressPage{Title: "Looking for the Mac", Steps: []InstallStep{{"scan", "Connect to " + cfg.Host}}}).Begin("scan")
+	e.track.Begin(stepScan)
 	k, err := scan(ctx, cfg.SSHAddr())
 	switch {
 	case err != nil && pinned == nil:
 		return again(e.unreachablePage(ctx, *cfg, err), nil)
 	case err != nil: // the connection test says what is wrong
+		e.track.Warn("No answer")
 		return nil
 	case pinned != nil && bytes.Equal(pinned.Marshal(), k.Marshal()):
+		e.track.End()
 		return nil
 	}
 	p := ChoicePage{Title: "Is this your Mac?", Primary: -1, Cancel: -1, Buttons: []string{"They differ", "Both are the same"}}
@@ -457,6 +455,7 @@ func (r *setupRun) hostKey(ctx context.Context, cfg *pcapp.Config, pinned ssh.Pu
 		}
 		return e.stopPage(ctx, "This PC does not connect to this Mac", text)
 	}
+	e.track.End()
 	cfg.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
 	if _, err := FindHostKey(kh, cfg.Host, cfg.SSHPort); err == nil { // OpenSSH knows the Mac: keep it in step
 		if err := pcapp.WriteFileAtomic(khPath, ReplaceKnownHost(kh, cfg.Host, cfg.SSHPort, k)); err != nil {
@@ -586,6 +585,7 @@ func (r *setupRun) handOver(ctx context.Context, other string) (done bool, err e
 	s := &macSession{e: e, cfg: r.cfg, m: m} // the first settings may take a while
 	defer s.close()
 	defer clear(pw)
+	e.track.Begin(stepCopy)
 	fail := func(title string, err error) (bool, error) {
 		return true, r.failed(ctx, title, sentence(err.Error()))
 	}
@@ -617,9 +617,9 @@ func (r *setupRun) handOver(ctx context.Context, other string) (done bool, err e
 	}
 	m = s.m
 	mac := macVersion(ctx, m)
-	ir := &installRun{e: e, settings: "in-force", title: "Installing on the Mac", more: []InstallStep{windowsStep},
+	ir := &installRun{e: e, settings: "in-force",
 		overview: func(plan []Event) OverviewPage { return e.versionPage(mac, plan) }}
-	p, err := ir.run(ctx, m, pw)
+	err = ir.run(ctx, m, pw)
 	if errors.Is(err, ErrCancelled) {
 		return skip()
 	}
@@ -627,37 +627,33 @@ func (r *setupRun) handOver(ctx context.Context, other string) (done bool, err e
 		a, err := e.failedPage(ctx, m, ir)
 		return true, again(a, err)
 	}
+	p := e.track
 	p.Begin(stepTest)
 	if r.token == "" {
-		if err := r.fetchToken(ctx, m, p); err != nil {
-			p.Fail()
+		if err := r.fetchToken(ctx, m); err != nil {
 			return fail("This PC is not connected yet", err)
 		}
 	}
 	if _, err := e.waitConnection(ctx, r.cfg, r.key, r.token); err != nil {
-		p.Fail()
 		return fail("TidySafe is installed on the Mac, but this PC cannot connect", err)
 	}
 	p.OK("Connected")
 	r.accepted = true
-	return true, r.finish(ctx, p, ir)
+	return true, r.finish(ctx, ir)
 }
 
 // firstSettings copies TidySafe to the Mac and lets the user fill in the settings of the example, before
 // the installer runs (§20.3 step 6, INSTALL-MAC A8).
 func (s *macSession) firstSettings(ctx context.Context) error {
 	e := s.e
-	p := e.UI.Progress(ProgressPage{Title: "Preparing the Mac", Steps: []InstallStep{{stepCopy, "Copy TidySafe to the Mac"}}})
-	p.Begin(stepCopy)
 	if err := e.copyKitQuiet(ctx, s.m); err != nil {
-		p.Fail()
 		return err
 	}
 	cur, err := s.m.Output(ctx, macPolicyHereCmd, nil)
 	if err != nil {
-		p.Fail()
 		return err
 	}
+	e.track.End()
 	ed := &editor{s: s, check: kitPolicyCheckCmd}
 	check := func(ctx context.Context, text string) EditAnswer {
 		a := ed.checkText(ctx, text)
@@ -714,14 +710,14 @@ func (e *Env) fetchToken(ctx context.Context, m Mac) (token, left string, err er
 	return token, left, nil
 }
 
-func (r *setupRun) fetchToken(ctx context.Context, m Mac, p Progress) error {
+func (r *setupRun) fetchToken(ctx context.Context, m Mac) error {
 	t, left, err := r.e.fetchToken(ctx, m)
 	if err != nil {
 		return err
 	}
 	if left != "" {
 		r.notes = append(r.notes, left)
-		p.Warn(left)
+		r.e.track.Warn(left)
 	}
 	r.token, r.o.NewToken, r.changed = t, false, true
 	return nil

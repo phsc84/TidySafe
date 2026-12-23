@@ -22,27 +22,15 @@ import (
 
 // A run of install.sh for the maintenance window (§20.3.1, §20.3.2, C136).
 
-// The steps the app does itself, before and after those of the script.
-const (
-	stepCopy = "copy"
-	stepTest = "test"
-)
+// stopText is what the question before Stop says.
+const stopText = "TidySafe on the Mac may stay stopped until you install again. Your documents are not affected."
 
-// installSteps are all steps of an installation in the window.
-func installSteps() []InstallStep {
-	s := []InstallStep{{stepCopy, "Copy TidySafe to the Mac"}}
-	s = append(s, InstallSteps...)
-	return append(s, InstallStep{stepTest, "Test the connection"})
-}
-
-// installRun is one run of the installer.
+// installRun is one run of the installer; e is tracked.
 type installRun struct {
 	e        *Env
 	settings string // in-force or new
-	title    string // of the progress page
 	// overview gets the lines of the script and returns the page.
 	overview func(plan []Event) OverviewPage
-	more     []InstallStep      // after the connection test
 	back     string             // the button that leaves a failed run; "" = Close
 	key      ed25519.PrivateKey // of this PC, nil if there is none
 	token    string             // of this PC, "" if the installer makes a new one
@@ -76,25 +64,24 @@ func (r *installRun) details() string {
 	return r.parser.Details()
 }
 
-// run copies the kit, runs the script and answers its questions. nil: everything is installed and p
-// still shows the progress; ErrCancelled: the user said no in the overview; installFailed: anything else.
-func (r *installRun) run(ctx context.Context, m Mac, password []byte) (Progress, error) {
+// run copies the kit, runs the script and answers its questions. nil: everything is installed and
+// the steps are still shown; ErrCancelled: the user said no in the overview; installFailed: anything else.
+func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 	defer clear(password)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	nonce := newNonce()
 	r.parser = NewParser(nonce)
 	stop := make(chan struct{}, 1)
-	page := ProgressPage{Title: r.title, Steps: append(installSteps(), r.more...), Details: r.details,
-		StopText: "TidySafe on the Mac may stay stopped until you install again. Your documents are not affected.",
-		Stop: func() {
-			select {
-			case stop <- struct{}{}:
-			default:
-			}
-		}}
-	p := &shownProgress{ui: r.e.UI, page: page}
-	p.open()
+	p := r.e.track
+	p.page.Details, p.page.StopText = r.details, stopText
+	p.page.Stop = func() {
+		select {
+		case stop <- struct{}{}:
+		default:
+		}
+	}
+	p.p = nil // the page gets Stop and Details
 	p.Begin(stepCopy)
 	copied := make(chan error, 1)
 	go func() { copied <- r.e.copyKitQuiet(ctx, m) }()
@@ -102,14 +89,14 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) (Progress,
 	case err := <-copied:
 		if err != nil {
 			p.Fail()
-			return p, r.fail(err)
+			return r.fail(err)
 		}
 	case <-stop:
 		cancel()
 		<-copied
 		p.Fail()
 		r.reason = "You stopped the installation."
-		return p, installFailed{r}
+		return installFailed{r}
 	}
 
 	events := make(chan Event, 256)
@@ -201,45 +188,18 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) (Progress,
 	}
 	switch {
 	case cancelled:
-		return p, ErrCancelled
+		p.page.Stop, p.page.Details, p.p = nil, nil, nil // setup may go on
+		return ErrCancelled
 	case r.done:
-		return p, nil
+		return nil
 	}
 	p.Fail()
 	if r.reason != "" {
-		return p, installFailed{r}
+		return installFailed{r}
 	}
 	r.began = r.stepped
-	return p, r.fail(err)
+	return r.fail(err)
 }
-
-// shownProgress is the progress page of a run. A question replaces the page; open shows it again
-// with everything that happened before.
-type shownProgress struct {
-	ui    UI
-	page  ProgressPage
-	calls []func(Progress)
-	p     Progress
-}
-
-func (s *shownProgress) open() {
-	s.p = s.ui.Progress(s.page)
-	for _, c := range s.calls {
-		c(s.p)
-	}
-}
-
-func (s *shownProgress) do(c func(Progress)) {
-	s.calls = append(s.calls, c)
-	c(s.p)
-}
-
-func (s *shownProgress) Begin(id string)  { s.do(func(p Progress) { p.Begin(id) }) }
-func (s *shownProgress) OK(text string)   { s.do(func(p Progress) { p.OK(text) }) }
-func (s *shownProgress) Warn(text string) { s.do(func(p Progress) { p.Warn(text) }) }
-func (s *shownProgress) Info(text string) { s.p.Info(text) }
-func (s *shownProgress) Fail()            { s.p.Fail() }
-func (s *shownProgress) Done()            { s.p.Done() }
 
 // fail puts an error of the connection or the kit into words.
 func (r *installRun) fail(err error) error {
@@ -342,11 +302,13 @@ func (e *Env) signIn(ctx context.Context, cfg pcapp.Config, why string) (Mac, []
 		if err != nil {
 			return nil, nil, err
 		}
-		e.UI.Progress(ProgressPage{Title: "Signing in to the Mac", Steps: []InstallStep{{"login", "Connect to " + cfg.Host}}}).Begin("login")
+		p := e.beginLogin(cfg)
 		m, err := login(ctx, cfg, pw)
 		if err == nil {
+			p.End()
 			return m, pw, nil
 		}
+		p.Fail()
 		clear(pw)
 		switch {
 		case errors.Is(err, ErrWrongPassword) && try < 3:
@@ -441,7 +403,7 @@ func MacUpdate(ctx context.Context, e *Env) error {
 		return ended(e.stopPage(ctx, "Setup is not finished", "This PC is not connected to a Mac yet. Run setup first."))
 	}
 	for {
-		again, err := e.macUpdateOnce(ctx, cfg)
+		again, err := e.tracked("Installing TidySafe on the Mac", macSteps()).macUpdateOnce(ctx, cfg)
 		if !again || err != nil {
 			return ended(err)
 		}
@@ -462,22 +424,23 @@ func (e *Env) macUpdateOnce(ctx context.Context, cfg pcapp.Config) (again bool, 
 		return false, err
 	}
 	defer m.Close()
+	e.track.Begin(stepCopy)
 	mac := macVersion(ctx, m)
-	r := &installRun{e: e, settings: "in-force", title: "Installing on the Mac",
+	r := &installRun{e: e, settings: "in-force",
 		overview: func(plan []Event) OverviewPage { return e.versionPage(mac, plan) }}
 	if err := r.askAccess(ctx, m, cfg); err != nil {
 		clear(pw)
 		return true, e.stopPage(ctx, "The Mac could not be prepared", sentence(err.Error()))
 	}
-	p, err := r.run(ctx, m, pw)
+	err = r.run(ctx, m, pw)
 	if errors.Is(err, ErrCancelled) {
 		return false, err
 	}
 	if err != nil {
 		return e.failedPage(ctx, m, r)
 	}
-	r.noteConnection(ctx, m, p, cfg)
-	p.Done()
+	r.noteConnection(ctx, m, cfg)
+	e.track.Done()
 	_, err = e.UI.Result(ctx, r.donePage("TidySafe is up to date"))
 	return false, err
 }
@@ -502,7 +465,8 @@ func (r *installRun) askAccess(ctx context.Context, m Mac, cfg pcapp.Config) err
 
 // noteConnection is the last step of an update: it fetches the new token if there is one (the running app
 // takes it over by itself) and tests the connection. One that does not work is a note.
-func (r *installRun) noteConnection(ctx context.Context, m Mac, p Progress, cfg pcapp.Config) {
+func (r *installRun) noteConnection(ctx context.Context, m Mac, cfg pcapp.Config) {
+	p := r.e.track
 	p.Begin(stepTest)
 	note := func(w string) {
 		r.warnings = append(r.warnings, w)

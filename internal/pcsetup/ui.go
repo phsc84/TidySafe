@@ -141,6 +141,8 @@ type OverviewPage struct {
 type ProgressPage struct {
 	Title string
 	Steps []InstallStep
+	// Groups are headings, by the ID of the step below them.
+	Groups map[string]string
 	// Stop is called on the window's thread once the user has confirmed Stop; nil: no Stop button.
 	Stop func()
 	// StopText is what the question before Stop says.
@@ -151,10 +153,11 @@ type ProgressPage struct {
 
 // Progress is a progress page that is open. Its methods may be called from any goroutine.
 type Progress interface {
-	Begin(id string) // the step before is done
+	Begin(id string) // the step before is done; a step that begins again starts afresh
 	OK(text string)  // belongs to the running step
 	Warn(text string)
 	Info(text string) // beside the running step
+	End()             // the running step is done, the next one has not begun
 	Fail()            // the running step failed
 	Done()            // all steps are done
 }
@@ -180,6 +183,15 @@ type ResultPage struct {
 	Again   string   // text of the button that runs it again; "" = none
 	Close   string   // text of the other button; "" = Close
 	Open    bool     // Open TidySafe instead of Close
+	Track   *Track   // the steps of the run; nil: none
+}
+
+// Track is the list of steps of a run that has ended (C140).
+type Track struct {
+	Steps  []InstallStep
+	Groups map[string]string
+	// Show repeats what happened.
+	Show func(p Progress)
 }
 
 // Action is what the user chose on the result page.

@@ -101,12 +101,21 @@ var testDisk = pcsetup.ChoicePage{Title: "The Mac has to allow access to the dis
 
 var testResult = pcsetup.ResultPage{Kind: pcsetup.ResultIncomplete, Title: "The installation is not complete",
 	Text:  []string{"The model could not be loaded.", "TidySafe does not run on the Mac at the moment.", "No document was changed. Installing again continues."},
-	Notes: []string{"The connection from this PC does not work yet: no answer."}, Details: "raw", Again: "Try again"}
+	Notes: []string{"The connection from this PC does not work yet: no answer."}, Details: "raw", Again: "Try again",
+	Track: &pcsetup.Track{Steps: testProgress(nil).Steps, Groups: testProgress(nil).Groups, Show: func(p pcsetup.Progress) {
+		p.Begin("copy")
+		p.Begin("program")
+		p.Warn("One folder is missing: it is created when the first document is filed there.")
+		p.Begin("model")
+		p.Info("3.1 GB downloaded")
+		p.Fail()
+	}}}
 
 func testProgress(stop func()) pcsetup.ProgressPage {
-	return pcsetup.ProgressPage{Title: "Installing on the Mac", StopText: "Really?", Stop: stop,
+	return pcsetup.ProgressPage{Title: "Setting up TidySafe", StopText: "Really?", Stop: stop,
+		Groups:  map[string]string{"copy": "The Mac", "windows": "Finish"},
 		Details: func() string { return strings.Repeat("== Prepare the Mac\n  ok: a line of the output\n", 30) },
-		Steps:   append([]pcsetup.InstallStep{{ID: "copy", Title: "Copy TidySafe to the Mac"}}, pcsetup.InstallSteps...)}
+		Steps:   append([]pcsetup.InstallStep{{ID: "copy", Title: "Copy TidySafe to the Mac"}}, append(slices.Clone(pcsetup.InstallSteps), pcsetup.InstallStep{ID: "windows", Title: "Set up Windows"})...)}
 }
 
 var testForm = pcsetup.FormPage{Title: "Your Mac", Text: "TidySafe connects to the Mac on which your documents are filed.", Button: "Next",
@@ -254,14 +263,23 @@ func TestMaintenancePages(t *testing.T) {
 func TestProgressLeavesNoTraces(t *testing.T) {
 	m := testWindow(t)
 	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
-	settle := func() {
-		end := time.Now().Add(150 * time.Millisecond)
-		pump(t, m, func() bool { return time.Now().After(end) })
+	settle := func() { // until the screen stays the same, which takes longer on a busy PC
+		var last []byte
+		for range 20 {
+			end := time.Now().Add(150 * time.Millisecond)
+			pump(t, m, func() bool { return time.Now().After(end) })
+			now, _ := guitest.Screen(m.w.hwnd)
+			if slices.Equal(now, last) {
+				return
+			}
+			last = now
+		}
 	}
 	before := m.page
 	p := pageUI{m}.Progress(testProgress(func() {}))
 	pump(t, m, func() bool { return m.page != before })
 	p.Begin("prepare")
+	settle()
 	for i, info := range []string{strings.Repeat("a long text that needs more than one line ", 4), "short", strings.Repeat("long again ", 12), "short"} {
 		p.Info(info)
 		settle()
@@ -423,6 +441,33 @@ func TestProgressSteps(t *testing.T) {
 	p.Fail()
 	settle()
 	expect(map[string]string{"access": "Failed|failed"})
+	// The same step once more starts afresh (C140).
+	p.Begin("program")
+	p.End()
+	settle()
+	expect(map[string]string{"program": "Done|", "access": "Failed|failed"})
+}
+
+// In a low window the running step comes into view (C140).
+func TestProgressFollowsStep(t *testing.T) {
+	m := testWindow(t)
+	m.w.minH = 300
+	win32.SetWindowPos(m.w.hwnd, win32.WindowRectForClient(win32.Rect{Right: 760, Bottom: 300}, frameStyle, frameEx, 96))
+	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
+	p := <-start(t, m, func(ui pcsetup.UI) *progress { return ui.Progress(testProgress(func() {})).(*progress) })
+	for _, id := range []string{"windows", "copy"} {
+		p.Begin(id)
+		done := false
+		m.w.post(func() { done = true })
+		pump(t, m, func() bool { return done })
+		r, view := win32.WindowRect(p.running().note), win32.WindowRect(m.body.HWND())
+		if p.running().def.ID != id || r.Top < view.Top || r.Bottom > view.Bottom {
+			t.Errorf("%s is at %d to %d, the content at %d to %d", id, r.Top, r.Bottom, view.Top, view.Bottom)
+		}
+	}
+	if m.body.ScrollTo(1000); m.body.ScrollOffset() == 0 {
+		t.Error("the window was not low")
+	}
 }
 
 // A run in the window from start to end: the window closes when the run returns.

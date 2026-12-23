@@ -148,6 +148,7 @@ func (s *scriptProgress) Begin(id string) {
 func (s *scriptProgress) OK(t string)   { s.u.add("ok %s", t) }
 func (s *scriptProgress) Warn(t string) { s.u.add("warn %s", t) }
 func (s *scriptProgress) Info(t string) { s.u.add("info %s", t) }
+func (s *scriptProgress) End()          { s.u.add("end") }
 func (s *scriptProgress) Fail()         { s.u.add("failed") }
 func (s *scriptProgress) Done()         { s.u.add("all done") }
 
@@ -252,7 +253,11 @@ func TestMacUpdate(t *testing.T) {
 	if r.Kind != ResultDone || r.Title != "TidySafe is up to date" || !strings.Contains(r.all(), "nothing is filed without your approval") || !strings.Contains(r.Details, "Warning: noise") {
 		t.Errorf("result %+v", r)
 	}
-	want := "> login|> copy|> copy|> prepare|ok Reading tools|> program|> model|info 3.1 GB downloaded|> start|> pc|> test|ok Connected|all done"
+	// The list is shown when the login begins, with Stop when the installer does, and after the overview.
+	want := "> login|end|> copy|> login|end|> copy|> copy|> login|end|> copy|> copy|> prepare|ok Reading tools|> program|> model|info 3.1 GB downloaded|> start|> pc|> test|ok Connected|all done"
+	if got := r.track(t); got != wholeTrack {
+		t.Errorf("steps on the result page: %s", got)
+	}
 	if got := strings.Join(u.log, "|"); got != want {
 		t.Errorf("progress\n got %s\nwant %s", got, want)
 	}
