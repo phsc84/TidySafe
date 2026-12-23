@@ -1,0 +1,308 @@
+package pcgui
+
+import (
+	"image"
+	"strings"
+	"testing"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
+	"github.com/phsc84/tidysafe/internal/wire"
+)
+
+const rv1, rv2 = "/v1/waiting/rv-000001", "/v1/waiting/rv-000002"
+
+// waitingShown opens rv-000001 with an example.
+func waitingShown(t *testing.T, name string) (*session, *fakeMac, *fakeApp, *fakeFront, *waitingPage) {
+	t.Helper()
+	s, m, a, f := started(t)
+	m.set(func() {
+		m.answer[rv1], m.answer[rv2] = name, "waiting_payment"
+		m.answer[rv1+"/preview"], m.answer[rv2+"/preview"] = previewOK, "preview"
+	})
+	s.goTo(wire.Target{Page: wire.PageWaiting, ID: "rv-000001"})
+	f.until(t, "the document", s.page.loaded)
+	return s, m, a, f, s.page.(*waitingPage)
+}
+
+const previewOK = `{"api":1,"shell":{"mode":"supervised"},"page":{"place":{"folder":"Rechnungen/2026","file":"x.pdf","full":"/Volumes/Archiv/Rechnungen/2026/x.pdf"},"date":"2026-12-03"}}`
+
+func button(t *testing.T, s *session, id string) view.Button {
+	t.Helper()
+	for _, b := range view.ButtonsOf(s.screen().page.Blocks) {
+		if b.ID == id {
+			return b
+		}
+	}
+	return view.Button{Disabled: true}
+}
+
+func (m *fakeMac) count(call string) (n int) {
+	for _, c := range m.called() {
+		if c == call {
+			n++
+		}
+	}
+	return n
+}
+
+func TestFileNow(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting")
+	b := button(t, s, "file")
+	if b.Disabled || s.screen().page.CtrlEnter != "file" {
+		t.Fatalf("%+v", b)
+	}
+	m.set(func() {
+		m.posted = `{"api":1,"shell":{},"page":{"message":"scan.pdf was filed as X.","tone":"ok","next":{"page":"waiting","id":"rv-000002"}}}`
+	})
+	s.act(b.Act)
+	if b := button(t, s, "file"); b.Text != "Filing…" || !b.Disabled {
+		t.Errorf("%+v", b)
+	}
+	s.act(b.Act) // nothing is sent twice
+	f.until(t, "the next document", func() bool { return s.at.ID == "rv-000002" && s.page.loaded() })
+	if n := m.count("POST " + rv1 + "/file"); n != 1 {
+		t.Errorf("sent %d times", n)
+	}
+	for i, c := range m.called() {
+		if strings.HasSuffix(c, "/file") && (!strings.Contains(m.bodies[i], `"version":3`) ||
+			!strings.Contains(m.bodies[i], `"expect":"`+p.st.Preview.Place.Full+`"`) || !strings.Contains(m.bodies[i], `"category":"rechnung"`)) {
+			t.Error(m.bodies[i])
+		}
+	}
+	if s.message == nil || s.message.Text != "scan.pdf was filed as X." {
+		t.Errorf("%+v", s.message)
+	}
+	if s.goBack(); s.at.Page != wire.PageDashboard {
+		t.Errorf("back leads to %+v", s.at)
+	}
+}
+
+// File now waits for the result of what is on the screen; a newer input makes an older result worthless.
+func TestLiveResult(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting")
+	s.input("sender", "Muster", false)
+	if !button(t, s, "file").Disabled || !p.st.Changed || button(t, s, "reset").Text == "" {
+		t.Fatal("the old result still counts")
+	}
+	s.input("sender", "Musterhaus", false)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	if n := m.count("POST " + rv1 + "/preview"); n != 1 {
+		t.Errorf("%d requests for one pause", n)
+	}
+	if b := m.bodies[len(m.bodies)-1]; !strings.Contains(b, `"sender":"Musterhaus"`) {
+		t.Error(b)
+	}
+	if button(t, s, "file").Disabled || p.st.Preview.Place.File != "x.pdf" {
+		t.Error("the new result does not count")
+	}
+
+	hold := make(chan struct{})
+	m.set(func() { m.hold = hold })
+	s.input("sender", "A", false)
+	f.until(t, "a request", func() bool { return m.count("POST "+rv1+"/preview") == 2 })
+	s.input("sender", "B", false) // cancels it
+	m.set(func() { m.hold = nil; m.answer[rv1+"/preview"] = strings.Replace(previewOK, "x.pdf", "b.pdf", 2) })
+	close(hold)
+	f.until(t, "the last result", func() bool { return p.st.Fresh })
+	if p.st.Preview.Place.File != "b.pdf" {
+		t.Errorf("%+v", p.st.Preview)
+	}
+	s.act(view.Act{Name: view.ActReset})
+	f.until(t, "the proposal", func() bool { return p.st.Fresh })
+	if p.st.Changed || p.st.Values != p.base {
+		t.Errorf("%+v", p.st.Values)
+	}
+}
+
+func TestDateField(t *testing.T) {
+	s, _, _, f, p := waitingShown(t, "waiting")
+	s.input("date", "3.12.2026", false)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	if p.st.Values.Date != "3.12.2026" {
+		t.Error("the field changes while the user types")
+	}
+	s.input("date", "3.12.2026", true)
+	if p.st.Values.Date != "2026-12-03" || !p.st.Fresh {
+		t.Errorf("%+v", p.st.Values)
+	}
+}
+
+// The usual payment of a sender is filled in once; what the user chooses stays.
+func TestUsualPayment(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting_payment")
+	m.set(func() {
+		m.answer[rv1+"/preview"] = `{"api":1,"shell":{},"page":{"place":{"full":"x"},"paid":true,"payment":"Karte-Anna","open":["paid on"]}}`
+	})
+	s.input("payment", "", false)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	if p.st.Values.Payment != "" {
+		t.Error("the user's choice is gone")
+	}
+	s.act(view.Act{Name: view.ActReset})
+	p.st.Values.Payment = ""
+	s.input("sender", "Anna", false)
+	f.until(t, "the payment", func() bool { return p.st.Fresh && p.st.Values.Payment == "Karte-Anna" })
+}
+
+func TestRefusedFields(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting")
+	m.set(func() {
+		m.fail["POST "+rv1+"/file"] = &pcapp.Refused{Status: 422, Code: wire.CodeFields, Message: "Nothing was moved.", Fields: map[string]string{"suffix": "too long", "file": "bad"}}
+	})
+	s.act(view.Act{Name: view.ActFile})
+	f.until(t, "the refusal", func() bool { return s.running == "" })
+	if !p.st.More || f.focused != "file" || s.message == nil || !button(t, s, "file").Disabled {
+		t.Errorf("%+v %q %+v", p.st, f.focused, s.message)
+	}
+	s.input("file", "good", false)
+	s.input("suffix", "s", false)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	if button(t, s, "file").Disabled {
+		t.Error("corrected fields still block")
+	}
+}
+
+// 409: the item is loaded again, the input stays and gets a new result.
+func TestConflict(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting")
+	s.input("sender", "Mine", false)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	m.set(func() {
+		m.fail["POST "+rv1+"/file"] = refusedWith(wire.CodeConflict, "The target has changed. Check it again.")
+	})
+	n, k := m.count("GET "+rv1), m.count("POST "+rv1+"/preview")
+	s.act(view.Act{Name: view.ActFile})
+	f.until(t, "the item again", func() bool { return m.count("GET "+rv1) == n+1 && m.count("POST "+rv1+"/preview") == k+1 && p.st.Fresh })
+	if p.st.Values.Sender != "Mine" || s.message == nil || !strings.Contains(s.message.Text, "target has changed") {
+		t.Errorf("%+v %+v", p.st.Values, s.message)
+	}
+}
+
+// The answer to File now is lost: it is not sent again, the item tells what happened.
+func TestFileLost(t *testing.T) {
+	s, m, _, f, _ := waitingShown(t, "waiting")
+	m.set(func() { m.fail["POST "+rv1+"/file"] = pcapp.ErrLost })
+	s.act(view.Act{Name: view.ActFile})
+	f.until(t, "the question", func() bool { return s.message != nil })
+	m.set(func() { m.answer[rv1] = strings.Replace(exampleText(t, "waiting"), `"version": 3`, `"version": 4`, 1) })
+	f.until(t, "the next document", func() bool { return s.at.ID == "rv-000002" })
+	if m.count("POST "+rv1+"/file") != 1 || !strings.Contains(s.message.Text, "was filed as") {
+		t.Errorf("%+v", s.message)
+	}
+}
+
+func exampleText(t *testing.T, name string) string {
+	t.Helper()
+	b, err := example(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestInputStays(t *testing.T) {
+	s, _, _, f, p := waitingShown(t, "waiting")
+	s.input("suffix", "bezahlt", false)
+	s.goTo(wire.Target{Page: wire.PageDashboard})
+	f.until(t, "the Dashboard", s.page.loaded)
+	s.goBack()
+	f.until(t, "the document", func() bool { return s.page == sheet(p) && p.st.Fresh })
+	if p.st.Values.Suffix != "bezahlt" || !p.st.More {
+		t.Errorf("%+v", p.st)
+	}
+}
+
+func TestDryRun(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting_dry_run")
+	b := button(t, s, "file")
+	if !b.Disabled || !strings.Contains(b.Tip, "Dry run") {
+		t.Errorf("%+v", b)
+	}
+	s.input("sender", "Test", false)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	s.act(view.Act{Name: view.ActFile})
+	if m.count("POST "+rv1+"/file") != 0 {
+		t.Error("sent in dry run")
+	}
+}
+
+// The unmasked answer is given up when the page is left.
+func TestReveal(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting")
+	s.act(view.Act{Name: view.ActReveal})
+	f.until(t, "the page", func() bool {
+		return m.count("GET "+rv1+"?reveal=1") == 1 && s.times[keyOf(s.at)] == testNow && s.loadGen > 0 && p.w != nil
+	})
+	s.goTo(wire.Target{Page: wire.PageDashboard})
+	if p.w != nil {
+		t.Error("the unmasked answer is kept")
+	}
+	s.goBack()
+	f.until(t, "the masked page", s.page.loaded)
+	if calls := m.called(); calls[len(calls)-1] != "GET "+rv1 {
+		t.Error(calls[len(calls)-1])
+	}
+}
+
+func TestDocumentPage(t *testing.T) {
+	s, m, _, f := started(t)
+	id := strings.Repeat("e", 64)
+	path := "/v1/documents/" + id
+	m.set(func() { m.answer[path], m.answer[rv1] = "document_confirm", "waiting" })
+	s.goTo(wire.Target{Page: wire.PageDocument, ID: id})
+	f.until(t, "the document", s.page.loaded)
+	p := s.page.(*documentPage)
+	if !button(t, s, "confirm").Disabled {
+		t.Error("Confirm without a sender")
+	}
+	s.input("sender", "Strom AG", false)
+	m.set(func() {
+		m.fail["POST "+path+"/confirm"] = &pcapp.Refused{Status: 422, Code: wire.CodeFields, Message: "No.", Fields: map[string]string{"sender": "wrong"}}
+	})
+	s.act(button(t, s, "confirm").Act)
+	f.until(t, "the refusal", func() bool { return s.running == "" })
+	if f.focused != "sender" || p.errs["sender"] == "" {
+		t.Errorf("%q %v", f.focused, p.errs)
+	}
+	m.set(func() {
+		delete(m.fail, "POST "+path+"/confirm")
+		m.posted = `{"api":1,"shell":{},"page":{"message":"Done.","next":{"page":"waiting","id":"rv-000001"}}}`
+	})
+	s.act(button(t, s, "confirm").Act)
+	n := m.count("GET " + path)
+	f.until(t, "the page again", func() bool { return m.count("GET "+path) > n && !p.typed })
+	s.act(view.Act{Name: view.ActCorrect})
+	f.until(t, "the review", func() bool { return s.at.ID == "rv-000001" && s.page.loaded() })
+}
+
+func TestShrink(t *testing.T) {
+	if img := shrink(image.NewGray(image.Rect(0, 0, 6000, 9000))); img.Bounds().Dy() > maxPicture || img.Bounds().Dx() != 1500 {
+		t.Error(img.Bounds())
+	}
+	small := image.NewGray(image.Rect(0, 0, 100, 100))
+	if shrink(small) != image.Image(small) {
+		t.Error("a small image was changed")
+	}
+}
+
+// An image that comes after the page was left is dropped.
+func TestPicture(t *testing.T) {
+	s, m, _, f, _ := waitingShown(t, "waiting")
+	got := 0
+	s.picture("/v1/documents/x/pages/1", func(img image.Image) {
+		if img != nil {
+			got++
+		}
+	})
+	f.until(t, "the image", func() bool { return got == 1 })
+	s.pictures <- struct{}{} // both places are taken
+	s.pictures <- struct{}{}
+	s.picture("/v1/documents/x/pages/2", func(image.Image) { got++ })
+	s.goTo(wire.Target{Page: wire.PageDashboard})
+	<-s.pictures
+	f.until(t, "the Dashboard", s.page.loaded)
+	if got != 1 || m.count("IMG /v1/documents/x/pages/2") != 0 {
+		t.Error("an image of a page that was left")
+	}
+}

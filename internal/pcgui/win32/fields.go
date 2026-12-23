@@ -243,6 +243,9 @@ func ListCell(lv HWND, pt Point) (row, col int) {
 	return int(ht.Item), int(ht.SubItem)
 }
 
+// BS_MULTILINE lets the text of a button or check box wrap.
+const BS_MULTILINE = 0x2000
+
 // WS_CLIPSIBLINGS keeps a window from drawing over the ones in front of it.
 const WS_CLIPSIBLINGS = 0x04000000
 
@@ -264,3 +267,13 @@ var (
 	procGetCurrentProcess = kernel32.NewProc("GetCurrentProcess")
 	procGetGuiResources   = user32.NewProc("GetGuiResources")
 )
+
+// EditLines returns how many lines the text of a multi-line edit field has at a width in pixels.
+// Below the height of a line the field would not wrap its text anew.
+func EditLines(edit HWND, width int32) int32 {
+	const noMove, noZOrder, noRedraw, getLineCount = 0x2, 0x4, 0x8, 0x00BA
+	if r := WindowRect(edit); r.Width() != width {
+		procSetWindowPos.Call(uintptr(edit), 0, 0, 0, uintptr(width), uintptr(max(r.Height(), 100)), noMove|noZOrder|noRedraw|SWP_NOACTIVATE)
+	}
+	return int32(SendMessage(edit, getLineCount, 0, 0))
+}

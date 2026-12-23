@@ -48,12 +48,13 @@ const (
 	classIcon     = "TidySafeIcon"
 	classSidebar  = "TidySafeSidebar"
 	classExpander = "TidySafeExpander"
+	classPages    = "TidySafePages"
 )
 
 func registerClasses() error {
 	classesOnce.Do(func() {
 		wndProcPtr = windows.NewCallback(wndProc)
-		for _, name := range []string{classPanel, classIcon, classSidebar, classExpander} {
+		for _, name := range []string{classPanel, classIcon, classSidebar, classExpander, classPages} {
 			// The widgets draw relative to their size (the sidebar's bottom
 			// group, a centered glyph, the bar's fill), so a resize repaints
 			// all of them; without it Windows repaints only the uncovered

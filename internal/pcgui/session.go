@@ -66,6 +66,8 @@ type front interface {
 	ask(title, text, yes string) bool
 	saveAs(name string) (path string, ok bool)
 	openFolder(path string) error
+	// focus goes to a field with the next render.
+	focus(field string)
 }
 
 // sheet is a page with its state. It is kept until the window is closed (§18.4).
@@ -112,6 +114,10 @@ type session struct {
 	open    bool // a menu, a dialog or a drag: nothing moves below the user
 	checked time.Time
 	every   time.Duration // probeEvery; tests are faster
+
+	pageCtx  context.Context // until another page is shown
+	pageStop context.CancelFunc
+	pictures chan struct{}
 }
 
 func newSession(opt Options, f front) *session {
@@ -123,6 +129,8 @@ func newSession(opt Options, f front) *session {
 	}
 	s := &session{opt: opt, f: f, pages: map[string]sheet{}, times: map[string]time.Time{}, every: probeEvery}
 	s.ctx, s.stop = context.WithCancel(context.Background())
+	s.pageCtx, s.pageStop = context.WithCancel(s.ctx)
+	s.pictures = make(chan struct{}, 2)
 	s.link = opt.App.Link()
 	return s
 }
@@ -224,6 +232,10 @@ func newSheet(t wire.Target) sheet {
 		return &dashboardPage{}
 	case wire.PageDocuments:
 		return newDocumentsPage()
+	case wire.PageWaiting:
+		return &waitingPage{id: t.ID}
+	case wire.PageDocument:
+		return &documentPage{id: t.ID}
 	}
 	return nil
 }
@@ -252,6 +264,10 @@ func (s *session) show(t wire.Target, remember bool) {
 		fl.setFilters(t.With)
 	}
 	t.With = nil
+	if p != s.page {
+		s.pageStop()
+		s.pageCtx, s.pageStop = context.WithCancel(s.ctx)
+	}
 	s.at, s.page = t, p
 	s.reload()
 	s.f.render()
@@ -575,6 +591,9 @@ func (s *session) act(a view.Act) {
 }
 
 func (s *session) input(field, value string, done bool) { s.page.input(s, field, value, done) }
+
+// save writes a file of the Mac where the user wants it.
+func (s *session) save(path, name string) {}
 
 // lists is the state of the tables of a page.
 type lists struct{ view.ListState }

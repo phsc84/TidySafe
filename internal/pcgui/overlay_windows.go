@@ -1,6 +1,9 @@
 package pcgui
 
 import (
+	"strings"
+
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
 	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 )
@@ -12,6 +15,7 @@ type overlay struct {
 	panel *widget.Panel
 	ctl   win32.HWND
 	field *input
+	all   []string // the suggestions, nil for a calendar
 }
 
 // showOverlay opens what build makes below the field, above it if there is no room. build returns the
@@ -76,19 +80,45 @@ func (o *overlay) key(m *win32.Msg) bool {
 		o.n.closeOverlay()
 		return true
 	case win32.VK_RETURN:
-		if win32.Class(o.ctl) == "SysMonthCal32" && win32.Focus() == o.ctl {
+		switch {
+		case win32.Focus() != o.ctl:
+		case o.all != nil:
+			o.pick()
+			return true
+		default:
 			o.choose(win32.CalendarDay(o.ctl))
+			return true
+		}
+	case win32.VK_DOWN:
+		if o.all != nil && win32.Focus() == o.field.hwnd {
+			win32.SetFocus(o.ctl)
+			win32.SendMessage(o.ctl, win32.LB_SETCURSEL, 0, 0)
+			return true
+		}
+	case win32.VK_UP:
+		if o.all != nil && win32.Focus() == o.ctl && int32(win32.SendMessage(o.ctl, win32.LB_GETCURSEL, 0, 0)) <= 0 {
+			win32.SetFocus(o.field.hwnd)
 			return true
 		}
 	}
 	return false
 }
 
+// pick takes over the selected suggestion.
+func (o *overlay) pick() {
+	if s := win32.ListBoxText(o.ctl, int(int32(win32.SendMessage(o.ctl, win32.LB_GETCURSEL, 0, 0)))); s != "" {
+		o.choose(s)
+	}
+}
+
 // choose puts a value into the field.
 func (o *overlay) choose(value string) {
 	f := o.field
 	o.n.closeOverlay()
+	was := o.n.filling
+	o.n.filling = true
 	win32.SetText(f.hwnd, value)
+	o.n.filling = was
 	win32.SetSelection(f.hwnd, len(value), len(value))
 	f.changed(true)
 }
@@ -121,5 +151,72 @@ func (n *native) calendar(f *input) {
 	}
 }
 
-// suggest is called when the user types in a field; the list follows in 6.6.
-func (n *native) suggest(*input) {}
+// maxSuggestions are visible at once.
+const maxSuggestions = 8
+
+// matching are the suggestions with text in them, those that begin with it first.
+func matching(all []string, text string) []string {
+	text = strings.ToLower(strings.TrimSpace(text))
+	var first, then []string
+	for _, s := range all {
+		switch l := strings.ToLower(s); {
+		case strings.HasPrefix(l, text):
+			first = append(first, s)
+		case strings.Contains(l, text):
+			then = append(then, s)
+		}
+	}
+	return append(first, then...)
+}
+
+// suggest shows the list below a field while the user types.
+func (n *native) suggest(f *input) {
+	if f.v.Kind != view.Suggest || n.filling {
+		return
+	}
+	text := win32.Text(f.hwnd)
+	list := matching(f.v.Suggest, text)
+	if len(list) == 0 || text == "" || len(list) == 1 && list[0] == text {
+		if n.overlay != nil && n.overlay.field == f {
+			n.closeOverlay()
+		}
+		return
+	}
+	n.suggestions(f, list)
+}
+
+// allSuggestions opens the whole list, or closes it.
+func (n *native) allSuggestions(f *input) {
+	if n.overlay != nil {
+		n.closeOverlay()
+		return
+	}
+	if len(f.v.Suggest) == 0 {
+		return
+	}
+	n.suggestions(f, f.v.Suggest)
+	win32.SetFocus(n.overlay.ctl)
+	win32.SendMessage(n.overlay.ctl, win32.LB_SETCURSEL, 0, 0)
+}
+
+func (n *native) suggestions(f *input, list []string) {
+	row := n.w.theme.Scale.Px(22)
+	height := func() int32 { return row * int32(min(len(list), maxSuggestions)) }
+	if o := n.overlay; o != nil && o.field == f && o.all != nil && int32(len(o.all)) >= 1 {
+		if min(len(o.all), maxSuggestions) == min(len(list), maxSuggestions) { // the same size: no flicker
+			o.all = list
+			win32.ListBoxSet(o.ctl, list)
+			return
+		}
+	}
+	o := n.showOverlay(f, func(p *widget.Panel) (win32.HWND, int32, int32) {
+		h := p.List(1)
+		win32.SetAccessibleName(h, "Suggestions for "+f.v.Label)
+		win32.SendMessage(h, win32.LB_SETITEMHEIGHT, 0, uintptr(row))
+		win32.ListBoxSet(h, list)
+		return h, win32.WindowRect(f.hwnd).Width() - 2, height()
+	})
+	if o != nil {
+		o.all = list
+	}
+}

@@ -2,6 +2,7 @@ package pcgui
 
 import (
 	"fmt"
+	"image"
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
@@ -22,6 +23,8 @@ type builder struct {
 	fields  map[win32.HWND]*input
 	grids   map[win32.HWND]*grid
 	fill    *grid
+	pages   *widget.PageView
+	pagesH  int32 // height of the page images in pixels
 }
 
 func newBuilder(n *native, first uint16) *builder {
@@ -81,7 +84,7 @@ func signature(blocks []view.Block) string {
 			case view.Facts:
 				s.WriteString(b.ID)
 				for _, r := range b.Rows {
-					fmt.Fprintf(&s, "%s%s%t", r.Name, r.Tone, r.Strong)
+					fmt.Fprintf(&s, "%s%t", r.Name, r.Strong)
 					buttons(r.Buttons)
 				}
 			case view.Row:
@@ -92,7 +95,7 @@ func signature(blocks []view.Block) string {
 			case view.Form:
 				s.WriteString(b.ID)
 				for _, f := range b.Fields {
-					fmt.Fprint(&s, f.ID, f.Label, f.Kind, ",")
+					fmt.Fprint(&s, f.ID, f.Label, f.Kind, len(f.Suggest) > 0, ",")
 				}
 			case view.Filters:
 				for _, l := range b.Lines {
@@ -101,6 +104,10 @@ func signature(blocks []view.Block) string {
 					}
 				}
 				fmt.Fprint(&s, b.Clear != nil)
+			case view.Images:
+				fmt.Fprint(&s, b.Paths)
+			case view.Editor:
+				s.WriteString(b.ID)
 			case view.Table:
 				fmt.Fprint(&s, b.ID, b.Checks, b.Fill)
 				for _, c := range b.Columns {
@@ -130,7 +137,6 @@ const blockGap = 10
 // blocks adds the controls of the blocks to st. Every block adds exactly one update, in the order of
 // view.Walkthrough.
 func (b *builder) blocks(st *stack, list []view.Block) {
-	pal := b.n.w.theme.Palette
 	for i, bl := range list {
 		gap := int32(blockGap)
 		if i == 0 {
@@ -155,9 +161,10 @@ func (b *builder) blocks(st *stack, list []view.Block) {
 			b.fold(st, gap, bl)
 		case view.Split:
 			b.split(st, gap, bl)
-		default:
-			b.updates = append(b.updates, func(view.Block) {})
-			st.para(gap, fmt.Sprintf("%T", bl), widget.TextBody, pal.Error)
+		case view.Images:
+			b.images(st, gap, bl)
+		case view.Editor:
+			b.editor(st, gap, bl)
 		}
 	}
 }
@@ -182,14 +189,58 @@ func toneGlyph(p widget.Palette, t wire.Tone) (widget.Glyph, widget.Color, strin
 func (b *builder) text(st *stack, gap int32, v view.Text) {
 	pal := b.n.w.theme.Palette
 	c := st.text(v.Text, textStyle(v.Style), toneColor(pal, wire.ToneNone, v.Quiet))
+	var r *row
 	if v.Tone == wire.ToneNone {
-		st.add(gap, 0, c)
+		r = st.add(gap, 0, c)
 	} else {
 		g, color, name := toneGlyph(pal, v.Tone)
 		i, _ := st.icon(g, color, name)
-		st.add(gap, lineHeight, i, c)
+		r = st.add(gap, lineHeight, i, c)
 	}
-	b.updates = append(b.updates, func(bl view.Block) { setText(c.hwnd, bl.(view.Text).Text) })
+	st.show(r, v.Text != "")
+	b.updates = append(b.updates, func(bl view.Block) {
+		text := bl.(view.Text).Text
+		setText(c.hwnd, text)
+		st.show(r, text != "")
+	})
+}
+
+// images shows the pages of a document. How far they are scrolled belongs to the window.
+func (b *builder) images(st *stack, gap int32, v view.Images) {
+	b.updates = append(b.updates, func(view.Block) {})
+	n := b.n
+	if key := strings.Join(v.Paths, " "); n.pics == nil || n.picsKey != key {
+		n.freePics()
+		n.pics, n.picsKey = widget.NewPictures(len(v.Paths)), key
+	}
+	pics := n.pics
+	p, err := widget.NewPageView(n.w.theme, st.panel.HWND(), uintptr(b.id(nil)), pics)
+	if err != nil {
+		return
+	}
+	st.panel.Adopt(p.HWND())
+	b.pages = p
+	b.named(v.ID, p.HWND())
+	p.Need = func(i int) {
+		n.s.picture(v.Paths[i], func(img image.Image) {
+			pics.Set(i, img)
+			if n.bodyB != nil && n.bodyB.pages != nil && n.pics == pics {
+				n.bodyB.pages.Refresh()
+			}
+		})
+	}
+	st.add(gap, 0, cell{hwnd: p.HWND(), fill: true, size: func(int32) int32 { return b.pagesH }})
+}
+
+// editor is a text of many lines, read only.
+func (b *builder) editor(st *stack, gap int32, v view.Editor) {
+	h := st.panel.Edit(win32.ES_MULTILINE|win32.ES_READONLY|win32.WS_VSCROLL, widget.TextMono, uintptr(b.id(nil)))
+	win32.SendMessage(h, win32.EM_SETLIMITTEXT, 1<<20, 0)
+	win32.SetAccessibleName(h, "Data")
+	win32.SetText(h, v.Value)
+	b.named(v.ID, h)
+	st.add(gap, 0, cell{hwnd: h, fill: true, height: int32(v.Lines)*16 + 8})
+	b.updates = append(b.updates, func(bl view.Block) { setText(h, bl.(view.Editor).Value) })
 }
 
 func setText(h win32.HWND, text string) {
@@ -220,6 +271,11 @@ func (b *builder) card(st *stack, gap int32, v view.Card) {
 	pal := b.n.w.theme.Palette
 	in, c := b.inner(st)
 	st.add(gap+2, 0, c)
+	if v.Title == "" {
+		b.updates = append(b.updates, func(view.Block) {})
+		b.blocks(in, v.Blocks)
+		return
+	}
 	title := cell{hwnd: in.panel.Label(v.Title, widget.TextStrong, pal.Text), auto: true, pad: 4, style: widget.TextStrong}
 	count := cell{hwnd: in.panel.Label("", widget.TextStrong, pal.AccentText), auto: true, pad: 4, style: widget.TextStrong}
 	quiet := cell{hwnd: in.panel.Label(v.Quiet, widget.TextBody, pal.TextSecondary), fill: true, style: widget.TextBody}
@@ -256,7 +312,8 @@ func (b *builder) facts(st *stack, gap int32, v view.Facts) {
 		win32.SetAccessibleName(h, f.Name)
 		t := b.n.w.theme
 		text := cell{hwnd: h, fill: true, size: func(w int32) int32 {
-			return t.Fonts.MeasureWrapped(win32.Text(h), style, max(w-t.Scale.Px(6), t.Scale.Px(40))) + t.Scale.Px(1)
+			_, line := t.Fonts.Measure("Ag", style)
+			return win32.EditLines(h, max(w, t.Scale.Px(40)))*line + t.Scale.Px(1)
 		}}
 		cells := []cell{name, text}
 		var bs []func(view.Button)
@@ -270,8 +327,13 @@ func (b *builder) facts(st *stack, gap int32, v view.Facts) {
 			g = gap
 		}
 		st.add(g, lineHeight, cells...)
+		color := toneColor(pal, f.Tone, f.Text == "")
 		sets = append(sets, func(f view.Fact) {
 			setText(h, view.Dash(f.Text))
+			if c := toneColor(pal, f.Tone, f.Text == ""); c != color {
+				color = c
+				st.panel.SetColor(h, c)
+			}
 			for i, set := range bs {
 				set(f.Buttons[i])
 			}
@@ -400,15 +462,34 @@ func (b *builder) split(st *stack, gap int32, v view.Split) {
 		lw = (w - t.Scale.Px(splitGap)) * int32(v.Share) / 100
 		return lw, w - t.Scale.Px(splitGap) - lw, true
 	}
+	pinned := b.pages != nil
+	// The page images get what the window leaves, below each other a fixed height.
+	fit := func(lw int32, ok bool) {
+		if !pinned {
+			return
+		}
+		b.pagesH = 0
+		if ok {
+			view := win32.WindowRect(b.n.body.HWND()).Height() - t.Scale.Px(widget.ContentPaddingY)
+			b.pagesH = view - left.height(lw)
+		}
+		b.pagesH = max(b.pagesH, t.Scale.Px(260))
+	}
 	st.add(gap, 0, cell{fill: true, size: func(w int32) int32 {
 		lw, rw, ok := beside(w)
+		fit(lw, ok)
 		if !ok {
 			return left.height(lw) + t.Scale.Px(splitGap) + right.height(rw)
 		}
 		return max(left.height(lw), right.height(rw))
 	}, place: func(r win32.Rect) {
 		lw, rw, ok := beside(r.Width())
-		h := left.place(r.Left, r.Top, lw)
+		fit(lw, ok)
+		top := r.Top
+		if pinned && ok { // the images stay in sight while the right side scrolls
+			top = max(min(max(r.Top, 0), r.Bottom-left.height(lw)), r.Top)
+		}
+		h := left.place(r.Left, top, lw)
 		if !ok {
 			right.place(r.Left, r.Top+h+t.Scale.Px(splitGap), rw)
 			return
