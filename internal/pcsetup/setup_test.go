@@ -44,6 +44,7 @@ func (fakeDPAPI) Unprotect(b []byte) ([]byte, error) {
 }
 
 type fakeSys struct {
+	notifyErr error
 	elevated  bool
 	running   bool
 	quitAsked bool
@@ -92,7 +93,7 @@ func (s *fakeSys) RemoveProgram() error {
 	_, err := DeleteProgram(s.dir, filepath.Dir(s.dir))
 	return err
 }
-func (s *fakeSys) TestNotify() (string, error) { s.balloons++; return "toast", nil }
+func (s *fakeSys) TestNotify() (string, error) { s.balloons++; return "toast", s.notifyErr }
 func (s *fakeSys) ClearNotifications() error   { s.cleared++; return nil }
 func (s *fakeSys) Start(exe string, a ...string) error {
 	s.started = append(s.started, exe+" "+strings.Join(a, " "))

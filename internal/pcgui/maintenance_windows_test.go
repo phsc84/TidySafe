@@ -102,13 +102,24 @@ var testDisk = pcsetup.ChoicePage{Title: "The Mac has to allow access to the dis
 var testResult = pcsetup.ResultPage{Kind: pcsetup.ResultIncomplete, Title: "The installation is not complete",
 	Text:  []string{"The model could not be loaded.", "TidySafe does not run on the Mac at the moment.", "No document was changed. Installing again continues."},
 	Notes: []string{"The connection from this PC does not work yet: no answer."}, Details: "raw", Again: "Try again",
-	Track: &pcsetup.Track{Steps: testProgress(nil).Steps, Groups: testProgress(nil).Groups, Show: func(p pcsetup.Progress) {
+	Track: &pcsetup.Track{Title: "Setting up TidySafe", Steps: testProgress(nil).Steps, Groups: testProgress(nil).Groups, Show: func(p pcsetup.Progress) {
 		p.Begin("copy")
 		p.Begin("program")
 		p.Warn("One folder is missing: it is created when the first document is filed there.")
 		p.Begin("model")
 		p.Info("3.1 GB downloaded")
 		p.Fail()
+	}}}
+
+var testReady = pcsetup.ResultPage{Kind: pcsetup.ResultDone, Title: "TidySafe is ready", Open: true, Details: "raw",
+	Done: []string{"TidySafe runs supervised: nothing is filed without your approval.",
+		"TidySafe runs in the tray, starts when you log on, and has a shortcut on the desktop and in the Start menu.",
+		"A test notification has just been shown. If you did not see it, look in Windows under Settings, System, Notifications."},
+	Track: &pcsetup.Track{Title: "Setting up TidySafe", Steps: testProgress(nil).Steps, Groups: testProgress(nil).Groups, Show: func(p pcsetup.Progress) {
+		for _, s := range testProgress(nil).Steps {
+			p.Begin(s.ID)
+		}
+		p.Done()
 	}}}
 
 func testProgress(stop func()) pcsetup.ProgressPage {
@@ -226,6 +237,7 @@ func TestMaintenancePages(t *testing.T) {
 		{"overview", func(ui pcsetup.UI) { ui.Overview(ctx, testOverview) }},
 		{"disk", func(ui pcsetup.UI) { ui.Choose(ctx, testDisk) }},
 		{"result", func(ui pcsetup.UI) { ui.Result(ctx, testResult) }},
+		{"ready", func(ui pcsetup.UI) { ui.Result(ctx, testReady) }},
 		{"progress", func(ui pcsetup.UI) {
 			p := ui.Progress(testProgress(func() {}))
 			p.Begin("prepare")
@@ -380,6 +392,43 @@ func TestResultAnswers(t *testing.T) {
 	m.w.onClose()
 	if a := wait(t, m, c); a != pcsetup.ActionClose {
 		t.Errorf("close button: %v", a)
+	}
+}
+
+// The result stands below the steps, which are all shown, and is in view at once (C142).
+func TestResultBelowSteps(t *testing.T) {
+	m := testWindow(t)
+	m.w.minH = 300
+	win32.SetWindowPos(m.w.hwnd, win32.WindowRectForClient(win32.Rect{Right: 760, Bottom: 420}, frameStyle, frameEx, 96))
+	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
+	for _, r := range []pcsetup.ResultPage{testReady, testResult} {
+		start(t, m, func(ui pcsetup.UI) error { _, err := ui.Result(t.Context(), r); return err })
+		if got := win32.Text(m.headSt.rows[0].cells[0].hwnd); got != "Setting up TidySafe" {
+			t.Errorf("the page has the title %q", got)
+		}
+		var texts []string
+		checks := 0
+		for _, row := range m.bodySt.rows {
+			if row.hidden {
+				t.Error("a row is hidden")
+			}
+			for _, c := range row.cells {
+				texts = append(texts, win32.Text(c.hwnd))
+			}
+			if len(row.cells) == 2 && win32.Class(row.cells[0].hwnd) == "TidySafeIcon" && slices.Contains(r.Done, texts[len(texts)-1]) {
+				checks++
+			}
+		}
+		if checks != len(r.Done) {
+			t.Errorf("%d of %d lines have a check mark: %q", checks, len(r.Done), texts)
+		}
+		if last := slices.Index(texts, "Set up Windows"); last < 0 || last > slices.Index(texts, r.Title) {
+			t.Errorf("the result is not below the steps: %q", texts)
+		}
+		title, view := win32.WindowRect(m.page.start()), win32.WindowRect(m.body.HWND())
+		if win32.Text(m.page.start()) != r.Title || title.Top < view.Top || title.Bottom > view.Bottom || m.body.ScrollOffset() == 0 {
+			t.Errorf("%q is not scrolled into view", r.Title)
+		}
 	}
 }
 

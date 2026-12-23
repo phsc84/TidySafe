@@ -177,7 +177,8 @@ const (
 type ResultPage struct {
 	Kind    ResultKind
 	Title   string
-	Text    []string // paragraphs
+	Done    []string // what works now, each with a check mark (C142)
+	Text    []string // paragraphs; the first one has the sign of Kind
 	Notes   []string // warnings with what to do
 	Details string   // for Copy details
 	Again   string   // text of the button that runs it again; "" = none
@@ -186,8 +187,9 @@ type ResultPage struct {
 	Track   *Track   // the steps of the run; nil: none
 }
 
-// Track is the list of steps of a run that has ended (C140).
+// Track is the list of steps of a run that has ended (C140); the result stands below it (C142).
 type Track struct {
+	Title  string // of the run
 	Steps  []InstallStep
 	Groups map[string]string
 	// Show repeats what happened.

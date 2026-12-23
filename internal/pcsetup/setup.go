@@ -159,7 +159,7 @@ func (r *setupRun) failed(ctx context.Context, title string, text ...string) err
 func (r *setupRun) finish(ctx context.Context, ir *installRun) error {
 	e, p := r.e, r.e.track
 	p.Begin(stepWindows)
-	notes, err := e.integrate()
+	notes, notified, err := e.integrate()
 	if err != nil {
 		return r.failed(ctx, "Windows could not be set up", sentence(err.Error()), "The connection to the Mac works. Try again completes the setup.")
 	}
@@ -182,8 +182,10 @@ func (r *setupRun) finish(ctx context.Context, ir *installRun) error {
 	} else if len(r.notes) > 0 {
 		page.Kind, page.Notes = ResultNotes, r.notes
 	}
-	page.Text = append(page.Text, "TidySafe runs in the tray, starts when you log on, and has a shortcut on the desktop and in the Start menu.",
-		"A test notification has just been shown. If you did not see it, look in Windows under Settings, System, Notifications.")
+	page.Done = append(page.Done, "TidySafe runs in the tray, starts when you log on, and has a shortcut on the desktop and in the Start menu.")
+	if notified { // otherwise a note says why not
+		page.Done = append(page.Done, "A test notification has just been shown. If you did not see it, look in Windows under Settings, System, Notifications.")
+	}
 	page.Open = true
 	a, err := e.UI.Result(ctx, page)
 	if err != nil {
@@ -763,38 +765,40 @@ func ConnectionTest(ctx context.Context, d pcapp.Dialer, cfg pcapp.Config, token
 
 // --- Step 9: integration ---
 
-func (e *Env) integrate() (notes []string, err error) {
+// notified: Windows took the test notification.
+func (e *Env) integrate() (notes []string, notified bool, err error) {
 	exe := e.exe()
 	run := `"` + exe + `" run --logon`
 	if e.Sys.RunEntry() != run {
 		if err := e.Sys.SetRunEntry(run); err != nil {
-			return nil, fmt.Errorf("the start at logon: %w", err)
+			return nil, false, fmt.Errorf("the start at logon: %w", err)
 		}
 	}
 	if command := `"` + exe + `" open --note`; e.Sys.ProtocolCommand(pcapp.ProtocolOpen) != command {
 		if err := e.Sys.SetProtocol(pcapp.ProtocolOpen, command, `"`+exe+`",0`); err != nil {
-			return nil, fmt.Errorf("the link %s: %w", pcapp.ProtocolOpen, err)
+			return nil, false, fmt.Errorf("the link %s: %w", pcapp.ProtocolOpen, err)
 		}
 	}
 	for _, name := range pcapp.OldProtocols {
 		if err := e.Sys.DeleteProtocol(name); err != nil {
-			return nil, fmt.Errorf("the link %s: %w", name, err)
+			return nil, false, fmt.Errorf("the link %s: %w", name, err)
 		}
 	}
 	desktop, programs, err := e.Sys.Folders()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, dir := range []string{desktop, programs} {
 		lnk := filepath.Join(dir, pcapp.ShortcutName)
 		// Written each time, so a moved or changed shortcut is repaired. The Start menu one carries
 		// the app ID and the toast activator ID that toasts need (§20.7.4, C79).
 		if err := e.Sys.CreateShortcut(lnk, exe, "open", "TidySafe: documents filed on the Mac", dir == programs); err != nil {
-			return nil, fmt.Errorf("the shortcut %s: %w", lnk, err)
+			return nil, false, fmt.Errorf("the shortcut %s: %w", lnk, err)
 		}
 	}
-	if _, err := e.Sys.TestNotify(); err != nil {
-		notes = append(notes, "Windows shows no notifications of TidySafe. Switch them on under Settings, System, Notifications. Windows says: "+sentence(err.Error()))
+	_, nerr := e.Sys.TestNotify()
+	if nerr != nil {
+		notes = append(notes, "Windows shows no notifications of TidySafe. Switch them on under Settings, System, Notifications. Windows says: "+sentence(nerr.Error()))
 	}
-	return notes, nil
+	return notes, nerr == nil, nil
 }

@@ -109,6 +109,25 @@ func TestSetupIsOneList(t *testing.T) {
 	}
 }
 
+// The result names the run, and speaks of the test notification only if Windows took it (C142).
+func TestResultAfterSteps(t *testing.T) {
+	for _, refused := range []error{nil, errors.New("switched off")} {
+		p := ready(t)
+		p.sys.notifyErr = refused
+		r := p.setup(Options{}, scriptUI{})
+		if r.Track.Title != "Setting up TidySafe" {
+			t.Errorf("the run is called %q", r.Track.Title)
+		}
+		want, kind := 2, ResultDone
+		if refused != nil {
+			want, kind = 1, ResultNotes
+		}
+		if len(r.Done) != want || r.Kind != kind || strings.Contains(r.all(), "has just been shown") != (refused == nil) {
+			t.Errorf("refused %v: kind %v, %q, notes %q", refused, r.Kind, r.Done, r.Notes)
+		}
+	}
+}
+
 // The step that failed is marked on the result page; Try again starts a new list, which knows what is done.
 func TestTrackOfFailures(t *testing.T) {
 	p := newPC(t)

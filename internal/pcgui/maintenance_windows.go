@@ -103,8 +103,9 @@ type page struct {
 	guarded bool
 	cancel  func() // Esc and the close button
 	focus   func() win32.HWND
-	tick    func() // every second
-	busy    bool   // the Mac is being changed: no sleep, no silent logoff
+	start   func() win32.HWND // the content is scrolled to this control at first; nil: to the top
+	tick    func()            // every second
+	busy    bool              // the Mac is being changed: no sleep, no silent logoff
 	editor  *editorPage
 }
 
@@ -336,6 +337,10 @@ func (m *maintenance) show(p *page) {
 	}
 	m.footSt.add(0, widget.ButtonHeight, cells...)
 	m.layout()
+	if p.start != nil {
+		r, view := win32.WindowRect(p.start()), win32.WindowRect(m.body.HWND())
+		m.body.ScrollTo(r.Top - view.Top - t.Scale.Px(cellGap))
+	}
 	win32.RedrawAll(m.w.hwnd)
 
 	win32.KillTimer(m.w.hwnd, timerTick)
@@ -827,15 +832,25 @@ func (u pageUI) Overview(ctx context.Context, p pcsetup.OverviewPage) error {
 	return nil
 }
 
-// Result implements pcsetup.UI.
+// Result implements pcsetup.UI. After a run with steps the result stands below them, and the window is
+// scrolled to it (C142).
 func (u pageUI) Result(ctx context.Context, p pcsetup.ResultPage) (pcsetup.Action, error) {
 	m := u.m
 	return ask(ctx, m, func(answer func(pcsetup.Action)) *page {
 		pg := &page{title: p.Title, cancel: func() { answer(pcsetup.ActionClose) }}
-		var steps *stepList
+		heading, gap := func(*stack) {}, int32(0)
 		if p.Track != nil {
-			steps = newStepList(m, p.Track.Steps, p.Track.Groups)
+			steps := newStepList(m, p.Track.Steps, p.Track.Groups)
 			p.Track.Show(steps)
+			var title win32.HWND
+			pg.title, gap = p.Track.Title, 12
+			pg.start = func() win32.HWND { return title }
+			heading = func(s *stack) {
+				steps.build(s)
+				c := s.text(p.Title, widget.TextTitle, s.t.Palette.Text)
+				title = c.hwnd
+				s.add(28, 0, c)
+			}
 		}
 		pg.build = func(s *stack) {
 			pal := s.t.Palette
@@ -848,18 +863,21 @@ func (u pageUI) Result(ctx context.Context, p pcsetup.ResultPage) (pcsetup.Actio
 			case pcsetup.ResultIncomplete, pcsetup.ResultLost:
 				g, color, name = widget.GlyphError, pal.Error, "Not complete"
 			}
+			heading(s)
+			gap := gap // build may run again
+			for _, t := range p.Done {
+				s.note(gap, widget.GlyphCheck, pal.Success, "Done", t)
+				gap = 8
+			}
 			for i, t := range p.Text {
 				if i == 0 {
-					s.note(0, g, color, name, t)
+					s.note(gap, g, color, name, t)
 					continue
 				}
 				s.add(8, 0, cell{dip: iconWidth - cellGap}, s.text(t, widget.TextBody, pal.Text))
 			}
 			for _, n := range p.Notes {
 				s.note(12, widget.GlyphWarning, pal.Warning, "Warning", n)
-			}
-			if steps != nil {
-				m.expander(s, "Steps", func() []*row { return steps.build(s) }, nil)
 			}
 		}
 		if p.Details != "" {
@@ -950,14 +968,14 @@ func (u pageUI) Progress(def pcsetup.ProgressPage) pcsetup.Progress {
 }
 
 // build adds the rows of the steps.
-func (l *stepList) build(s *stack) (rows []*row) {
+func (l *stepList) build(s *stack) {
 	for i, st := range l.steps {
 		gap := int32(8)
 		if i == 0 {
 			gap = 0
 		}
 		if g := l.groups[st.def.ID]; g != "" {
-			rows = append(rows, s.para(2*gap, g, widget.TextStrong, s.t.Palette.Text))
+			s.para(2*gap, g, widget.TextStrong, s.t.Palette.Text)
 			gap = 6
 		}
 		var ic cell
@@ -967,10 +985,9 @@ func (l *stepList) build(s *stack) (rows []*row) {
 		note := s.text("", widget.TextBody, s.t.Palette.TextSecondary)
 		note.weight = 1
 		st.note = note.hwnd
-		rows = append(rows, s.add(gap, lineHeight, ic, title, note))
+		s.add(gap, lineHeight, ic, title, note)
 		l.draw(st)
 	}
-	return rows
 }
 
 func (p *progress) build(s *stack) {
