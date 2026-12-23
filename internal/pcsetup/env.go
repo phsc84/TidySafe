@@ -63,6 +63,7 @@ type Env struct {
 	Zone       *time.Location // for the date of a version; nil means the PC's
 	Sys        System
 	Con        Console
+	UI         UI // the maintenance window (C136)
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
 	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.
@@ -75,6 +76,8 @@ type Env struct {
 	Editor Editor
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration
+	// TestTimeout is how long the daemon has to answer after an installation (30 s).
+	TestTimeout time.Duration
 }
 
 func (e *Env) exe() string { return filepath.Join(e.ProgramDir, pcapp.ExeName) }

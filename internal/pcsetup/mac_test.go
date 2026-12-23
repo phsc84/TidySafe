@@ -232,12 +232,12 @@ func TestSSHLogin(t *testing.T) {
 	}
 
 	con := &lockedConsole{answers: []string{"yes"}}
-	if err := m.Interactive(ctx, installerCmd("in-force"), []byte("secret"), con); err != nil {
+	if err := m.Interactive(ctx, installerCmd("in-force", ""), []byte("secret"), con); err != nil {
 		t.Fatalf("installer: %v\n%s", err, con.String())
 	}
 	con = &lockedConsole{answers: []string{"no"}}
 	var ee *ssh.ExitError
-	if err := m.Interactive(ctx, installerCmd(""), []byte("secret"), con); !errors.As(err, &ee) || ee.ExitStatus() != 1 || !strings.Contains(con.String(), "STOPPED: not confirmed") {
+	if err := m.Interactive(ctx, installerCmd("", ""), []byte("secret"), con); !errors.As(err, &ee) || ee.ExitStatus() != 1 || !strings.Contains(con.String(), "STOPPED: not confirmed") {
 		t.Errorf("declined: %v\n%s", err, con.String())
 	}
 
@@ -273,7 +273,7 @@ func TestInstallerSudo(t *testing.T) {
 		}
 		defer m.Close()
 		con := &lockedConsole{answers: []string{"yes"}}
-		return mac, con, m.Interactive(context.Background(), installerCmd("in-force"), []byte("secret"), con)
+		return mac, con, m.Interactive(context.Background(), installerCmd("in-force", ""), []byte("secret"), con)
 	}
 	if _, con, err := run(""); err != nil || strings.Contains(con.String(), "tidysafe-sudo") || !strings.Contains(con.String(), "[summary] Continue?") {
 		t.Errorf("asked: %v\n%s", err, con.String())

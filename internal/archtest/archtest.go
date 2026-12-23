@@ -57,11 +57,19 @@ var (
 	noExecutor      = set("ui", "control")
 )
 
-// PC side (§5.1, I17): cmd/tidysafe-pc, pcapp (with pcapp/win) and pcsetup import only the standard
-// library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, version, each other and the embedded icons.
+// PC side (§5.1, I17): cmd/tidysafe-pc, pcapp (with pcapp/win), pcsetup and pcgui import only the
+// standard library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, version, each other and the
+// embedded icons.
 var (
-	pcPackages    = set("pcapp", "pcapp/win", "pcsetup")
-	pcInternal    = set("clock", "version", "pcapp", "pcapp/win", "pcsetup")
+	pcPackages = set("pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget", "pcgui/guitest")
+	pcInternal = set("clock", "version", "pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget")
+	// What the window toolkit and the flows may import of internal/: the flows know no window (C136).
+	pcLayers = map[string]map[string]bool{
+		"pcgui/win32":  set(),
+		"pcgui/widget": set("pcgui/win32"),
+		"pcsetup":      set("clock", "version", "pcapp"),
+		"pcapp":        set("clock", "version"),
+	}
 	pcModulePaths = []string{"golang.org/x/sys/windows", "golang.org/x/crypto/ssh"}
 	// The program's own embedded files outside internal/ (App. I.4).
 	pcOwnPaths = set("deploy/pc/icons")
@@ -187,6 +195,9 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		if isPC {
 			own, _ := strings.CutPrefix(p, module+"/")
 			switch {
+			case isTest && toInternal && target == "pcgui/guitest":
+			case toInternal && pcInternal[target] && pcLayers[pkg] != nil && !pcLayers[pkg][target] && !isTest:
+				add("pc-layers", "%s must not import internal/%s (§5.1, C136)", pkg, target)
 			case toInternal && !pcInternal[target]:
 				add("pc-imports", "the PC app must not import the daemon package internal/%s (§5.1, I17)", target)
 			case strings.HasPrefix(p, module+"/") && !toInternal && !pcOwnPaths[own]:
