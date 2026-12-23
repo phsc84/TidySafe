@@ -236,7 +236,7 @@ One set of windows on the PC instead of web pages, console and Notepad (C136, C1
 | # | Task | Spec | Status |
 |---|---|---|---|
 | 6.1 | `tidysafe policy get/check/put/value`, table of the settings that need the installer; the scripts read `policy.yaml` through the program | C136, §7.4, §17.2 | done |
-| 6.2 | `install.sh --app`, protocol parser | C136, §20.3.2 | open |
+| 6.2 | `install.sh --app`, protocol parser | C136, §20.3.2 | done |
 | 6.3 | `pcgui` with `win32` and `widget` from RestoreSafe; maintenance window; *Update the Mac…* | C136, D35, §20.3.1 | open |
 | 6.4 | `internal/wire`, `/v1/…` beside the pages, example files, `/preview`, `expect` | C137, SPEC-gui §18 | open |
 | 6.5 | client; window with bars, Dashboard, Documents | C137, SPEC-gui | open |

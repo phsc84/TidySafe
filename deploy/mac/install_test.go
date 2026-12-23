@@ -14,6 +14,7 @@ import (
 
 	"github.com/phsc84/tidysafe/configs"
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/pcsetup"
 )
 
 //go:embed install.sh
@@ -347,5 +348,80 @@ func TestCopyModel(t *testing.T) {
 	}
 	if _, err := cp("missing:1b"); err == nil {
 		t.Error("a missing model was copied")
+	}
+}
+
+// runApp runs script after the installer's functions for the PC app.
+func runApp(t *testing.T, stdin, script string) (string, error) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		if runtime.GOOS == "darwin" {
+			t.Fatal("no bash on the Mac")
+		}
+		t.Skip("no bash on this PC; runs on the Mac")
+	}
+	cmd := exec.Command(bash, "-c", "set -eu\nAPP=\"\"; BEGUN=no; ENDED=no\n"+block(t, "app")+"\n"+script+"\n")
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	return strings.ReplaceAll(string(out), "\r\n", "\n"), err
+}
+
+// The lines for the PC app (SPEC-pc §20.3.2, C136): only with a nonce, one line each, no control
+// characters, and no document text can imitate one.
+func TestAppLines(t *testing.T) {
+	const at = "@00112233445566778899aabbccddeeff\t"
+	const app = "APP=00112233445566778899aabbccddeeff\n"
+	for _, c := range []struct {
+		name, stdin, script, want string
+		fails                     bool
+	}{
+		{"step and ok", "", app + `step prepare "Prepare the Mac"; ok "7 folders"; info "3.1 GB"; warn 'a "b" $c %s \n'`,
+			"\n" + at + "step\tprepare\n\n" + at + "ok\t7 folders\n\n" + at + "info\t3.1 GB\n\n" + at + `warn` + "\t" + `a "b" $c %s \n` + "\n", false},
+		{"control characters", "", app + `ok "$(printf 'a\tb\nc\033[1md\177')"`, "\n" + at + "ok\ta b c [1md \n", false},
+		{"umlauts", "", app + `plan new "Mode: dry run → supervised, Prämie"`, "\n" + at + "plan\tnew\tMode: dry run → supervised, Prämie\n", false},
+		{"answer", "p\\a s$s \n", app + `ask web-password "never shown"; printf '[%s]' "$ANSWER"`, "\n" + at + `ask` + "\tweb-password\n" + `[p\a s$s ]`, false},
+		{"connection ends", "", app + `ask confirm x; echo no`, "\n" + at + "ask\tconfirm\n\n" + at + "stop\tno\tThe connection ended before the answer.\n", true},
+		{"stop after the begin", "", app + `BEGUN=yes; die "a reason"; echo no`, "\n" + at + "stop\tyes\ta reason\n", true},
+		{"error in a function", "", app + "trap 'ended $?' EXIT; f() { false; echo no; }; f; echo no", "\n" + at + "stop\tno\tAn unexpected error; the details show the last command. No document was changed; the installation can be run again.\n", true},
+		{"one reason only", "", app + "trap 'ended $?' EXIT; f() { die why; }; f", "\n" + at + "stop\tno\twhy\n", true},
+		{"end without error", "", app + "trap 'ended $?' EXIT; ok fine", "\n" + at + "ok\tfine\n", false},
+		{"by hand", "yes\n", `step prepare "Prepare"; ok fine; plan new thing; plan same other; ask confirm 'Sure? '; echo "$ANSWER"`,
+			"\n== Prepare\n  ok: fine\n  - thing\n    (as it is) other\nSure? yes\n", false},
+	} {
+		got, err := runApp(t, c.stdin, c.script)
+		if (err != nil) != c.fails {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if got != c.want {
+			t.Errorf("%s:\n%q\nwant\n%q", c.name, got, c.want)
+		}
+
+	}
+}
+
+// Questions go only through ask, so the app always knows when the script waits; the steps are the ones
+// the window knows (pcsetup.InstallSteps), in their order.
+func TestAppSteps(t *testing.T) {
+	src := strings.ReplaceAll(installSh, "\r\n", "\n")
+	rest := strings.Replace(src, block(t, "app"), "", 1)
+	if strings.Contains(rest, "read -r -p") || strings.Contains(rest, "read -p") {
+		t.Error("a question outside ask")
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`(?m)^\s*step ([a-z]+) "([^"]+)"$`).FindAllStringSubmatch(rest, -1) {
+		got = append(got, m[1]+"|"+m[2])
+	}
+	var want []string
+	for _, s := range pcsetup.InstallSteps {
+		want = append(want, s.ID+"|"+s.Title)
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("steps of the script:\n%s\nof the window:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, m := range regexp.MustCompile(`\bask ([a-z-]+) `).FindAllStringSubmatch(rest, -1) {
+		if !map[string]bool{"confirm": true, "disk-access": true, "web-password": true, "settings": true}[m[1]] {
+			t.Errorf("the window does not know the question %s", m[1])
+		}
 	}
 }
