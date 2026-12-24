@@ -16,7 +16,7 @@ import (
 
 // Self-test on the archive (§23.7, C127): every archived document is decided again as if it had just
 // arrived, knowing only the documents that are older, and the folder is compared with the one it is
-// in. It uses the code of the pipeline in its trial mode, so nothing is moved or journaled. The
+// in. It uses the code of the pipeline up to the decision, so nothing is moved or journaled. The
 // language model is not asked.
 
 // Outcomes of the self-test.
@@ -118,12 +118,10 @@ func (d *Daemon) evalDocument(e evalDoc, from int, res *EvalArchiveResult) {
 // evalOutcome decides the document on its own date, with the older references only.
 func (d *Daemon) evalOutcome(e evalDoc, text string, date dates.Date) string {
 	p := d.cfg.Policy
-	d.run.trial, d.run.asOf = true, &date
-	defer func() { d.run.trial, d.run.asOf = false, nil }()
-	facts := extract.Facts{Type: extract.FileType(e.ftype), Text: text, TextHead: extract.TextHead(text, p.Extraction.TextHeadChars), IBANs: extract.IBANs(text)}
-	in := decide.Input{Stable: true, TypeOK: true, Mode: config.ModeLive}
-	d.classify(&in, e.name, e.id, facts)
-	dec := decide.Decide(in)
+	d.run.asOf = &date
+	defer func() { d.run.asOf = nil }()
+	facts := d.factsOf(extract.FileType(e.ftype), text)
+	dec := d.study(&study{fileID: e.id, name: e.name, facts: facts, in: decide.Input{Stable: true, TypeOK: true, Mode: config.ModeLive}}, true)
 	dir := d.evalDir(dec.Proposal, text, facts.IBANs, date)
 	if pr := dec.Proposal; dec.Kind == decide.Review && pr != nil && pr.Method == "precedent" && pr.DirPattern != "" {
 		dir = pr.DirPattern // the category may still be open

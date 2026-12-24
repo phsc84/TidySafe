@@ -15,6 +15,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/llm"
 )
 
@@ -257,7 +258,7 @@ func (d *Daemon) applyHealth(r probeResult) {
 func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.Time, kind string, after time.Duration, raise bool) {
 	st := d.health[comp]
 	if !st.known || st.ok != ok {
-		d.appendEvent("health", "", map[string]any{"component": comp, "ok": ok, "detail": detail})
+		d.appendEvent("", event.Health{Component: comp, OK: ok, Detail: detail})
 		if !ok {
 			st.downSince = now
 		}
@@ -275,5 +276,5 @@ func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.T
 }
 
 func (d *Daemon) setAttention(kind string, active bool, severity, detail string) {
-	d.appendEvent("attention_changed", "", map[string]any{"kind": kind, "active": active, "severity": severity, "detail": detail})
+	d.appendEvent("", event.AttentionChanged{Kind: kind, Active: active, Severity: severity, Detail: detail})
 }

@@ -232,23 +232,11 @@ type UI struct {
 	// on the Mac. Only for display.
 	ArchiveShownAs string `yaml:"archive_shown_as"`
 	Since          Since  `yaml:"since"`
-	// Not used any more, still accepted, so that existing settings stay valid: SSHHost named the Mac in
-	// the vim commands of the web pages (until C132), Username was their login, and API switched the
-	// summary for the notifications on (until C137).
-	SSHHost  string `yaml:"ssh_host"`
-	Username string `yaml:"username"`
-	API      API    `yaml:"api"`
 }
 
 type Since struct {
 	MaxRows        int `yaml:"max_rows"`
 	RefreshSeconds int `yaml:"refresh_seconds"`
-}
-
-// API: see UI.
-type API struct {
-	Enabled          bool `yaml:"enabled"`
-	RateLimitPerHour int  `yaml:"rate_limit_per_hour"`
 }
 
 type Attention struct {

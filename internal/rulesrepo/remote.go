@@ -1,5 +1,4 @@
-// Package rulesrepo manages the local rules repository (SPEC §14.4, D10). In M0 it provides the
-// remote checks of S10; append and commit follow in M3.
+// Package rulesrepo manages the local rules repository (SPEC §14.4, D10).
 //
 // The checks read git's config files directly instead of running git: they need no child process
 // and work the same in doctor and at start. A config that pulls in other files ([include],

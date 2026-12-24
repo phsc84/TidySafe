@@ -51,7 +51,7 @@ No item may break one of these. A plan may add constraints, never remove one.
 - Functions over about 80 lines with more than one job; more than 6 parameters.
 - The same steps in two places, above all the way from a document to its decision (filing, dry run, self-test, preview must agree by construction).
 - State of the worker (`Daemon`, `runner`): who writes it, who resets it, does it survive an error or a panic?
-- Event data: names of journal fields written in one package and read in others.
+- Event data: every record is written with a type of `internal/journal/event`; a type of a field never changes, because old journals stay as they are.
 - The Mac decides, the PC draws (D36): no domain logic in `pcgui`, no texts of the window computed twice.
 - Copies shared with RestoreSafe and DeskSafe (§18.4, §20.8): compare them; a fix in one is made in the others.
 
@@ -66,6 +66,7 @@ No item may break one of these. A plan may add constraints, never remove one.
 - Follow every `error` in `executor`, `journal`, `index`, `ingest` and the worker to its end: is it returned, does it halt, or does it vanish? Search for `, _ :=`, `Scan(…) != nil { continue }`, `QueryRow(…).Scan(…)` without a result, and rows without `rows.Err()`.
 - Between `action_intent` and `action_result`: what happens after an error, a panic, a lost disk at each step (I7)? Each has a fault-injection test.
 - "File not found" is not "deleted" while the volume may be missing (§12.7, C101, C120).
+- SQL: a condition with `NOT IN` finds nothing as soon as one value is NULL; the inner query excludes NULL.
 
 ### 4.4 Security
 
@@ -139,6 +140,13 @@ Acceptance: how to see that it is done.
 
 A dropped item keeps its ID with "Dropped: reason".
 
-## 8. Closing a round
+## 8. What the rounds taught
+
+- **Compare what the program writes, not only what the tests expect.** For a change to the journal, the tests of the pipeline run with the old and the new code, and every record is compared (round 1: 4,369 records). Records written by older versions must be readable: build the tests of older commits, let them write, and read the result.
+- **Fault tests find neighbors.** The tests for RF-10 showed two more ways to lose sight of an unfinished move.
+- **The Mac has no source.** A test that reads the repository belongs in `archtest`, which runs on the PC only.
+- **A setting that goes needs a step in the installer,** because unknown keys refuse the start. Try it on a copy of the settings in force.
+
+## 9. Closing a round
 
 A round is done when every P1 and P2 item is done or dropped with a reason and the plan's "Done when" holds. Then: the baseline once more as the result; open P3 items under "Carried over"; new checklist points and decisions here; the status "Done" in the plan.

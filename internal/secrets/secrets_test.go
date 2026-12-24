@@ -115,10 +115,6 @@ func TestPCTokens(t *testing.T) {
 	if f, err := Load(path, me); err != nil || len(f.PCTokens) != 0 {
 		t.Errorf("without a file: %+v %v", f, err)
 	}
-	// What was there before C137 is read, opens nothing and goes with the first token.
-	if err := os.WriteFile(path, []byte("ui_password_bcrypt: \"$2a$12$x\"\napi_token_bcrypt: \"$2a$12$y\"\n"), FileMode); err != nil {
-		t.Fatal(err)
-	}
 	tok1, err := NewPCToken(path, me, "DESK", testNow, bytes.NewReader(bytes.Repeat([]byte{1}, 32)))
 	if err != nil {
 		t.Fatal(err)
@@ -126,8 +122,8 @@ func TestPCTokens(t *testing.T) {
 	if !strings.HasPrefix(tok1, TokenPrefix) || len(tok1) != len(TokenPrefix)+43 {
 		t.Errorf("token format %q", tok1)
 	}
-	if data, _ := os.ReadFile(path); strings.Contains(string(data), "bcrypt") || strings.Contains(string(data), tok1) {
-		t.Errorf("old entries or a plain token: %s", data)
+	if data, _ := os.ReadFile(path); strings.Contains(string(data), tok1) {
+		t.Errorf("a plain token: %s", data)
 	}
 	tok2, err := NewPCToken(path, me, "LAP_top-2", testNow, nil)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/grounding"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/rulesrepo"
 )
@@ -114,7 +115,7 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 	}
 	p := d.cfg.Policy
 	if in.Proposed { // the first look: what the item says
-		d.ix.DB().QueryRow(`SELECT COALESCE(category, ''), COALESCE(issuer, '') FROM files WHERE file_id = ? AND status = 'archived'`, it.fileID).Scan(&dr.Category, &dr.Issuer)
+		d.row(`SELECT COALESCE(category, ''), COALESCE(issuer, '') FROM files WHERE file_id = ? AND status = 'archived'`, []any{it.fileID}, &dr.Category, &dr.Issuer)
 		if pr := it.proposal; pr != nil && dr.Category == "" {
 			dr.Category, dr.Issuer = pr.Category, pr.Issuer
 		}
@@ -182,10 +183,8 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 // severalKinds: the archive knows the sender with documents of several kinds, or this one is of
 // another kind than usual (§14.2).
 func (d *Daemon) severalKinds(fileID string) bool {
-	var n int
-	d.ix.DB().QueryRow(`SELECT COUNT(*) FROM events WHERE file_id = ? AND event = 'classification' AND
-		(json_extract(data, '$.archive_signal_conflict') = 1 OR COALESCE(json_array_length(data, '$.sender_categories'), 0) > 0)`, fileID).Scan(&n)
-	return n > 0
+	return one[int](d, `SELECT COUNT(*) FROM events WHERE file_id = ? AND event = 'classification' AND
+		(json_extract(data, '$.archive_signal_conflict') = 1 OR COALESCE(json_array_length(data, '$.sender_categories'), 0) > 0)`, fileID) > 0
 }
 
 // ruleConditions proposes conditions from the document (§14.2 steps 1–3).
@@ -332,17 +331,17 @@ func (d *Daemon) createRule(reviewID string, in RuleInput, accept bool, actorID 
 	case dr.Changed > 0 && !accept:
 		return dr, control.Errorf(control.CodeConflict, "Please accept the effect on archived documents first, or make the conditions stricter")
 	}
-	leaves := []map[string]any{}
+	leaves := []event.Leaf{}
 	for _, l := range nr.rule.All {
 		v := l.Value
 		if l.Field == "ibans" { // IBANs never enter the journal
 			v = "•••• " + v[max(len(v)-4, 0):]
 		}
-		leaves = append(leaves, map[string]any{"field": l.Field, "op": l.Op, "value": v})
+		leaves = append(leaves, event.Leaf{Field: l.Field, Op: l.Op, Value: v})
 	}
-	draft := map[string]any{"category": nr.rule.Category, "issuer": nr.rule.Issuer, "priority": nr.rule.Priority, "all": leaves}
-	if _, err := d.appendAs(journal.Event{Event: "rule_proposed", Actor: journal.ActorUser, ActorID: actorID, Data: map[string]any{"review_id": reviewID,
-		"draft": draft, "origin_ok": true, "testset_changes": 0, "archive_changes_count": dr.Changed}}); err != nil {
+	draft := event.RuleDraft{Category: nr.rule.Category, Issuer: nr.rule.Issuer, Priority: nr.rule.Priority, All: leaves}
+	if _, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID,
+		Data: event.RuleProposed{ReviewID: reviewID, Draft: draft, OriginOK: true, ArchiveChanges: dr.Changed}}); err != nil {
 		return dr, err
 	}
 	path := filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)
@@ -357,8 +356,8 @@ func (d *Daemon) createRule(reviewID string, in RuleInput, accept bool, actorID 
 	if err := d.loadRules(); err != nil {
 		return dr, err // cannot happen: the same bytes were parsed above
 	}
-	if _, err := d.appendAs(journal.Event{Event: "rule_created", Actor: journal.ActorUser, ActorID: actorID, Data: map[string]any{"rule_id": dr.ID,
-		"origin": reviewID, "commit": commit, "rules_sha256": d.rulesSHA256}}); err != nil {
+	if _, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID,
+		Data: event.RuleCreated{RuleID: dr.ID, Origin: reviewID, Commit: commit, RulesSHA256: d.rulesSHA256}}); err != nil {
 		return dr, err
 	}
 	return dr, d.logConfigLoaded("rule_created")
@@ -376,8 +375,7 @@ func (d *Daemon) ruleCommitted(err error) {
 		return
 	}
 	for _, k := range []string{kind, "rules_repo_has_remote"} {
-		var n int
-		if d.ix.DB().QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, k).Scan(&n) == nil && n > 0 {
+		if d.attentionActive(k) {
 			d.setAttention(k, false, "warning", "")
 		}
 	}

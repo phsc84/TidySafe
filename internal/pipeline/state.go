@@ -20,6 +20,9 @@ const (
 	HaltIndexFailure     = "index_failure"
 	HaltRecoveryConflict = "recovery_conflict"
 	HaltRecoveryMissing  = "recovery_missing"
+	HaltRecoveryFailed   = "recovery_failed" // the unfinished moves could not be examined
+	HaltMoveUnfinished   = "move_unfinished" // an error or a panic between the intent and the result of a move
+	HaltInternalError    = "internal_error"  // a panic outside of a document
 	HaltChainMismatch    = "chain_mismatch"
 	HaltConfigTamper     = "config_tamper"
 )

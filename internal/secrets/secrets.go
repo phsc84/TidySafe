@@ -53,11 +53,6 @@ var (
 // File is the content of secrets.yaml.
 type File struct {
 	PCTokens []PCToken `yaml:"pc_tokens,omitempty"`
-
-	// The password of the web pages and their only token, from before C137. They open nothing any
-	// more; the first token of a PC removes them.
-	OldPassword string `yaml:"ui_password_bcrypt,omitempty"`
-	OldToken    string `yaml:"api_token_bcrypt,omitempty"`
 }
 
 // PCToken is the token of one paired PC. SHA-256 is enough for 256 random bits.
@@ -130,7 +125,6 @@ func NewPCToken(path string, owner int, name string, now time.Time, rnd io.Reade
 	sum := sha256.Sum256([]byte(token))
 	entry := PCToken{Name: name, SHA256: hex.EncodeToString(sum[:]), Created: now.UTC().Format(time.RFC3339)}
 	if err := update(path, owner, func(f *File) error {
-		f.OldPassword, f.OldToken = "", ""
 		if i := f.index(name); i >= 0 {
 			f.PCTokens[i] = entry
 		} else {

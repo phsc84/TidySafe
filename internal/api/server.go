@@ -124,6 +124,9 @@ var haltTexts = map[string]string{
 	pipeline.HaltChainMismatch:    "The journal and the index do not match. Look into this before you go on.",
 	pipeline.HaltRecoveryConflict: "It is not clear how an interrupted move of a file ended. Look into this before you go on.",
 	pipeline.HaltRecoveryMissing:  "The file of an interrupted move was not found. Look into this before you go on.",
+	pipeline.HaltRecoveryFailed:   "The interrupted moves could not be checked. Look into this before you go on.",
+	pipeline.HaltMoveUnfinished:   "Moving a file was interrupted. Going on checks first where the file is.",
+	pipeline.HaltInternalError:    "An unexpected error in TidySafe; the log on the Mac says where.",
 	pipeline.HaltConfigTamper:     "The settings were changed in an unexpected way. Look into this before you go on.",
 }
 
@@ -146,19 +149,27 @@ func stopped(v pipeline.View) (text, why, code string) {
 }
 
 // counts are the two numbers at the Dashboard: waiting for the user, new since the last visit (C103).
-func (s *Server) counts(v pipeline.View) (review, unseen int) {
-	s.b.Read(func(db *sql.DB) error { // without an index the counts stay 0
-		review = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun)
-		unseen = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity, pipeline.SeenSeq(db), int64(math.MaxInt64), false)
-		return nil
+func (s *Server) counts(v pipeline.View) (review, unseen int, err error) {
+	err = s.b.Read(func(db *sql.DB) error {
+		seen, err := pipeline.SeenSeq(db)
+		if err != nil {
+			return err
+		}
+		if review, err = count(db, openReview, v.Policy.Runtime.Mode == config.ModeDryRun); err != nil {
+			return err
+		}
+		unseen, err = count(db, `SELECT COUNT(DISTINCT e.file_id) FROM events e WHERE `+sinceActivity, seen, int64(math.MaxInt64), false)
+		return err
 	})
-	return review, unseen
+	if errors.Is(err, pipeline.ErrNoIndex) {
+		err = nil // without an index the counts stay 0; the page says so
+	}
+	return review, unseen, err
 }
 
-func count(db *sql.DB, q string, args ...any) int {
-	var n int
-	db.QueryRow(q, args...).Scan(&n)
-	return n
+func count(db *sql.DB, q string, args ...any) (n int, err error) {
+	err = db.QueryRow(q, args...).Scan(&n)
+	return n, err
 }
 
 // openReview counts what Waiting for you lists; its argument is true in dry run.

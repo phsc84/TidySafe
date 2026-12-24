@@ -91,14 +91,14 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	out.Due, out.Invoice = dates.Printed(text, w)
 	rows, err := d.ix.DB().Query(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+olderWhere+`
 		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, category, issuer, d.before(), d.before())
-	if err != nil {
+	if !d.readOK(err) {
 		return &out
 	}
 	defer rows.Close()
 	n, due, invoice := 0, true, true
 	for rows.Next() {
 		var id, day, method string
-		if rows.Scan(&id, &day, &method) != nil || method == "" || (n > 0 && method != out.Method) {
+		if !d.readOK(rows.Scan(&id, &day, &method)) || method == "" || (n > 0 && method != out.Method) {
 			out.Method = ""
 			return &out
 		}
@@ -108,7 +108,7 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 		n++
 	}
 	kind, known := p.Payments[out.Method]
-	if n < 3 || !known {
+	if !d.readOK(rows.Err()) || n < 3 || !known {
 		out.Method = ""
 		return &out
 	}

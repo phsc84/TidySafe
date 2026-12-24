@@ -12,6 +12,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Folders by own account or client (M2.11b, §10.8, C42). One bank sends statements for several
@@ -27,16 +28,16 @@ type Scheme struct {
 
 // docKeys are all keys of a document (§10.8): its own account, its client and the sender's IBAN,
 // sorted by kind.
-func (d *Daemon) docKeys(ibans []string, text string) []map[string]any {
+func (d *Daemon) docKeys(ibans []string, text string) []event.SenderKey {
 	p := d.cfg.Policy
-	keys := []map[string]any{}
+	keys := []event.SenderKey{}
 	add := func(kind string, found []string) {
 		if len(found) != 1 {
 			return // none, or not clear which one
 		}
 		m := hmac.New(sha256.New, d.run.senderKey)
 		m.Write([]byte(kind + ":" + found[0]))
-		keys = append(keys, map[string]any{"kind": kind, "hash": hex.EncodeToString(m.Sum(nil))})
+		keys = append(keys, event.SenderKey{Kind: kind, Hash: hex.EncodeToString(m.Sum(nil))})
 	}
 	var own []string
 	for _, i := range ibans {

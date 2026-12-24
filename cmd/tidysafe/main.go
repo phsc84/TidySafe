@@ -1,5 +1,4 @@
 // Command tidysafe is the TidySafe daemon and its command-line interface (docs/SPEC.md, §17.2).
-// Commands of later milestones parse their arguments and report the milestone.
 package main
 
 import (

@@ -61,7 +61,7 @@ const (
 
 // Proposal is what a classification suggests (§5.3).
 type Proposal struct {
-	Method     string `json:"method"` // "rule" in M1
+	Method     string `json:"method"`
 	RuleID     string `json:"rule_id,omitempty"`
 	Category   string `json:"category"`
 	Issuer     string `json:"issuer"`

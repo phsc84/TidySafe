@@ -98,7 +98,7 @@ func newReviewUI(t *testing.T) *testUI {
 // Every reason to halt has words (C130).
 func TestHaltTexts(t *testing.T) {
 	for _, reason := range []string{pipeline.HaltCircuitBreaker, pipeline.HaltJournalFailure, pipeline.HaltIndexFailure, pipeline.HaltRecoveryConflict,
-		pipeline.HaltRecoveryMissing, pipeline.HaltChainMismatch, pipeline.HaltConfigTamper} {
+		pipeline.HaltRecoveryMissing, pipeline.HaltRecoveryFailed, pipeline.HaltMoveUnfinished, pipeline.HaltInternalError, pipeline.HaltChainMismatch, pipeline.HaltConfigTamper} {
 		if haltTexts[reason] == "" {
 			t.Errorf("%s has no text", reason)
 		}

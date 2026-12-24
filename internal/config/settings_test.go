@@ -33,7 +33,6 @@ func TestChanged(t *testing.T) {
 		{"comment", "# dry_run | supervised | live", "# other", []string{}, []string{}},
 		{"label", "label: Rechnung", "label: Faktura", []string{"categories"}, []string{}},
 		{"mode", "mode: dry_run", "mode: supervised", []string{"runtime.mode"}, []string{"runtime.mode"}},
-		{"not used any more", "\nui:\n", "\nui:\n  username: somebody\n", []string{"ui.username"}, []string{}},
 		{"bind", "127.0.0.1:8484", "127.0.0.1:8585", []string{"ui.bind"}, []string{"ui.bind"}},
 		{"model", "gemma4:12b", "gemma4:27b", []string{"classification.llm.model"}, []string{"classification.llm.model"}},
 		{"folder", "review: /Volumes/Data/tidysafe/review", "review: /Volumes/Data/tidysafe/r", []string{"paths.review"}, []string{"paths.review"}},

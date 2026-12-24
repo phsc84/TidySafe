@@ -18,7 +18,7 @@ import (
 // MaxRequestBytes is the request size limit (§17.1): rules_save carries the whole rules.yaml (C132).
 const MaxRequestBytes = 512 << 10
 
-// Error codes (§17.1). not_implemented is answered for commands of later milestones.
+// Error codes (§17.1). not_implemented: a command this version does not know.
 const (
 	CodeBadRequest     = "bad_request"
 	CodeForbidden      = "forbidden"

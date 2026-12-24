@@ -13,6 +13,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -116,10 +117,10 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 			payment = paid.Payment
 		}
 	}
-	rec, err := d.appendAs(journal.Event{Event: "classification", Actor: journal.ActorUser, ActorID: actorID, FileID: fileID,
-		Data: map[string]any{"payment": payment, "original_name": path.Base(rel), "method": MethodImported, "matched_rules": []string{}, "shadowed_rules": []string{},
-			"rule_id": "", "category": v.Category, "issuer": v.Issuer, "date": date.String(), "issuer_text": issuerText,
-			"fingerprint": d.fingerprint, "dir_pattern": dirPattern, "name_pattern": namePattern}})
+	found := d.classification(path.Base(rel), MethodImported, v.Category, v.Issuer)
+	found.DirPattern, found.NamePattern, found.Payment = new(dirPattern), new(namePattern), new(payment)
+	found.Imported = &event.Imported{Date: date.String(), IssuerText: issuerText}
+	rec, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, FileID: fileID, Data: found})
 	if err := d.recorded(err); err != nil {
 		return res, err
 	}

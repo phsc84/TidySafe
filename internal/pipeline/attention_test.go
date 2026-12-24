@@ -84,14 +84,14 @@ func TestAttention(t *testing.T) {
 	d.do(func() {
 		d.cfg.Policy.Ingest.Enabled = true
 		d.ingest.notDownloaded, d.ingest.notDownloadedSince = 2, d.clk.Now()
-		d.appendEvent("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "failed", "intent_seq": 1})
+		d.put("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "failed", "intent_seq": 1})
 	})
 	if got := d.attention(t); got != "ingest_failed:warning review_open:info" {
 		t.Errorf("failed upload: %s", got)
 	}
 	e.clk.Advance(3 * time.Hour)
 	d.do(func() {
-		d.appendEvent("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "ok", "intent_seq": 2})
+		d.put("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "ok", "intent_seq": 2})
 	})
 	if got := d.attention(t); got != "icloud_not_downloaded:warning review_open:info" {
 		t.Errorf("not downloaded: %s", got)
@@ -102,7 +102,7 @@ func TestSeenAndAnchor(t *testing.T) {
 	e := newEnv(t)
 	d := e.start()
 	ctx := context.Background()
-	seen := func() (n int64) { d.Read(func(db *sql.DB) error { n = SeenSeq(db); return nil }); return }
+	seen := func() (n int64) { d.Read(func(db *sql.DB) error { n, _ = SeenSeq(db); return nil }); return }
 	if seen() != 0 {
 		t.Error("at first")
 	}

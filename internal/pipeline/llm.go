@@ -12,9 +12,9 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
-	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/grounding"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/llm"
 	"github.com/phsc84/tidysafe/internal/scan"
 )
@@ -50,6 +50,38 @@ type llmWait struct {
 	tries    int
 }
 
+// modelState is what the worker remembers of the language model.
+type modelState struct {
+	question string               // policy, model and prompt the answers belong to
+	answers  map[string]llmAnswer // by document and hint
+	timeouts map[string]int       // like answers
+	waiting  map[string]*llmWait  // inbox name → waits for the server
+}
+
+func newModelState() modelState {
+	return modelState{answers: map[string]llmAnswer{}, timeouts: map[string]int{}, waiting: map[string]*llmWait{}}
+}
+
+// ask forgets the answers if another question is asked from now on.
+func (m *modelState) ask(question string) {
+	if m.question != question {
+		m.question, m.answers, m.timeouts = question, map[string]llmAnswer{}, map[string]int{}
+	}
+}
+
+// answered remembers an answer that would come again. One about time only counts after several tries.
+func (m *modelState) answered(key string, a llmAnswer) llmAnswer {
+	if errors.Is(a.err, llm.ErrTimeout) {
+		if m.timeouts[key]++; m.timeouts[key] >= llmMaxTimeouts {
+			a.err = fmt.Errorf("%w: no answer within the time limit", llm.ErrInvalidOutput)
+		}
+	}
+	if a.err == nil || errors.Is(a.err, llm.ErrInvalidOutput) || errors.Is(a.err, llm.ErrContextOverflow) {
+		m.answers[key] = a
+	}
+	return a
+}
+
 const (
 	llmWaitMax = 30 * time.Minute
 	// llmMaxTimeouts: a document on which the model runs into the time limit so often is too much
@@ -75,11 +107,9 @@ func (d *Daemon) proposer() (Proposer, error) {
 // worker serves the quick jobs (page images, ingest agent). It stops with the daemon.
 func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 	f := d.fingerprintOf // without the rules: the model does not see them
-	if question := strings.Join([]string{f.PolicySHA256, f.Provider, f.Model, f.ModelDigest, f.PromptSHA256}, "|"); d.run.answersFor != question {
-		d.run.answers, d.run.answersFor, d.run.timeouts = map[string]llmAnswer{}, question, map[string]int{}
-	}
+	d.run.model.ask(strings.Join([]string{f.PolicySHA256, f.Provider, f.Model, f.ModelDigest, f.PromptSHA256}, "|"))
 	key := fileID + "|" + strings.Join(in.SenderCategories, ",")
-	if a, ok := d.run.answers[key]; ok {
+	if a, ok := d.run.model.answers[key]; ok {
 		return a.res, a.err
 	}
 	p, err := d.proposer()
@@ -93,29 +123,20 @@ func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 		res, err := p.Propose(ctx, in)
 		done <- llmAnswer{res, err}
 	}()
-	trial := d.run.trial
 	for {
 		select {
 		case a := <-done:
-			if errors.Is(a.err, llm.ErrTimeout) {
-				if d.run.timeouts[key]++; d.run.timeouts[key] >= llmMaxTimeouts {
-					a.err = fmt.Errorf("%w: no answer within the time limit", llm.ErrInvalidOutput)
-				}
-			}
-			if a.err == nil || errors.Is(a.err, llm.ErrInvalidOutput) || errors.Is(a.err, llm.ErrContextOverflow) {
-				d.run.answers[key] = a
-			}
+			a = d.run.model.answered(key, a)
 			return a.res, a.err
 		case jb := <-d.quick:
-			d.run.trial = false // their events count
 			d.runJob(jb)
-			d.run.trial = trial
 		}
 	}
 }
 
-// classifyLLM asks the model, checks its answer (§10.5) and journals classification.
-func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderHint, w dates.Window) *decide.LLM {
+// classifyLLM asks the model and checks its answer (§10.5).
+func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide.LLM {
+	fileID, name, f := s.fileID, s.name, s.facts
 	p := d.cfg.Policy
 	in := llm.Input{Today: w.Today.String(), Text: f.Text, Categories: LLMCategories(p)}
 	if hint != nil {
@@ -146,8 +167,8 @@ func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderH
 	}
 	schemeRef := ""
 	if p.Categories[pr.Category].SeparateBy != "" {
-		s := d.ownScheme(pr.Category, fileID)
-		pr.DirPattern, pr.NamePattern, schemeRef = s.Dir, s.Name, s.Ref
+		own := d.ownScheme(pr.Category, fileID)
+		pr.DirPattern, pr.NamePattern, schemeRef = own.Dir, own.Name, own.Ref
 	} else {
 		for _, r := range known { // the sender's latest document of this category
 			if r.category == pr.Category {
@@ -161,17 +182,15 @@ func (d *Daemon) classifyLLM(fileID, name string, f extract.Facts, hint *senderH
 	if senderCategories == nil {
 		senderCategories = []string{}
 	}
-	data := map[string]any{"original_name": name, "method": "llm", "matched_rules": []string{},
-		"shadowed_rules": []string{}, "rule_id": "", "category": pr.Category, "issuer": pr.Issuer, "fingerprint": d.fingerprint,
-		"model": res.Model.Model, "model_digest": res.Model.Digest, "prompt_sha256": res.PromptSHA256, "confidence_pm": o.ConfidencePM,
-		"grounding": checks, "doc_type": o.DocType, "issuer_read": o.Issuer, "date_read": o.DocumentDate, "duration_ms": res.Duration.Milliseconds(),
-		"sender_categories": senderCategories, "dir_pattern": pr.DirPattern, "name_pattern": pr.NamePattern, "scheme_ref": schemeRef}
+	found := d.classification(name, "llm", pr.Category, pr.Issuer)
+	found.SenderCategories = senderCategories
+	found.DirPattern, found.NamePattern, found.SchemeRef = new(pr.DirPattern), new(pr.NamePattern), new(schemeRef)
+	found.ByModel = &event.ByModel{Model: res.Model.Model, ModelDigest: res.Model.Digest, PromptSHA256: res.PromptSHA256, ConfidencePM: o.ConfidencePM,
+		Grounding: checks, DocType: o.DocType, IssuerRead: o.Issuer, DateRead: o.DocumentDate, DurationMS: res.Duration.Milliseconds()}
 	if res.MarginPM >= 0 {
-		data["margin_pm"] = res.MarginPM
+		found.MarginPM = new(res.MarginPM)
 	}
-	if _, err := d.runEvent("classification", fileID, data); err != nil {
-		return &decide.LLM{Fail: decide.ReasonLLMUnavailable} // the journal failed: halted
-	}
+	s.note(found)
 	return out
 }
 
@@ -189,7 +208,7 @@ func LLMCategories(p *config.Policy) []llm.Category {
 
 // GroundLLM checks the model's answer against the document (§10.5): the proposal with what stands
 // in it, the result of each check, and whether all of them passed.
-func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*decide.LLM, map[string]any, bool) {
+func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*decide.LLM, map[string]bool, bool) {
 	out := &decide.LLM{Proposal: decide.Proposal{Method: "llm", ConfidencePM: o.ConfidencePM}}
 	pr := &out.Proposal
 	if o.Category != "unknown" {
@@ -200,7 +219,7 @@ func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*de
 		words = append(words, id, c.Label)
 	}
 	all := grounding.Issuer(text, o.Issuer, words...)
-	checks := map[string]any{"issuer": all}
+	checks := map[string]bool{"issuer": all}
 	if all {
 		pr.Issuer, pr.IssuerText = o.Issuer, foldCase.String(o.Issuer)
 	} else if o.Issuer != "" {
@@ -232,9 +251,7 @@ func (d *Daemon) autoFile(p *decide.Proposal) bool {
 	for _, c := range af.Categories {
 		allowed = allowed || c == p.Category
 	}
-	var n int
-	d.ix.DB().QueryRow(`SELECT count FROM approvals WHERE issuer_cf = ? AND category = ?`, foldCase.String(p.Issuer), p.Category).Scan(&n)
-	return allowed && n >= af.MinPriorApprovals
+	return allowed && one[int](d, `SELECT count FROM approvals WHERE issuer_cf = ? AND category = ?`, foldCase.String(p.Issuer), p.Category) >= af.MinPriorApprovals
 }
 
 // legalForms are left out when two spellings of a sender are compared.
@@ -276,26 +293,22 @@ func (d *Daemon) knownSender(fileID, issuer string) (string, []reference) {
 }
 
 // decisionState changes when a document could be decided differently without the model.
-func (d *Daemon) decisionState() string {
-	var refs string
-	d.ix.DB().QueryRow(`SELECT value FROM meta WHERE key = 'refs_version'`).Scan(&refs)
-	return d.fingerprint + "|" + refs
-}
+func (d *Daemon) decisionState() string { return d.fingerprint + "|" + d.refsVersion() }
 
 // waitForLLM remembers that a document waits for the model server. It is tried again after growing
 // pauses, if the server is back or if rules or references have changed meanwhile.
 func (d *Daemon) waitForLLM(e scan.Entry) {
-	w := d.run.llmWait[e.Name]
+	w := d.run.model.waiting[e.Name]
 	if w == nil || w.identity != e.Info.Identity {
 		w = &llmWait{identity: e.Info.Identity}
-		d.run.llmWait[e.Name] = w
+		d.run.model.waiting[e.Name] = w
 	}
 	w.state, w.next = d.decisionState(), d.clk.Now().Add(min(time.Minute<<min(w.tries, 5), llmWaitMax))
 	w.tries++
 }
 
 func (d *Daemon) waitsForLLM(e scan.Entry) bool {
-	w := d.run.llmWait[e.Name]
+	w := d.run.model.waiting[e.Name]
 	if w == nil || w.identity != e.Info.Identity {
 		return false
 	}

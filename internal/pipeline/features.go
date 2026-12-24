@@ -45,7 +45,7 @@ type textProfile struct {
 }
 
 func (d *Daemon) profile(fileID string) textProfile {
-	if p, ok := d.run.profiles[fileID]; ok {
+	if p, ok := d.run.texts.profiles[fileID]; ok {
 		return p
 	}
 	text := d.cachedText(fileID)
@@ -58,7 +58,7 @@ func (d *Daemon) profile(fileID string) textProfile {
 		p.invoice = invoice.Date.String()
 	}
 	if text != "" {
-		d.run.profiles[fileID] = p
+		d.run.texts.profiles[fileID] = p
 	}
 	return p
 }

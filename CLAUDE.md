@@ -49,6 +49,7 @@ decides, the PC draws (D36). Read this file before changing anything.
   files as ANSI) and target Windows PowerShell 5.1 (`powershell.exe`), not pwsh 7.
 - Look: the theme is in `internal/pcgui/widget`, copied from RestoreSafe; a change there is made in
   RestoreSafe too (§18.4).
+  `scripts\compare-copies.ps1` shows where the two differ without intention.
 - PC app: the parts shared with DeskSafe (data folder, resources, build) follow
   §20.8; a change to one copy is made to the other.
 

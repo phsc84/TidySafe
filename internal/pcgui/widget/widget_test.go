@@ -354,10 +354,10 @@ func TestPanelTips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const long = `C:\Users\phs\Documents\Projects\Example\sandbox`
+	const long = `C:\Users\anna\Documents\Projects\Example\sandbox`
 	path := p.PathLabel(long, TextBody, Light.Text)
 	name := p.Label("Docs", TextBody, Light.Text)
-	p.Tip(name, `C:\Users\phs\Documents`)
+	p.Tip(name, `C:\Users\anna\Documents`)
 	win32.SetWindowPos(path, win32.Rect{Right: 60, Bottom: 20})
 	win32.SetWindowPos(name, win32.Rect{Right: 200, Bottom: 20})
 	const ttmGetToolCount = 0x040D
@@ -370,7 +370,7 @@ func TestPanelTips(t *testing.T) {
 	if got := p.tipOf(path); got != long {
 		t.Fatalf("a shortened path shows in full: %q", got)
 	}
-	if got := p.tipOf(name); got != `C:\Users\phs\Documents` {
+	if got := p.tipOf(name); got != `C:\Users\anna\Documents` {
 		t.Fatalf("a label that fits shows only its own tip: %q", got)
 	}
 	win32.SetWindowPos(path, win32.Rect{Right: 2000, Bottom: 20})

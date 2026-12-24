@@ -12,6 +12,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -221,8 +222,8 @@ func (d *Daemon) syncArchive() (pending bool, err error) {
 		}
 	}
 	if res.Moved+res.Removed+res.Added > 0 {
-		d.appendEvent("archive_sync_done", "", map[string]any{"scanned": scanned, "moved": res.Moved, "removed": res.Removed,
-			"added": res.Added, "duration_ms": d.clk.Now().Sub(start).Milliseconds()})
+		d.appendEvent("", event.ArchiveSyncDone{Scanned: scanned, Moved: res.Moved, Removed: res.Removed,
+			Added: res.Added, DurationMS: d.clk.Now().Sub(start).Milliseconds()})
 	}
 	return pending, nil
 }
@@ -299,7 +300,7 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 
 	// Deletions first: a move to the path of a deleted file then finds it free.
 	for _, e := range plan.removed {
-		_, err := d.appendEvent("archive_removed", e.fileID, map[string]any{"from": archiveLoc(e.path), "was_reference": isReference(e.method)})
+		_, err := d.appendEvent(e.fileID, event.ArchiveRemoved{From: archiveLoc(e.path), WasReference: isReference(e.method)})
 		if err := d.recorded(err); err != nil {
 			return scanned, nil, false, err
 		}
@@ -310,8 +311,8 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 		if err != nil {
 			return scanned, nil, false, err
 		}
-		_, err = d.appendEvent("archive_moved", m.entry.fileID, map[string]any{"from": archiveLoc(m.entry.path), "to": archiveLoc(m.to.rel),
-			"how": m.how, "ino": m.to.info.Identity.Ino, "size": m.to.info.Identity.Size, "learned": learned})
+		_, err = d.appendEvent(m.entry.fileID, event.ArchiveMoved{From: archiveLoc(m.entry.path), To: archiveLoc(m.to.rel),
+			How: m.how, Ino: m.to.info.Identity.Ino, Size: m.to.info.Identity.Size, Learned: learned})
 		if err := d.recorded(err); err != nil {
 			return scanned, nil, false, err
 		}
@@ -344,25 +345,37 @@ func (d *Daemon) recorded(err error) error {
 // what they are: moved there by the user, or not extracted yet. Each is tried once per start;
 // `tidysafe index-archive` tries again.
 func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, error) {
-	ix, err := d.loadArchive() // with the moves just recorded
+	open, err := d.withoutMethod() // with the moves just recorded
 	if err != nil {
 		return nil, err
 	}
-	open := map[string]string{}
-	for _, e := range ix.entries {
-		if e.method == "" && e.path != "" && !d.run.sync.tried[e.fileID] {
-			open[e.path] = e.fileID
-		}
-	}
 	var out []queuedFile
 	for _, f := range w.files {
-		if id, ok := open[f.rel]; ok {
+		if id, ok := open[f.rel]; ok && !d.run.sync.tried[id] {
 			if t := d.importTarget(f.rel, schemes); t != nil || d.byRules(f.rel) || d.unread(id, f.rel) {
 				out = append(out, queuedFile{file: f, knownID: id, target: t})
 			}
 		}
 	}
 	return out, nil
+}
+
+// withoutMethod are the archived files that nobody has filed or imported yet: path → file ID.
+func (d *Daemon) withoutMethod() (map[string]string, error) {
+	open := map[string]string{}
+	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id FROM files WHERE status = 'archived' AND COALESCE(method, '') = '' AND COALESCE(rel_path, '') != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rel, id string
+		if err := rows.Scan(&rel, &id); err != nil {
+			return nil, err
+		}
+		open[rel] = id
+	}
+	return open, rows.Err()
 }
 
 // cachedHashes returns the contents read in earlier passes that are still valid, and forgets
@@ -389,11 +402,11 @@ func (d *Daemon) sameFiles(w archiveWalk) (bool, error) {
 }
 
 // archiveLoc is a location in the archive; nil if the index has none.
-func archiveLoc(rel string) any {
+func archiveLoc(rel string) *event.Loc {
 	if rel == "" {
 		return nil
 	}
-	return executor.Loc{Root: executor.RootArchive, Path: rel}
+	return &event.Loc{Root: executor.RootArchive, Path: rel}
 }
 
 // isReference: the method makes an archived file a reference (§10.8, refWhere).
@@ -414,7 +427,7 @@ func (d *Daemon) attentionDetail(kind string) string {
 // learnFromMove turns a move or rename into a correction (§12.7 What TidySafe learns): nil if
 // learning is off or the document was only tracked (no category, issuer and date to learn with).
 // A part the user did not change (folder or name) keeps its scheme.
-func (d *Daemon) learnFromMove(m syncMove) (any, error) {
+func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 	p := d.cfg.Policy
 	if !p.ArchiveSync.Learn || m.entry.method == "" {
 		return nil, nil
@@ -440,14 +453,14 @@ func (d *Daemon) learnFromMove(m syncMove) (any, error) {
 	base := baseName(m.to.rel)
 	if p.HasPayment(after) { // the new name says who was paid, when and how
 		if paid, ok := naming.ParsePaid(base, p.Payments); ok {
-			return map[string]any{"category_before": cat, "category_after": after, "dir_pattern": dirPattern, "name_pattern": "",
-				"issuer": paid.Sender, "date": paid.Date.String(), "payment": paid.Payment}, nil
+			return &event.Learned{CategoryBefore: cat, CategoryAfter: after, DirPattern: dirPattern,
+				Issuer: new(paid.Sender), Date: new(paid.Date.String()), Payment: new(paid.Payment)}, nil
 		}
 	}
 	if base != baseName(m.entry.path) {
 		namePattern = d.nameScheme(base, after, issuer, date, d.cachedAccountLabel(m.entry.fileID))
 	}
-	return map[string]any{"category_before": cat, "category_after": after, "dir_pattern": dirPattern, "name_pattern": namePattern}, nil
+	return &event.Learned{CategoryBefore: cat, CategoryAfter: after, DirPattern: dirPattern, NamePattern: namePattern}, nil
 }
 
 // dirScheme is the folder scheme a document at dir teaches (§12.7): "" in a folder of its
