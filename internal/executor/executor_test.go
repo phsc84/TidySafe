@@ -554,6 +554,12 @@ func TestRecoverPurge(t *testing.T) {
 	}
 	os.Remove(filepath.Join(e.roots[RootTrash], "done.pdf"))
 	pending, _ := PendingIntents(e.events())
+	check := e.x.CheckVolume
+	e.x.CheckVolume = func() error { return errors.New("not mounted") } // a missing file says nothing then (C175)
+	if res, err := e.x.Recover(pending); err == nil || errors.Is(err, ErrRecoveryHalt) || len(res) != 0 {
+		t.Errorf("without the volume: %+v %v", res, err)
+	}
+	e.x.CheckVolume = check
 	res, err := e.x.Recover(pending)
 	if err != nil || len(res) != 2 || res[0].Status != StatusRecoveredOK || res[1].Status != StatusRecoveredNotMoved {
 		t.Fatalf("%+v %v", res, err)
