@@ -21,7 +21,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
-// M1 acceptance (SPEC §24, IMPLEMENTATION-PLAN 1.12): 50 generated documents in the inbox give
+// M1 acceptance (SPEC §24): 50 generated documents in the inbox give
 // the expected decisions in dry_run, nothing is moved, and re-scans add no events. The crash
 // points are the executor's faultinject tests (run with -tags faultinject).
 //

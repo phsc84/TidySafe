@@ -107,6 +107,7 @@ Acceptance: the hash of a record of the current month takes the same time with 1
 **RF-22 (P3) The comparison with the archive, measured first.** Evidence: every 15 minutes `syncMoves` loads all archived files from the index, and `notImported` loads them a second time even if nothing has changed. Cost not measured.
 Change: measure with RF-5 at 3,000 and 30,000 files; load once if it matters, else drop the item.
 Acceptance: numbers in the plan.
+**Done.** On the Mac, one load takes 7 ms with 3,000 files and 82 ms with 30,000. The second one is replaced by a query for the few files without a method (0.3 ms and 4 ms). Nobody will notice it at one pass in 15 minutes; it stays because the code is simpler.
 
 ## 6. Security
 
@@ -157,6 +158,7 @@ Acceptance: an update from the installed version works, tried with a copy of its
 **RF-46 (P3) Copies that can be compared.** Evidence: a change to the toolkit or the shared parts "is made to the other" (`CLAUDE.md`), but nothing reminds of it. Most files of `win32` differ from RestoreSafe only by origin note and import path; `widget/sidebar.go` and `widget/header.go` have really diverged.
 Change: `scripts\compare-copies.ps1` shows the differences, if the other repositories lie beside this one; intended ones are listed with a reason. Not part of `check.ps1`.
 Acceptance: the list is complete; fixes missing here are taken over.
+**Done:** 15 files differ, each with its number of lines and the reason in the script, so a later change shows. RestoreSafe has not changed its toolkit since the copy, so nothing was missing here. The other way round, one fix is of use to RestoreSafe: a tip is destroyed together with its panel (`widget/panel.go`).
 
 ## 8. Documentation
 
@@ -168,6 +170,7 @@ Acceptance: the test passes.
 **RF-51 (P3) A short work plan.** Evidence: `IMPLEMENTATION-PLAN.md` is 40 KB, nearly all of it finished milestones.
 Change: after 1.0, one line per finished milestone; open tasks stay; git has the rest.
 Acceptance: no open task is lost.
+**Done** already before 1.0, because the user wanted all phases now. Open: the user's test, 5.6, 5.7 and what is left of 5c.6 (the installer is copied before every run since C136).
 
 ## 9. Decisions of the user (2026-12-24)
 

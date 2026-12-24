@@ -220,6 +220,7 @@ tidysafe/
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
+├── scripts/compare-copies.ps1      # §20.8, the window toolkit compared with RestoreSafe
 ├── scripts/build.ps1               # §4.4: dist\tidysafe and dist\tidysafe-pc.exe (C66)
 ├── scripts/mac-kit.ps1             # copies dist\tidysafe with the installer to the Mac
 ├── scripts/setup-ssh.ps1           # §23.6, one-time admin SSH setup on the PC (D28)

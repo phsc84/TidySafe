@@ -345,25 +345,37 @@ func (d *Daemon) recorded(err error) error {
 // what they are: moved there by the user, or not extracted yet. Each is tried once per start;
 // `tidysafe index-archive` tries again.
 func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, error) {
-	ix, err := d.loadArchive() // with the moves just recorded
+	open, err := d.withoutMethod() // with the moves just recorded
 	if err != nil {
 		return nil, err
 	}
-	open := map[string]string{}
-	for _, e := range ix.entries {
-		if e.method == "" && e.path != "" && !d.run.sync.tried[e.fileID] {
-			open[e.path] = e.fileID
-		}
-	}
 	var out []queuedFile
 	for _, f := range w.files {
-		if id, ok := open[f.rel]; ok {
+		if id, ok := open[f.rel]; ok && !d.run.sync.tried[id] {
 			if t := d.importTarget(f.rel, schemes); t != nil || d.byRules(f.rel) || d.unread(id, f.rel) {
 				out = append(out, queuedFile{file: f, knownID: id, target: t})
 			}
 		}
 	}
 	return out, nil
+}
+
+// withoutMethod are the archived files that nobody has filed or imported yet: path → file ID.
+func (d *Daemon) withoutMethod() (map[string]string, error) {
+	open := map[string]string{}
+	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id FROM files WHERE status = 'archived' AND COALESCE(method, '') = '' AND COALESCE(rel_path, '') != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rel, id string
+		if err := rows.Scan(&rel, &id); err != nil {
+			return nil, err
+		}
+		open[rel] = id
+	}
+	return open, rows.Err()
 }
 
 // cachedHashes returns the contents read in earlier passes that are still valid, and forgets
