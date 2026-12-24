@@ -100,7 +100,7 @@ Steps 6 and 7 log in as the admin user (§20.3.1); step 2 reads OpenSSH's config
 | `anchors.log` | same | journal anchors (§20.5); deleted only with the app (§20.3.3) |
 | `app.log` | same | log, 1 MiB × 2, no secrets, no document data |
 | Run entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\TidySafe` | `"<exe>" run --logon` |
-| Protocol `tidysafe:` | `HKCU\Software\Classes\tidysafe` | command `"<exe>" open --note`, **without `%1`**: whatever URL a web page or program passes, the only effect is *Open*, as after a click on a notification (§20.4.6; also DeskSafe's launcher card) |
+| Protocol `tidysafe:` | `HKCU\Software\Classes\tidysafe` | command `"<exe>" open --note`, **without `%1`**: whatever URL a web page or program passes, the only effect is *Open*, as after a click on a notification (§20.4.6) |
 | Shortcuts "TidySafe" | Desktop, Start menu | `"<exe>" open`; the Start menu one also carries the app ID `TidySafe.PC` and the toast activator ID that toasts need (§20.7.4) |
 | Installed apps | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\TidySafe` | the entry in *Settings → Apps*; its *Uninstall* runs `"<exe>" uninstall` (§20.3.3, C146) |
 
@@ -327,11 +327,11 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 ### 20.8 Shared with DeskSafe
 
-`tidysafe-pc.exe` and DeskSafe are both Windows programs with one window. The parts they have in common are built the same way, so a fix found in one applies to the other (D25). Code is copied with an origin note in the file header, not shared as a module; a change to the DeskSafe original is made to the copy too, and a fix found in the copy goes back to DeskSafe (DeskSafe's SPEC-webui AR-2 and decision 13 say the same). The controls of the window come from RestoreSafe (§18.4).
+`tidysafe-pc.exe` and DeskSafe are both Windows programs with one window. The parts they have in common are built the same way, so a fix found in one applies to the other (D25). Code is copied with an origin note in the file header, not shared as a module; a change to the DeskSafe original is made to the copy too, and a fix found in the copy goes back to DeskSafe (DeskSafe's SPEC-gui, section 7 and decision 14, says the same). The controls of the window come from RestoreSafe (§18.4); DeskSafe has them from TidySafe.
 
 | Part | Both programs | DeskSafe | TidySafe |
 |---|---|---|---|
-| Look | the reduced look: colors, cards, spacing, Segoe UI Variable | `app.css` | §18.4, `pcgui/widget` |
+| Look | the reduced look: colors, cards, spacing, Segoe UI Variable | `internal/gui/widget`, copied from `pcgui/widget` | §18.4, `pcgui/widget` |
 | Data folder | `%LOCALAPPDATA%\<Name>` (local, not roaming); JSON files written atomically (temp file in the same folder, then rename) | AR-7, `settings.json` | App. I, `config.json`, `state.json` |
 | Process | GUI subsystem (`-H=windowsgui`), no console; start errors in a native message box | AR-6 | §20.4.1 |
 | Windows resources | `go-winres` from a `winres.json` with icon, manifest and version information; the `.syso` is committed, so a build needs no tool | `winres/`, README *Build* | App. I.4 |
@@ -345,8 +345,8 @@ Deliberately different:
 
 | Topic | DeskSafe | `tidysafe-pc` | Why |
 |---|---|---|---|
-| Window | Chrome app window with its own profile, page on `127.0.0.1` | native window, no port (D36) | the data comes from another machine; no browser engine between it and the user |
-| Instances | several, each with its own port | one per Windows session (§20.4.1) | one tunnel, one tray icon |
+| Window | native window since 2026-12-24, no port; its pages are part of the program | native window, no port (D36); its pages get their data from the Mac | both without a browser engine; only the source of the data differs |
+| Instances | several | one per Windows session (§20.4.1) | one tunnel, one tray icon |
 | Lifecycle | ends with its window | resident in the tray from logon | it watches the Mac while no window is open |
 | Settings file | an implausible value means the default; never stops the start | unknown keys or values out of range → *Error* naming the key (App. I.1) | `config.json` holds the pinned host key; a silent default could hide a mistake |
 | Open window | each start opens a window | *Open* brings an open TidySafe window to the front (§20.4.6) | one resident app opens it from many places: tray, shortcut, notifications (C89) |
