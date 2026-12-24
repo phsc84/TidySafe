@@ -141,8 +141,13 @@ func (p *projector) decision() error {
 	if err := p.decode(&d); err != nil {
 		return err
 	}
-	if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ?, last_seq = ? WHERE file_id = ?`,
-		nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), p.rec.Seq, id); err != nil {
+	if d.Decision == "duplicate" { // it says nothing about the document, whose row is that of the other copy (C169)
+		err = p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
+	} else {
+		err = p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ?, last_seq = ? WHERE file_id = ?`,
+			nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), p.rec.Seq, id)
+	}
+	if err != nil {
 		return err
 	}
 	if d.Mode != "dry_run" {

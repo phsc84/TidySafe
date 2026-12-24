@@ -228,6 +228,7 @@ func TestImportProjection(t *testing.T) {
 	step(want, c.d("archive_added", a, map[string]any{"to": at("archive_root", "Alt/a.pdf"), "copy_of": at("archive_root", "R/2025/a.pdf"), "trigger": "index_archive"}))
 	step(want,
 		c.d("file_detected", a, map[string]any{"original_name": "again.pdf", "type": "pdf"}),
+		c.d("decision", a, map[string]any{"decision": "duplicate", "reason": "duplicate_of_archive", "mode": "live"}), // C169
 		c.d("action_result", a, map[string]any{"op": "to_duplicates", "status": "ok", "dst": at("duplicates", "a_again.pdf")}))
 	if refs() != fmt.Sprint(imported.Seq) {
 		t.Errorf("refs_version = %s after copies, want %d", refs(), imported.Seq)

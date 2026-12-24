@@ -1,6 +1,8 @@
 package index
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -45,6 +47,39 @@ type SyncResult struct {
 	Replayed       int
 }
 
+// renew empties an index that an older version made (projection); it is then filled from the journal. If
+// that is broken off, the next start goes on where it ended.
+func (ix *Index) renew() error {
+	tx, err := ix.db.Begin()
+	if err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"meta", "files", "events", "review_items", "attention", "sender_keys", "rule_hits", "approvals",
+		"dryrun_memo", "stats_daily", "trash", "upload_discard"} {
+		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+			return fmt.Errorf("index: %w", err)
+		}
+	}
+	if err := ix.setProjection(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	return nil
+}
+
+// setProjection notes in an empty index that this version fills it.
+func (ix *Index) setProjection(db interface {
+	Exec(q string, args ...any) (sql.Result, error)
+}) error {
+	if _, err := db.Exec(`INSERT INTO meta(key, value) VALUES ('projection', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, projection); err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	return nil
+}
+
 // SyncWithJournal is the tail check at start (§15.4, S7). journalSeq/journalHash come from the
 // opened journal (journal.Open has repaired a torn tail and chain-checked the last 1000
 // records). If the index is behind and its tail is a record of this journal, the missing records
@@ -58,23 +93,31 @@ func (ix *Index) SyncWithJournal(journalDir string, journalSeq int64, journalHas
 	mismatch := func(detail string, cause error) (SyncResult, error) {
 		return res, &MismatchError{Detail: detail, IndexSeq: iseq, JournalSeq: journalSeq, Err: cause}
 	}
+	made, err := metaGet(context.Background(), ix.db, "projection")
+	if err != nil {
+		return SyncResult{}, err
+	}
 	switch {
 	case iseq > journalSeq:
 		return mismatch(MismatchIndexAhead, nil)
-	case iseq == journalSeq:
-		if iseq > 0 && ihash != journalHash {
-			return mismatch(MismatchHashDiffers, nil)
-		}
+	case iseq == journalSeq && iseq > 0 && ihash != journalHash:
+		return mismatch(MismatchHashDiffers, nil)
+	case iseq == journalSeq && made == projection:
 		return res, nil
 	}
 	// The index is behind: its tail must be the journal's record at that seq.
-	if iseq > 0 {
+	if iseq > 0 && iseq < journalSeq {
 		h, err := journal.HashAt(journalDir, iseq)
 		if err != nil {
 			return mismatch(MismatchJournalCorrupt, err)
 		}
 		if h != ihash {
 			return mismatch(MismatchHashDiffers, nil)
+		}
+	}
+	if made != projection {
+		if err := ix.renew(); err != nil {
+			return res, err
 		}
 	}
 	n, err := ix.CatchUp(journalDir)

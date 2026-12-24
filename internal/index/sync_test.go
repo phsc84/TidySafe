@@ -94,6 +94,44 @@ func TestSyncInStepAndBehind(t *testing.T) {
 	}
 }
 
+// An index an older version made is built again, so that it is as if this version had made it (C169). One
+// that disagrees with the journal is still reported.
+func TestSyncRenewsAnOldIndex(t *testing.T) {
+	requireUnix(t)
+	dir, recs := writeJournal(t, 30, "a")
+	seq, hash := openJournalTail(t, dir)
+	want := openT(t)
+	applyAll(t, want, recs)
+	for _, old := range []string{`DELETE FROM meta WHERE key = 'projection'`, `UPDATE meta SET value = '0' WHERE key = 'projection'`} {
+		for _, n := range []int{30, 20} {
+			ix := openT(t)
+			applyAll(t, ix, recs[:n])
+			for _, q := range []string{old, `UPDATE events SET notable = 7`} {
+				if _, err := ix.db.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if res, err := ix.SyncWithJournal(dir, seq, hash); err != nil || res.Replayed != 30 {
+				t.Fatalf("%d records: %+v %v", n, res, err)
+			}
+			if got := dump(t, ix); got != dump(t, want) {
+				t.Errorf("%d records: not the index of this version:\n%s", n, got)
+			}
+		}
+	}
+	other, _ := writeJournal(t, 30, "b")
+	oseq, ohash := openJournalTail(t, other)
+	ix := openT(t)
+	applyAll(t, ix, recs)
+	ix.db.Exec(`DELETE FROM meta WHERE key = 'projection'`)
+	if _, err := ix.SyncWithJournal(other, oseq, ohash); mismatchDetail(err) != MismatchHashDiffers {
+		t.Errorf("another journal: %v", err)
+	}
+	if n, _, _ := ix.Tail(); n != 30 {
+		t.Errorf("another journal: the index was changed (%d)", n)
+	}
+}
+
 func TestSyncMismatch(t *testing.T) {
 	requireUnix(t)
 	longDir, longRecs := writeJournal(t, 60, "a")
