@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,6 +117,38 @@ func TestBlockedAndRetry(t *testing.T) {
 	}
 	if got := e.files("archive"); len(got) != 1 {
 		t.Errorf("archive: %v", got)
+	}
+}
+
+// The disk goes away while review/ is compared with its items: that says nothing about the documents (C168).
+func TestReviewDiskGoesAway(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	e.inbox("brief.pdf", docgen.TextPDF("Liebe Grüsse\nDatum: 01.11.2026"))
+	if r := d.settle(t, e); r.Counts.Review != 1 {
+		t.Fatalf("%+v", r.Counts)
+	}
+	review := filepath.Join(e.root, "review")
+	n := len(e.events())
+	d.do(func() {
+		volume, calls := d.run.exec.CheckVolume, 0
+		d.run.exec.CheckVolume = func() error {
+			if calls++; calls > 1 {
+				return errors.New("not mounted")
+			}
+			return nil
+		}
+		for _, name := range e.files("review") {
+			os.Rename(filepath.Join(review, name), filepath.Join(e.root, name))
+			defer os.Rename(filepath.Join(e.root, name), filepath.Join(review, name))
+		}
+		d.checkReview()
+		d.run.exec.CheckVolume = volume
+	})
+	d.do(d.checkReview)
+	if len(e.events()) != n || d.queryInt(t, `SELECT COUNT(*) FROM review_items WHERE status = 'open'`) != 1 {
+		t.Errorf("events: %v", e.events()[n:])
 	}
 }
 

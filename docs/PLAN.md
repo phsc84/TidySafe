@@ -16,15 +16,15 @@
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 | RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-| RF-64 | Second full review of the critical packages (3.3) | developer | open, after RF-61 |
+| RF-65 | Third full review of the critical packages (3.3) | developer | open, after RF-61 |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C163, RF-65.
+Next free IDs: C169, RF-66.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found; all are done (2026-12-24), each with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found; all are done (2026-12-24), each with a test that fails on the old code.
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -46,6 +46,30 @@ Acceptance: `TestResolveWithoutItsValuesTeachesNothing`.
 Change: `Close` ends all writing. SPEC-pipeline §15.3.
 Acceptance: `TestNoAppendAfterClose`.
 
+**C163 (low) The self-test gives no counts if the index fails midway.** Evidence: the documents were then judged as if TidySafe knew nothing, and the counts looked like a result.
+Change: the self-test ends with "the index is not available".
+Acceptance: `TestRequestsWithoutIndex`.
+
+**C164 (low) A category whose folder has a year is recognized by its folder.** Evidence: a similar document in the folder of a category decided the category only if that folder has no `{year}` or `{month}`, so most categories stayed open in the review.
+Change: `naming.DirMatches` accepts the learned patterns, too. SPEC-pipeline §10.9, step 4, as written there.
+Acceptance: `TestCategoryOfSimilar`.
+
+**C165 (serious) A clock that was behind does not empty the bin too early.** Evidence: a document deleted while the clock was more than 30 days behind was removed for good as soon as the clock was right again, instead of after 30 days.
+Change: what was deleted after a record of the last 30 days is from the last 30 days, whatever its own time says. SPEC-pipeline §12.8.
+Acceptance: `TestPurgeAfterAClockBehind`.
+
+**C166 (low) A clock that was ahead does not block moves.** Evidence: moves with a time in the future counted for the rate limit until that time had come.
+Change: they count for at most an hour from now. SPEC-pipeline §12.4.
+Acceptance: `TestNames` (executor), `TestRecentMoves`.
+
+**C167 (low) A learned name keeps its placeholders whole.** Evidence: a sender called "date" or "a" was looked for inside `{date}`, too; the broken pattern did not render, so the name fell back to the template of the category.
+Change: only the text between the placeholders is searched. SPEC-pipeline §11.1.
+Acceptance: `TestSchemePatterns`.
+
+**C168 (low) A disk that goes away while the review folder is compared closes no item.** Evidence: the volume was checked only before; if it went away right after, all open items were recorded as "vanished".
+Change: volume and folder are checked again before anything is recorded. SPEC-pipeline §14.1.
+Acceptance: `TestReviewDiskGoesAway`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -65,7 +89,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 3 (RF-63, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-64, fixed; RF-63 had 3) |
 | Level | 2 | |
 
 ### 3.3 Items
@@ -82,9 +106,13 @@ Acceptance: no open cell in the table "Failure tests" of the report.
 Change: all 13 packages read with the checklist of SPEC-refactoring section 4; each finding becomes an item with a test that fails on the old code.
 Acceptance: the review is entered in `quality/evidence.json` with its count.
 
-**RF-64 (P1) Second full review.** Evidence: RF-63 found three serious defects, so level 3 needs another review that finds none (SPEC-quality).
+**RF-64 (P1) Second full review.** Done 2026-12-24: all 13 packages read; one serious defect (C165) and three smaller ones (C166 to C168), all fixed. Evidence: RF-63 found three serious defects, so level 3 needs another review that finds none (SPEC-quality).
 Change: all 13 packages read again with the checklist, and with the two questions that found most of RF-63: what if the clock is wrong, and what if the user has changed the archive since the index was written?
 Acceptance: as for RF-63, with no serious defect; otherwise another one follows.
+
+**RF-65 (P1) Third full review.** Evidence: RF-64 found one serious defect.
+Change: all 13 packages read again with the checklist; first the corrections C158 to C168 themselves, and every other place that compares a time from the journal or a file with the clock.
+Acceptance: as for RF-64.
 
 ### 3.4 Carried over
 

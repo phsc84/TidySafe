@@ -260,8 +260,11 @@ func (d *Daemon) closeVanished() {
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil || len(gone) == 0 {
 		return
+	}
+	if fi, err := os.Stat(review); err != nil || !fi.IsDir() || d.run.exec.CheckVolume() != nil {
+		return // the disk went away while we looked (C168)
 	}
 	for _, it := range gone {
 		d.runEvent(it.fileID, event.ReviewResolved{ReviewID: it.id, Action: "vanished", Version: it.version + 1})

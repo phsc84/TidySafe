@@ -92,4 +92,9 @@ func TestSchemePatterns(t *testing.T) {
 			t.Errorf("NamePattern(%q) = %q, want %q", in, got, want)
 		}
 	}
+	for issuer, want := range map[string]string{"a": "{date}_Str{issuer}sse", "date": "{date}_Strasse", "e": "{date}_Strass{issuer}"} { // never in a placeholder (C167)
+		if got := NamePattern("2026-11-03_Strasse", SchemeParams{Date: d, Issuer: issuer}); got != want {
+			t.Errorf("sender %q: %q, want %q", issuer, got, want)
+		}
+	}
 }

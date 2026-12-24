@@ -2,7 +2,8 @@
   "reviews": [
     {"date": "2026-12-24", "what": "Refactoring round 1", "serious": 3, "items": "RF-10, RF-11, RF-13"},
     {"date": "2026-12-24", "what": "Refactoring round 2 (worker, executor, recovery, ingest agent, journal)", "serious": 2, "items": "RF-52, RF-53"},
-    {"date": "2026-12-24", "what": "Full review of all critical packages (RF-63)", "serious": 3, "items": "C158, C159, C160"}
+    {"date": "2026-12-24", "what": "Full review of all critical packages (RF-63)", "serious": 3, "items": "C158, C159, C160"},
+    {"date": "2026-12-24", "what": "Second full review of all critical packages (RF-64)", "serious": 1, "items": "C165"}
   ],
   "realUseSince": "2026-12-23",
   "defects": [],
