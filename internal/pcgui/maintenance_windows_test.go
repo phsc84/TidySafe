@@ -147,6 +147,11 @@ var testUninstall = pcsetup.FormPage{Title: "Remove TidySafe from the Mac and th
 	Fields: []pcsetup.FormField{{ID: "history", Label: "Save the history first, in a folder on the Mac (journal, rules, settings)", Box: true},
 		{ID: "tools", Label: "Also remove Ollama, Poppler and Tesseract, if no other program needs them", Box: true}}}
 
+var testUpdate = pcsetup.ChoicePage{Title: "Update TidySafe on this PC", Primary: 1, Cancel: -1, Buttons: []string{"Cancel", "Update"}, Blocks: []pcsetup.Block{
+	{Kind: pcsetup.BlockFact, Name: "Program", Text: `C:\Program Files\TidySafe`}, {Kind: pcsetup.BlockFact, Name: "Settings", Text: `C:\Users\me\AppData\Local\TidySafe`},
+	{Kind: pcsetup.BlockFact, Name: "Current version", Text: "23 December 2026, 22:36"}, {Kind: pcsetup.BlockFact, Name: "New version", Text: "24 December 2026, 04:08"},
+	{Text: "Update replaces the program."}}}
+
 var testRemove = pcsetup.ChoicePage{Title: "Remove TidySafe", Primary: -1, Buttons: []string{"Cancel", "Only this PC…", "The Mac and this PC…"}, Blocks: []pcsetup.Block{
 	{Text: "Your documents are never deleted, whatever you choose."},
 	{Kind: pcsetup.BlockFact, Name: "Only this PC", Text: "The app goes from this PC. TidySafe on the Mac goes on filing, and other PCs can still use it."},
@@ -252,6 +257,7 @@ func TestMaintenancePages(t *testing.T) {
 		{"password", func(ui pcsetup.UI) { ui.Password(ctx, testPassword) }},
 		{"overview", func(ui pcsetup.UI) { ui.Overview(ctx, testOverview) }},
 		{"disk", func(ui pcsetup.UI) { ui.Choose(ctx, testDisk) }},
+		{"update", func(ui pcsetup.UI) { ui.Choose(ctx, testUpdate) }},
 		{"result", func(ui pcsetup.UI) { ui.Result(ctx, testResult) }},
 		{"ready", func(ui pcsetup.UI) { ui.Result(ctx, testReady) }},
 		{"progress", func(ui pcsetup.UI) {
