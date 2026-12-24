@@ -19,9 +19,10 @@ type Parsed struct {
 }
 
 // DirMatches reports whether dir (relative to archive_root) is a rendering of the folder
-// template tpl for any year and month. The comparison is NFC and case-insensitive, like APFS.
+// template tpl for any year and month, or a pattern of such a folder (DirPattern, C164). The comparison is
+// NFC and case-insensitive, like APFS.
 func DirMatches(tpl, dir string) bool {
-	re, ok := templateRE(tpl, map[string]string{"{year}": `\d{4}`, "{month}": `(?:0[1-9]|1[0-2])`}, "(?i)", "")
+	re, ok := templateRE(tpl, map[string]string{"{year}": `(?:\d{4}|\{year\})`, "{month}": `(?:0[1-9]|1[0-2]|\{month\})`}, "(?i)", "")
 	return ok && re.MatchString(norm.NFC.String(dir))
 }
 

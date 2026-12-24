@@ -21,6 +21,10 @@ func TestDirMatches(t *testing.T) {
 		{"A.B (x)/{year}", "AxB (x)/2025", false}, // literals are quoted
 		{"Verträge", "Verträge", true},           // NFD name
 		{"X/{issuer}", "X/a", false},
+		{"Bank/{year}/{month}", "Bank/{year}/{month}", true}, // a pattern (C164)
+		{"Bank/{year}/{month}", "Bank/{year}/07", true},
+		{"Bank/{year}/{month}", "Bank/{month}/{year}", false},
+		{"Bank/{year}", "Bank/{year}/Alt", false},
 	}
 	for _, tc := range tests {
 		if got := DirMatches(tc.tpl, tc.dir); got != tc.want {
