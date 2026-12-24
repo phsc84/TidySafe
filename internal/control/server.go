@@ -46,6 +46,7 @@ type Server struct {
 	peerOf  func(net.Conn) (Peer, error)
 	timeout time.Duration // handler timeout; HandlerTimeout except in tests
 	wg      sync.WaitGroup
+	mu      sync.Mutex // between a new connection and Close
 	closed  chan struct{}
 	once    sync.Once
 	closeEr error
@@ -98,7 +99,10 @@ func (s *Server) Serve() error {
 			}
 			return fmt.Errorf("control: accept: %w", err)
 		}
-		s.wg.Add(1)
+		if !s.begin() { // accepted while Close was called
+			conn.Close()
+			return nil
+		}
 		go func() {
 			defer s.wg.Done()
 			defer conn.Close()
@@ -111,11 +115,26 @@ func (s *Server) Serve() error {
 	}
 }
 
+// begin counts a new request, unless the server is closed: Close must not miss one.
+func (s *Server) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.closed:
+		return false
+	default:
+		s.wg.Add(1)
+		return true
+	}
+}
+
 // Close stops accepting, waits for running requests and removes the socket file. It may be
 // called more than once (shutdown paths can overlap).
 func (s *Server) Close() error {
 	s.once.Do(func() {
+		s.mu.Lock()
 		close(s.closed)
+		s.mu.Unlock()
 		s.closeEr = s.ln.Close()
 		s.wg.Wait()
 	})

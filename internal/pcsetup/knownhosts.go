@@ -71,17 +71,10 @@ func hashedMatch(entry, addr string) bool {
 	return hmac.Equal(m.Sum(nil), want)
 }
 
-// sameKey compares two keys in authorized_keys format, ignoring comments.
-func sameKey(a, b string) bool {
-	ka, _, _, _, err1 := ssh.ParseAuthorizedKey([]byte(a))
-	kb, _, _, _, err2 := ssh.ParseAuthorizedKey([]byte(b))
-	return err1 == nil && err2 == nil && bytes.Equal(ka.Marshal(), kb.Marshal())
-}
-
-// errScanned ends the handshake once the host key is known.
 // ErrNoKnownHost: known_hosts has no ssh-ed25519 key for the Mac (a PC set up after C112).
 var ErrNoKnownHost = errors.New("no ssh-ed25519 key for the Mac in known_hosts")
 
+// errScanned ends the handshake once the host key is known.
 var errScanned = errors.New("host key read")
 
 // ScanHostKey returns the ssh-ed25519 host key the Mac presents in the SSH handshake, without

@@ -10,6 +10,9 @@ import (
 	"github.com/phsc84/tidysafe/internal/journal"
 )
 
+// catchUpBatch is the number of records CatchUp applies in one transaction.
+const catchUpBatch = 500
+
 // CatchUp replays journal records the index does not have yet (§15.4: "if the index is behind,
 // replay into it"). Records must continue the index tail; a mismatch is ErrOutOfOrder.
 func (ix *Index) CatchUp(journalDir string) (applied int, err error) {
@@ -17,14 +20,28 @@ func (ix *Index) CatchUp(journalDir string) (applied int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	err = journal.Replay(journalDir, seq, func(r journal.Record) error {
-		if err := ix.Apply(r); err != nil {
+	var batch []journal.Record
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := ix.ApplyAll(batch); err != nil {
 			return err
 		}
-		applied++
+		applied += len(batch)
+		batch = batch[:0]
 		return nil
+	}
+	err = journal.Replay(journalDir, seq, func(r journal.Record) error {
+		if batch = append(batch, r); len(batch) < catchUpBatch {
+			return nil
+		}
+		return flush()
 	})
-	return applied, err
+	if err != nil {
+		return applied, err
+	}
+	return applied, flush()
 }
 
 // Rebuild is `tidysafe reindex` (§16.3): the current database (and its -wal/-shm files) is kept

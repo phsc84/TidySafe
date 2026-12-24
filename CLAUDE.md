@@ -60,9 +60,10 @@ scripts with `powershell -ExecutionPolicy Bypass -File …`:
 ```powershell
 scripts\check.ps1 -InstallHook          # once after cloning: pre-commit privacy guard
 scripts\setup-ssh.ps1 -AdminUser NAME   # once per PC: SSH key, agent, config, host key, login test
-scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet + staticcheck (windows, darwin), govulncheck, go test
+scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet, staticcheck, govulncheck, deadcode (windows, darwin), go test
 scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
+scripts\mac-test.ps1 -Race              # the same tests with the race detector
 scripts\build.ps1                       # dist\tidysafe (Mac) and dist\tidysafe-pc.exe (PC app)
 scripts\mac-kit.ps1                     # dist\tidysafe + installer to ~/tidysafe-install on the Mac (docs/INSTALL-MAC.md); installs nothing
 scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting

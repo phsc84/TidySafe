@@ -60,3 +60,10 @@ func TestReplaceKnownHost(t *testing.T) {
 		t.Errorf("new key not found: %v", err)
 	}
 }
+
+// sameKey compares two keys in authorized_keys format, ignoring comments.
+func sameKey(a, b string) bool {
+	ka, _, _, _, err1 := ssh.ParseAuthorizedKey([]byte(a))
+	kb, _, _, _, err2 := ssh.ParseAuthorizedKey([]byte(b))
+	return err1 == nil && err2 == nil && bytes.Equal(ka.Marshal(), kb.Marshal())
+}

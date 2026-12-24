@@ -59,12 +59,12 @@ func (u *testUI) v1(method, path string, body any, hdr ...string) *httptest.Resp
 		}
 	}
 	w := httptest.NewRecorder()
-	u.Handler().ServeHTTP(w, r)
+	u.handler.ServeHTTP(w, r)
 	return w
 }
 
 // pageOf reads an answer strictly, so that a field the types do not know fails.
-func pageOf[T any](t *testing.T, w *httptest.ResponseRecorder) (T, wire.Shell) {
+func pageOf[T any](t testing.TB, w *httptest.ResponseRecorder) (T, wire.Shell) {
 	t.Helper()
 	var e wire.Envelope[T]
 	d := json.NewDecoder(w.Body)
@@ -136,7 +136,7 @@ func TestV1Limit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	w := httptest.NewRecorder()
-	u.Handler().ServeHTTP(w, r.WithContext(ctx))
+	u.handler.ServeHTTP(w, r.WithContext(ctx))
 	if w.Body.Len() != 0 {
 		t.Errorf("a fifth request was answered: %s", w.Body)
 	}

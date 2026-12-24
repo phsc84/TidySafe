@@ -979,7 +979,7 @@ CREATE TABLE upload_discard (done_path TEXT PRIMARY KEY, file_id TEXT NOT NULL);
 
 **Projection details** (M0.6; the index must stay a pure function of the journal):
 
-- `Apply` accepts only the successor of `meta.last_seq`/`last_hash` (seq + 1 and matching `prev_hash`); anything else is `ErrOutOfOrder` (the caller halts with `chain_mismatch`, §15.4). A failing projection rolls back the whole record.
+- `Apply` accepts only the successor of `meta.last_seq`/`last_hash` (seq + 1 and matching `prev_hash`); anything else is `ErrOutOfOrder` (the caller halts with `chain_mismatch`, §15.4). A failing projection rolls back the whole record. A replay applies 500 records per transaction, all or none.
 - `schema_migrations.applied_at` is the constant `migration`, not a time, so a rebuilt index is identical to the live one.
 - `file_detected` for a `file_id` that is `archived` or in `review` keeps that row (the new inbox copy goes through the duplicate flow); otherwise the row becomes `inbox` at `inbox/<original_name>`.
 - `action_result` `ok` of op `to_duplicates` for a `file_id` that is `archived` or in `review` also keeps that row (M2.5): the file in `duplicates/` is a second one with the same content, and the archived file stays a reference. The duplicate's location is in the event.

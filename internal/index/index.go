@@ -187,13 +187,29 @@ func metaGet(ctx context.Context, q queryer, key string) (string, error) {
 
 // Apply projects one record (§16.3) in one transaction with meta.last_seq/last_hash. The record
 // must be the successor of the current tail (seq and prev_hash); otherwise ErrOutOfOrder.
-func (ix *Index) Apply(rec journal.Record) error {
+func (ix *Index) Apply(rec journal.Record) error { return ix.ApplyAll([]journal.Record{rec}) }
+
+// ApplyAll projects successive records in one transaction: all of them or none. Replaying a journal is
+// far faster this way than record by record.
+func (ix *Index) ApplyAll(recs []journal.Record) error {
 	ctx := context.Background()
 	tx, err := ix.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("index: %w", err)
 	}
 	defer tx.Rollback()
+	for _, rec := range recs {
+		if err := applyRecord(ctx, tx, rec); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	return nil
+}
+
+func applyRecord(ctx context.Context, tx *sql.Tx, rec journal.Record) error {
 	seq, hash, err := tailOf(ctx, tx)
 	if err != nil {
 		return err
@@ -212,11 +228,5 @@ func (ix *Index) Apply(rec journal.Record) error {
 	if err := p.setMeta("last_seq", strconv.FormatInt(rec.Seq, 10)); err != nil {
 		return err
 	}
-	if err := p.setMeta("last_hash", rec.Hash); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("index: %w", err)
-	}
-	return nil
+	return p.setMeta("last_hash", rec.Hash)
 }

@@ -45,18 +45,22 @@ func scanFile(scan func(...any) error) (fileRow, error) {
 	return f, err
 }
 
-// loadDocState reads the state of one document; db is already open for reading.
-func loadDocState(db *sql.DB, dry bool, f fileRow) (docState, error) {
-	d := docState{f: f}
-	err := db.QueryRow(`SELECT
-		COALESCE((SELECT r.id FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.file_id = ?1 AND r.status = 'open' AND `+listedItemN+`
+// docStateQuery: "+notable" keeps SQLite from looking for the last notable event of the document among
+// those of all documents (idx_events_notable); by document there are a few (idx_events_file).
+const docStateQuery = `SELECT
+		COALESCE((SELECT r.id FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.file_id = ?1 AND r.status = 'open' AND ` + listedItemN + `
 			ORDER BY r.created_seq DESC LIMIT 1), ''),
 		EXISTS (SELECT 1 FROM review_items WHERE file_id = ?1 AND status = 'unfiled'),
-		COALESCE((SELECT event FROM events WHERE file_id = ?1 AND notable = 1 ORDER BY seq DESC LIMIT 1), ''),
+		COALESCE((SELECT event FROM events WHERE file_id = ?1 AND +notable = 1 ORDER BY seq DESC LIMIT 1), ''),
 		COALESCE((SELECT data->>'decision' FROM events WHERE file_id = ?1 AND event = 'decision' ORDER BY seq DESC LIMIT 1), '') = 'file',
 		EXISTS (SELECT 1 FROM events WHERE file_id = ?1 AND event = 'file_deferred'
 			AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE file_id = ?1 AND event = 'decision'), 0)),
-		COALESCE((SELECT t.why FROM trash t JOIN files f ON f.rel_path = t.rel_path AND f.root = 'trash' WHERE f.file_id = ?1), '')`, f.id, dry).
+		COALESCE((SELECT t.why FROM trash t JOIN files f ON f.rel_path = t.rel_path AND f.root = 'trash' WHERE f.file_id = ?1), '')`
+
+// loadDocState reads the state of one document; db is already open for reading.
+func loadDocState(db *sql.DB, dry bool, f fileRow) (docState, error) {
+	d := docState{f: f}
+	err := db.QueryRow(docStateQuery, f.id, dry).
 		Scan(&d.reviewID, &d.unfiled, &d.lastEvent, &d.wouldFile, &d.deferred, &d.trash)
 	d.wouldFile = d.wouldFile && dry
 	return d, err

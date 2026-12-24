@@ -258,6 +258,7 @@ Tray click, menu, shortcut, `open`, protocol, notification click:
   - Then it appends the tail anchor, so each mismatch is reported once; *Critical* ends at the next check without a mismatch.
   - A network error, 429 (the daemon allows 10 anchor requests per minute) or 503 is **no** mismatch: the check is skipped and nothing is appended. An empty or missing `anchors.log` only gets the tail appended.
   - Line format, unchanged from C59 (`verify-log --anchors-file` reads it): `<RFC 3339 time> <seq> <hash>`; unreadable lines are skipped and logged.
+- The daemon reads an older record from the journal, not from the index: the file of its month up to the record, checked line by line (canonical form, hash, chain). The hash of a record covers every record before it, so comparing it is enough here; `verify-log` and `doctor` read the whole journal (C147).
 - **Limitation:** a fully compromised daemon could answer consistently. For an independent check, copy `anchors.log` to the Mac and run `tidysafe verify-log --anchors-file anchors.log`, which reads the journal directly.
 
 ### 20.6 Security properties

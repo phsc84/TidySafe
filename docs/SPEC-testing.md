@@ -29,7 +29,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 
 ### 23.3 Fuzz targets
 
-`naming.Sanitize` (`FuzzSanitize`: length, no path characters, idempotent), `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput`.
+`naming.Sanitize` (`FuzzSanitize`: length, no path characters, idempotent), `naming.Render`, `dates.Candidates`, `extract.IBANs`, `extract.Normalize`, `rules.Parse`, `journal.EncodeJCS`, `llm.DecodeOutput` (only one JSON value within the bounds of the schema), the lines of the journal, requests on the control socket and to the API, `policy.yaml`, `secrets.yaml`, and on the PC the answers of the Mac (`FuzzDecodeAnswer`), `CleanText`, the installer's lines (`FuzzProtocol`) and paths below the archive.
 
 ### 23.4 Invariant traceability
 
@@ -141,12 +141,11 @@ No CI service is required (D17). Development happens on the Windows PC and the M
 | Script (PC, Windows PowerShell 5.1) | Runs |
 |---|---|
 | `scripts\setup-ssh.ps1 -AdminUser NAME` | once per PC, idempotent: ssh-agent service automatic and running (UAC only if needed), key `tidysafe_admin` with a passphrase in the agent, host `tidysafe-admin` (App. I) in `~/.ssh/config`, Mac host key pinned after the user confirms its fingerprint, public key installed with one password login, login test |
-| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | privacy guard (via Git Bash), `gofmt -l`, `go vet` and `staticcheck` for windows/amd64 and darwin/arm64, `govulncheck` for darwin/arm64, `go test ./...` (`-race` when a C compiler is installed; includes the PC app tests with the real Windows APIs), the fuzz targets of §23.3 with `-Fuzz` |
+| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | four steps at a time: privacy guard (via Git Bash), `gofmt -l`, `go vet`, `staticcheck`, `govulncheck` and `deadcode` for windows/amd64 and darwin/arm64 (a function unreachable on both, tests included, is a failure), `go test ./...` (`-race` when a C compiler is installed; includes the PC app tests with the real Windows APIs), the fuzz targets of §23.3 with `-Fuzz`. The versions of the tools are fixed in the script, which installs them on first use |
 | `scripts\build.ps1` | release builds of §4.4 into `dist\`: `tidysafe` (darwin/arm64) and `tidysafe-pc.exe` (windows/amd64, with the resource file of App. I.4) |
-| `scripts\mac-test.ps1 [-MacHost tidysafe-admin] [-Model NAME] [-Tags integration,faultinject] [-BuildOnly]` | cross-compiles the release binary (§4.4) and the test binaries (`go test -c`, darwin/arm64, no cgo), copies them to `~/tidysafe-test` on the Mac (`scp`, admin user, key in the Windows ssh-agent) and runs `scripts/mac/run-tests.sh` there: every test binary (none may skip), `tidysafe version`, `verify-log` on an empty journal, the loopback refusal of `llm-check`, the Ollama listen address and, with `-Model`, `llm-check`. Nothing is installed on the Mac. |
+| `scripts\mac-test.ps1 [-MacHost tidysafe-admin] [-Model NAME] [-Tags integration,faultinject] [-Race] [-BuildOnly]` | cross-compiles the release binary (§4.4) and the test binaries (`go test -c`, darwin/arm64, no cgo), copies them to `~/tidysafe-test` on the Mac (`scp`, admin user, key in the Windows ssh-agent) and runs `scripts/mac/run-tests.sh` there: every test binary, four at a time (none may skip; coverage not below `scripts/mac/coverage-floors.txt`; with `-Race` built with the race detector instead), `tidysafe version`, `verify-log` on an empty journal, the loopback refusal of `llm-check`, the Ollama listen address and, with `-Model`, `llm-check`. Nothing is installed on the Mac. A git worktree uses a folder of its own there (`~/tidysafe-test-NAME`). |
 
-`internal/archtest` reads the source tree and is therefore excluded from the Mac test binaries; it runs on the PC in `check.ps1`. The race detector needs cgo and runs on the PC only when a C compiler is installed; the cross-compiled Mac test binaries are built without it. On the Mac, `extract` tests need `poppler`, `tesseract` and `tesseract-lang` (Homebrew) from M1. `staticcheck` and `govulncheck` are installed on the PC with `go install`.
-
+`internal/archtest` reads the source tree and is therefore excluded from the Mac test binaries; it runs on the PC in `check.ps1`. The race detector needs no cgo for macOS, so `mac-test.ps1 -Race` covers the daemon and the portable parts of the PC app (tunnel, client, setup, session of the window). On the PC it needs cgo and runs only when a C compiler is installed; without one, the window's own code (Win32) stays uncovered. On the Mac, `extract` tests need `poppler`, `tesseract` and `tesseract-lang` (Homebrew) from M1. 
 The `Makefile` targets below remain the equivalent for an optional checkout on a Mac.
 
 | Target | Runs |
@@ -158,7 +157,7 @@ The `Makefile` targets below remain the equivalent for an optional checkout on a
 | `make build` | the Mac release build from §4.4 into `bin/tidysafe` (the reference is `scripts\build.ps1`) |
 | `make install` | prints the install steps of App. J.1 (it does not change the system by itself) |
 
-A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (also with `-Tags integration,faultinject`) pass, or `make check` and `make test-integration` on a Mac checkout.
+A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (also with `-Tags integration,faultinject` and with `-Race`) pass, or `make check` and `make test-integration` on a Mac checkout.
 
 ### 23.7 Evaluation and go-live
 

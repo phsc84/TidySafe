@@ -32,14 +32,12 @@ func (v Violation) String() string { return v.File + ": " + v.Rule + ": " + v.De
 // AllowedModules are the direct dependencies permitted by SPEC §4.5. Indirect requirements
 // (pulled in by these modules) are not listed in go.mod as direct and are not checked.
 var AllowedModules = map[string]bool{
-	"golang.org/x/sys":              true,
-	"golang.org/x/text":             true,
-	"golang.org/x/crypto":           true,
-	"go.yaml.in/yaml/v3":            true,
-	"gopkg.in/yaml.v3":              true,
-	"modernc.org/sqlite":            true,
-	"github.com/oklog/ulid/v2":      true,
-	"github.com/makiuchi-d/gozxing": true,
+	"golang.org/x/sys":         true,
+	"golang.org/x/text":        true,
+	"golang.org/x/crypto":      true,
+	"go.yaml.in/yaml/v3":       true,
+	"modernc.org/sqlite":       true,
+	"github.com/oklog/ulid/v2": true,
 }
 
 // testOnlyModules may be imported from _test.go files and internal/testutil only. §4.5 lists

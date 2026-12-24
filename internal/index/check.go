@@ -1,6 +1,7 @@
 package index
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,25 +28,32 @@ func CheckReadOnly(dbPath, journalDir string) (indexSeq, journalSeq int64, err e
 	}
 	defer db.Close()
 	var seqStr, hash string
-	db.QueryRow(`SELECT value FROM meta WHERE key = 'last_seq'`).Scan(&seqStr)
-	db.QueryRow(`SELECT value FROM meta WHERE key = 'last_hash'`).Scan(&hash)
+	if seqStr, err = metaGet(context.Background(), db, "last_seq"); err != nil {
+		return 0, 0, err
+	}
+	if hash, err = metaGet(context.Background(), db, "last_hash"); err != nil {
+		return 0, 0, err
+	}
 	if seqStr != "" {
 		if indexSeq, err = strconv.ParseInt(seqStr, 10, 64); err != nil {
 			return 0, 0, fmt.Errorf("index: meta.last_seq %q", seqStr)
 		}
 	}
-	err = journal.Replay(journalDir, 0, func(r journal.Record) error { journalSeq = r.Seq; return nil })
+	inJournal := "" // the hash of the index tail's record
+	err = journal.Replay(journalDir, 0, func(r journal.Record) error {
+		if journalSeq = r.Seq; r.Seq == indexSeq {
+			inJournal = r.Hash
+		}
+		return nil
+	})
 	if err != nil {
 		return indexSeq, journalSeq, &MismatchError{Detail: MismatchJournalCorrupt, IndexSeq: indexSeq, JournalSeq: journalSeq, Err: err}
 	}
 	switch {
 	case indexSeq > journalSeq:
 		return indexSeq, journalSeq, &MismatchError{Detail: MismatchIndexAhead, IndexSeq: indexSeq, JournalSeq: journalSeq}
-	case indexSeq > 0:
-		h, err := journal.HashAt(journalDir, indexSeq)
-		if err != nil || h != hash {
-			return indexSeq, journalSeq, &MismatchError{Detail: MismatchHashDiffers, IndexSeq: indexSeq, JournalSeq: journalSeq, Err: err}
-		}
+	case indexSeq > 0 && inJournal != hash:
+		return indexSeq, journalSeq, &MismatchError{Detail: MismatchHashDiffers, IndexSeq: indexSeq, JournalSeq: journalSeq}
 	}
 	return indexSeq, journalSeq, nil
 }

@@ -53,7 +53,7 @@ func (f *fakeBackend) Read(fn func(*sql.DB) error) error {
 
 type testUI struct {
 	*Server
-	t       *testing.T
+	t       testing.TB
 	backend *fakeBackend
 	clk     *clock.Fake
 	stored  *secrets.File
@@ -66,7 +66,9 @@ func pcToken(name, token string) secrets.PCToken {
 	return secrets.PCToken{Name: name, SHA256: hex.EncodeToString(sum[:]), Created: "2026-12-01T08:00:00Z"}
 }
 
-func newTestUI(t *testing.T) *testUI {
+func newTestUI(t *testing.T) *testUI { t.Helper(); return newUI(t) }
+
+func newUI(t testing.TB) *testUI {
 	t.Helper()
 	ix, err := index.Open(filepath.Join(t.TempDir(), "tidysafe.db"))
 	if err != nil {

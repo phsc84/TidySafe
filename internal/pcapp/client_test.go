@@ -202,6 +202,30 @@ func FuzzClean(f *testing.F) {
 	})
 }
 
+// Whatever answers, the window gets clean text or an error.
+func FuzzDecodeAnswer(f *testing.F) {
+	f.Add(`{"api":1,"shell":{"version":"v"},"page":{"rows":[{"name":"a\u202eb"}],"problem":"x\n"}}`)
+	f.Add(`{"api":1,"shell":{},"page":null}`)
+	f.Fuzz(func(t *testing.T, s string) {
+		for _, v := range []any{new(wire.Dashboard), new(wire.Waiting), new(wire.Documents), new(wire.Document), new(wire.Log), new(wire.Rules), new(wire.Settings), new(wire.Done)} {
+			sh, err := decodeAnswer([]byte(s), v)
+			if err != nil {
+				continue
+			}
+			if sh.Version != CleanText(sh.Version) {
+				t.Errorf("version %q", sh.Version)
+			}
+			if d, ok := v.(*wire.Documents); ok {
+				for _, r := range d.Rows {
+					if r.Name != CleanText(r.Name) {
+						t.Errorf("name %q", r.Name)
+					}
+				}
+			}
+		}
+	})
+}
+
 func TestDecodePage(t *testing.T) {
 	var ok bytes.Buffer
 	png.Encode(&ok, image.NewGray(image.Rect(0, 0, 30, 40)))

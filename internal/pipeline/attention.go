@@ -128,9 +128,6 @@ type RangeCounts struct {
 	Errors       int `json:"errors"`
 }
 
-// Filed is the number of all filed documents.
-func (c RangeCounts) Filed() int { return c.FiledRule + c.FiledArchive + c.FiledLLM + c.FiledUser }
-
 // CountRange counts the events with after < seq ≤ to.
 func CountRange(db *sql.DB, mode string, after, to int64) (RangeCounts, error) {
 	var c RangeCounts
@@ -186,7 +183,7 @@ func CountRange(db *sql.DB, mode string, after, to int64) (RangeCounts, error) {
 var ErrNoRecord = errors.New("pipeline: no such record")
 
 // AnchorAt returns number, hash and time of a journal record, or of the last one if seq is 0
-// (§20.5). An older record is read from the journal itself, whose chain is checked on the way. Any
+// (§20.5). An older record is read from the journal itself; its month is checked up to the record. Any
 // goroutine may call it.
 func (d *Daemon) AnchorAt(seq int64) (number int64, hash, ts string, err error) {
 	if seq == 0 {
@@ -195,13 +192,13 @@ func (d *Daemon) AnchorAt(seq int64) (number int64, hash, ts string, err error) 
 		})
 		return number, hash, ts, err
 	}
-	found := errors.New("found")
 	for range 2 { // a second time if the last line was just being written
-		err = journal.Replay(d.auditDir, seq-1, func(r journal.Record) error { number, hash, ts = r.Seq, r.Hash, r.TS; return found })
-		if errors.Is(err, found) && number == seq {
-			return number, hash, ts, nil
-		}
+		var r journal.Record
+		r, err = journal.Find(d.auditDir, seq)
 		if err == nil {
+			return r.Seq, r.Hash, r.TS, nil
+		}
+		if errors.Is(err, journal.ErrNotFound) {
 			return 0, "", "", ErrNoRecord
 		}
 		time.Sleep(100 * time.Millisecond)
