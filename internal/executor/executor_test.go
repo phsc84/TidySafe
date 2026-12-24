@@ -617,6 +617,24 @@ func TestPurgeNotDurable(t *testing.T) {
 	}
 }
 
+// The disk goes away before the file is looked for: that does not mean that it is gone (C172).
+func TestPurgeDiskGoesAway(t *testing.T) {
+	e := newEnv(t)
+	os.Mkdir(e.roots[RootTrash], 0o750)
+	_, _, fid := e.put(RootTrash, "a.pdf", "doc")
+	calls := 0
+	e.x.CheckVolume = func() error {
+		if calls++; calls > 1 {
+			return errors.New("not mounted")
+		}
+		return os.Rename(filepath.Join(e.roots[RootTrash], "a.pdf"), filepath.Join(e.roots[RootInbox], "away"))
+	}
+	n := len(e.events())
+	if res, err := e.x.Purge(fid, "a.pdf", journal.ActorDaemon, ""); err != nil || res.Status != StatusDeferred || len(e.events()) != n {
+		t.Errorf("%+v %v, %d new events", res, err, len(e.events())-n)
+	}
+}
+
 // A target folder that cannot be listed is not an empty one.
 func TestTargetCannotBeListed(t *testing.T) {
 	e := newEnv(t)

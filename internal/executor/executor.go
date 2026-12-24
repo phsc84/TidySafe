@@ -396,6 +396,9 @@ func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error
 	}
 	info, err := fsx.Lstat(p)
 	missing := errors.Is(err, fs.ErrNotExist)
+	if missing && x.CheckVolume() != nil { // the disk went away while we looked (C172)
+		return MoveResult{Status: StatusDeferred, Reason: ReasonArchiveUnavailable}, nil
+	}
 	if !missing && (err != nil || !info.Regular() || info.Nlink != 1 || !sameContent(p, fileID)) {
 		return MoveResult{Status: StatusRejected, Reason: ReasonContentChanged}, nil
 	}
