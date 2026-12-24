@@ -132,7 +132,7 @@ func TestModelProposesNewSender(t *testing.T) {
 	}
 	c := eventsNamed(e.events(), "classification")
 	if len(c) != 1 || c[0].Data["method"] != "llm" || fmt.Sprint(c[0].Data["grounding"]) != "map[amount:true date:true issuer:true]" ||
-		fmt.Sprint(c[0].Data["confidence_pm"]) != "930" || c[0].Data["model"] != "fake" {
+		fmt.Sprint(c[0].Data["confidence_pm"]) != "930" || c[0].Data["model"] != "fake" || mustJSON(t, c[0].Data["sender_categories"]) != "[]" {
 		t.Errorf("classification: %v", c)
 	}
 	// Approved, it is a reference: the next one is filed like it, without the model.

@@ -20,7 +20,7 @@ func TestCheckRulesText(t *testing.T) {
 		p.Categories[c] = config.Category{}
 	}
 	ok := CheckRulesText(p, configs.RulesExample)
-	if len(ok.Problems) > 0 || ok.Rules == 0 || ok.NextID == "" {
+	if len(ok.Problems) > 0 || ok.Rules == 0 || ok.NextID <= "r-0003" {
 		t.Fatalf("example: %+v", ok)
 	}
 	typo := strings.Replace(string(configs.RulesExample), "    priority: 50\n", "    priority: 50\n    prority: 5\n", 1)
@@ -100,6 +100,9 @@ func TestSaveRules(t *testing.T) {
 	if len(ev) != 1 || ev[0].Actor != "user" || ev[0].ActorID == nil || *ev[0].ActorID != "uid:501" || ev[0].Data["commit"] != s.Commit || ev[0].Data["rules_sha256_before"] != version ||
 		ev[0].Data["rules_sha256"] != rulesVersion([]byte(next)) || mustJSON(t, ev[0].Data["changed"]) != `["r-0003"]` {
 		t.Errorf("rules_edited: %v", ev)
+	}
+	if n := e.count("config_loaded", dataIs("trigger", "rules_edited")); n != 1 {
+		t.Errorf("%d times in force", n)
 	}
 	if d.rulesSHA256 != rulesVersion([]byte(next)) {
 		t.Error("the edited rules are not in force")
