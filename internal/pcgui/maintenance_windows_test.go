@@ -276,7 +276,7 @@ func TestMaintenancePages(t *testing.T) {
 			{
 				t.Logf("%s at %d %%", pg.name, dpi*100/96)
 				m.w.setScale(dpi)
-				win32.SetWindowPos(m.w.hwnd, win32.WindowRectForClient(win32.Rect{Right: dpi.Px(760), Bottom: dpi.Px(560)}, frameStyle, frameEx, 96))
+				resize(t, m.w, dpi, 760, 560)
 				before := m.page
 				go pg.show(pageUI{m})
 				pump(t, m, func() bool { return m.page != before })
@@ -437,8 +437,7 @@ func TestSaveResult(t *testing.T) {
 // The result stands below the steps, which are all shown, and is in view at once (C142).
 func TestResultBelowSteps(t *testing.T) {
 	m := testWindow(t)
-	m.w.minH = 300
-	win32.SetWindowPos(m.w.hwnd, win32.WindowRectForClient(win32.Rect{Right: 760, Bottom: 420}, frameStyle, frameEx, 96))
+	resize(t, m.w, m.w.theme.Scale, 760, 420)
 	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
 	for _, r := range []pcsetup.ResultPage{testReady, testResult} {
 		start(t, m, func(ui pcsetup.UI) error { _, err := ui.Result(t.Context(), r); return err })
@@ -539,8 +538,7 @@ func TestProgressSteps(t *testing.T) {
 // In a low window the running step comes into view (C140).
 func TestProgressFollowsStep(t *testing.T) {
 	m := testWindow(t)
-	m.w.minH = 300
-	win32.SetWindowPos(m.w.hwnd, win32.WindowRectForClient(win32.Rect{Right: 760, Bottom: 300}, frameStyle, frameEx, 96))
+	resize(t, m.w, m.w.theme.Scale, 760, 300)
 	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
 	p := <-start(t, m, func(ui pcsetup.UI) *progress { return ui.Progress(testProgress(func() {})).(*progress) })
 	for _, id := range []string{"windows", "copy"} {

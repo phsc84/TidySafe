@@ -165,8 +165,7 @@ func testPages(t *testing.T, pages map[string]wire.Target) {
 		for _, dpi := range []widget.Scale{96, 144, 192} {
 			n.w.setScale(dpi)
 			for _, size := range [][2]int32{{1000, 900}, {820, 600}} {
-				r := win32.WindowRectForClient(win32.Rect{Right: dpi.Px(size[0]), Bottom: dpi.Px(size[1])}, frameStyle, frameEx, uint32(dpi))
-				win32.SetWindowPos(n.w.hwnd, win32.Rect{Right: r.Width(), Bottom: r.Height()})
+				resize(t, n.w, dpi, size[0], size[1])
 				n.layout()
 				where := strings.Join([]string{name, map[widget.Scale]string{96: "100", 144: "150", 192: "200"}[dpi], map[int32]string{1000: "large", 820: "small"}[size[0]]}, "-")
 				checkLayout(t, n, where)
@@ -318,10 +317,10 @@ func TestSidebarLeavesNoTraces(t *testing.T) {
 			last = now
 		}
 	}
-	h := int32(700)
+	s, h := n.w.theme.Scale, int32(700)
 	for _, step := range []int32{0, 26, -26, 12, -12, 40, -40, 200, -200} {
 		h += step
-		win32.SetWindowPos(n.w.hwnd, win32.Rect{Left: 30, Top: 40, Right: 1030, Bottom: 40 + h})
+		win32.SetWindowPos(n.w.hwnd, win32.Rect{Left: 30, Top: 40, Right: 30 + s.Px(1000), Bottom: 40 + s.Px(h)})
 		settle()
 		got, width := guitest.Screen(n.w.hwnd)
 		win32.RedrawAll(n.w.hwnd)
@@ -344,9 +343,10 @@ func TestSidebarLeavesNoTraces(t *testing.T) {
 func TestWindowPlace(t *testing.T) {
 	n, _, a := newTestNative(t)
 	n.shown(t)
-	win32.SetWindowPos(n.w.hwnd, win32.Rect{Left: 30, Top: 40, Right: 1030, Bottom: 740})
+	width, height := n.w.theme.Scale.Px(1000), n.w.theme.Scale.Px(700)
+	win32.SetWindowPos(n.w.hwnd, win32.Rect{Left: 30, Top: 40, Right: 30 + width, Bottom: 40 + height})
 	n.savePlace()
-	if p := a.place; p == nil || p.Width != 1000 || p.Height != 700 || p.Maximized {
+	if p := a.place; p == nil || p.Width != int(width) || p.Height != int(height) || p.Maximized {
 		t.Fatalf("%+v", p)
 	}
 	n.place = &pcapp.WindowPlace{X: 90000, Y: 90000, Width: 900, Height: 700}

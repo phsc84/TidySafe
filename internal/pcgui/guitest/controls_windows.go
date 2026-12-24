@@ -37,10 +37,14 @@ var (
 	procActivateActCtx   = kernel32.NewProc("ActivateActCtx")
 	procDeactivateActCtx = kernel32.NewProc("DeactivateActCtx")
 	procReleaseActCtx    = kernel32.NewProc("ReleaseActCtx")
+	procSetThreadDpi     = user32.NewProc("SetThreadDpiAwarenessContext")
 )
 
-// Thread locks the test to its OS thread and switches common controls 6 on for it, until the test
-// ends. Windows belong to the thread that creates them.
+// perMonitorV2 is DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4).
+const perMonitorV2 = ^uintptr(3)
+
+// Thread locks the test to its OS thread and switches common controls 6 and per-monitor DPI
+// awareness v2 on for it, until the test ends. Windows belong to the thread that creates them.
 func Thread(t testing.TB) {
 	t.Helper()
 	runtime.LockOSThread()
@@ -62,7 +66,12 @@ func Thread(t testing.TB) {
 	if r, _, err := procActivateActCtx.Call(h, uintptr(unsafe.Pointer(&cookie))); r == 0 {
 		t.Fatalf("ActivateActCtx: %v", err)
 	}
+	dpi, _, err := procSetThreadDpi.Call(perMonitorV2)
+	if dpi == 0 {
+		t.Fatalf("SetThreadDpiAwarenessContext: %v", err)
+	}
 	t.Cleanup(func() {
+		procSetThreadDpi.Call(dpi)
 		procDeactivateActCtx.Call(0, cookie)
 		procReleaseActCtx.Call(h)
 		runtime.UnlockOSThread()
