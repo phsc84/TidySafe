@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Agreed 2026-12-24** (section 9); in progress. A finished item says **Done** with what came out of it |
+| Status | **Done 2026-12-24.** One check follows after the update of the Mac: the counts of `eval --archive` (section 12) |
 | Follows | [SPEC-refactoring.md](SPEC-refactoring.md) (method, constraints, checklist) |
 | Baseline | `main` at `7f622e1` (C1–C145) |
 | Scope | both programs, scripts and docs; focus on code quality, security and performance. No change to decisions, folder and file names |
@@ -20,21 +20,21 @@ The base is good: static analysis reports nothing, no known vulnerability is cal
 
 | Measure | Start | Result |
 |---|---|---|
-| Tracked files | 497 | |
-| Go lines | 51,124 production, 26,429 tests | |
-| Production files over 500 lines | 18; largest: `pcgui/maintenance_windows.go` 1,186, `pipeline/run.go` 926, `pcgui/native_windows.go` 922, `index/project.go` 871, `pcsetup/setup.go` 804 | |
-| `gofmt`, `go vet`, `staticcheck` (both systems) | nothing reported | |
-| `govulncheck` (both systems) | nothing reported | |
-| `deadcode -test`, on both systems | 2 functions, and 23 of the copied toolkit | |
-| Tests on the PC | pass; coverage 54.2 % in total | |
-| Coverage of the packages that move files, PC only | `executor` 8.0 %, `pipeline` 6.2 %, `fsx/mutate` 1.8 %, `ingest` 0.4 %, `journal` 16.0 %: their tests skip on Windows. On the Mac: not measured (RF-3) | |
-| Slowest packages (all checks at once) | `pcgui` 121 s, `deploy/mac` 91 s, `index` 45 s, `pcsetup` 43 s | |
-| Race detector | never run | |
-| Fuzz targets, benchmarks | 10 (not run for this plan), 0 | |
-| *Documents* (`/v1/documents`) | 500 documents: 384 ms; 2,500: 8,190 ms | |
-| Dashboard, Log, Bin at 2,500 documents | 2 ms, 4 ms, 0.5 ms | |
-| `/v1/summary` over all events, at 2,500 documents | 92 ms | |
-| Hash of one old journal record | 20,000 records (10.5 MiB): 0.56 s; 80,000 (42 MiB): 2.2 s | |
+| Tracked files | 497 | 541 |
+| Go lines | 51,124 production, 26,429 tests | 52,747 production, 28,002 tests |
+| Production files over 500 lines | 18; largest: `pcgui/maintenance_windows.go` 1,186, `pipeline/run.go` 926, `pcgui/native_windows.go` 922, `index/project.go` 871, `pcsetup/setup.go` 804 | 7, the largest 654 (RF-41 says why) |
+| `gofmt`, `go vet`, `staticcheck` (both systems) | nothing reported | nothing reported |
+| `govulncheck` (both systems) | nothing reported | nothing reported |
+| `deadcode -test`, on both systems | 2 functions, and 23 of the copied toolkit | only the copied toolkit; `check.ps1` fails for others |
+| Tests on the PC | pass; coverage 54.2 % in total | pass; `check.ps1` takes 195 s |
+| Coverage of the packages that move files, PC only | `executor` 8.0 %, `pipeline` 6.2 %, `fsx/mutate` 1.8 %, `ingest` 0.4 %, `journal` 16.0 %: their tests skip on Windows. On the Mac: not measured (RF-3) | On the Mac: `executor` 85 %, `pipeline` 85 %, `fsx` 84 %, `ingest` 79 %, `journal` 77 %, `index` 74 %, `fsx/mutate` 69 %; `mac-test.ps1` fails below a floor |
+| Slowest packages (all checks at once) | `pcgui` 121 s, `deploy/mac` 91 s, `index` 45 s, `pcsetup` 43 s | `pcgui` 106 s, `deploy/mac` 70 s, `pcsetup` 28 s, `index` 26 s |
+| Race detector | never run | daemon, tunnel and setup on the Mac: no race |
+| Fuzz targets, benchmarks | 10 (not run for this plan), 0 | 17 (the new ones 60 s each without a finding), 3 |
+| *Documents* (`/v1/documents`) | 500 documents: 384 ms; 2,500: 8,190 ms | 500: 35 ms; 2,500: 160 ms |
+| Dashboard, Log, Bin at 2,500 documents | 2 ms, 4 ms, 0.5 ms | 130 ms, 33 ms, 30 ms with the generator of RF-5, where nothing has been seen; the old code takes the same with this data |
+| `/v1/summary` over all events, at 2,500 documents | 92 ms | 114 ms (old code with this data: 117 ms) |
+| Hash of one old journal record | 20,000 records (10.5 MiB): 0.56 s; 80,000 (42 MiB): 2.2 s | 20,000 records in four months: 0.24 s, before 2.6 s with the same data |
 
 Speed was measured on the PC with generated data (8 events per document; best of 5 for pages, one run for the journal). The numbers of the Mac differ; the growth does not. `mac-test.ps1` was not run for this plan.
 
@@ -75,18 +75,22 @@ Acceptance: the same checks as before plus `deadcode`; time before and after in 
 **RF-10 (P1) Crash recovery fails closed.** Evidence: `Daemon.recover` (`pipeline/run.go`) looks for moves without a result. If the query fails, it logs and returns. A row that cannot be read is skipped (`Scan(…) != nil { continue }`), `rows.Err()` is not checked, an error of `PendingIntents` is dropped without a log line, and so is every error of `Recover` other than `ErrRecoveryHalt`. The daemon then scans as if nothing were open, against I7.
 Change: each of these halts the daemon. Spec: §12.5, §12.6 (which halt reason).
 Acceptance: a fault-injection test per case: halted, nothing moved.
+**Done** (C148), with two more findings: one `action_result` without `intent_seq` would have hidden every unfinished move (`NOT IN` with NULL), and without the archive's disk each of them was written off as missing.
 
 **RF-11 (P1) An error after the rename.** Evidence: if syncing a folder fails after the rename, `Executor.Move` (step 8) returns an error without an `action_result`. `fileError` counts it as an ordinary error of that document and the daemon goes on; only the next start looks at the open intent. Until then the index has the document in the inbox, and the comparison with the archive (§12.7) may take TidySafe's own move for one of the user's. A failing disk is the likely cause, and then the next document follows. No test covers the case; found by reading.
 Change: first the failing test (`SyncDir` replaceable in the executor). Then: after a rename, every way out writes a result or halts. Spec: §12.3 step 8.
 Acceptance: the tests for "source folder", "target folder" and "disk gone" end halted; after a restart the recovery puts it right.
+**Done** (C148): the executor knows its unfinished intent; `resume` runs the recovery, too.
 
 **RF-12 (P1) One document cannot stop the daemon for good.** Evidence: `runJob` catches a panic, but the scan by timer (`Daemon.tick`) does not: the process ends, launchd starts it again after 30 s, and the same document is next. Nothing is halted and nothing is reported. In `run_once` it is caught, but if it came from `sameAsBefore` (dry run), `d.run.trial` stays set: from then on `runEvent` journals nothing, while the executor goes on. The specification does not mention panics on the Mac.
 Change: a panic while a document is read or decided counts as an error of that document (§12.6: later blocked, with an attention item). A panic from the intent on halts. The trial flag goes with RF-40, until then it is reset by `defer`. The log has the place, never the text of a document. Spec: §12.6.
 Acceptance: tests with a reader that panics, by timer and by `run_once`: the next document is processed, the journal is complete.
+**Done** (C148). A panic outside of a document halts instead of ending the process.
 
 **RF-13 (P2) "Cannot read" is not "nothing there".** Evidence: about 15 single-value queries drop their error. Examples: `handleStable` ignores the error of `fileStatus` and treats a known document as new; `blockedInInbox` says "not blocked"; the counts in `attentionTick` become 0, which **ends** active attention items; the counts of the API show "0 waiting". `closeVanished` and `purgeTick` skip rows they cannot read.
 Change: one helper for single values that returns the error; the worker stops the step, the API answers 503. `staticcheck` does not see this, so `archtest` gets a rule against a dropped `Scan`.
 Acceptance: the rule is active without exceptions; a test with a broken index: no item ends, no document is decided.
+**Done** (C148), stricter than planned: a failed read halts like a failed write, instead of only ending the step. All reads that take part in a decision go through three functions (`pipeline/query.go`).
 
 ## 5. Performance
 
@@ -103,12 +107,14 @@ Acceptance: the hash of a record of the current month takes the same time with 1
 **RF-22 (P3) The comparison with the archive, measured first.** Evidence: every 15 minutes `syncMoves` loads all archived files from the index, and `notImported` loads them a second time even if nothing has changed. Cost not measured.
 Change: measure with RF-5 at 3,000 and 30,000 files; load once if it matters, else drop the item.
 Acceptance: numbers in the plan.
+**Done.** On the Mac, one load takes 7 ms with 3,000 files and 82 ms with 30,000. The second one is replaced by a query for the few files without a method (0.3 ms and 4 ms). Nobody will notice it at one pass in 15 minutes; it stays because the code is simpler.
 
 ## 6. Security
 
 **RF-30 (P2) Nothing stays of a document that is gone.** Evidence: text (`cache/text`) and page images (`cache/preview`) are deleted only when a document is removed from the bin for good (`dropCache`, one caller). If the user deletes a document in the archive, its complete text stays on the Mac. Known since the review of 2026-12-22 (task 5c.6), which this item takes over for this point.
 Change: also at `archive_removed`, after a period in which a file moved outside TidySafe can come back; a check at the start removes what has no document. Spec: §6.3, §12.7.
 Acceptance: tests for deleted, moved and returned documents; nothing private is left in the cache after the period.
+**Done** (C149), also for documents that vanish from review or are taken out of the inbox.
 
 **RF-31 (P3) Only modules in use are permitted.** Evidence: §4.5 and `archtest.AllowedModules` permit `gopkg.in/yaml.v3` and `github.com/makiuchi-d/gozxing`; nothing imports them.
 Change: remove both. A QR reader would then need its row again, as intended.
@@ -122,18 +128,22 @@ Acceptance: `archtest` fails if a permitted module is not in `go.mod`.
 **RF-40 (P2) One way from a document to its decision.** Evidence: `handleStable` and `sameAsBefore` (`pipeline/run.go`) both build the facts, call `classify`, `Decide` and `nameTaken`, and choose the review for a taken name; the self-test has its own version (`evalarchive.go`). What must not be journaled is suppressed by the flag `d.run.trial`, which `askLLM` switches back and forth.
 Change: `classify` returns its result with the events it wants to record; the caller journals them or not. One function for the steps, three callers, no flag.
 Acceptance: `trial` is gone; the acceptance tests and `eval --archive` give the same decisions as before.
+**Done:** a `study` holds what is known about a document and what the methods say to it; only `handleStable` journals it.
 
 **RF-41 (P2) Files under 500 lines.** Evidence: 18 files (section 2). Order by use: `pipeline/run.go` (scan, decision, recovery, moves), `pcgui/maintenance_windows.go` (window, pages, progress), `pcgui/native_windows.go` (window, keys and focus, drawing), `index/project.go` (by group of events), `pcsetup/setup.go`. Of the others, only those with more than one topic; `wire.go` is one list of types and may stay.
 Change: moves only, one commit per file.
 Acceptance: the same lines before and after; the remaining files are named here with a reason.
+**Done:** 12 files split, compared line by line. Seven stay between 500 and 660 lines, because each has one topic and a cut would separate what is read together: `wire.go` (one list of types), `pcapp/win/tray_windows.go` and `system_windows.go` (one part of Windows each), `pcgui/build_windows.go`, `pcgui/session.go`, `pipeline/daemon.go`, `pipeline/reconcile.go`.
 
 **RF-42 (P2) Names of journal fields in one place.** Evidence: `pipeline` and `executor` build their data with about 80 `map[string]any` literals; `index/project.go` and `api` read the same names again, partly in about 35 SQL expressions. A typing error shows only as an empty value.
 Change: one type per event in `internal/journal/event`, used for writing and reading; the SQL names are checked against these types by a test. In steps: `action_intent` and `action_result` first, then `decision` and `classification`, then the rest. Old records stay readable (constraint 2).
 Acceptance: a journal written before and after is the same byte for byte for the same input; no literal is left in the converted events.
+**Done:** all 38 events, in one step. The tests of the pipeline wrote 4,369 records with the old and the new code; they are the same, except for sequence numbers in a test whose documents finish in varying order.
 
 **RF-43 (P3) State of the worker in groups.** Evidence: `runner` has 23 fields for scan, model, precedents, dry run, trash and archive.
 Change: a type of its own, with its methods, for the model's answers and waiting times, and one for precedents and text profiles. No new packages.
 Acceptance: `runner` holds no field that only one of them uses.
+**Done:** `modelState` (`llm.go`) and `archiveTexts` (`precedent.go`).
 
 **RF-44 (P3) Unused functions.** Evidence: `control.Commands` and `RangeCounts.Filed` are called by nobody; `Server.Handler`, `pcsetup.sameKey`, `version.Short` and `version.Commit` only by tests.
 Change: delete the first two; move the others into the tests or delete them with their tests.
@@ -143,20 +153,24 @@ Acceptance: `deadcode` reports only names on the list of RF-6.
 **RF-45 (P3) Traces of the web pages.** Evidence: deletion of the Chrome and Edge profiles, the old protocols and the old program folder (`pcapp/files.go`); `ui_password_bcrypt`, `api_token_bcrypt`, `ui.username`, `ui.api`, which are accepted and do nothing.
 Change: remove them once every PC and the Mac have been updated (question 2). A setting that is no longer known would then refuse the start, so the installer removes it first. Spec: §6.5, §7.1, §20.3.
 Acceptance: an update from the installed version works, tried with a copy of its settings.
+**Done** (C150). The settings in force on the Mac still had `ui.username` and `ui.api`; the installer's function takes out these two lines and nothing else, and the new program accepts the result. The old entries in `secrets.yaml` need no step: the first token of a PC has deleted them.
 
 **RF-46 (P3) Copies that can be compared.** Evidence: a change to the toolkit or the shared parts "is made to the other" (`CLAUDE.md`), but nothing reminds of it. Most files of `win32` differ from RestoreSafe only by origin note and import path; `widget/sidebar.go` and `widget/header.go` have really diverged.
 Change: `scripts\compare-copies.ps1` shows the differences, if the other repositories lie beside this one; intended ones are listed with a reason. Not part of `check.ps1`.
 Acceptance: the list is complete; fixes missing here are taken over.
+**Done:** 15 files differ, each with its number of lines and the reason in the script, so a later change shows. RestoreSafe has not changed its toolkit since the copy, so nothing was missing here. The other way round, one fix is of use to RestoreSafe: a tip is destroyed together with its panel (`widget/panel.go`).
 
 ## 8. Documentation
 
 **RF-50 (P2) The specification describes the code that exists.** Evidence: §4.2 names `internal/cli`, `review`, `attention`, `eval` and `testutil/fakellm`, which do not exist; the "normative" interfaces in §5.4 differ from the code (`Move`, `MoveRequest`, `Recover`); the header of `SPEC.md` still says v0.12 and C1–C73, §0 C1–C69; the comment at `newSheet` (`pcgui/session.go`) speaks of pages still to come.
 Change: correct them; §5.3 and §5.4 name the types and their file instead of repeating the code; `archtest` compares the packages of §4.2 with the folders.
 Acceptance: the test passes.
+**Done**, with the comments that spoke of coming milestones. The test found one more missing package (`clock`).
 
 **RF-51 (P3) A short work plan.** Evidence: `IMPLEMENTATION-PLAN.md` is 40 KB, nearly all of it finished milestones.
 Change: after 1.0, one line per finished milestone; open tasks stay; git has the rest.
 Acceptance: no open task is lost.
+**Done** already before 1.0, because the user wanted all phases now. Open: the user's test, 5.6, 5.7 and what is left of 5c.6 (the installer is copied before every run since C136).
 
 ## 9. Decisions of the user (2026-12-24)
 
@@ -190,8 +204,11 @@ If RF-20 is wanted at once, it can go first: it depends on nothing.
 - Every P1 and P2 item is done or dropped with a reason.
 - `check.ps1`, `mac-test.ps1`, `mac-test.ps1 -Race` and `mac-test.ps1 -Tags integration,faultinject` are green on the same commit.
 - The column *Result* in section 2 is filled in, and no value is worse without a reason.
-- `eval --archive` on the Mac gives the same counts as before the round.
+- `eval --archive` on the Mac gives the same counts as before the round. *Open:* the self-test runs in the daemon, so it needs the new version there; the counts of the version before the round are kept on the Mac (`~/tidysafe-eval/before.json`).
 
 ## 13. Carried over
 
-Filled in when the round closes. The next free ID is RF-52.
+- The comparison of the `eval --archive` counts, after the update of the Mac.
+- *Documents* sorted or filtered by result: 0.9 s at 2,500 documents, because the state of every document is needed. Worth an item if the user notices it.
+
+The next free ID is RF-52.

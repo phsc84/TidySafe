@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"regexp"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ const (
 // Event is what callers submit. Empty strings become JSON null.
 type Event struct {
 	RunID   string
-	Event   string
+	Event   string // empty: that of Data (package event)
 	Actor   string
 	ActorID string
 	FileID  string
@@ -63,6 +64,9 @@ func strPtr(s string) *string {
 
 // build creates a hashed record from an event.
 func build(ev Event, seq int64, ts time.Time, prev string) (Record, error) {
+	if d, ok := ev.Data.(event.Data); ok && ev.Event == "" {
+		ev.Event = d.Event()
+	}
 	if !eventNameRe.MatchString(ev.Event) {
 		return Record{}, fmt.Errorf("invalid event name %q", ev.Event)
 	}

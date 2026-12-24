@@ -237,6 +237,25 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		return vs
 	}
 
+	// A database value whose error nobody looks at: "cannot be read" would look like "not there" (I7).
+	ast.Inspect(f, func(n ast.Node) bool {
+		var call ast.Expr
+		switch n := n.(type) {
+		case *ast.ExprStmt:
+			call = n.X
+		case *ast.AssignStmt:
+			if id, ok := n.Lhs[0].(*ast.Ident); ok && len(n.Lhs) == 1 && id.Name == "_" {
+				call = n.Rhs[0]
+			}
+		}
+		if c, ok := call.(*ast.CallExpr); ok && len(c.Args) > 0 {
+			if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Scan" {
+				add("scan-error", "the error of Scan is dropped (I7)")
+			}
+		}
+		return true
+	})
+
 	// Selector rules: wall clock in pure packages, HTTP client use outside llm.
 	timeName, hasTime := localNames["time"]
 	httpName, hasHTTP := localNames["net/http"]

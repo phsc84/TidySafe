@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/phsc84/tidysafe/internal/clock"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 var (
@@ -92,8 +93,7 @@ func Open(dir string, clk clock.Clock) (*Journal, *Repair, error) {
 		j.seq, j.hash = last.Seq, last.Hash
 	}
 	if rep != nil {
-		if _, err := j.Append(Event{Event: "journal_repaired", Actor: ActorDaemon,
-			Data: map[string]any{"bytes": rep.Bytes, "sha256": rep.SHA256}}); err != nil {
+		if _, err := j.Append(Event{Actor: ActorDaemon, Data: event.JournalRepaired{Bytes: int64(rep.Bytes), SHA256: rep.SHA256}}); err != nil {
 			return fail(err)
 		}
 	}

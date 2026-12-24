@@ -175,8 +175,7 @@ func TestTokens(t *testing.T) {
 	if w := u.v1("GET", "/v1/hello", nil, "Authorization", "Bearer "+other); w.Code != 401 || w.Body.Len() != 0 {
 		t.Errorf("removed: %d %s", w.Code, w.Body)
 	}
-	// What opened the pages before C137 opens nothing.
-	u.stored = &secrets.File{OldPassword: "x", OldToken: "y"}
+	u.stored = &secrets.File{}
 	if w := u.v1("GET", "/v1/hello", nil); w.Code != 401 {
 		t.Errorf("no PC paired: %d", w.Code)
 	}

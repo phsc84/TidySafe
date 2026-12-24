@@ -39,31 +39,6 @@ func (f Files) Token() string   { return filepath.Join(f.Dir, "token.dpapi") }
 func (f Files) Anchors() string { return filepath.Join(f.Dir, "anchors.log") }
 func (f Files) Log() string     { return filepath.Join(f.Dir, "app.log") }
 
-// Profiles are the browser profiles from before C137, with the saved password of the web pages.
-func (f Files) Profiles() []string {
-	return []string{filepath.Join(f.Dir, "Chrome"), filepath.Join(f.Dir, "Edge")}
-}
-
-// DeleteProfiles deletes them. A browser window that is still open keeps files in use; then the next
-// start tries again.
-func (f Files) DeleteProfiles() error {
-	var errs []error
-	for _, p := range f.Profiles() {
-		errs = append(errs, os.RemoveAll(p))
-	}
-	return errors.Join(errs...)
-}
-
-// OldProgramDir is %LOCALAPPDATA%\Programs\TidySafe, the install folder before C138; setup and uninstall
-// clear it. "" if it is not known. It does not follow DataEnv.
-func OldProgramDir() string {
-	dir := os.Getenv("LOCALAPPDATA")
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, "Programs", "TidySafe")
-}
-
 // ExeName is the program's file name.
 const ExeName = "tidysafe-pc.exe"
 
@@ -134,6 +109,3 @@ func SaveState(path string, s State) error {
 // ProtocolOpen is the link Windows passes to the app when a notification is clicked (§20.3). It is
 // registered without %1, so a page that opens it can bring up the window and pass nothing.
 const ProtocolOpen = "tidysafe"
-
-// OldProtocols started a maintenance run from the web pages (C132); setup removes them.
-var OldProtocols = []string{"tidysafe-edit-rules", "tidysafe-edit-settings"}

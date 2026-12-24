@@ -578,7 +578,7 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 5. Append `action_intent` (fsync).
 6. **Dry-run:** append `action_result{status: dry_run}` and return.
 7. **Rename:** no-replace rename. `EEXIST` → `action_result{status: collision}`, back to step 4 (max 3 loops, then `action_failed`).
-8. Fsync the source and destination dirs.
+8. Fsync the source and destination dirs. If that fails, no result is written: it is not certain that the rename lasts. The daemon halts (`move_unfinished`), and the recovery (§12.5) finds out where the file is before anything else moves (C148).
 9. **Verify:** `Lstat(dst)` is regular with the same `(dev, ino, size)`, and a re-hash equals `file_id`. On failure, move the file on to review (`content_changed`) with its own intent and result.
 10. Append `action_result{status: ok}` and project it into the index.
 
@@ -609,17 +609,21 @@ The source has the same identity if inode and size are those of the intent and t
 
 A `purge` has no destination: without its source it was carried out (`recovered_ok`); with it, `recovered_not_moved`, and it is repeated later.
 
+The recovery runs at the start and, since C148, at every `resume` before the daemon goes on. It fails closed: if the intents cannot be read or examined, or if the archive volume is not there (then every file would be missing), nothing is recorded and the daemon halts with `recovery_failed`; `resume` tries again.
+
 ### 12.6 Errors and the halted state
 
 - **Environmental** (`archive_unavailable`, `disk_low`, `llm_unavailable`): defer. Not counted as errors. An attention item is raised after its threshold.
 - **Per-file errors:** backoff of 1 s, 5 s and 30 s. Then one `to_review` (`action_failed`). Then `blocked` with attention item `file_blocked`.
 - **Circuit breaker:** consecutive per-file errors ≥ threshold → halted.
+- **Panics** (C148): a panic while a document is read or decided is a per-file error of that document. In the middle of a move, i.e. with an intent and no result, it halts (`move_unfinished`). One in another step of the worker halts, too (`internal_error`): what the worker knows is no longer certain, and a restart by launchd would run into it again. The log names the place in the program, never a text of the document (§22.2).
+- **The index cannot be read** (C148): the daemon halts with `index_failure`, as after a failed write. "Cannot be read" is never taken for "not there": no document is decided, no attention item ends and no review item is closed because of it. The API answers 503 instead of a count of 0.
 - **Halted:**
   - The daemon writes `halt.json` (`reason`, `since`, `detail`, `seq`) atomically, logs `halted`, and raises a critical attention item.
   - The window shows a bar and disables its actions.
-  - `tidysafe resume` (socket) requires no kill switch; it removes `halt.json`, logs `resumed` and resets the counter.
+  - `tidysafe resume` (socket) requires no kill switch; it examines unfinished moves (§12.5), removes `halt.json`, logs `resumed` and resets the counter. If a move was found missing or in conflict, the daemon stays halted with that reason, and the user resumes once more after looking into it.
   - Details (M0.9): halting while halted changes nothing (the first reason stays). After `index_failure` or `chain_mismatch`, `resume` first re-checks journal and index (§15.4) and answers `conflict` ("run tidysafe reindex first") if they still disagree; `reindex` repairs the index but does not resume. After `journal_failure` the journal stays closed until the daemon is restarted (`resume` answers `conflict`); `halt.json` then has `seq: 0`. An unreadable `halt.json` still means halted (reason `unknown`).
-- **Halt reasons:** `circuit_breaker`, `journal_failure`, `index_failure`, `recovery_conflict`, `recovery_missing`, `chain_mismatch`, `config_tamper`.
+- **Halt reasons:** `circuit_breaker`, `journal_failure`, `index_failure`, `recovery_conflict`, `recovery_missing`, `recovery_failed`, `move_unfinished`, `internal_error`, `chain_mismatch`, `config_tamper`.
 
 
 ### 12.7 Archive reconciliation (changes made by the user)
@@ -653,7 +657,7 @@ Every event carries `from`/`to` (Loc), `file_id` and the effect on learning (bel
 **What TidySafe learns from it** (`archive_sync.learn`, default `true`):
 
 - **Moved or renamed:** the document's `rel_path` is updated, and the move counts as a **correction** by the user. The new folder and name are turned into `dir_pattern`/`name_pattern` as in §11.1; if the new folder equals another category's `dir` (rendered for the document's year), the document's category changes to that category. The document stays a reference (or becomes one, if it was `llm_auto`) with `method: user`. Because the archive match always uses the **latest** document of a sender (§10.8), moving the newest document of a sender changes how the next one is filed; moving older documents only updates their own records.
-- **Deleted:** the document leaves the reference set; its sender keys stay in the journal but are no longer matched.
+- **Deleted:** the document leaves the reference set; its sender keys stay in the journal but are no longer matched. Its text and page images are deleted 30 days later (C149, §6.3).
 - **Added:** the file is hashed (duplicate detection) and queued for extraction at low priority (one file at a time, after inbox work). It becomes a reference with `method: imported` under the same conditions as in §10.8 *Existing archive* (folder maps to a category or to a sender's learned `dir_pattern`, and the name parses with the corresponding template or pattern). Otherwise it is only tracked; the file detail page offers *Confirm* to make it a reference by entering category and issuer.
 - **Confirm** (M2.9): for an archived file that is only tracked, the user enters category, issuer and date. The file is checked at its location (regular, one link, same hash) and extracted; then `extraction_done` and `classification` with `method: imported` and `actor: user` are journaled, and the file is a reference like any other import. A file that cannot be read as a document (type, size, extraction) is refused, because nothing could be matched with it. The date may be older than the date window, but not later than its end (§10.8). `issuer_text` is the issuer as entered if it occurs in `text_head`, else found from its label as in §10.8. With *learn scheme*, folder and name are learned like those of a move (*Learning from a move* below); without it, the scheme of the latest reference with the same category and issuer is kept, so that confirming a file does not reset it. Nothing moves, so *Confirm* works in every mode; it is refused while halted, with the kill switch, or when the archive volume is unavailable.
 - Every learning effect is visible in the event (`learned: {category_before, category_after, dir_pattern, name_pattern}`) and can be reverted by moving the file back.
@@ -683,7 +687,7 @@ For documents that should never have been taken in (C143). The window calls it t
 - **Place:** the folder `.trash` in `paths.review` (root `trash`), made with the first document. It is on the same volume, so moving is a rename (§12.3). No scan looks into it.
 - **In:** only a document in `review/` whose item is `open` or `unfiled`: *Delete* (op `delete`) or *Move back to Downloads* (op `return`). A filed document is corrected first (§14.1). The checks are those of every user move (§14.1): version, gate, not in `dry_run`, content unchanged. The name stays; if it is taken, `_2`, `_3` …
 - **Out:** *Restore* (op `restore`) moves it back to `review/`; its item is `open` again with the same proposal.
-- **Purge:** after each scan interval the worker removes what has been in the trash for 30 days, at most 20 files at a time. Not in `dry_run`, while halted, with the kill switch, or while the archive volume is missing. The file must be regular, have one link and the SHA-256 `file_id`; otherwise it stays (log, looked at again after a restart). Intent and result are journaled as for a move (I7), `src` is the place in the trash and `dst` is null. A file that is already gone counts as removed. Then the cached text and page images of the document are removed, too.
+- **Purge:** after each scan interval the worker removes what has been in the trash for 30 days, at most 20 files at a time. Not in `dry_run`, while halted, with the kill switch, or while the archive volume is missing. The file must be regular, have one link and the SHA-256 `file_id`; otherwise it stays (log, looked at again after a restart). Intent and result are journaled as for a move (I7), `src` is the place in the trash and `dst` is null. A file that is already gone counts as removed. Then the cached text and page images of the document are removed at once.
 - **Empty** (C144): the user can purge everything in the trash at once (actor `user`). The command names the newest `action_result` the user has seen there; what was put into the trash later stays. The worker does it in steps of 20 files, so that other commands get their turn, and goes on when the PC no longer waits for the answer. The checks are those of the purge; a file that is not the document any more stays and is counted. Refused in `dry_run`, while halted and with the kill switch.
 - **What remains:** the journal, with the original name. Journals are never deleted (§15.6).
 - **The same document again:** it is a new document. The one in the trash stays there until it is purged.
@@ -832,7 +836,7 @@ Append(ev):
 
 ### 15.5 Event catalog
 
-`Loc = {"root":..., "path":...}`.
+`Loc = {"root":..., "path":...}`. Each event is one type in `internal/journal/event`, used for writing and reading; a test compares the names in SQL with these types.
 
 | Event | Actor | `data` |
 |---|---|---|
@@ -865,7 +869,7 @@ Append(ev):
 | `retry` | user | — |
 | `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`/`llm_user`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `other_user`, `digest_mismatch`, `cloud_model`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
-| `seen` | user | `from_seq`, `to_seq` |
+| `seen` | user | `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |
 | `ingest_stopped` | daemon | `reason` (`stale` when heartbeats stop) |
 | `ingest_intent` | ingest | `src_name`, `size`, `file_id`, `dst_name`, `known` (bool: `file_id` already known) |

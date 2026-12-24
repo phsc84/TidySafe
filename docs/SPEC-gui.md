@@ -60,10 +60,10 @@ Import rules (§5.1, enforced by `archtest`): `view` imports `wire` and the stan
 | Case | What the window shows |
 |---|---|
 | same number | the page |
-| Mac older (also 404: before C137) | "TidySafe on the Mac is older than this app." with *Update the Mac…* (primary) |
+| Mac older (also 404) | "TidySafe on the Mac is older than this app." with *Update the Mac…* (primary) |
 | Mac newer | "This app is older than TidySafe on the Mac. Use the newer tidysafe-pc.exe." |
 
-There is no compatibility layer, because the app carries the Mac program of its own build (C111). `/v1/summary` keeps its meaning across numbers, so notifications go on when the numbers differ. Only a Mac from before C137 sends none until it is updated.
+There is no compatibility layer, because the app carries the Mac program of its own build (C111). `/v1/summary` keeps its meaning across numbers, so notifications go on when the numbers differ.
 
 #### 18.3.3 Requests
 

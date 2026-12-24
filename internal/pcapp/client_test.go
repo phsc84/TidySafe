@@ -104,18 +104,6 @@ func TestClientVersions(t *testing.T) {
 	if _, err := c.Get(context.Background(), "/v1/x", &d); !errors.Is(err, ErrMacOlder) {
 		t.Errorf("before the API: %v", err)
 	}
-	// One from before C137 asks for the password of its web pages.
-	basic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("WWW-Authenticate", "Basic")
-		w.WriteHeader(401)
-	}))
-	defer basic.Close()
-	c.Close()
-	c.forget()
-	conn.dialUI = func(context.Context) (net.Conn, error) { return net.Dial("tcp", basic.Listener.Addr().String()) }
-	if _, err := c.Get(context.Background(), "/v1/x", &d); !errors.Is(err, ErrMacOlder) {
-		t.Errorf("before the tokens: %v", err)
-	}
 }
 
 // The tunnel ends before, while and after the Mac handles a request: an action is sent once at most,

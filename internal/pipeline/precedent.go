@@ -11,6 +11,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -37,6 +38,16 @@ type forms struct {
 	byID map[string]form
 	ids  map[string]int32
 	df   []int32
+}
+
+// archiveTexts is what the worker remembers of the texts of archived documents. They never change.
+type archiveTexts struct {
+	profiles map[string]textProfile // of the references, by file ID (features.go)
+	forms    *forms                 // beginnings of all documents
+}
+
+func newArchiveTexts() archiveTexts {
+	return archiveTexts{profiles: map[string]textProfile{}, forms: &forms{byID: map[string]form{}, ids: map[string]int32{}}}
 }
 
 // words are the different words of a text without digits, case-folded.
@@ -107,29 +118,23 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	p := d.cfg.Policy
 	keys := map[string]bool{}
 	for _, k := range d.senderKeys(f.IBANs) {
-		keys[k["hash"].(string)] = true
+		keys[k.Hash] = true
 	}
-	rows, err := d.ix.DB().Query(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.doc_date, ''),
+	type row struct{ id, rel, category, date, hash string }
+	var all []row
+	err := d.rows(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.doc_date, ''),
 			COALESCE((SELECT GROUP_CONCAT(hash) FROM sender_keys s WHERE s.file_id = f.file_id AND s.kind = 'iban'), '')
 		FROM files f WHERE f.status = 'archived' AND f.rel_path IS NOT NULL AND f.file_id <> ?
-			AND (f.method IS NULL OR f.method IN ('rule', 'user', 'archive', 'imported'))`, fileID)
+			AND (f.method IS NULL OR f.method IN ('rule', 'user', 'archive', 'imported'))`, []any{fileID}, func(scan func(...any) error) error {
+		var r row
+		err := scan(&r.id, &r.rel, &r.category, &r.date, &r.hash)
+		all = append(all, r)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	type row struct{ id, rel, category, date, hash string }
-	var all []row
-	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.id, &r.rel, &r.category, &r.date, &r.hash); err != nil {
-			return nil, err
-		}
-		all = append(all, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	fs := d.run.forms
+	fs := d.run.texts.forms
 	for _, r := range all {
 		if _, ok := fs.byID[r.id]; ok {
 			continue
@@ -225,9 +230,8 @@ func (d *Daemon) findPrecedent(fileID string, f extract.Facts, hint *senderHint)
 	return out // the sender stays open: §10.8 has looked for it with better evidence than a similar form
 }
 
-// finishPrecedent adds what the model read (nil: not asked) and the schemes for folder and name, and
-// journals classification.
-func (d *Daemon) finishPrecedent(fileID, name string, out *foundPrecedent, model *decide.LLM) *decide.Proposal {
+// finishPrecedent adds what the model read (nil: not asked) and the schemes for folder and name.
+func (d *Daemon) finishPrecedent(s *study, out *foundPrecedent, model *decide.LLM) *decide.Proposal {
 	p, fromModel := d.cfg.Policy, []string{}
 	before := out.Proposal
 	out.Proposal = decide.Complete(before, model)
@@ -239,8 +243,8 @@ func (d *Daemon) finishPrecedent(fileID, name string, out *foundPrecedent, model
 	}
 	if c, ok := p.Categories[out.Category]; ok {
 		if c.SeparateBy != "" { // the folder of the account or client is certain (C42)
-			if s := d.ownScheme(out.Category, fileID); s.Dir != "" {
-				out.DirPattern, out.NamePattern = s.Dir, s.Name
+			if own := d.ownScheme(out.Category, s.fileID); own.Dir != "" {
+				out.DirPattern, out.NamePattern = own.Dir, own.Name
 			}
 		}
 		if out.NamePattern == "" && !p.HasPayment(out.Category) {
@@ -254,9 +258,11 @@ func (d *Daemon) finishPrecedent(fileID, name string, out *foundPrecedent, model
 	for _, pr := range out.like[:min(3, len(out.like))] {
 		refs = append(refs, pr.fileID)
 	}
-	d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "precedent", "matched_rules": []string{}, "shadowed_rules": []string{},
-		"rule_id": "", "category": out.Category, "issuer": out.Issuer, "fingerprint": d.fingerprint, "ref_file_id": refs[0], "ref_file_ids": refs,
-		"similarity_pm": out.similarity, "from_model": fromModel, "sender_categories": append([]string{}, out.senderCategories...), "dir_pattern": out.DirPattern, "name_pattern": out.NamePattern})
+	found := d.classification(s.name, "precedent", out.Category, out.Issuer)
+	found.RefFileID, found.SenderCategories = new(refs[0]), append([]string{}, out.senderCategories...)
+	found.DirPattern, found.NamePattern = new(out.DirPattern), new(out.NamePattern)
+	found.ByPrecedent = &event.ByPrecedent{RefFileIDs: refs, SimilarityPM: out.similarity, FromModel: fromModel}
+	s.note(found)
 	return &out.Proposal
 }
 

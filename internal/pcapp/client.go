@@ -235,7 +235,7 @@ func sameAPI(n int) error {
 
 func (c *Client) refused(resp *http.Response) error {
 	if resp.StatusCode == http.StatusUnauthorized {
-		return unauthorized(resp)
+		return ErrTokenRejected
 	}
 	no := &Refused{Status: resp.StatusCode}
 	var f wire.Failure

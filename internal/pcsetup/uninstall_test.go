@@ -25,14 +25,9 @@ var revoke = []string{"hello\t1", "step\trevoke", "ok\tgone", "done\tpc\tyes"}
 func used(t *testing.T) *pc {
 	p := ready(t)
 	pcapp.AppendAnchor(p.env.Files.Anchors(), time.Now(), wire.Anchor{Seq: 9, Hash: strings.Repeat("c", 64)})
-	for _, d := range []string{"Chrome", "Edge"} {
-		os.MkdirAll(filepath.Join(p.env.Files.Dir, d, "Default"), 0o755)
-	}
 	for _, f := range []string{"app.log", "app.log.1", "state.json", ".tmp-123"} {
 		os.WriteFile(filepath.Join(p.env.Files.Dir, f), []byte("x"), 0o600)
 	}
-	os.MkdirAll(p.env.OldProgramDir, 0o755)
-	os.WriteFile(filepath.Join(p.env.OldProgramDir, pcapp.ExeName), nil, 0o755)
 	return p
 }
 
@@ -54,7 +49,7 @@ func (p *pc) uninstall(u scriptUI) ResultPage {
 // gone checks that nothing of the app is on the PC.
 func (p *pc) gone() {
 	p.t.Helper()
-	for _, f := range []string{p.env.ProgramDir, p.env.OldProgramDir, p.env.Files.Dir, filepath.Join(p.sys.desktop, "TidySafe.lnk"), filepath.Join(p.sys.programs, "TidySafe.lnk")} {
+	for _, f := range []string{p.env.ProgramDir, p.env.Files.Dir, filepath.Join(p.sys.desktop, "TidySafe.lnk"), filepath.Join(p.sys.programs, "TidySafe.lnk")} {
 		if exists(f) {
 			p.t.Errorf("left: %s", f)
 		}

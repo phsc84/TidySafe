@@ -7,6 +7,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Recovery statuses (§12.5).
@@ -27,15 +28,7 @@ type Intent struct {
 	FileID  string
 	Actor   string
 	ActorID string
-	Op      string `json:"op"`
-	Src     Loc    `json:"src"`
-	Dst     Loc    `json:"dst"`
-	Mode    string `json:"mode"`
-	Expect  struct {
-		Dev  uint64 `json:"dev"`
-		Ino  uint64 `json:"ino"`
-		Size int64  `json:"size"`
-	} `json:"expect"`
+	event.ActionIntent
 }
 
 // PendingIntents returns the action_intent records without an action_result (by intent_seq),
@@ -110,7 +103,11 @@ func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 			}
 		}
 		dstHas := false
-		if p, err := x.abs(in.Dst); err == nil {
+		var dst Loc // empty: a purge has none
+		if in.Dst != nil {
+			dst = *in.Dst
+		}
+		if p, err := x.abs(dst); err == nil {
 			if info, err := fsx.Lstat(p); err == nil && info.Regular() {
 				if info.Identity.Ino == in.Expect.Ino {
 					dstHas = true
@@ -130,11 +127,11 @@ func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 		case in.Op == OpPurge:
 			status = StatusRecoveredOK
 		}
-		data := map[string]any{"intent_seq": in.Seq, "op": in.Op, "status": status, "dst": in.Dst}
+		data := event.ActionResult{IntentSeq: in.Seq, Op: in.Op, Status: status, Dst: in.Dst}
 		if in.Op == OpPurge {
-			data["src"], data["dst"] = in.Src, nil
+			data.Src, data.Dst = &in.Src, nil
 		}
-		if _, err := x.Append(journal.Event{Event: "action_result", Actor: journal.ActorDaemon, FileID: in.FileID, Data: data}); err != nil {
+		if err := x.done(journal.Event{Actor: journal.ActorDaemon, FileID: in.FileID, Data: data}); err != nil {
 			return out, err
 		}
 		out = append(out, RecoveryResult{Intent: in, Status: status})

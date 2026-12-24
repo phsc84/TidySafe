@@ -45,12 +45,9 @@ func Default() Policy {
 		},
 		UI: UI{
 			Bind:          "127.0.0.1:8484",
-			Username:      "admin",
 			Timezone:      "Europe/Zurich",
 			MaskSensitive: true,
-			SSHHost:       "tidysafe-admin",
 			Since:         Since{MaxRows: 500, RefreshSeconds: 60},
-			API:           API{Enabled: true, RateLimitPerHour: 60},
 		},
 		ArchiveSync: ArchiveSync{
 			Enabled:         true,

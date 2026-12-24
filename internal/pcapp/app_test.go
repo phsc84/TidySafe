@@ -84,7 +84,7 @@ type fakeDaemon struct {
 	tail    int64
 	auth    []string
 	token   string // != "": the only one it knows
-	older   bool   // from before C137: asks for a password
+	older   bool   // from before the API
 }
 
 func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -103,8 +103,7 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			d.afters = append(d.afters, "-")
 		}
 		if d.older {
-			w.Header().Set("WWW-Authenticate", "Basic")
-			w.WriteHeader(401)
+			w.WriteHeader(404)
 			return
 		}
 		if d.token != "" && r.Header.Get("Authorization") != "Bearer "+d.token {

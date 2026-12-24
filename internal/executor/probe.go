@@ -1,5 +1,4 @@
-// Package executor is the only component that moves documents (SPEC §12). In M0 it provides
-// the startup probe; moves, recovery and the rate limit follow in M1/M2.
+// Package executor is the only component that moves documents (SPEC §12).
 package executor
 
 import "github.com/phsc84/tidysafe/internal/fsx/mutate"

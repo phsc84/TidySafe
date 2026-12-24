@@ -24,7 +24,6 @@ var (
 	uuidRE         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	ocrLanguageRE  = regexp.MustCompile(`^[a-z]{3}(_[a-z]+)?$`) // tesseract codes: deu, eng, chi_sim
 	clientNumberRE = regexp.MustCompile(`^[0-9]+([.\- ][0-9]+)*$`)
-	sshHostRE      = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9._@-]*)?$`) // it stands in a command
 	placeholderRE  = regexp.MustCompile(`\{[^{}]*\}`)
 	iCloudSourceRE = regexp.MustCompile(`^/Users/[^/]+/Library/Mobile Documents/com~apple~CloudDocs/.+`)
 )
@@ -345,9 +344,6 @@ func validate(c *Policy) (warnings []string, out []string) {
 			p.add("ui.bind", "port %q is not 1–65535", port)
 		}
 	}
-	if !sshHostRE.MatchString(u.SSHHost) {
-		p.add("ui.ssh_host", "%q must be a host name (letters, digits and . _ @ -)", u.SSHHost)
-	}
 	if strings.ContainsFunc(u.ArchiveShownAs, unicode.IsControl) || !utf8.ValidString(u.ArchiveShownAs) {
 		p.add("ui.archive_shown_as", "must not contain control characters")
 	}
@@ -360,7 +356,6 @@ func validate(c *Policy) (warnings []string, out []string) {
 	if rs := u.Since.RefreshSeconds; rs != 0 && (rs < 15 || rs > 3600) {
 		p.add("ui.since.refresh_seconds", "%d must be 0 (off) or 15–3600", rs)
 	}
-	p.intRange("ui.api.rate_limit_per_hour", u.API.RateLimitPerHour, 10, 600)
 
 	// attention.
 	p.positive("attention.archive_unavailable_after", c.Attention.ArchiveUnavailableAfter)

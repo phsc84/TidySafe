@@ -141,6 +141,24 @@ fill_settings() {
 }
 # --- fill end ---
 
+# --- retired begin (tested by deploy/mac/install_test.go) ---
+# drop_retired FILE: takes the settings of the former web pages out of policy.yaml (C150): username,
+# ssh_host and api below ui. The program refuses a setting it does not know. Prints what it took out;
+# rewrites the file in place. Can go once no installation is older than C150.
+drop_retired() {
+  dr_tmp=$(mktemp)
+  awk '
+    /^[^ #]/ { ui = ($0 ~ /^ui:/); drop = 0 }
+    ui && /^ +[^ #]/ {
+      match($0, /^ +/); if (!depth) depth = RLENGTH
+      if (RLENGTH <= depth) { drop = ($0 ~ /^ +(username|ssh_host|api):/); if (drop) { split($1, k, ":"); print "ui." k[1] > "/dev/stderr" } }
+    }
+    !drop || /^ *(#.*)?$/ { print }' "$1" 2>"$dr_tmp.what" >"$dr_tmp"
+  cat "$dr_tmp" >"$1"; cat "$dr_tmp.what"
+  rm -f "$dr_tmp" "$dr_tmp.what"
+}
+# --- retired end ---
+
 # --- llm begin (tested by deploy/mac/install_test.go) ---
 # manifests_of MODEL: where Ollama keeps the list of files of a model, below its models folder. Newer
 # versions have a second index, manifests-v2, whose entries are links into blobs/, and find the model
@@ -232,6 +250,8 @@ if [ ! -f "$ETC/policy.yaml" ]; then # first installation: what the Mac knows (C
   fill_settings policy.yaml "$ADMIN_UID" "$AHOME" "$NEW_ID"
 fi
 same_or_ask policy.yaml "$ETC/policy.yaml" policy; same_or_ask rules.yaml "$HOME_TS/rules/rules.yaml" rules
+CHANGED=no; if [ -f "$ETC/policy.yaml" ] && ! cmp -s policy.yaml "$ETC/policy.yaml"; then CHANGED=yes; fi
+RETIRED=$(drop_retired policy.yaml)
 
 # A PC was set up (the PC app tidysafe-pc.exe, SPEC 20.3): its key is here, and pc-wants-token if
 # it needs a token.
@@ -302,7 +322,8 @@ OLD_MODE=""; if [ -f "$ETC/policy.yaml" ]; then OLD_MODE=$(val runtime.mode "$ET
 if [ -z "$OLD_MODE" ]; then plan new "Mode: $(mode_name "$MODE"). $WHAT"
 elif [ "$OLD_MODE" = "$MODE" ]; then plan same "Mode: $(mode_name "$MODE"). $WHAT"
 else plan new "Mode: $(mode_name "$OLD_MODE") → $(mode_name "$MODE"). $WHAT"; fi
-if [ -f "$ETC/policy.yaml" ] && ! cmp -s policy.yaml "$ETC/policy.yaml"; then plan new "Your changed settings are in force"; fi
+if [ $CHANGED = yes ]; then plan new "Your changed settings are in force"; fi
+[ -z "$RETIRED" ] || plan new "Settings that do nothing any more are taken out: $(echo $RETIRED)"
 [ ! -f pc-wants-token ] || plan new "This PC gets an access of its own for its window and notifications"
 user_there() { has_user tidysafe && dseditgroup -o checkmember -m "$ADMIN" tidysafe >/dev/null 2>&1; }
 plan_if user_there "TidySafe gets a hidden user of its own, and you may read its folders" "TidySafe has a hidden user of its own"

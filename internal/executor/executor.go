@@ -10,16 +10,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
-	"time"
-
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/fsx/mutate"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Root names (§5.3).
@@ -98,10 +94,7 @@ var (
 )
 
 // Loc is a location relative to a root (§5.3).
-type Loc struct {
-	Root string `json:"root"`
-	Path string `json:"path"`
-}
+type Loc = event.Loc
 
 // MoveRequest asks for one move (§5.4).
 type MoveRequest struct {
@@ -143,12 +136,38 @@ type Executor struct {
 	// Volume checks before every move (S3, S4); replaceable in tests.
 	CheckVolume func() error
 	FreeMB      func() (uint64, error)
+	// SyncDir makes a rename durable (step 8); replaceable in tests.
+	SyncDir func(dir string) error
+
+	unfinished int64 // the intent without a result, 0 if there is none
+}
+
+// Unfinished is the number of the action_intent whose move or removal ended without a result, by an error
+// or a panic; 0 if there is none. It is not certain then where the document is (I7).
+func (x *Executor) Unfinished() int64 { return x.unfinished }
+
+// intend journals the action_intent of a move or removal; the intent is unfinished until done.
+func (x *Executor) intend(ev journal.Event) (journal.Record, error) {
+	rec, err := x.Append(ev)
+	if err == nil {
+		x.unfinished = rec.Seq
+	}
+	return rec, err
+}
+
+// done journals the action_result.
+func (x *Executor) done(ev journal.Event) error {
+	_, err := x.Append(ev)
+	if err == nil {
+		x.unfinished = 0
+	}
+	return err
 }
 
 // New returns an executor with the real volume checks.
 func New(roots map[string]string, archiveID string, minFreeMB uint64, maxPerHour int, appendFn func(journal.Event) (journal.Record, error), gate Gate, clk clock.Clock) *Executor {
 	x := &Executor{Roots: roots, ArchiveRootID: archiveID, MinFreeMB: minFreeMB, Append: appendFn, Gate: gate, Clock: clk,
-		Rate: NewRateLimiter(maxPerHour)}
+		Rate: NewRateLimiter(maxPerHour), SyncDir: mutate.SyncDir}
 	x.CheckVolume = func() error {
 		if err := fsx.CheckMarker(roots[RootArchive], archiveID); err != nil {
 			return err
@@ -173,8 +192,8 @@ func (x *Executor) abs(l Loc) (string, error) {
 	return fsx.Join(root, l.Path)
 }
 
-func identityData(id fsx.Identity) map[string]any {
-	return map[string]any{"dev": id.Dev, "ino": id.Ino, "size": id.Size}
+func identityData(id fsx.Identity) event.Identity {
+	return event.Identity{Dev: id.Dev, Ino: id.Ino, Size: id.Size}
 }
 
 // Move runs the move sequence of §12.3.
@@ -232,8 +251,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		if req.Mode != "dry_run" {
 			created, err := mutate.Mkdir(dstRootPath, req.DstDir)
 			for _, c := range created {
-				if _, aerr := x.Append(journal.Event{Event: "mkdir", Actor: journal.ActorDaemon,
-					Data: map[string]any{"dir": Loc{Root: dstRoot, Path: c}}}); aerr != nil {
+				if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: dstRoot, Path: c}}}); aerr != nil {
 					return MoveResult{}, aerr
 				}
 			}
@@ -246,8 +264,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	if dstRoot == RootTrash && req.Mode != "dry_run" { // made with the first document
 		created, err := mutate.Mkdir(x.Roots[RootReview], TrashDir)
 		for _, c := range created {
-			if _, aerr := x.Append(journal.Event{Event: "mkdir", Actor: journal.ActorDaemon,
-				Data: map[string]any{"dir": Loc{Root: RootReview, Path: c}}}); aerr != nil {
+			if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: RootReview, Path: c}}}); aerr != nil {
 				return MoveResult{}, aerr
 			}
 		}
@@ -281,24 +298,26 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		}
 
 		// 5. Log before act (I7): the intent is fsynced by the journal.
-		intent, err := x.Append(journal.Event{Event: "action_intent", Actor: actor, ActorID: req.ActorID, FileID: req.FileID,
-			Data: map[string]any{"op": req.Op, "src": req.Src, "dst": dst, "mode": req.Mode, "expect": identityData(req.Expect)}})
+		intent, err := x.intend(journal.Event{Actor: actor, ActorID: req.ActorID, FileID: req.FileID,
+			Data: event.ActionIntent{Op: req.Op, Src: req.Src, Dst: &dst, Mode: req.Mode, Expect: identityData(req.Expect)}})
 		if err != nil {
 			return MoveResult{}, err
 		}
 		crashAt("after_intent")
-		result := func(status string, extra map[string]any) error {
-			data := map[string]any{"intent_seq": intent.Seq, "op": req.Op, "status": status, "dst": dst}
-			for k, v := range extra {
-				data[k] = v
+		result := func(status, failure string) error {
+			data := event.ActionResult{IntentSeq: intent.Seq, Op: req.Op, Status: status, Dst: &dst}
+			if failure != "" {
+				data.Error = &event.Failure{Code: failure}
 			}
-			_, err := x.Append(journal.Event{Event: "action_result", Actor: actor, ActorID: req.ActorID, FileID: req.FileID, Data: data})
-			return err
+			if status == StatusOK {
+				data.DstSize, data.RehashOK = new(req.Expect.Size), true // verified (step 9)
+			}
+			return x.done(journal.Event{Actor: actor, ActorID: req.ActorID, FileID: req.FileID, Data: data})
 		}
 
 		// 6. Dry run: record and stop.
 		if req.Mode == "dry_run" {
-			if err := result(StatusDryRun, nil); err != nil {
+			if err := result(StatusDryRun, ""); err != nil {
 				return MoveResult{}, err
 			}
 			return MoveResult{Status: StatusDryRun, Dst: dst, IntentSeq: intent.Seq}, nil
@@ -307,23 +326,24 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		// 7. No-replace rename (I2).
 		if err := mutate.RenameNoReplace(src, dstPath); err != nil {
 			if errors.Is(err, mutate.ErrExist) {
-				if err := result(StatusCollision, nil); err != nil {
+				if err := result(StatusCollision, ""); err != nil {
 					return MoveResult{}, err
 				}
 				continue // back to step 4
 			}
-			if rerr := result(StatusFailed, map[string]any{"error": map[string]any{"code": "rename"}}); rerr != nil {
+			if rerr := result(StatusFailed, "rename"); rerr != nil {
 				return MoveResult{}, rerr
 			}
 			return MoveResult{Status: StatusFailed, Reason: ReasonActionFailed, IntentSeq: intent.Seq}, nil
 		}
 		crashAt("after_rename")
 
-		// 8. Make the rename durable.
-		if err := mutate.SyncDir(filepath.Dir(src)); err != nil {
+		// 8. Make the rename durable. If that fails, the intent stays without a result: the daemon halts, and
+		// the recovery finds out what is on the disk (§12.5).
+		if err := x.SyncDir(filepath.Dir(src)); err != nil {
 			return MoveResult{}, err
 		}
-		if err := mutate.SyncDir(dstDirPath); err != nil {
+		if err := x.SyncDir(dstDirPath); err != nil {
 			return MoveResult{}, err
 		}
 
@@ -332,7 +352,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		sum, herr := FileSHA256(dstPath)
 		if err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev || got.Identity.Ino != req.Expect.Ino ||
 			got.Identity.Size != req.Expect.Size || herr != nil || sum != req.FileID {
-			if rerr := result(StatusFailed, map[string]any{"error": map[string]any{"code": "verify_failed"}}); rerr != nil {
+			if rerr := result(StatusFailed, "verify_failed"); rerr != nil {
 				return MoveResult{}, rerr
 			}
 			return MoveResult{Status: StatusFailed, Reason: ReasonContentChanged, Dst: dst, IntentSeq: intent.Seq}, ErrVerify
@@ -340,7 +360,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		crashAt("before_result")
 
 		// 10. Result; the index projects the new location (§16.3).
-		if err := result(StatusOK, map[string]any{"dst_size": got.Identity.Size, "rehash_ok": true}); err != nil {
+		if err := result(StatusOK, ""); err != nil {
 			return MoveResult{}, err
 		}
 		if rateLimited[req.Op] {
@@ -376,63 +396,23 @@ func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error
 	if !missing && (err != nil || !info.Regular() || info.Nlink != 1 || !sameContent(p, fileID)) {
 		return MoveResult{Status: StatusRejected, Reason: ReasonContentChanged}, nil
 	}
-	intent, err := x.Append(journal.Event{Event: "action_intent", Actor: actor, ActorID: actorID, FileID: fileID,
-		Data: map[string]any{"op": OpPurge, "src": src, "dst": nil, "mode": "", "expect": identityData(info.Identity)}})
+	intent, err := x.intend(journal.Event{Actor: actor, ActorID: actorID, FileID: fileID,
+		Data: event.ActionIntent{Op: OpPurge, Src: src, Expect: identityData(info.Identity)}})
 	if err != nil {
 		return MoveResult{}, err
 	}
 	crashAt("after_intent")
-	data := map[string]any{"intent_seq": intent.Seq, "op": OpPurge, "status": StatusOK, "src": src, "dst": nil}
+	data := event.ActionResult{IntentSeq: intent.Seq, Op: OpPurge, Status: StatusOK, Src: &src}
 	if !missing {
 		if err := mutate.RemoveTrashed(x.Roots[RootTrash], name); err != nil {
-			data["status"], data["error"] = StatusFailed, map[string]any{"code": "remove"}
+			data.Status, data.Error = StatusFailed, &event.Failure{Code: "remove"}
 		}
 	}
 	crashAt("before_result")
-	if _, err := x.Append(journal.Event{Event: "action_result", Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
+	if err := x.done(journal.Event{Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
 		return MoveResult{}, err
 	}
-	return MoveResult{Status: data["status"].(string), IntentSeq: intent.Seq}, nil
-}
-
-var fold = cases.Fold()
-
-func nameKey(name string) string { return fold.String(norm.NFC.String(name)) }
-
-// freeName returns the first candidate whose case-folded NFC key is not in the folder (§11).
-// A missing folder is empty (dry run). With checkDup, a taken candidate that holds a regular
-// file with the hash fileID means the document is already there: dup (§11, duplicate flow).
-func freeName(dir string, candidates []string, tried map[string]bool, checkDup bool, fileID string) (name string, ok, dup bool) {
-	taken := map[string]string{} // key → entry name
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, e := range entries {
-			taken[nameKey(e.Name())] = e.Name()
-		}
-	}
-	for _, c := range candidates {
-		k := nameKey(c)
-		if tried[k] {
-			continue
-		}
-		existing, isTaken := taken[k]
-		if !isTaken {
-			return c, true, false
-		}
-		if checkDup && sameContent(filepath.Join(dir, existing), fileID) {
-			return "", false, true
-		}
-	}
-	return "", false, false
-}
-
-// sameContent reports whether path is a regular file whose SHA-256 is fileID.
-func sameContent(path, fileID string) bool {
-	info, err := fsx.Lstat(path)
-	if err != nil || !info.Regular() {
-		return false
-	}
-	sum, err := FileSHA256(path)
-	return err == nil && sum == fileID
+	return MoveResult{Status: data.Status, IntentSeq: intent.Seq}, nil
 }
 
 // Precheck returns why a move of op in mode may not happen now ("" = go), §12.3 step 1: halted
@@ -469,57 +449,4 @@ func FileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// RateLimiter is the sliding 60-minute window of §12.4.
-type RateLimiter struct {
-	max   int
-	times []time.Time
-}
-
-// NewRateLimiter allows max moves per hour.
-func NewRateLimiter(max int) *RateLimiter { return &RateLimiter{max: max} }
-
-// Seed loads the times of recent moves (from the index at start, §12.4), in any order.
-func (r *RateLimiter) Seed(times []time.Time) {
-	r.times = append(r.times, times...)
-	sort.Slice(r.times, func(i, j int) bool { return r.times[i].Before(r.times[j]) })
-}
-
-func (r *RateLimiter) prune(now time.Time) {
-	cut := 0
-	for cut < len(r.times) && now.Sub(r.times[cut]) >= time.Hour {
-		cut++
-	}
-	r.times = r.times[cut:]
-}
-
-// Allow reports whether another move fits into the last hour.
-func (r *RateLimiter) Allow(now time.Time) bool {
-	r.prune(now)
-	return len(r.times) < r.max
-}
-
-// Record counts a move.
-func (r *RateLimiter) Record(now time.Time) { r.times = append(r.times, now) }
-
-// Names returns the candidate names for collisions: name, name_2 … name_99 (§11). render
-// builds the file name for a suffix.
-func Names(render func(suffix string) (string, error)) ([]string, error) {
-	var out []string
-	for i := 1; i <= 99; i++ {
-		suffix := ""
-		if i > 1 {
-			suffix = fmt.Sprintf("_%d", i)
-		}
-		n, err := render(suffix)
-		if err != nil && len(out) > 0 {
-			break // a long name has no room for _10 and above
-		}
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, nil
 }

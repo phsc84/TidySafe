@@ -49,7 +49,7 @@ func TestEvalArchive(t *testing.T) {
 	if !reflect.DeepEqual(e.archiveState(), before) || len(e.events()) != n {
 		t.Errorf("the self-test left traces: %d new events", len(e.events())-n)
 	}
-	if d.run.trial || d.run.asOf != nil {
+	if d.run.asOf != nil {
 		t.Error("the daemon still decides as in the self-test")
 	}
 }

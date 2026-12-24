@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -115,18 +115,17 @@ func (d *Daemon) purgeTick() {
 	}
 	var due []trashEntry
 	before := d.clk.Now().Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
-	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, before)
-	if err != nil {
-		d.log.Error("trash not read", "error", err.Error())
-		return
-	}
-	for rows.Next() {
+	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, []any{before}, func(scan func(...any) error) error {
 		var e trashEntry
-		if rows.Scan(&e.rel, &e.fileID) == nil && !d.run.keepTrash[e.rel] && len(due) < maxPurge {
+		err := scan(&e.rel, &e.fileID)
+		if !d.run.keepTrash[e.rel] && len(due) < maxPurge {
 			due = append(due, e)
 		}
+		return err
+	})
+	if err != nil {
+		return
 	}
-	rows.Close()
 	for _, e := range due {
 		gone, err := d.purge(e, journal.ActorDaemon, "")
 		if err != nil {
@@ -147,6 +146,7 @@ type trashEntry struct {
 // is not the document any more; an error ends the whole step.
 func (d *Daemon) purge(e trashEntry, actor, actorID string) (gone bool, err error) {
 	res, err := d.run.exec.Purge(e.fileID, e.rel, actor, actorID)
+	d.checkMove()
 	switch {
 	case err != nil:
 		d.log.Error("trash not emptied", "file_id", e.fileID, "error", err.Error())
@@ -244,36 +244,21 @@ func (d *Daemon) EmptyTrash(ctx context.Context, upTo int64, actorID string) (Em
 	}
 }
 
-// dropCache removes text and page images of a document that is gone for good.
-func (d *Daemon) dropCache(fileID string) {
-	var n int
-	if err := d.ix.DB().QueryRow(`SELECT (SELECT COUNT(*) FROM files WHERE file_id = ?1 AND root IS NOT NULL) + (SELECT COUNT(*) FROM trash WHERE file_id = ?1)`,
-		fileID).Scan(&n); err != nil || n > 0 || !fileIDRE.MatchString(fileID) {
-		return // it has arrived again
-	}
-	err := errors.Join(os.RemoveAll(filepath.Join(d.stateDir, "cache", "text", fileID+".txt.gz")), os.RemoveAll(d.previewDir(fileID)))
-	if err != nil {
-		d.log.Warn("cache not removed", "file_id", fileID)
-	}
-}
-
 // uploadsToDiscard are the uploaded originals of documents in the trash or purged (§22.4.7). The
 // user's action is in the journal already, so the agent may act (I7, I16). None while stopped.
 func (d *Daemon) uploadsToDiscard() []control.IngestDiscard {
 	if !d.ingest.hello || d.gate() != "" || d.indexBroken {
 		return nil
 	}
-	rows, err := d.ix.DB().Query(`SELECT done_path, file_id FROM upload_discard ORDER BY done_path LIMIT 100`)
+	var out []control.IngestDiscard
+	err := d.rows(`SELECT done_path, file_id FROM upload_discard ORDER BY done_path LIMIT 100`, nil, func(scan func(...any) error) error {
+		var i control.IngestDiscard
+		err := scan(&i.DonePath, &i.FileID)
+		out = append(out, i)
+		return err
+	})
 	if err != nil {
 		return nil
-	}
-	defer rows.Close()
-	var out []control.IngestDiscard
-	for rows.Next() {
-		var i control.IngestDiscard
-		if rows.Scan(&i.DonePath, &i.FileID) == nil {
-			out = append(out, i)
-		}
 	}
 	return out
 }
@@ -295,7 +280,7 @@ func (d *Daemon) ingestDiscarded(a *control.IngestDiscardedArgs, peer control.Pe
 	if err != nil {
 		return fmt.Errorf("pipeline: %w", err)
 	}
-	_, err = d.appendIngest("ingest_discarded", fileID, peer, map[string]any{"done_path": a.DonePath, "status": a.Status})
+	_, err = d.appendIngest(fileID, peer, event.IngestDiscarded{DonePath: a.DonePath, Status: a.Status})
 	return err
 }
 

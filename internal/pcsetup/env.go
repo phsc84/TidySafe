@@ -62,17 +62,15 @@ type AppEntry struct {
 type Env struct {
 	Files      pcapp.Files
 	ProgramDir string // C:\Program Files\TidySafe
-	// OldProgramDir is the install folder before C138, %LOCALAPPDATA%\Programs\TidySafe.
-	OldProgramDir string
-	Self          string // the running exe
-	Home          string // %USERPROFILE%
-	Computer      string // %COMPUTERNAME%
-	Version       string
-	Zone          *time.Location // for the date of a version; nil means the PC's
-	Sys           System
-	Out           io.Writer // the caller's console: --plan, status, diag
-	UI            UI        // the maintenance window (C136)
-	track         *track    // the steps of this run (tracked); nil: none
+	Self       string // the running exe
+	Home       string // %USERPROFILE%
+	Computer   string // %COMPUTERNAME%
+	Version    string
+	Zone       *time.Location // for the date of a version; nil means the PC's
+	Sys        System
+	Out        io.Writer // the caller's console: --plan, status, diag
+	UI         UI        // the maintenance window (C136)
+	track      *track    // the steps of this run (tracked); nil: none
 	// Dial returns the tunnel dialer; nil means the embedded SSH client.
 	Dial func(c pcapp.Config, key ed25519.PrivateKey) pcapp.Dialer
 	// Scan returns the host key the Mac presents in the SSH handshake; nil means ScanHostKey.

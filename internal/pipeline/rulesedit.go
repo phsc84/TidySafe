@@ -20,6 +20,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/rulesrepo"
 )
@@ -254,9 +255,8 @@ func (d *Daemon) saveRules(text []byte, version, actorID string) (RulesSaved, er
 	if err := d.loadRules(); err != nil {
 		return s, err // cannot happen: the same bytes were checked above
 	}
-	if _, err := d.appendAs(journal.Event{Event: "rules_edited", Actor: journal.ActorUser, ActorID: actorID, Data: map[string]any{
-		"rules_sha256_before": rulesVersion(old), "rules_sha256": d.rulesSHA256, "commit": s.Commit,
-		"added": s.Added, "removed": s.Removed, "changed": s.Changed}}); err != nil {
+	if _, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID,
+		Data: event.RulesEdited{Before: rulesVersion(old), RulesSHA256: d.rulesSHA256, Commit: s.Commit, Added: s.Added, Removed: s.Removed, Changed: s.Changed}}); err != nil {
 		return s, err
 	}
 	return s, d.logConfigLoaded("rules_edited")

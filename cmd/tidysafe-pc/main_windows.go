@@ -253,7 +253,7 @@ func consoleCommand(files pcapp.Files, f func(context.Context, *pcsetup.Env) err
 
 func setupEnv(files pcapp.Files) *pcsetup.Env {
 	progDir, _ := win.ProgramDir()
-	return &pcsetup.Env{Files: files, ProgramDir: progDir, OldProgramDir: pcapp.OldProgramDir(), Self: selfPath(), Home: os.Getenv("USERPROFILE"),
+	return &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
 		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}}
 }
 
@@ -443,10 +443,6 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 	})
 	app.Shell = shell{Tray: tray, window: window}
 	app.Init()
-	// What the browser window of earlier versions left, with its saved password (C137).
-	if err := files.DeleteProfiles(); err != nil {
-		log.Warn("browser profile not deleted, trying again at the next start", "error", err.Error())
-	}
 	err = tray.Run(func() {
 		win.WatchAddressChanges(app.AddressChanged)
 		go app.Run(ctx, sup, logon)

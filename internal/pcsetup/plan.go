@@ -25,9 +25,6 @@ func Plan(e *Env, o Options) error {
 	} else {
 		say("Program:   would close TidySafe if it runs, ask for the permission of an administrator, and copy %s to %s", e.Self, e.exe())
 	}
-	if old := e.oldExe(); old != "" {
-		say("           would delete the earlier copy %s", old)
-	}
 
 	cfg, err := pcapp.LoadConfig(e.Files.Config())
 	var ce *pcapp.ConfigError
