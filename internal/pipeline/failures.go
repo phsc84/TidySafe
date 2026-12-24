@@ -76,7 +76,7 @@ func (d *Daemon) escalate(e scan.Entry, f *failure) string {
 	mode := d.moveMode(false)
 	res, err := d.move(executor.MoveRequest{Op: executor.OpToReview, FileID: fileID,
 		Src: executor.Loc{Root: executor.RootInbox, Path: e.Name}, Expect: e.Info.Identity, Mode: mode,
-		Names: []string{naming.ReviewName(fileID, e.Name, extOf(e.Name))}})
+		Names: numbered(naming.ReviewName(fileID, e.Name, extOf(e.Name)))})
 	if err != nil {
 		return "error"
 	}
