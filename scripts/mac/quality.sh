@@ -36,7 +36,7 @@ if [ -d mutants ]; then
 (deny file-write*)
 (allow file-write* (subpath "$here/mutants") (subpath "$tmp") (literal "/dev/null") (literal "/dev/dtracehelper") (literal "/dev/tty"))
 (deny network*)
-(allow network* (local ip "localhost:*"))
+(allow network-bind network-inbound (local ip "localhost:*"))
 (allow network-outbound (remote ip "localhost:*"))
 (deny network-outbound (remote ip "localhost:22") (remote ip "localhost:8484") (remote ip "localhost:11434"))
 (allow network* (subpath "$tmp"))
