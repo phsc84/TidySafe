@@ -11,6 +11,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // The daemon's side of the ingest agent (§17.1, §22.4). The agent copies uploads into the inbox;
@@ -93,8 +94,8 @@ func (d *Daemon) ingestGate() error {
 	return nil
 }
 
-func (d *Daemon) appendIngest(event, fileID string, peer control.Peer, data map[string]any) (journal.Record, error) {
-	return d.appendAs(journal.Event{Event: event, Actor: journal.ActorIngest, ActorID: peer.ActorID(), FileID: fileID, Data: data})
+func (d *Daemon) appendIngest(fileID string, peer control.Peer, data event.Data) (journal.Record, error) {
+	return d.appendAs(journal.Event{Actor: journal.ActorIngest, ActorID: peer.ActorID(), FileID: fileID, Data: data})
 }
 
 // ingestHello registers the agent and returns the intents it has to reconcile.
@@ -106,7 +107,7 @@ func (d *Daemon) ingestHello(a *control.IngestHelloArgs, peer control.Peer) (any
 	if err != nil {
 		return nil, err
 	}
-	if _, err := d.appendIngest("ingest_started", "", peer, map[string]any{"version": a.Version, "source_ok": a.SourceOK}); err != nil {
+	if _, err := d.appendIngest("", peer, event.IngestStarted{Version: a.Version, SourceOK: a.SourceOK}); err != nil {
 		return nil, err
 	}
 	d.ingest.hello, d.ingest.sourceOK = true, a.SourceOK
@@ -153,8 +154,7 @@ func (d *Daemon) ingestIntent(a *control.IngestIntentArgs, peer control.Peer) (a
 		return nil, control.Errorf(control.CodeConflict, "ingest_hello first")
 	}
 	known := d.ingestKnown(a.FileID, a.Size)
-	rec, err := d.appendIngest("ingest_intent", a.FileID, peer, map[string]any{
-		"src_name": a.SrcName, "size": a.Size, "file_id": a.FileID, "dst_name": a.DstName, "known": known})
+	rec, err := d.appendIngest(a.FileID, peer, event.IngestIntent{SrcName: a.SrcName, Size: a.Size, FileID: a.FileID, DstName: a.DstName, Known: known})
 	if err != nil {
 		return nil, err
 	}
@@ -210,11 +210,11 @@ func (d *Daemon) ingestResult(a *control.IngestResultArgs, peer control.Peer) (a
 	if n > 0 {
 		return nil, control.Errorf(control.CodeConflict, "intent %d already has a result", a.IntentSeq)
 	}
-	data := map[string]any{"intent_seq": a.IntentSeq, "status": a.Status, "dst_name": orNull(a.DstName), "done_path": orNull(a.DonePath), "error": nil}
+	data := event.IngestResult{IntentSeq: a.IntentSeq, Status: a.Status, DstName: orNull(a.DstName), DonePath: orNull(a.DonePath)}
 	if a.Error != "" {
-		data["error"] = map[string]any{"code": a.Error}
+		data.Error = &event.Failure{Code: a.Error}
 	}
-	rec, err := d.appendIngest("ingest_result", fileID, peer, data)
+	rec, err := d.appendIngest(fileID, peer, data)
 	if err != nil {
 		return nil, err
 	}
@@ -228,11 +228,11 @@ func (d *Daemon) ingestResult(a *control.IngestResultArgs, peer control.Peer) (a
 	return map[string]any{"seq": rec.Seq}, nil
 }
 
-func orNull(s string) any {
+func orNull(s string) *string {
 	if s == "" {
 		return nil
 	}
-	return s
+	return &s
 }
 
 // ingestDeferred journals a waiting upload once per name and reason (§15.5).
@@ -241,7 +241,7 @@ func (d *Daemon) ingestDeferred(a *control.IngestDeferredArgs, peer control.Peer
 	if d.ingest.deferred[key] {
 		return nil
 	}
-	if _, err := d.appendIngest("ingest_deferred", "", peer, map[string]any{"src_name": a.SrcName, "reason": a.Reason}); err != nil {
+	if _, err := d.appendIngest("", peer, event.IngestDeferred{SrcName: a.SrcName, Reason: a.Reason}); err != nil {
 		return err
 	}
 	d.ingest.deferred[key] = true
@@ -267,7 +267,7 @@ func (d *Daemon) ingestTick() {
 		return
 	}
 	if one[string](d, `SELECT value FROM meta WHERE key = 'ingest_state'`) == "running" {
-		d.appendEvent("ingest_stopped", "", map[string]any{"reason": "stale"})
+		d.appendEvent("", event.IngestStopped{Reason: "stale"})
 	}
 	d.ingest.hello = false
 	d.setAttention(attnIngestStale, true, "warning", "")

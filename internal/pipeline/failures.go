@@ -14,6 +14,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/scan"
 )
@@ -98,9 +99,8 @@ func (d *Daemon) block(e scan.Entry, f *failure) {
 	if f.fileID == "" {
 		return // never hashed: blocked for this daemon run only
 	}
-	d.runEvent("action_result", f.fileID, map[string]any{"intent_seq": f.intentSeq, "op": executor.OpToReview,
-		"status": executor.StatusFailed, "dst": executor.Loc{Root: executor.RootInbox, Path: e.Name},
-		"error": map[string]any{"code": "blocked"}})
+	d.runEvent(f.fileID, event.ActionResult{IntentSeq: f.intentSeq, Op: executor.OpToReview, Status: executor.StatusFailed,
+		Dst: &event.Loc{Root: executor.RootInbox, Path: e.Name}, Error: &event.Failure{Code: "blocked"}})
 	d.log.Warn("file blocked after repeated errors; run tidysafe retry <file_id>", "file_id", f.fileID)
 }
 
@@ -115,7 +115,7 @@ func (d *Daemon) ensureDetected(e scan.Entry, fileID string) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = d.runEvent("file_detected", fileID, map[string]any{"original_name": e.Name, "size": e.Info.Identity.Size, "type": ""})
+	_, err = d.runEvent(fileID, event.FileDetected{OriginalName: e.Name, Size: e.Info.Identity.Size})
 	return err
 }
 
@@ -148,7 +148,7 @@ func (d *Daemon) retry(fileID string, peer control.Peer) (any, error) {
 	if status != "blocked" {
 		return nil, control.Errorf(control.CodeConflict, "the file is %s, not blocked", status)
 	}
-	if _, err := d.appendAs(journal.Event{Event: "retry", Actor: journal.ActorUser, ActorID: peer.ActorID(), FileID: fileID}); err != nil {
+	if _, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: peer.ActorID(), FileID: fileID, Data: event.Retry{}}); err != nil {
 		return nil, err
 	}
 	if d.run != nil {
@@ -187,7 +187,6 @@ func (d *Daemon) closeVanished() {
 		return
 	}
 	for _, it := range gone {
-		d.runEvent("review_resolved", it.fileID, map[string]any{"review_id": it.id, "action": "vanished",
-			"values": map[string]any{}, "corrected": false, "version": it.version + 1})
+		d.runEvent(it.fileID, event.ReviewResolved{ReviewID: it.id, Action: "vanished", Version: it.version + 1})
 	}
 }

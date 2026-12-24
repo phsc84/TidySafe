@@ -7,6 +7,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -65,9 +66,9 @@ func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
 	kind := ""
 	for _, k := range d.senderKeys(f.IBANs) {
 		refs, err := d.queryRefs(`FROM sender_keys s JOIN files f ON f.file_id = s.file_id
-			WHERE s.kind = ? AND s.hash = ? AND f.file_id != ? AND `+refWhere, k["kind"], k["hash"], fileID)
+			WHERE s.kind = ? AND s.hash = ? AND f.file_id != ? AND `+refWhere, k.Kind, k.Hash, fileID)
 		if err == nil && len(refs) > 0 {
-			group, kind = refs, k["kind"].(string)
+			group, kind = refs, k.Kind
 			break
 		}
 	}
@@ -153,11 +154,9 @@ func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
 	}
-	data := map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{}, "shadowed_rules": []string{},
-		"rule_id": "", "category": ref.category, "issuer": ref.issuer, "fingerprint": d.fingerprint,
-		"ref_file_id": ref.fileID, "ref_seq": ref.archivedSeq, "key_kind": kind, "group_size": len(group),
-		"group_categories": catList, "archive_signal_conflict": false,
-		"dir_pattern": ref.dirPattern, "name_pattern": ref.namePattern, "scheme_ref": schemeRef, "features": features}
+	found := d.classification(name, "archive", ref.category, ref.issuer)
+	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)
+	found.ByArchive = &event.ByArchive{RefSeq: ref.archivedSeq, KeyKind: kind, GroupSize: len(group), GroupCategories: catList, Features: features}
 
 	// Step 4: an ambiguous sender is not matched; the LLM gets the categories as a hint.
 	if len(cats) > 1 {
@@ -165,11 +164,11 @@ func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
 	}
 	// Step 5: a signal term of another category and none of the reference's category.
 	if signalConflict(head, ref.category, p.Categories) {
-		data["archive_signal_conflict"] = true
-		s.note(data)
+		found.SignalConflict = true
+		s.note(found)
 		return nil, hint
 	}
-	s.note(data)
+	s.note(found)
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
 		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}, nil
 }
@@ -191,10 +190,10 @@ func (d *Daemon) severalSenders(s *study, kind string, group []reference, issuer
 			return nil
 		}
 	}
-	s.note(map[string]any{"original_name": s.name, "method": "archive", "matched_rules": []string{},
-		"shadowed_rules": []string{}, "rule_id": "", "category": group[0].category, "issuer": "", "fingerprint": d.fingerprint,
-		"ref_file_id": "", "ref_seq": 0, "key_kind": kind, "group_size": len(group), "group_categories": []string{group[0].category},
-		"archive_signal_conflict": false, "dir_pattern": "", "name_pattern": ""})
+	found := d.classification(s.name, "archive", group[0].category, "")
+	found.RefFileID, found.DirPattern, found.NamePattern = new(""), new(""), new("")
+	found.ByArchive = &event.ByArchive{KeyKind: kind, GroupSize: len(group), GroupCategories: []string{group[0].category}}
+	s.note(found)
 	return &decide.Proposal{Method: "archive", Category: group[0].category, Issuers: issuers}
 }
 

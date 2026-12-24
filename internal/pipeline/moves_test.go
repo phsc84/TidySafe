@@ -70,7 +70,7 @@ func TestRunLive(t *testing.T) {
 	dup := docgen.TextPDF(invoiceText + "\nKopie")
 	sum, _ := executor.FileSHA256(writeTemp(t, dup))
 	d.do(func() {
-		d.appendEvent("archive_added", sum, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Alt/x.pdf"}, "size": len(dup)})
+		d.put("archive_added", sum, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Alt/x.pdf"}, "size": len(dup)})
 	})
 	e.inbox("scan.pdf", docgen.TextPDF(invoiceText))
 	e.inbox("brief.pdf", docgen.TextPDF("Liebe Grüsse\nEin Brief ohne Regel\nDatum: 01.11.2026"))

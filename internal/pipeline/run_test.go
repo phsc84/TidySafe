@@ -174,7 +174,7 @@ func TestRunDuplicateOfArchive(t *testing.T) {
 	pdf := docgen.TextPDF(invoiceText)
 	sum, _ := executor.FileSHA256(writeTemp(t, pdf))
 	d.do(func() {
-		d.appendEvent("archive_added", sum, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Rechnungen/2026/x.pdf"}, "size": len(pdf)})
+		d.put("archive_added", sum, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Rechnungen/2026/x.pdf"}, "size": len(pdf)})
 	})
 	e.inbox("again.pdf", pdf)
 	d.runOnce(t)
@@ -202,7 +202,7 @@ func TestRecoveryAtStart(t *testing.T) {
 	d := e.startProcessing(t)
 	e.inbox("scan.pdf", []byte("%PDF-1.4 pending"))
 	d.do(func() {
-		d.appendEvent("action_intent", strings.Repeat("ab", 32), map[string]any{"op": "file",
+		d.put("action_intent", strings.Repeat("ab", 32), map[string]any{"op": "file",
 			"src": map[string]any{"root": "inbox", "path": "scan.pdf"}, "dst": map[string]any{"root": "archive_root", "path": "R/x.pdf"},
 			"mode": "live", "expect": map[string]any{"dev": 1, "ino": 2, "size": 3}}) // the identity no longer matches
 	})

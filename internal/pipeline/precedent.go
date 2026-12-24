@@ -11,6 +11,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -117,7 +118,7 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	p := d.cfg.Policy
 	keys := map[string]bool{}
 	for _, k := range d.senderKeys(f.IBANs) {
-		keys[k["hash"].(string)] = true
+		keys[k.Hash] = true
 	}
 	type row struct{ id, rel, category, date, hash string }
 	var all []row
@@ -257,9 +258,11 @@ func (d *Daemon) finishPrecedent(s *study, out *foundPrecedent, model *decide.LL
 	for _, pr := range out.like[:min(3, len(out.like))] {
 		refs = append(refs, pr.fileID)
 	}
-	s.note(map[string]any{"original_name": s.name, "method": "precedent", "matched_rules": []string{}, "shadowed_rules": []string{},
-		"rule_id": "", "category": out.Category, "issuer": out.Issuer, "fingerprint": d.fingerprint, "ref_file_id": refs[0], "ref_file_ids": refs,
-		"similarity_pm": out.similarity, "from_model": fromModel, "sender_categories": append([]string{}, out.senderCategories...), "dir_pattern": out.DirPattern, "name_pattern": out.NamePattern})
+	found := d.classification(s.name, "precedent", out.Category, out.Issuer)
+	found.RefFileID, found.SenderCategories = new(refs[0]), append([]string{}, out.senderCategories...)
+	found.DirPattern, found.NamePattern = new(out.DirPattern), new(out.NamePattern)
+	found.ByPrecedent = &event.ByPrecedent{RefFileIDs: refs, SimilarityPM: out.similarity, FromModel: fromModel}
+	s.note(found)
 	return &out.Proposal
 }
 

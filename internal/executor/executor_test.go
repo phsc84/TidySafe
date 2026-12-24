@@ -471,7 +471,7 @@ func TestTrash(t *testing.T) {
 		}
 	}
 	res, err := e.x.Move(req)
-	if err != nil || res.Status != StatusOK || res.Dst != (Loc{RootTrash, "a.pdf"}) || exists(filepath.Join(e.roots[RootReview], "a.pdf")) ||
+	if err != nil || res.Status != StatusOK || res.Dst != (Loc{Root: RootTrash, Path: "a.pdf"}) || exists(filepath.Join(e.roots[RootReview], "a.pdf")) ||
 		!exists(filepath.Join(e.roots[RootReview], TrashDir, "a.pdf")) {
 		t.Fatalf("delete: %+v %v", res, err)
 	}
@@ -484,8 +484,8 @@ func TestTrash(t *testing.T) {
 		t.Fatalf("again: %+v %v", res, err)
 	}
 	info, _ := fsx.Lstat(filepath.Join(e.roots[RootTrash], "a_2.pdf"))
-	back := MoveRequest{Op: OpRestore, FileID: fid, Src: Loc{RootTrash, "a_2.pdf"}, Expect: info.Identity, Names: []string{"a.pdf"}, Mode: "supervised", Actor: journal.ActorUser}
-	if res, err := e.x.Move(back); err != nil || res.Dst != (Loc{RootReview, "a.pdf"}) {
+	back := MoveRequest{Op: OpRestore, FileID: fid, Src: Loc{Root: RootTrash, Path: "a_2.pdf"}, Expect: info.Identity, Names: []string{"a.pdf"}, Mode: "supervised", Actor: journal.ActorUser}
+	if res, err := e.x.Move(back); err != nil || res.Dst != (Loc{Root: RootReview, Path: "a.pdf"}) {
 		t.Fatalf("restore: %+v %v", res, err)
 	}
 

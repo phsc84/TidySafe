@@ -18,6 +18,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -122,8 +123,8 @@ func (d *Daemon) resolve(reviewID, action string, values *ResolveValues, version
 		if it.status != from {
 			return ResolveResult{}, control.Errorf(control.CodeConflict, "the item is %s", it.status)
 		}
-		rec, err := d.appendAs(journal.Event{Event: "review_resolved", Actor: journal.ActorUser, ActorID: actorID, FileID: it.fileID,
-			Data: map[string]any{"review_id": it.id, "action": action, "values": map[string]any{}, "corrected": false, "version": it.version + 1}})
+		rec, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, FileID: it.fileID,
+			Data: event.ReviewResolved{ReviewID: it.id, Action: action, Version: it.version + 1}})
 		if err != nil {
 			return ResolveResult{}, err
 		}
@@ -199,29 +200,23 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 
 	corrected := v.Dir != "" || v.Name != "" || it.proposal == nil ||
 		it.proposal.Category != v.Category || it.proposal.Issuer != v.Issuer || it.proposal.Date != v.Date || it.proposal.Payment != v.Payment
-	data := map[string]any{"review_id": it.id, "action": action,
-		"values":    map[string]any{"category": v.Category, "issuer": v.Issuer, "date": v.Date, "dir": v.Dir, "name": v.Name},
-		"corrected": corrected, "version": it.version + 1, "dir_pattern": kept.Dir, "name_pattern": kept.Name,
-		"issuer_text": d.userIssuerText(v.Issuer, text, it.proposal)}
-	if v.Payment != "" {
-		data["values"].(map[string]any)["payment"] = v.Payment
-	}
-	if v.Suffix != "" { // only this document: never part of a learned scheme
-		data["values"].(map[string]any)["suffix"] = v.Suffix
-	}
+	// The suffix belongs to this document only and is never part of a learned scheme.
+	data := event.ReviewResolved{ReviewID: it.id, Action: action, Corrected: corrected, Version: it.version + 1,
+		Values: event.Values{Filed: &event.Filed{Category: v.Category, Issuer: v.Issuer, Date: v.Date, Dir: v.Dir, Name: v.Name, Payment: v.Payment, Suffix: v.Suffix}},
+		Kept:   &event.Kept{DirPattern: kept.Dir, NamePattern: kept.Name, IssuerText: d.userIssuerText(v.Issuer, text, it.proposal)}}
 	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
-		data["issuer_text"] = it.proposal.IssuerText // an approval enters nothing new (C31)
+		data.IssuerText = it.proposal.IssuerText // an approval enters nothing new (C31)
 	}
 	if v.LearnScheme && (v.Dir != "" || v.Name != "") {
 		if v.Dir != "" {
-			data["dir_pattern"] = naming.DirPattern(dir, folderDate(p, v.Category, text, date))
+			data.DirPattern = naming.DirPattern(dir, folderDate(p, v.Category, text, date))
 		}
 		if v.Name != "" {
-			data["name_pattern"] = naming.NamePattern(name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
+			data.NamePattern = naming.NamePattern(name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
 				Label: cat.Label, AccountLabel: accountLabel(ibans, p.Accounts), Payment: v.Payment})
 		}
 	}
-	rec, err := d.appendAs(journal.Event{Event: "review_resolved", Actor: journal.ActorUser, ActorID: actorID, FileID: it.fileID, Data: data})
+	rec, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, FileID: it.fileID, Data: data})
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -387,16 +382,16 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 	if err != nil {
 		return UndoResult{}, err
 	}
-	rec, err := d.appendAs(journal.Event{Event: "undo", Actor: journal.ActorUser, ActorID: actorID, FileID: fileID,
-		Data: map[string]any{"target_seq": targetSeq, "review_id": reviewID, "via": via}})
+	rec, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, FileID: fileID,
+		Data: event.Undo{TargetSeq: targetSeq, ReviewID: reviewID, Via: via}})
 	if err != nil {
 		return UndoResult{}, err
 	}
 	prop := &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String,
 		DirPattern: dirPattern.String, NamePattern: namePattern.String, Payment: payment.String,
 		Suffix: d.noteOf(fileID, cat.String, baseName(rel.String))}
-	if _, err := d.appendEvent("review_created", fileID, map[string]any{"review_id": reviewID, "reason": ReasonUndone,
-		"fields": []string{}, "proposal": prop, "virtual": false}); err != nil {
+	if _, err := d.appendEvent(fileID, event.ReviewCreated{ReviewID: reviewID, Reason: ReasonUndone,
+		Fields: []string{}, Proposal: event.Raw(prop)}); err != nil {
 		return UndoResult{}, err
 	}
 	return UndoResult{ReviewID: reviewID, Seq: rec.Seq}, nil

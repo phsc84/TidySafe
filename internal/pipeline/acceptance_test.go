@@ -213,7 +213,7 @@ func TestM1Acceptance(t *testing.T) {
 	dupID := fmt.Sprintf("%x", sha256.Sum256(dup.data))
 	e.archive("Rechnungen/2026/x.pdf", dup.data)
 	d.do(func() {
-		d.appendEvent("archive_added", dupID, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Rechnungen/2026/x.pdf"}, "size": len(dup.data)})
+		d.put("archive_added", dupID, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Rechnungen/2026/x.pdf"}, "size": len(dup.data)})
 	})
 	// Row 1: entries that are not documents.
 	other := filepath.Join(e.root, "other")

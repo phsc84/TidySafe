@@ -14,6 +14,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/grounding"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/llm"
 	"github.com/phsc84/tidysafe/internal/scan"
 )
@@ -181,15 +182,15 @@ func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide
 	if senderCategories == nil {
 		senderCategories = []string{}
 	}
-	data := map[string]any{"original_name": name, "method": "llm", "matched_rules": []string{},
-		"shadowed_rules": []string{}, "rule_id": "", "category": pr.Category, "issuer": pr.Issuer, "fingerprint": d.fingerprint,
-		"model": res.Model.Model, "model_digest": res.Model.Digest, "prompt_sha256": res.PromptSHA256, "confidence_pm": o.ConfidencePM,
-		"grounding": checks, "doc_type": o.DocType, "issuer_read": o.Issuer, "date_read": o.DocumentDate, "duration_ms": res.Duration.Milliseconds(),
-		"sender_categories": senderCategories, "dir_pattern": pr.DirPattern, "name_pattern": pr.NamePattern, "scheme_ref": schemeRef}
+	found := d.classification(name, "llm", pr.Category, pr.Issuer)
+	found.SenderCategories = senderCategories
+	found.DirPattern, found.NamePattern, found.SchemeRef = new(pr.DirPattern), new(pr.NamePattern), new(schemeRef)
+	found.ByModel = &event.ByModel{Model: res.Model.Model, ModelDigest: res.Model.Digest, PromptSHA256: res.PromptSHA256, ConfidencePM: o.ConfidencePM,
+		Grounding: checks, DocType: o.DocType, IssuerRead: o.Issuer, DateRead: o.DocumentDate, DurationMS: res.Duration.Milliseconds()}
 	if res.MarginPM >= 0 {
-		data["margin_pm"] = res.MarginPM
+		found.MarginPM = new(res.MarginPM)
 	}
-	s.note(data)
+	s.note(found)
 	return out
 }
 
@@ -207,7 +208,7 @@ func LLMCategories(p *config.Policy) []llm.Category {
 
 // GroundLLM checks the model's answer against the document (§10.5): the proposal with what stands
 // in it, the result of each check, and whether all of them passed.
-func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*decide.LLM, map[string]any, bool) {
+func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*decide.LLM, map[string]bool, bool) {
 	out := &decide.LLM{Proposal: decide.Proposal{Method: "llm", ConfidencePM: o.ConfidencePM}}
 	pr := &out.Proposal
 	if o.Category != "unknown" {
@@ -218,7 +219,7 @@ func GroundLLM(p *config.Policy, text string, o llm.Output, w dates.Window) (*de
 		words = append(words, id, c.Label)
 	}
 	all := grounding.Issuer(text, o.Issuer, words...)
-	checks := map[string]any{"issuer": all}
+	checks := map[string]bool{"issuer": all}
 	if all {
 		pr.Issuer, pr.IssuerText = o.Issuer, foldCase.String(o.Issuer)
 	} else if o.Issuer != "" {

@@ -9,12 +9,10 @@ import (
 	"strconv"
 
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
-type loc struct {
-	Root string `json:"root"`
-	Path string `json:"path"`
-}
+type loc = event.Loc
 
 type projector struct {
 	ctx     context.Context
@@ -83,6 +81,14 @@ func nullIf(s string) any {
 	return s
 }
 
+// text is nullIf for a field that is not in every record.
+func text(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return nullIf(*s)
+}
+
 // apply runs the event-specific projection, then inserts the events row.
 func (p *projector) apply() error {
 	if err := p.project(); err != nil {
@@ -147,9 +153,7 @@ func (p *projector) project() error {
 	case "halted", "resumed", "kill_switch":
 		return p.haltState()
 	case "seen":
-		var d struct {
-			ToSeq int64 `json:"to_seq"`
-		}
+		var d event.Seen
 		if err := p.decode(&d); err != nil {
 			return err
 		}
@@ -162,9 +166,7 @@ func (p *projector) project() error {
 		return p.setMeta("ingest_state", "running")
 	case "ingest_stopped":
 		p.notable = true
-		var d struct {
-			Reason string `json:"reason"`
-		}
+		var d event.IngestStopped
 		if err := p.decode(&d); err != nil {
 			return err
 		}
@@ -174,14 +176,13 @@ func (p *projector) project() error {
 	case "ingest_discarded":
 		return p.ingestDiscarded()
 	case "run_finished":
-		var d struct {
-			Counts map[string]int64 `json:"counts"`
-		}
+		var d event.RunFinished
 		if err := p.decode(&d); err != nil {
 			return err
 		}
-		for _, k := range []string{"filed", "review", "duplicate", "deferred", "skipped", "errors"} {
-			if err := p.addStat("run_"+k, d.Counts[k]); err != nil {
+		c := d.Counts
+		for k, n := range map[string]int{"filed": c.Filed, "review": c.Review, "duplicate": c.Duplicate, "deferred": c.Deferred, "skipped": c.Skipped, "errors": c.Errors} {
+			if err := p.addStat("run_"+k, int64(n)); err != nil {
 				return err
 			}
 		}
@@ -189,17 +190,13 @@ func (p *projector) project() error {
 		return p.configLoaded()
 	case "mode_changed":
 		p.notable = true
-		var d struct {
-			To string `json:"to"`
-		}
+		var d event.ModeChanged
 		if err := p.decode(&d); err != nil {
 			return err
 		}
 		return p.setMeta("mode", d.To)
 	case "health":
-		var d struct {
-			OK bool `json:"ok"`
-		}
+		var d event.Health
 		if err := p.decode(&d); err != nil {
 			return err
 		}
@@ -212,12 +209,7 @@ func (p *projector) project() error {
 
 func (p *projector) attentionChanged() error {
 	p.notable = true
-	var d struct {
-		Kind     string `json:"kind"`
-		Active   bool   `json:"active"`
-		Severity string `json:"severity"`
-		Detail   string `json:"detail"`
-	}
+	var d event.AttentionChanged
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -239,19 +231,20 @@ func (p *projector) setAttention(kind string, active bool, severity, detail stri
 // haltState maps halted/resumed and kill_switch to the attention kinds of the same name (§16.3).
 func (p *projector) haltState() error {
 	p.notable = true
-	var d struct {
-		Reason  string `json:"reason"`
-		Present bool   `json:"present"`
-	}
-	if err := p.decode(&d); err != nil {
-		return err
-	}
 	switch p.rec.Event {
 	case "halted":
+		var d event.Halted
+		if err := p.decode(&d); err != nil {
+			return err
+		}
 		return p.setAttention("halted", true, "critical", d.Reason)
 	case "resumed":
 		return p.setAttention("halted", false, "", "")
 	default:
+		var d event.KillSwitch
+		if err := p.decode(&d); err != nil {
+			return err
+		}
 		return p.setAttention("kill_switch", d.Present, "critical", "")
 	}
 }
@@ -259,12 +252,7 @@ func (p *projector) haltState() error {
 // configLoaded keeps the fingerprint and mode for the dry-run memo and approvals; it is notable
 // when the policy or the rules changed (§19.2).
 func (p *projector) configLoaded() error {
-	var d struct {
-		PolicySHA256 string `json:"policy_sha256"`
-		RulesSHA256  string `json:"rules_sha256"`
-		Mode         string `json:"mode"`
-		Fingerprint  string `json:"fingerprint"`
-	}
+	var d event.ConfigLoaded
 	if err := p.decode(&d); err != nil {
 		return err
 	}

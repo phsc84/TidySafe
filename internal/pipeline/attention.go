@@ -9,6 +9,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Attention items that depend on documents (M4.1, §19.3), the seen cursor (§19.1), and the numbers
@@ -99,7 +100,7 @@ func (d *Daemon) MarkSeen(ctx context.Context, to int64, actorID string) error {
 		if seen, err := SeenSeq(d.ix.DB()); err != nil || to <= seen {
 			return nil, err // seen already, e.g. in another window
 		}
-		_, err := d.appendAs(journal.Event{Event: "seen", Actor: journal.ActorUser, ActorID: actorID, Data: map[string]any{"to_seq": to}})
+		_, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, Data: event.Seen{ToSeq: to}})
 		return nil, err
 	})
 	return err

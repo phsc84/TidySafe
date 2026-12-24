@@ -10,6 +10,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/scan"
 )
@@ -24,19 +25,12 @@ func (d *Daemon) moveMode(forceDryRun bool) string {
 }
 
 func (d *Daemon) logDecision(fileID string, dec decide.Decision, f extract.Facts, mode string) error {
-	data := map[string]any{"decision": dec.Kind, "reason": dec.Reason, "fields": nonNil(dec.Fields), "mode": mode,
-		"date": "", "date_source": "", "account": "", "issuer_text": ""}
-	if dec.Detail != "" {
-		data["detail"] = dec.Detail
-	}
+	data := event.Decision{Decision: dec.Kind, Reason: dec.Reason, Detail: dec.Detail, Fields: nonNil(dec.Fields), Mode: mode}
 	if p := dec.Proposal; p != nil {
-		data["date"], data["date_source"], data["issuer_text"] = p.Date, p.DateSource, p.IssuerText
-		data["account"] = strings.TrimPrefix(accountLabel(f.IBANs, d.cfg.Policy.Accounts), "_")
-		if p.Payment != "" {
-			data["payment"] = p.Payment
-		}
+		data.Date, data.DateSource, data.IssuerText, data.Payment = p.Date, p.DateSource, p.IssuerText, p.Payment
+		data.Account = strings.TrimPrefix(accountLabel(f.IBANs, d.cfg.Policy.Accounts), "_")
 	}
-	_, err := d.runEvent("decision", fileID, data)
+	_, err := d.runEvent(fileID, data)
 	return err
 }
 
@@ -143,11 +137,7 @@ func (d *Daemon) reviewCreated(fileID string, dec decide.Decision, virtual bool)
 	if err != nil {
 		return err
 	}
-	var proposal any
-	if dec.Proposal != nil {
-		proposal = dec.Proposal
-	}
-	_, err = d.runEvent("review_created", fileID, map[string]any{"review_id": reviewID,
-		"reason": dec.Reason, "fields": nonNil(dec.Fields), "proposal": proposal, "virtual": virtual})
+	_, err = d.runEvent(fileID, event.ReviewCreated{ReviewID: reviewID, Reason: dec.Reason, Fields: nonNil(dec.Fields),
+		Proposal: event.Raw(dec.Proposal), Virtual: virtual})
 	return err
 }

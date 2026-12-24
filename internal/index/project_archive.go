@@ -1,7 +1,10 @@
 package index
 
 import (
+	"errors"
 	"path"
+
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Changes the user made in the archive (§12.7).
@@ -12,22 +15,14 @@ func (p *projector) archiveMoved() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		To      loc `json:"to"`
-		Learned *struct {
-			CategoryAfter string `json:"category_after"`
-			DirPattern    string `json:"dir_pattern"`
-			NamePattern   string `json:"name_pattern"`
-			// What the new name of an invoice says (C44); absent for other documents.
-			Issuer  string  `json:"issuer"`
-			Date    string  `json:"date"`
-			Payment *string `json:"payment"`
-		} `json:"learned"`
-	}
+	var d event.ArchiveMoved
 	if err := p.decode(&d); err != nil {
 		return err
 	}
-	if err := p.claimLoc(id, d.To); err != nil {
+	if d.To == nil {
+		return errors.New("archive_moved without to")
+	}
+	if err := p.claimLoc(id, *d.To); err != nil {
 		return err
 	}
 	if err := p.exec(`UPDATE files SET root = ?, rel_path = ?, last_seq = ? WHERE file_id = ?`, d.To.Root, d.To.Path, p.rec.Seq, id); err != nil {
@@ -41,7 +36,7 @@ func (p *projector) archiveMoved() error {
 		}
 		if d.Learned.Payment != nil {
 			if err := p.exec(`UPDATE files SET issuer = COALESCE(?, issuer), doc_date = COALESCE(?, doc_date), payment = ? WHERE file_id = ?`,
-				nullIf(d.Learned.Issuer), nullIf(d.Learned.Date), nullIf(*d.Learned.Payment), id); err != nil {
+				text(d.Learned.Issuer), text(d.Learned.Date), text(d.Learned.Payment), id); err != nil {
 				return err
 			}
 		}
@@ -55,9 +50,7 @@ func (p *projector) archiveRemoved() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		WasReference bool `json:"was_reference"`
-	}
+	var d event.ArchiveRemoved
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -75,12 +68,7 @@ func (p *projector) archiveAdded() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		To      loc    `json:"to"`
-		Type    string `json:"type"`
-		CopyOf  *loc   `json:"copy_of"`
-		Trigger string `json:"trigger"`
-	}
+	var d event.ArchiveAdded
 	if err := p.decode(&d); err != nil {
 		return err
 	}

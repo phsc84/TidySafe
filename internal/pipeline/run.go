@@ -24,6 +24,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/scan"
 )
@@ -64,14 +65,7 @@ type failure struct {
 }
 
 // RunCounts are the counts of run_finished (§15.5).
-type RunCounts struct {
-	Filed     int `json:"filed"`
-	Review    int `json:"review"`
-	Duplicate int `json:"duplicate"`
-	Deferred  int `json:"deferred"`
-	Skipped   int `json:"skipped"`
-	Errors    int `json:"errors"`
-}
+type RunCounts = event.RunCounts
 
 // RunResult answers run_once (§17.1).
 type RunResult struct {
@@ -163,7 +157,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 	}
 	if st := statStamp(filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)); st != d.rulesStamp {
 		if err := d.loadRules(); err != nil {
-			d.appendEvent("config_rejected", "", map[string]any{"file": RulesFile, "error": err.Error()})
+			d.appendEvent("", event.ConfigRejected{File: RulesFile, Error: err.Error()})
 		} else {
 			d.logConfigLoaded("rules_change")
 		}
@@ -182,7 +176,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 	d.run.waiting = map[string]bool{}
 	defer d.keepWaiting()
 	for _, s := range d.run.skips.New(listing.Skips) {
-		d.runEvent("file_skipped", "", map[string]any{"original_name": s.Name, "reason": s.Reason})
+		d.runEvent("", event.FileSkipped{OriginalName: s.Name, Reason: s.Reason})
 		res.Counts.Skipped++
 	}
 	d.closeVanished()
@@ -224,22 +218,22 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		processed++
 	}
 	if d.currentRun != "" {
-		d.runEvent("run_finished", "", map[string]any{"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "counts": res.Counts})
+		d.runEvent("", event.RunFinished{DurationMS: d.clk.Now().Sub(start).Milliseconds(), Counts: res.Counts})
 		res.RunID = d.currentRun
 	}
 	return res
 }
 
 // runEvent appends a daemon event of the current run, starting the run first if needed.
-func (d *Daemon) runEvent(event, fileID string, data map[string]any) (journal.Record, error) {
+func (d *Daemon) runEvent(fileID string, data event.Data) (journal.Record, error) {
 	if d.currentRun == "" && d.pendingRun != "" {
 		d.currentRun = d.pendingRun
-		if _, err := d.appendAs(journal.Event{Event: "run_started", Actor: journal.ActorDaemon, RunID: d.currentRun,
-			Data: map[string]any{"trigger": d.pendingTrigger}}); err != nil {
+		if _, err := d.appendAs(journal.Event{Actor: journal.ActorDaemon, RunID: d.currentRun,
+			Data: event.RunStarted{Trigger: d.pendingTrigger}}); err != nil {
 			return journal.Record{}, err
 		}
 	}
-	return d.appendAs(journal.Event{Event: event, Actor: journal.ActorDaemon, RunID: d.currentRun, FileID: fileID, Data: data})
+	return d.appendAs(journal.Event{Actor: journal.ActorDaemon, RunID: d.currentRun, FileID: fileID, Data: data})
 }
 
 // errPanic: reading or deciding a document ended in a panic.
@@ -302,7 +296,7 @@ func (d *Daemon) deferOnce(name, reason string) string {
 		return ""
 	}
 	d.run.deferred[key] = true
-	d.runEvent("file_deferred", "", map[string]any{"original_name": name, "reason": reason})
+	d.runEvent("", event.FileDeferred{OriginalName: name, Reason: reason})
 	return decide.Defer
 }
 
@@ -340,7 +334,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		return d.deferOnce(e.Name, r), nil
 	}
 
-	if _, err := d.runEvent("file_detected", fileID, map[string]any{"original_name": e.Name, "size": e.Info.Identity.Size, "type": string(ftype)}); err != nil {
+	if _, err := d.runEvent(fileID, event.FileDetected{OriginalName: e.Name, Size: e.Info.Identity.Size, Type: string(ftype)}); err != nil {
 		return "", err
 	}
 	var facts extract.Facts
@@ -360,7 +354,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 			if err := extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), fileID, facts.Text); err != nil {
 				return "", err
 			}
-			if _, err := d.runEvent("extraction_done", fileID, d.extractionData(facts, start)); err != nil {
+			if _, err := d.runEvent(fileID, d.extractionData(facts, start)); err != nil {
 				return "", err
 			}
 			extracted = true
@@ -369,7 +363,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	s := study{fileID: fileID, name: e.Name, facts: facts, in: in}
 	dec := d.study(&s, extracted)
 	for _, data := range s.found {
-		if _, err := d.runEvent("classification", fileID, data); err != nil {
+		if _, err := d.runEvent(fileID, data); err != nil {
 			return "", err
 		}
 	}
@@ -389,11 +383,9 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 }
 
 // extractionData is the data of extraction_done (§15.5).
-func (d *Daemon) extractionData(f extract.Facts, start time.Time) map[string]any {
-	return map[string]any{
-		"page_count": f.PageCount, "ocr_used": f.OCRUsed, "text_chars": len([]rune(f.Text)),
-		"iban_count": len(f.IBANs), "qr_bill_found": false, "sender_keys": d.docKeys(f.IBANs, f.Text),
-		"duration_ms": d.clk.Now().Sub(start).Milliseconds(), "tools": f.Tools}
+func (d *Daemon) extractionData(f extract.Facts, start time.Time) event.ExtractionDone {
+	return event.ExtractionDone{PageCount: f.PageCount, OCRUsed: f.OCRUsed, TextChars: len([]rune(f.Text)), IBANCount: len(f.IBANs),
+		SenderKeys: d.docKeys(f.IBANs, f.Text), DurationMS: d.clk.Now().Sub(start).Milliseconds(), Tools: f.Tools}
 }
 
 // errChangedSinceScan: the file at the inbox path is not the one the scan saw (replaced or

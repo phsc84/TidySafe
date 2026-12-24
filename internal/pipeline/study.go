@@ -16,6 +16,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/llm"
 	"github.com/phsc84/tidysafe/internal/rules"
 	"github.com/phsc84/tidysafe/internal/scan"
@@ -92,11 +93,17 @@ type study struct {
 	fileID, name string
 	facts        extract.Facts
 	in           decide.Input
-	found        []map[string]any // data of the classification events (§15.5), in order
+	found        []event.Classification // what the methods say, in order
 }
 
 // note keeps what one method says to the document.
-func (s *study) note(data map[string]any) { s.found = append(s.found, data) }
+func (s *study) note(c event.Classification) { s.found = append(s.found, c) }
+
+// classification is the part of the event that every method writes (§15.5).
+func (d *Daemon) classification(name, method, category, issuer string) event.Classification {
+	return event.Classification{OriginalName: name, Method: method, MatchedRules: []string{}, ShadowedRules: []string{},
+		Category: category, Issuer: issuer, Fingerprint: d.fingerprint}
+}
 
 // study decides a document. One that was not read (too large, encrypted, known) is not classified.
 func (d *Daemon) study(s *study, extracted bool) decide.Decision {
@@ -161,18 +168,17 @@ func (d *Daemon) classify(s *study) {
 		if c, ok := p.Categories[res.Winner.Set.Category]; ok {
 			statement = c.Template == "statement"
 		}
-		data := map[string]any{"original_name": name, "method": "rule",
-			"matched_rules": res.Matched, "shadowed_rules": res.Shadowed, "rule_id": res.Winner.ID,
-			"category": res.Winner.Set.Category, "issuer": res.Winner.Set.Issuer, "fingerprint": d.fingerprint}
+		found := d.classification(name, "rule", res.Winner.Set.Category, res.Winner.Set.Issuer)
+		found.MatchedRules, found.ShadowedRules, found.RuleID = res.Matched, res.Shadowed, res.Winner.ID
 		if p.Categories[res.Winner.Set.Category].SeparateBy != "" {
 			own := d.ownScheme(res.Winner.Set.Category, fileID)
 			in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
-			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = own.Dir, own.Name, own.Ref
+			found.DirPattern, found.NamePattern, found.SchemeRef = new(own.Dir), new(own.Name), new(own.Ref)
 		} else if like := d.senderScheme(res.Winner.Set.Category, res.Winner.Set.Issuer, fileID); like != (Scheme{}) {
 			in.DirPattern, in.NamePattern = like.Dir, like.Name
-			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = like.Dir, like.Name, like.Ref
+			found.DirPattern, found.NamePattern, found.SchemeRef = new(like.Dir), new(like.Name), new(like.Ref)
 		}
-		s.note(data)
+		s.note(found)
 	} else if !res.Conflict {
 		var hint *senderHint
 		in.Archive, hint = d.archiveMatch(s)
@@ -271,7 +277,7 @@ func (d *Daemon) refsVersion() string {
 
 // senderKeys computes the IBAN sender key (§10.8): exactly one IBAN that is not an own account,
 // stored as hex(HMAC-SHA256(sender_key, "iban:" + IBAN)). QR-bill keys come with M4.
-func (d *Daemon) senderKeys(ibans []string) []map[string]any {
+func (d *Daemon) senderKeys(ibans []string) []event.SenderKey {
 	var foreign []string
 	for _, i := range ibans {
 		if _, own := d.cfg.Policy.Accounts[i]; !own {
@@ -279,9 +285,9 @@ func (d *Daemon) senderKeys(ibans []string) []map[string]any {
 		}
 	}
 	if len(foreign) != 1 {
-		return []map[string]any{}
+		return []event.SenderKey{}
 	}
 	m := hmac.New(sha256.New, d.run.senderKey)
 	m.Write([]byte("iban:" + foreign[0]))
-	return []map[string]any{{"kind": "iban", "hash": hex.EncodeToString(m.Sum(nil))}}
+	return []event.SenderKey{{Kind: "iban", Hash: hex.EncodeToString(m.Sum(nil))}}
 }

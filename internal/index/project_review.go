@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Events of the review (§14.1).
@@ -16,13 +17,7 @@ func (p *projector) reviewCreated() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		ReviewID string          `json:"review_id"`
-		Reason   string          `json:"reason"`
-		Fields   json.RawMessage `json:"fields"`
-		Proposal json.RawMessage `json:"proposal"`
-		Virtual  bool            `json:"virtual"`
-	}
+	var d event.ReviewCreated
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -30,13 +25,17 @@ func (p *projector) reviewCreated() error {
 		return errors.New("review_created without review_id")
 	}
 	p.notable = !d.Virtual
+	var fields any
+	if d.Fields != nil {
+		fields = rawOrNil(event.Raw(d.Fields))
+	}
 	var relPath sql.NullString
 	if err := p.tx.QueryRowContext(p.ctx, `SELECT rel_path FROM files WHERE file_id = ? AND root = 'review'`, id).Scan(&relPath); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	return p.exec(`INSERT INTO review_items(id, file_id, rel_path, created_seq, created_at, reason, fields, proposal_json, status, virtual, version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 1)`,
-		d.ReviewID, id, relPath, p.rec.Seq, p.rec.TS, d.Reason, rawOrNil(d.Fields), rawOrNil(d.Proposal), boolInt(d.Virtual))
+		d.ReviewID, id, relPath, p.rec.Seq, p.rec.TS, d.Reason, fields, rawOrNil(d.Proposal), boolInt(d.Virtual))
 }
 
 func rawOrNil(r json.RawMessage) any {
@@ -54,21 +53,7 @@ func rawOrNil(r json.RawMessage) any {
 // (§14.1); unfile, reopen and vanished only change the item's status.
 func (p *projector) reviewResolved() error {
 	p.notable = true
-	var d struct {
-		ReviewID string `json:"review_id"`
-		Action   string `json:"action"`
-		Values   struct {
-			Category string `json:"category"`
-			Issuer   string `json:"issuer"`
-			Date     string `json:"date"`
-			Payment  string `json:"payment"`
-		} `json:"values"`
-		DirPattern  string `json:"dir_pattern"`
-		NamePattern string `json:"name_pattern"`
-		IssuerText  string `json:"issuer_text"`
-		Corrected   bool   `json:"corrected"`
-		Version     int64  `json:"version"`
-	}
+	var d event.ReviewResolved
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -107,9 +92,17 @@ func (p *projector) reviewResolved() error {
 	if status != "resolved" {
 		return nil
 	}
+	var v event.Filed
+	if d.Values.Filed != nil {
+		v = *d.Values.Filed
+	}
+	var kept event.Kept
+	if d.Kept != nil {
+		kept = *d.Kept
+	}
 	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, issuer_text = ?, doc_date = COALESCE(?, doc_date), dir_pattern = ?, name_pattern = ?,
-		payment = ?, method = 'user', last_seq = ? WHERE file_id = ?`, nullIf(d.Values.Category), nullIf(d.Values.Issuer), nullIf(d.IssuerText),
-		nullIf(d.Values.Date), nullIf(d.DirPattern), nullIf(d.NamePattern), nullIf(d.Values.Payment), p.rec.Seq, fileID); err != nil {
+		payment = ?, method = 'user', last_seq = ? WHERE file_id = ?`, nullIf(v.Category), nullIf(v.Issuer), nullIf(kept.IssuerText),
+		nullIf(v.Date), nullIf(kept.DirPattern), nullIf(kept.NamePattern), nullIf(v.Payment), p.rec.Seq, fileID); err != nil {
 		return err
 	}
 	// A resolved archived file is now a user reference: the reference set changed (§10.8).
@@ -137,7 +130,7 @@ func (p *projector) reviewResolved() error {
 	}
 	if prop.Method == "llm" || ((prop.Method == "rule" || prop.Method == "archive") && mode == "supervised") {
 		return p.exec(`INSERT INTO approvals(issuer_cf, category, count) VALUES (?, ?, 1)
-			ON CONFLICT(issuer_cf, category) DO UPDATE SET count = count + 1`, fold.String(d.Values.Issuer), d.Values.Category)
+			ON CONFLICT(issuer_cf, category) DO UPDATE SET count = count + 1`, fold.String(v.Issuer), v.Category)
 	}
 	return nil
 }

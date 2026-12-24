@@ -19,6 +19,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -134,12 +135,8 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 			res.Skipped++
 			return nil
 		}
-		data := map[string]any{"to": executor.Loc{Root: executor.RootArchive, Path: f.rel}, "ino": f.info.Identity.Ino, "size": f.info.Identity.Size,
-			"type": string(ftype), "copy_of": nil, "queued_for_extraction": readable && copyOf == nil, "trigger": trigger}
-		if copyOf != nil {
-			data["copy_of"] = *copyOf
-		}
-		if _, err := d.appendEvent("archive_added", fileID, data); err != nil {
+		if _, err := d.appendEvent(fileID, event.ArchiveAdded{To: event.Loc{Root: executor.RootArchive, Path: f.rel}, Ino: f.info.Identity.Ino, Size: f.info.Identity.Size,
+			Type: string(ftype), CopyOf: copyOf, Queued: readable && copyOf == nil, Trigger: trigger}); err != nil {
 			return err
 		}
 		res.Added++
@@ -171,15 +168,13 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	if issuerText == "" {
 		issuerText = d.importedIssuerText(target.parsed.Issuer, text)
 	}
-	data := map[string]any{"original_name": path.Base(f.rel), "method": MethodImported,
-		"matched_rules": []string{}, "shadowed_rules": []string{}, "rule_id": "", "category": target.category,
-		"issuer": target.parsed.Issuer, "date": target.parsed.Date.String(),
-		"issuer_text": issuerText, "fingerprint": d.fingerprint,
-		"dir_pattern": target.dirPattern, "name_pattern": target.namePattern}
+	found := d.classification(path.Base(f.rel), MethodImported, target.category, target.parsed.Issuer)
+	found.DirPattern, found.NamePattern = new(target.dirPattern), new(target.namePattern)
+	found.Imported = &event.Imported{Date: target.parsed.Date.String(), IssuerText: issuerText}
 	if target.payment != "" {
-		data["payment"] = target.payment
+		found.Payment = new(target.payment)
 	}
-	if _, err := d.appendEvent("classification", fileID, data); err != nil {
+	if _, err := d.appendEvent(fileID, found); err != nil {
 		return err
 	}
 	res.Imported++
@@ -244,7 +239,7 @@ func (d *Daemon) extractArchived(work, fileID string, ftype extract.FileType) (s
 	if err := extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), fileID, facts.Text); err != nil {
 		return "", err
 	}
-	_, err = d.appendEvent("extraction_done", fileID, d.extractionData(facts, start))
+	_, err = d.appendEvent(fileID, d.extractionData(facts, start))
 	return facts.Text, err
 }
 
@@ -261,8 +256,8 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 		if keysText(keys) == before {
 			return nil
 		}
-		if _, err := d.appendEvent("extraction_done", fileID, map[string]any{"rekey": true, "text_chars": utf8.RuneCountInString(text),
-			"iban_count": len(ibans), "sender_keys": keys}); err != nil {
+		if _, err := d.appendEvent(fileID, event.KeysRenewed{Rekey: true, TextChars: utf8.RuneCountInString(text),
+			IBANCount: len(ibans), SenderKeys: keys}); err != nil {
 			return err
 		}
 	} else {
@@ -297,18 +292,18 @@ func (d *Daemon) storedKeys(fileID string) (string, error) {
 		return "", err
 	}
 	defer rows.Close()
-	keys := []map[string]any{}
+	keys := []event.SenderKey{}
 	for rows.Next() {
-		var kind, hash string
-		if err := rows.Scan(&kind, &hash); err != nil {
+		var k event.SenderKey
+		if err := rows.Scan(&k.Kind, &k.Hash); err != nil {
 			return "", err
 		}
-		keys = append(keys, map[string]any{"kind": kind, "hash": hash})
+		keys = append(keys, k)
 	}
 	return keysText(keys), rows.Err()
 }
 
-func keysText(keys []map[string]any) string {
+func keysText(keys []event.SenderKey) string {
 	b, _ := json.Marshal(keys)
 	return string(b)
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/fsx/mutate"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Root names (§5.3).
@@ -93,10 +94,7 @@ var (
 )
 
 // Loc is a location relative to a root (§5.3).
-type Loc struct {
-	Root string `json:"root"`
-	Path string `json:"path"`
-}
+type Loc = event.Loc
 
 // MoveRequest asks for one move (§5.4).
 type MoveRequest struct {
@@ -150,7 +148,6 @@ func (x *Executor) Unfinished() int64 { return x.unfinished }
 
 // intend journals the action_intent of a move or removal; the intent is unfinished until done.
 func (x *Executor) intend(ev journal.Event) (journal.Record, error) {
-	ev.Event = "action_intent"
 	rec, err := x.Append(ev)
 	if err == nil {
 		x.unfinished = rec.Seq
@@ -160,7 +157,6 @@ func (x *Executor) intend(ev journal.Event) (journal.Record, error) {
 
 // done journals the action_result.
 func (x *Executor) done(ev journal.Event) error {
-	ev.Event = "action_result"
 	_, err := x.Append(ev)
 	if err == nil {
 		x.unfinished = 0
@@ -196,8 +192,8 @@ func (x *Executor) abs(l Loc) (string, error) {
 	return fsx.Join(root, l.Path)
 }
 
-func identityData(id fsx.Identity) map[string]any {
-	return map[string]any{"dev": id.Dev, "ino": id.Ino, "size": id.Size}
+func identityData(id fsx.Identity) event.Identity {
+	return event.Identity{Dev: id.Dev, Ino: id.Ino, Size: id.Size}
 }
 
 // Move runs the move sequence of §12.3.
@@ -255,8 +251,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		if req.Mode != "dry_run" {
 			created, err := mutate.Mkdir(dstRootPath, req.DstDir)
 			for _, c := range created {
-				if _, aerr := x.Append(journal.Event{Event: "mkdir", Actor: journal.ActorDaemon,
-					Data: map[string]any{"dir": Loc{Root: dstRoot, Path: c}}}); aerr != nil {
+				if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: dstRoot, Path: c}}}); aerr != nil {
 					return MoveResult{}, aerr
 				}
 			}
@@ -269,8 +264,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	if dstRoot == RootTrash && req.Mode != "dry_run" { // made with the first document
 		created, err := mutate.Mkdir(x.Roots[RootReview], TrashDir)
 		for _, c := range created {
-			if _, aerr := x.Append(journal.Event{Event: "mkdir", Actor: journal.ActorDaemon,
-				Data: map[string]any{"dir": Loc{Root: RootReview, Path: c}}}); aerr != nil {
+			if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: RootReview, Path: c}}}); aerr != nil {
 				return MoveResult{}, aerr
 			}
 		}
@@ -305,22 +299,25 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 
 		// 5. Log before act (I7): the intent is fsynced by the journal.
 		intent, err := x.intend(journal.Event{Actor: actor, ActorID: req.ActorID, FileID: req.FileID,
-			Data: map[string]any{"op": req.Op, "src": req.Src, "dst": dst, "mode": req.Mode, "expect": identityData(req.Expect)}})
+			Data: event.ActionIntent{Op: req.Op, Src: req.Src, Dst: &dst, Mode: req.Mode, Expect: identityData(req.Expect)}})
 		if err != nil {
 			return MoveResult{}, err
 		}
 		crashAt("after_intent")
-		result := func(status string, extra map[string]any) error {
-			data := map[string]any{"intent_seq": intent.Seq, "op": req.Op, "status": status, "dst": dst}
-			for k, v := range extra {
-				data[k] = v
+		result := func(status, failure string) error {
+			data := event.ActionResult{IntentSeq: intent.Seq, Op: req.Op, Status: status, Dst: &dst}
+			if failure != "" {
+				data.Error = &event.Failure{Code: failure}
+			}
+			if status == StatusOK {
+				data.DstSize, data.RehashOK = new(req.Expect.Size), true // verified (step 9)
 			}
 			return x.done(journal.Event{Actor: actor, ActorID: req.ActorID, FileID: req.FileID, Data: data})
 		}
 
 		// 6. Dry run: record and stop.
 		if req.Mode == "dry_run" {
-			if err := result(StatusDryRun, nil); err != nil {
+			if err := result(StatusDryRun, ""); err != nil {
 				return MoveResult{}, err
 			}
 			return MoveResult{Status: StatusDryRun, Dst: dst, IntentSeq: intent.Seq}, nil
@@ -329,12 +326,12 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		// 7. No-replace rename (I2).
 		if err := mutate.RenameNoReplace(src, dstPath); err != nil {
 			if errors.Is(err, mutate.ErrExist) {
-				if err := result(StatusCollision, nil); err != nil {
+				if err := result(StatusCollision, ""); err != nil {
 					return MoveResult{}, err
 				}
 				continue // back to step 4
 			}
-			if rerr := result(StatusFailed, map[string]any{"error": map[string]any{"code": "rename"}}); rerr != nil {
+			if rerr := result(StatusFailed, "rename"); rerr != nil {
 				return MoveResult{}, rerr
 			}
 			return MoveResult{Status: StatusFailed, Reason: ReasonActionFailed, IntentSeq: intent.Seq}, nil
@@ -355,7 +352,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		sum, herr := FileSHA256(dstPath)
 		if err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev || got.Identity.Ino != req.Expect.Ino ||
 			got.Identity.Size != req.Expect.Size || herr != nil || sum != req.FileID {
-			if rerr := result(StatusFailed, map[string]any{"error": map[string]any{"code": "verify_failed"}}); rerr != nil {
+			if rerr := result(StatusFailed, "verify_failed"); rerr != nil {
 				return MoveResult{}, rerr
 			}
 			return MoveResult{Status: StatusFailed, Reason: ReasonContentChanged, Dst: dst, IntentSeq: intent.Seq}, ErrVerify
@@ -363,7 +360,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		crashAt("before_result")
 
 		// 10. Result; the index projects the new location (§16.3).
-		if err := result(StatusOK, map[string]any{"dst_size": got.Identity.Size, "rehash_ok": true}); err != nil {
+		if err := result(StatusOK, ""); err != nil {
 			return MoveResult{}, err
 		}
 		if rateLimited[req.Op] {
@@ -400,22 +397,22 @@ func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error
 		return MoveResult{Status: StatusRejected, Reason: ReasonContentChanged}, nil
 	}
 	intent, err := x.intend(journal.Event{Actor: actor, ActorID: actorID, FileID: fileID,
-		Data: map[string]any{"op": OpPurge, "src": src, "dst": nil, "mode": "", "expect": identityData(info.Identity)}})
+		Data: event.ActionIntent{Op: OpPurge, Src: src, Expect: identityData(info.Identity)}})
 	if err != nil {
 		return MoveResult{}, err
 	}
 	crashAt("after_intent")
-	data := map[string]any{"intent_seq": intent.Seq, "op": OpPurge, "status": StatusOK, "src": src, "dst": nil}
+	data := event.ActionResult{IntentSeq: intent.Seq, Op: OpPurge, Status: StatusOK, Src: &src}
 	if !missing {
 		if err := mutate.RemoveTrashed(x.Roots[RootTrash], name); err != nil {
-			data["status"], data["error"] = StatusFailed, map[string]any{"code": "remove"}
+			data.Status, data.Error = StatusFailed, &event.Failure{Code: "remove"}
 		}
 	}
 	crashAt("before_result")
 	if err := x.done(journal.Event{Actor: actor, ActorID: actorID, FileID: fileID, Data: data}); err != nil {
 		return MoveResult{}, err
 	}
-	return MoveResult{Status: data["status"].(string), IntentSeq: intent.Seq}, nil
+	return MoveResult{Status: data.Status, IntentSeq: intent.Seq}, nil
 }
 
 // Precheck returns why a move of op in mode may not happen now ("" = go), §12.3 step 1: halted

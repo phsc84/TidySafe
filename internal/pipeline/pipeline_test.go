@@ -242,6 +242,11 @@ func (r *running) cmd(t *testing.T, name string) (map[string]any, error) {
 	return m, nil
 }
 
+// put journals an event with data as an old or another version could have written it.
+func (d *Daemon) put(name, fileID string, data map[string]any) {
+	d.appendAs(journal.Event{Event: name, Actor: journal.ActorDaemon, FileID: fileID, Data: data})
+}
+
 // events reads the journal (replay, read-only).
 func (e *env) events() []journal.Record {
 	e.t.Helper()

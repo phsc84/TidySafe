@@ -45,7 +45,7 @@ func TestCacheOfGoneDocuments(t *testing.T) {
 		d.do(func() {
 			rel := ""
 			d.ix.DB().QueryRow(`SELECT rel_path FROM files WHERE file_id = ?`, ids[name]).Scan(&rel)
-			d.appendEvent("archive_removed", ids[name], map[string]any{"from": archiveLoc(rel), "was_reference": false})
+			d.put("archive_removed", ids[name], map[string]any{"from": archiveLoc(rel), "was_reference": false})
 		})
 	}
 	check := func(after time.Duration, want map[string]bool) {
@@ -67,7 +67,7 @@ func TestCacheOfGoneDocuments(t *testing.T) {
 		t.Error("the rest of an interrupted write stays")
 	}
 	d.do(func() {
-		d.appendEvent("archive_added", ids["returned.pdf"], map[string]any{"to": archiveLoc("Zurück/r.pdf"), "size": 1})
+		d.put("archive_added", ids["returned.pdf"], map[string]any{"to": archiveLoc("Zurück/r.pdf"), "size": 1})
 	})
 	check(2*24*time.Hour, map[string]bool{"kept.pdf": true, "returned.pdf": true})
 }

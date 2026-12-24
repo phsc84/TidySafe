@@ -22,6 +22,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/index"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/llm"
 	"github.com/phsc84/tidysafe/internal/secrets"
 )
@@ -222,7 +223,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.modelDigest = info.Digest // S11 at start; the health goroutine keeps probing
 	}
 	d.policyStamp = statStamp(opts.PolicyPath)
-	d.appendEvent("daemon_started", "", map[string]any{"tidysafe_version": opts.Version, "go_version": runtime.Version(), "pid": os.Getpid()})
+	d.appendEvent("", event.DaemonStarted{Version: opts.Version, GoVersion: runtime.Version(), PID: os.Getpid()})
 	if err := d.initRun(); err != nil {
 		d.closeStores()
 		return nil, err
@@ -330,7 +331,7 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 	if reason != nil {
 		sig = reason()
 	}
-	d.appendEvent("daemon_stopped", "", map[string]any{"signal": sig})
+	d.appendEvent("", event.DaemonStopped{Signal: sig})
 	d.closeStores()
 	close(d.stopped)
 	return nil
@@ -430,8 +431,8 @@ func (d *Daemon) healthLoop(ctx context.Context) {
 // appendEvent journals an event and projects it into the index. A journal failure halts with
 // journal_failure, an index failure with index_failure (I7). After an index failure the journal
 // keeps being written; the index is repaired by catch-up or reindex.
-func (d *Daemon) appendEvent(event, fileID string, data map[string]any) (journal.Record, error) {
-	return d.appendAs(journal.Event{Event: event, Actor: journal.ActorDaemon, FileID: fileID, Data: data})
+func (d *Daemon) appendEvent(fileID string, data event.Data) (journal.Record, error) {
+	return d.appendAs(journal.Event{Actor: journal.ActorDaemon, FileID: fileID, Data: data})
 }
 
 func (d *Daemon) appendAs(ev journal.Event) (journal.Record, error) {
@@ -466,7 +467,7 @@ func (d *Daemon) halt(reason, detail string) {
 	}
 	h := HaltState{Reason: reason, Since: d.clk.Now().UTC().Format(journal.TimeLayout), Detail: detail}
 	d.halted = &h // set first: appendEvent below may fail and must not recurse
-	if rec, err := d.appendEvent("halted", "", map[string]any{"reason": reason, "detail": detail}); err == nil {
+	if rec, err := d.appendEvent("", event.Halted{Reason: reason, Detail: detail}); err == nil {
 		h.Seq = rec.Seq
 	}
 	if err := writeHalt(d.stateDir, h); err != nil {
@@ -488,7 +489,7 @@ func (d *Daemon) checkKillSwitch() {
 	wasKnown := d.killKnown
 	d.killSwitch, d.killKnown = present, true
 	if present || wasKnown {
-		d.appendEvent("kill_switch", "", map[string]any{"present": present})
+		d.appendEvent("", event.KillSwitch{Present: present})
 	}
 }
 
@@ -504,10 +505,8 @@ func (d *Daemon) logConfigLoaded(trigger string) error {
 		return err
 	}
 	d.fingerprint, d.fingerprintOf = fp, in
-	d.appendEvent("config_loaded", "", map[string]any{
-		"policy_sha256": d.cfg.SHA256, "rules_sha256": d.rulesSHA256, "rules_git_head": "", "mode": d.cfg.Policy.Runtime.Mode,
-		"model": l.Model, "model_digest": d.modelDigest, "prompt_sha256": llm.PromptSHA256, "fingerprint": fp, "trigger": trigger,
-	})
+	d.appendEvent("", event.ConfigLoaded{PolicySHA256: d.cfg.SHA256, RulesSHA256: d.rulesSHA256, Mode: d.cfg.Policy.Runtime.Mode,
+		Model: l.Model, ModelDigest: d.modelDigest, PromptSHA256: llm.PromptSHA256, Fingerprint: fp, Trigger: trigger})
 	return nil
 }
 

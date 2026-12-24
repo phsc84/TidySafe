@@ -12,6 +12,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/index"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Handle is the control socket handler (§17.1). Commands run in the worker; commands of later
@@ -206,8 +207,7 @@ func (d *Daemon) resume(peer control.Peer) (any, error) {
 	}
 	d.halted = nil
 	d.errorCount = 0
-	if _, err := d.appendAs(journal.Event{Event: "resumed", Actor: journal.ActorUser, ActorID: peer.ActorID(),
-		Data: map[string]any{"halted_since": since}}); err != nil {
+	if _, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: peer.ActorID(), Data: event.Resumed{HaltedSince: since}}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"halted": false}, nil
@@ -281,7 +281,7 @@ func (d *Daemon) reload(trigger string) error {
 		err = archiveWritable(l.Policy)
 	}
 	if err != nil {
-		d.appendEvent("config_rejected", "", map[string]any{"file": d.opts.PolicyPath, "error": err.Error()})
+		d.appendEvent("", event.ConfigRejected{File: d.opts.PolicyPath, Error: err.Error()})
 		if !d.configBad {
 			d.setAttention("config_rejected", true, "critical", "policy")
 			d.configBad = true
@@ -297,7 +297,7 @@ func (d *Daemon) reload(trigger string) error {
 		return err
 	}
 	if l.Policy.Runtime.Mode != oldMode {
-		d.appendEvent("mode_changed", "", map[string]any{"from": oldMode, "to": l.Policy.Runtime.Mode})
+		d.appendEvent("", event.ModeChanged{From: oldMode, To: l.Policy.Runtime.Mode})
 	}
 	if d.configBad {
 		d.setAttention("config_rejected", false, "critical", "")

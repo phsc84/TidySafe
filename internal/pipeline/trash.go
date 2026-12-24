@@ -14,6 +14,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -279,7 +280,7 @@ func (d *Daemon) ingestDiscarded(a *control.IngestDiscardedArgs, peer control.Pe
 	if err != nil {
 		return fmt.Errorf("pipeline: %w", err)
 	}
-	_, err = d.appendIngest("ingest_discarded", fileID, peer, map[string]any{"done_path": a.DonePath, "status": a.Status})
+	_, err = d.appendIngest(fileID, peer, event.IngestDiscarded{DonePath: a.DonePath, Status: a.Status})
 	return err
 }
 

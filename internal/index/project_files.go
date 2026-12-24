@@ -2,7 +2,6 @@ package index
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"golang.org/x/text/cases"
 
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // Events about one document: detected, read, classified, decided, moved, in the bin (§16.3).
@@ -47,10 +47,7 @@ func (p *projector) fileDetected() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		OriginalName string `json:"original_name"`
-		Type         string `json:"type"`
-	}
+	var d event.FileDetected
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -79,12 +76,7 @@ func (p *projector) extractionDone() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		SenderKeys []struct {
-			Kind string `json:"kind"`
-			Hash string `json:"hash"`
-		} `json:"sender_keys"`
-	}
+	var d event.KeysRenewed
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -111,33 +103,24 @@ func (p *projector) classification() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		Method   string `json:"method"`
-		RuleID   string `json:"rule_id"`
-		Category string `json:"category"`
-		Issuer   string `json:"issuer"`
-		Conflict bool   `json:"archive_signal_conflict"`
-		// method imported only: there is no decision event.
-		Date       string `json:"date"`
-		IssuerText string `json:"issuer_text"`
-		// methods archive and imported: the scheme of the sender (§11.1).
-		DirPattern  string `json:"dir_pattern"`
-		NamePattern string `json:"name_pattern"`
-		Payment     string `json:"payment"` // imported invoices (C44)
-	}
+	var d event.Classification
 	if err := p.decode(&d); err != nil {
 		return err
 	}
-	if d.Conflict { // a rejected archive match classifies nothing (§10.6 row 14)
+	if d.ByArchive != nil && d.SignalConflict { // a rejected archive match classifies nothing (§10.6 row 14)
 		return nil
 	}
 	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, method = ?, dir_pattern = ?, name_pattern = ?, last_seq = ? WHERE file_id = ?`,
-		nullIf(d.Category), nullIf(d.Issuer), nullIf(d.Method), nullIf(d.DirPattern), nullIf(d.NamePattern), p.rec.Seq, id); err != nil {
+		nullIf(d.Category), nullIf(d.Issuer), nullIf(d.Method), text(d.DirPattern), text(d.NamePattern), p.rec.Seq, id); err != nil {
 		return err
 	}
-	if d.Method == "imported" { // an archived file became a reference (§10.8 Existing archive)
+	if d.Method == "imported" { // an archived file became a reference (§10.8 Existing archive) There is no decision event.
+		var in event.Imported
+		if d.Imported != nil {
+			in = *d.Imported
+		}
 		if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ? WHERE file_id = ?`,
-			nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), id); err != nil {
+			nullIf(in.Date), nullIf(in.IssuerText), text(d.Payment), id); err != nil {
 			return err
 		}
 		return p.bumpRefs()
@@ -154,12 +137,7 @@ func (p *projector) decision() error {
 	if err != nil {
 		return err
 	}
-	var d struct {
-		Date       string `json:"date"`
-		IssuerText string `json:"issuer_text"`
-		Mode       string `json:"mode"`
-		Payment    string `json:"payment"`
-	}
+	var d event.Decision
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -192,13 +170,7 @@ func (p *projector) decision() error {
 }
 
 func (p *projector) actionResult() error {
-	var d struct {
-		Op     string          `json:"op"`
-		Status string          `json:"status"`
-		Src    *loc            `json:"src"` // purge only
-		Dst    *loc            `json:"dst"`
-		Error  json.RawMessage `json:"error"`
-	}
+	var d event.ActionResult
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -210,10 +182,7 @@ func (p *projector) actionResult() error {
 	case "ok", "recovered_ok":
 		p.notable = true
 	case "failed":
-		var e struct {
-			Code string `json:"code"`
-		}
-		if json.Unmarshal(d.Error, &e) == nil && e.Code == "blocked" {
+		if d.Error != nil && d.Error.Code == "blocked" {
 			return p.exec(`UPDATE files SET status = 'blocked', last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
 		}
 		return nil
@@ -332,10 +301,7 @@ func (p *projector) purged(id, rel string) error {
 
 // ingestDiscarded: the agent has dealt with an uploaded original; after a failure it tries again.
 func (p *projector) ingestDiscarded() error {
-	var d struct {
-		DonePath string `json:"done_path"`
-		Status   string `json:"status"`
-	}
+	var d event.IngestDiscarded
 	if err := p.decode(&d); err != nil {
 		return err
 	}
@@ -347,9 +313,7 @@ func (p *projector) ingestDiscarded() error {
 
 func (p *projector) ingestResult() error {
 	p.notable = true
-	var d struct {
-		Status string `json:"status"`
-	}
+	var d event.IngestResult
 	if err := p.decode(&d); err != nil {
 		return err
 	}

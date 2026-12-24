@@ -84,14 +84,14 @@ func TestAttention(t *testing.T) {
 	d.do(func() {
 		d.cfg.Policy.Ingest.Enabled = true
 		d.ingest.notDownloaded, d.ingest.notDownloadedSince = 2, d.clk.Now()
-		d.appendEvent("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "failed", "intent_seq": 1})
+		d.put("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "failed", "intent_seq": 1})
 	})
 	if got := d.attention(t); got != "ingest_failed:warning review_open:info" {
 		t.Errorf("failed upload: %s", got)
 	}
 	e.clk.Advance(3 * time.Hour)
 	d.do(func() {
-		d.appendEvent("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "ok", "intent_seq": 2})
+		d.put("ingest_result", strings.Repeat("a", 64), map[string]any{"status": "ok", "intent_seq": 2})
 	})
 	if got := d.attention(t); got != "icloud_not_downloaded:warning review_open:info" {
 		t.Errorf("not downloaded: %s", got)
