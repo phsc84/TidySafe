@@ -53,7 +53,7 @@ func (d *Daemon) fileError(e scan.Entry, err error) string {
 
 // escalate is the one step to review after the backoff (§12.6). The file is hashed directly
 // (the failing path may be the working copy); a file that cannot even be read stays in the
-// inbox and is retried every 30 s until the circuit breaker halts.
+// inbox and is retried every 30 s until the circuit breaker halts. So does a copy of a known document.
 func (d *Daemon) escalate(e scan.Entry, f *failure) string {
 	path := filepath.Join(d.cfg.Policy.Paths.Inbox, e.Name)
 	info, err := fsx.Lstat(path)
@@ -62,6 +62,11 @@ func (d *Daemon) escalate(e scan.Entry, f *failure) string {
 	}
 	fileID, err := executor.FileSHA256(path)
 	if err != nil {
+		return "error"
+	}
+	// A second copy of a document that has its place: that one keeps it (C171). The copy is tried again like
+	// a file that cannot be read.
+	if s := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID); s == "archived" || s == "review" {
 		return "error"
 	}
 	f.fileID = fileID
@@ -239,8 +244,9 @@ func (d *Daemon) lostDecision(fileID, rel string) (decide.Decision, error) {
 	return dec, err
 }
 
-// closeVanished closes open review items whose file is no longer in review/ (§14.1, §8.4:
-// vanished → gone). Virtual items (dry run) have no file there and are left alone.
+// closeVanished closes review items whose file is no longer in review/ (§14.1, §8.4: vanished → gone), also
+// those the user left unfiled: the same document would be called a duplicate of nothing (C170). Virtual
+// items (dry run) have no file there and are left alone.
 func (d *Daemon) closeVanished() {
 	type item struct {
 		id, fileID, rel string
@@ -248,7 +254,7 @@ func (d *Daemon) closeVanished() {
 	}
 	var gone []item
 	review := d.cfg.Policy.Paths.Review
-	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status = 'open' AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
+	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status IN ('open', 'unfiled') AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
 		var it item
 		if err := scan(&it.id, &it.fileID, &it.rel, &it.version); err != nil {
 			return err

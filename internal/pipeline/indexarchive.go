@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -223,7 +224,8 @@ func (d *Daemon) importGate() error {
 }
 
 // loadArchive reads the tracked files with their recorded identity (inode and size: from the
-// intent of the move into the archive, archive_added or archive_moved) and the recorded copies.
+// intent of the move into the archive, archive_added or archive_moved) and the recorded copies. A copy
+// of a document that has left review/ for the bin or for good is a file like any other.
 func (d *Daemon) loadArchive() (archiveIndex, error) {
 	ix := archiveIndex{copies: map[string]knownFile{}}
 	identity := map[string]knownFile{}
@@ -254,6 +256,17 @@ func (d *Daemon) loadArchive() (archiveIndex, error) {
 		ix.entries = append(ix.entries, k)
 		return err
 	})
+	if err != nil {
+		return ix, err
+	}
+	held := map[string]bool{}
+	err = d.rows(`SELECT file_id FROM files WHERE status IN ('archived', 'review')`, nil, func(scan func(...any) error) error {
+		var id string
+		err := scan(&id)
+		held[id] = true
+		return err
+	})
+	maps.DeleteFunc(ix.copies, func(_ string, k knownFile) bool { return !held[k.fileID] }) // the only one left (C173)
 	return ix, err
 }
 

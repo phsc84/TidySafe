@@ -31,7 +31,7 @@ const maxPurge = 20
 
 func trashDir(p *config.Policy) string { return filepath.Join(p.Paths.Review, executor.TrashDir) }
 
-// numbered are the names for a file in the trash or in review: as they are, then with _2, _3 …
+// numbered are the names for a file in the trash, in review/ or in duplicates/: as they are, then with _2, _3 …
 func numbered(name string) []string {
 	ext := path.Ext(name)
 	names, _ := executor.Names(func(suffix string) (string, error) { return strings.TrimSuffix(name, ext) + suffix + ext, nil })
