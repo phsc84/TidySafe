@@ -61,8 +61,8 @@ try {
     # Mac compares with scripts/mac/coverage-floors.txt.
     if ($Race) { $testArgs += '-race' } else { $testArgs += '-cover' }
     # Source-only packages need the source tree and run on the PC (check.ps1), not on the Mac.
-    $sourceOnly = @('github.com/phsc84/tidysafe/internal/archtest')
-    $pkgs = @(& go list ./... | Where-Object { $sourceOnly -notcontains $_ })
+    $sourceOnly = 'github.com/phsc84/tidysafe/(internal/archtest|tools/.*)$'
+    $pkgs = @(& go list ./... | Where-Object { $_ -notmatch $sourceOnly })
     if ($LASTEXITCODE -ne 0) { throw 'go list failed' }
     $testArgs += $pkgs
     Invoke-Native go $testArgs
