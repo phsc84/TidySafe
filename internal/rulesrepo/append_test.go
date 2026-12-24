@@ -147,6 +147,41 @@ func TestOverwriteRefuses(t *testing.T) {
 	}
 }
 
+// rulesFile is a rules file and a text for it that is longer than the limit of a full disk.
+func rulesFile(t *testing.T, dir string) (path string, old, next []byte) {
+	t.Helper()
+	path, old = filepath.Join(dir, "rules.yaml"), []byte("version: 1\n")
+	if err := os.WriteFile(path, old, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	return path, old, append([]byte("version: 1\n"), bytes.Repeat([]byte("# a long comment\n"), 2000)...)
+}
+
+func isRules(t *testing.T, path string, want []byte) {
+	t.Helper()
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, want) {
+		t.Errorf("the rules have %d bytes, want %d (%v)", len(b), len(want), err)
+	}
+}
+
+// The drive with the rules is not there: nothing is written, not even a new folder in its place.
+func TestOverwriteDriveMissing(t *testing.T) {
+	drive := filepath.Join(t.TempDir(), "drive")
+	os.Mkdir(drive, 0o750)
+	path, old, next := rulesFile(t, drive)
+	if err := os.Rename(drive, drive+" away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Overwrite(path, old, next); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("error: %v", err)
+	}
+	if _, err := os.Lstat(drive); !os.IsNotExist(err) {
+		t.Errorf("something was created: %v", err)
+	}
+	os.Rename(drive+" away", drive)
+	isRules(t, path, old)
+}
+
 func TestCommitRefuses(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil || runtime.GOOS == "windows" {
