@@ -16,15 +16,15 @@
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 | RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-| RF-65 | Third full review of the critical packages (3.3) | developer | open, after RF-61 |
+| RF-66 | Fourth full review of the critical packages (3.3) | developer | open |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C169, RF-66.
+Next free IDs: C174, RF-67.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found; all are done (2026-12-24), each with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found; all are done (2026-12-24), each with a test that fails on the old code.
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -70,6 +70,26 @@ Acceptance: `TestSchemePatterns`.
 Change: volume and folder are checked again before anything is recorded. SPEC-pipeline §14.1.
 Acceptance: `TestReviewDiskGoesAway`.
 
+**C169 (serious) A second copy changes nothing about the document that is filed.** Evidence: when the same document arrived again, the decision "duplicate" cleared date, sender text and way of paying of the filed one in the index. It then counted as the sender's oldest document, so the next ones could be filed as before a correction of the user.
+Change: the decision only notes that something happened. An index made by an older version is filled again from the journal at the first start, which repairs what is there. SPEC-pipeline §16.3.
+Acceptance: `TestCopiesOfAnArchivedDocument`, `TestImportProjection`, `TestSyncRenewsAnOldIndex`.
+
+**C170 (serious) A document left unfiled and then taken out of the review folder is gone.** Evidence: TidySafe still counted it as there; the same document, scanned again, was put into `duplicates/` as a copy of nothing, and nothing said so. The same kind as C158.
+Change: unfiled items are closed as "vanished", too. SPEC-pipeline §14.1.
+Acceptance: `TestUnfiledTakenOut`.
+
+**C171 (medium) A third copy has a place.** Evidence: `duplicates/` offered one name, so a third copy under the same name failed four times and went to review, where it took over what the index knew about the filed document.
+Change: `_2`, `_3` … in `duplicates/` and `review/`; a copy that can't be put away at all is tried again and never takes the place of the document. SPEC-pipeline §11.
+Acceptance: `TestCopiesOfAnArchivedDocument`, `TestCopyThatCannotBePutAway`.
+
+**C172 (low) A disk that goes away while the bin is emptied removes nothing from the list.** Evidence: a file missing for that reason was recorded as removed.
+Change: the volume is checked again when a file is missing. SPEC-pipeline §12.8.
+Acceptance: `TestPurgeDiskGoesAway`.
+
+**C173 (low) A document in the archive is known although its twin in review was deleted.** Evidence: whoever filed a document by hand while it waited in review, and then deleted the waiting one, had a filed document that *Documents* didn't show, and the same document again was treated as new.
+Change: such a file is added at the next pass. SPEC-pipeline §12.7.
+Acceptance: `TestCopyOutlivesTheDocumentInReview`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -89,7 +109,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-64, fixed; RF-63 had 3) |
+| Serious defects in the last full review | 2 (both fixed) | 2 (RF-65, fixed; RF-63 had 3, RF-64 had 1) |
 | Level | 2 | |
 
 ### 3.3 Items
@@ -110,8 +130,12 @@ Acceptance: the review is entered in `quality/evidence.json` with its count.
 Change: all 13 packages read again with the checklist, and with the two questions that found most of RF-63: what if the clock is wrong, and what if the user has changed the archive since the index was written?
 Acceptance: as for RF-63, with no serious defect; otherwise another one follows.
 
-**RF-65 (P1) Third full review.** Evidence: RF-64 found one serious defect.
+**RF-65 (P1) Third full review.** Done 2026-12-24: all 13 packages read; two serious defects (C169, C170) and three smaller ones (C171 to C173), all fixed. Evidence: RF-64 found one serious defect.
 Change: all 13 packages read again with the checklist; first the corrections C158 to C168 themselves, and every other place that compares a time from the journal or a file with the clock.
+Acceptance: as for RF-64.
+
+**RF-66 (P1) Fourth full review.** Evidence: RF-65 found two serious defects.
+Change: all 13 packages read again with the checklist; first the corrections C169 to C173 themselves, then for every event: what does it change about a document that has a second copy, or whose file is not where the index has it?
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over
