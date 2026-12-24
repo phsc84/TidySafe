@@ -7,8 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/phsc84/tidysafe/internal/dates"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/phsc84/tidysafe/internal/dates"
 )
 
 // Folder and file name set by the user (§11.1).

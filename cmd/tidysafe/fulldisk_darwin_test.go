@@ -54,7 +54,9 @@ func TestPolicyPutCrash(t *testing.T) {
 		t.Fatalf("the child did not crash: %v\n%s", err, out)
 	}
 	now, others := files(t, e)
-	if now != text || len(others) != 2 { // the backup and the part of the new file
+	// The backup and the part of the new file. The signal can reach the child a moment after the write has
+	// failed: then it was tidying up already.
+	if now != text || len(others) == 0 || len(others) > 2 {
 		t.Fatalf("the settings have %d bytes, others %v", len(now), others)
 	}
 	if ans, err := e.put(longer(text), textVersion([]byte(text))); err != nil || !ans.Saved {

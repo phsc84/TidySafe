@@ -21,7 +21,8 @@ func At(t *testing.T, size uint64) (free func()) {
 }
 
 // Crash is At for a child process: writing beyond size bytes ends it on the spot, before any code of it
-// can tidy up. For that, the signal gets the action of the system back, which Go has replaced.
+// can tidy up (seldom, the signal comes a moment later). For that, it gets the action of the system back,
+// which Go has replaced.
 func Crash(t *testing.T, size uint64) {
 	t.Helper()
 	var systems struct { // struct __sigaction: 0 is SIG_DFL
