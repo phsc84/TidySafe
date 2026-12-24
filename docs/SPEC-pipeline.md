@@ -359,6 +359,7 @@ The first matching row wins.
 - Details (M1.7): review decisions of rows 10–12 keep the rule's proposal (the review form is pre-filled) and name the missing field in `fields` (`date` or `issuer`); a rule match decides `file` in `dry_run` as in `live` (the executor records `status: dry_run`, §13); `supervised` applies only after rows 10–12 have passed.
 - **Model server away** (row 19, M3.1): the document is deferred (`file_deferred`, once) without a decision. It is tried again after 1, 2, 4 … 30 minutes, and only while the health probe finds the server or if rules or references have changed. Documents that a rule or the archive decides are not affected. In `dry_run` the last decision stays.
 - **Answers are kept in memory** for the current fingerprint: while the archive teaches, a waiting document is decided again and again, but the model is asked once.
+- **Known in the archive, but not there** (row 7, C158): a document is a duplicate only if the other file is really at its place, with the same content. If the index has it in the archive and it is not there, the user has moved, changed or deleted it. The document is then deferred (`archive_changed`, once), and the reconciliation (§12.7) runs at the next scan interval. After a complete pass that does not explain it, or without reconciliation, the document is treated as new. So is one whose copy in `duplicates/` is gone.
 - Executor reasons: `rate_limited`, `archive_unavailable`, `disk_low`, `halted` (defer); `name_exhausted`, `content_changed`, `action_failed` (review).
 - Mode and user reasons: `supervised`, `undone` (review); `user_resolved` (file).
 
@@ -689,7 +690,7 @@ For documents that should never have been taken in (C143). The window calls it t
 - **Place:** the folder `.trash` in `paths.review` (root `trash`), made with the first document. It is on the same volume, so moving is a rename (§12.3). No scan looks into it.
 - **In:** only a document in `review/` whose item is `open` or `unfiled`: *Delete* (op `delete`) or *Move back to Downloads* (op `return`). A filed document is corrected first (§14.1). The checks are those of every user move (§14.1): version, gate, not in `dry_run`, content unchanged. The name stays; if it is taken, `_2`, `_3` …
 - **Out:** *Restore* (op `restore`) moves it back to `review/`; its item is `open` again with the same proposal.
-- **Purge:** after each scan interval the worker removes what has been in the trash for 30 days, at most 20 files at a time. Not in `dry_run`, while halted, with the kill switch, or while the archive volume is missing. The file must be regular, have one link and the SHA-256 `file_id`; otherwise it stays (log, looked at again after a restart). Intent and result are journaled as for a move (I7), `src` is the place in the trash and `dst` is null. A file that is already gone counts as removed. If the folder cannot be synced after the removal, no result is written and the daemon halts as in §12.3 step 8 (C151). Then the cached text and page images of the document are removed at once, also when the recovery (§12.5) finds the purge carried out.
+- **Purge:** after each scan interval the worker removes what has been in the trash for 30 days, at most 20 files at a time, and each only if it is still due an hour after the worker first saw that: right after a start the clock may be far ahead until it is set (C160). Not in `dry_run`, while halted, with the kill switch, or while the archive volume is missing. The file must be regular, have one link and the SHA-256 `file_id`; otherwise it stays (log, looked at again after a restart). Intent and result are journaled as for a move (I7), `src` is the place in the trash and `dst` is null. A file that is already gone counts as removed. If the folder cannot be synced after the removal, no result is written and the daemon halts as in §12.3 step 8 (C151). Then the cached text and page images of the document are removed at once, also when the recovery (§12.5) finds the purge carried out.
 - **Empty** (C144): the user can purge everything in the trash at once (actor `user`). The command names the newest `action_result` the user has seen there; what was put into the trash later stays. The worker does it in steps of 20 files, so that other commands get their turn, and goes on when the PC no longer waits for the answer. The checks are those of the purge; a file that is not the document any more stays and is counted. Refused in `dry_run`, while halted and with the kill switch.
 - **What remains:** the journal, with the original name. Journals are never deleted (§15.6).
 - **The same document again:** it is a new document. The one in the trash stays there until it is purged.
@@ -828,6 +829,8 @@ Append(ev):
   error → return; caller halts (journal_failure)
 ```
 
+The monthly file is that of `ts`, but never an older one than the file of the record before: the files are read in the order of their names. If the clock was set back over the end of a month, the records stay in the newer file (C159). After `Close`, nothing is written.
+
 ### 15.4 Startup verification and torn tails
 
 - **Torn tail:** if the last line lacks `\n` or does not parse, copy the tail to `audit/torn/<ts>.bin`, truncate to the last complete line, fsync, and log `journal_repaired{bytes, sha256}`. A torn record never corresponds to a performed move, because intents are fsynced before acting.
@@ -835,7 +838,7 @@ Append(ev):
   - If the index is behind, replay into it.
   - If the index is ahead or the chain breaks → halted (`chain_mismatch`).
   - Before replaying, the index tail must be the journal's record at that `seq` (same hash); the replay re-checks the whole chain, which also covers records older than the 1000 checked at open. The `halted` event carries the detail `index_ahead`, `hash_differs`, `journal_corrupt` or `replay_failed` (`index.SyncWithJournal`, M0.7). The remedy for a damaged index is `tidysafe reindex`; for a damaged journal, `verify-log` names the first bad `seq`.
-- **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes and strict parsing. With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash. Exit 5 on failure, with the first bad seq.
+- **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes, strict parsing, and that the first record of each file is of its month and none is of a later one (§15.3). With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash. Exit 5 on failure, with the first bad seq.
 
 ### 15.5 Event catalog
 
@@ -990,6 +993,7 @@ CREATE TABLE upload_discard (done_path TEXT PRIMARY KEY, file_id TEXT NOT NULL);
 - `schema_migrations.applied_at` is the constant `migration`, not a time, so a rebuilt index is identical to the live one.
 - `file_detected` for a `file_id` that is `archived` or in `review` keeps that row (the new inbox copy goes through the duplicate flow); otherwise the row becomes `inbox` at `inbox/<original_name>`.
 - `action_result` `ok` of op `to_duplicates` for a `file_id` that is `archived` or in `review` also keeps that row (M2.5): the file in `duplicates/` is a second one with the same content, and the archived file stays a reference. The duplicate's location is in the event.
+- `action_result` `ok` of op `resolve` clears `category`, `issuer`, `issuer_text`, `doc_date`, the patterns, `payment` and `method` while the review item is still open: what the user has entered comes with the `review_resolved` right after it. If a crash loses that record, the file teaches nothing until it is read like one the user has put there, instead of teaching the proposal the user may have corrected (C161).
 - `extraction_done` for an archived reference (`--rekey`) bumps `refs_version`.
 - Setting a location frees it in any other row (`root`, `rel_path` → NULL), so a file that disappeared without an event (e.g. removed from the inbox by hand) cannot block `idx_files_loc`. `archive_removed` also clears the location.
 - `action_result` `ok` of op `file` for a file with `method = llm` sets `method = llm_auto` (§10.8). `refs_version` is bumped when a file with a reference method becomes or stops being `archived`, on every `archive_moved` and on `archive_removed` with `was_reference`.

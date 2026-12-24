@@ -1,7 +1,8 @@
 {
   "reviews": [
     {"date": "2026-12-24", "what": "Refactoring round 1", "serious": 3, "items": "RF-10, RF-11, RF-13"},
-    {"date": "2026-12-24", "what": "Refactoring round 2 (worker, executor, recovery, ingest agent, journal)", "serious": 2, "items": "RF-52, RF-53"}
+    {"date": "2026-12-24", "what": "Refactoring round 2 (worker, executor, recovery, ingest agent, journal)", "serious": 2, "items": "RF-52, RF-53"},
+    {"date": "2026-12-24", "what": "Full review of all critical packages (RF-63)", "serious": 3, "items": "C158, C159, C160"}
   ],
   "realUseSince": "2026-12-23",
   "defects": [],
@@ -14,18 +15,18 @@
       "cancel": "n/a: a move is one rename"}},
     {"name": "Take in an upload", "tests": {
       "crash": "internal/ingest TestReconcile",
-      "disk full": "",
-      "drive missing": "",
+      "disk full": "internal/ingest TestDiskFullWhileCopying",
+      "drive missing": "internal/ingest TestCannotRead",
       "cancel": "internal/ingest TestKillSwitchStopsReconcile"}},
     {"name": "Empty the bin", "tests": {
       "crash": "internal/executor TestRecoverPurge",
       "disk full": "internal/pipeline TestJournalFailureHalts",
-      "drive missing": "",
+      "drive missing": "internal/pipeline TestPurgeDriveMissing",
       "cancel": "n/a: each file is removed in one step"}},
     {"name": "Save rules and settings", "tests": {
-      "crash": "",
-      "disk full": "",
-      "drive missing": "",
+      "crash": "cmd/tidysafe TestPolicyPutCrash",
+      "disk full": "cmd/tidysafe TestPolicyPutDiskFull",
+      "drive missing": "cmd/tidysafe TestPolicyPutDriveMissing",
       "cancel": "n/a: saving is one step"}}
   ]
 }

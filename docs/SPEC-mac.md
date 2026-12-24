@@ -399,7 +399,7 @@ Every command that needs the policy (socket path, kill-switch path, state direct
 | Halted | `tidysafe resume` only |
 | SQLite corrupt | halted → `tidysafe reindex` |
 | Mac unreachable from the PC | the PC app shows *Offline* in its tray icon within about 2 minutes and a balloon after 10, and reconnects by itself (§20.4) |
-| Clock jump | `seq` authoritative; monotonic clock for the rate limit |
+| Clock jump | `seq` authoritative; monotonic clock for the rate limit; journal files never go back a month (SPEC-pipeline §15.3); a bin that seems due waits an hour (§12.8) |
 
 ### 22.2 Operational log
 

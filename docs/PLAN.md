@@ -16,16 +16,35 @@
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 | RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-| RF-62 | Tests for the failures still without one (3.3) | developer | open |
-| RF-63 | Full review of all critical packages (3.3) | developer | open |
+| RF-64 | Second full review of the critical packages (3.3) | developer | open, after RF-61 |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C158, RF-64.
+Next free IDs: C163, RF-65.
 
 ## 2. Changes
 
-None at present. The changes C1 to C157 are in [CHANGES.md](CHANGES.md).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found; all are done (2026-12-24), each with a test that fails on the old code.
+
+**C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
+Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
+Acceptance: `TestDuplicateOnlyIfTheOtherIsThere`, `TestDuplicateOfDeletedDuplicate`.
+
+**C159 (serious) A clock set back over the end of a month does not break the journal.** Evidence: the next record went into the file of the older month, which is read first; at the next start the chain was broken, and TidySafe stayed halted.
+Change: records never go into an older file than the one before; `verify-log` accepts them there. SPEC-pipeline §15.3, §15.4.
+Acceptance: `TestClockSetBackOverAMonth`, `TestVerifyWrongMonth`.
+
+**C160 (serious) A clock that is ahead does not empty the bin.** Evidence: a Mac that starts with a clock a month or more ahead removed documents from the bin for good before the 30 days the window promises.
+Change: a document is removed only if it is still due an hour after the worker first saw that. A clock that stays wrong for longer is not noticed. SPEC-pipeline §12.8.
+Acceptance: `TestPurgeWaitsForTheClock`.
+
+**C161 (low) A proposal the user corrected teaches nothing.** Evidence: a crash between the move of a resolved document and the record with the user's values left the values of the proposal at an archived document, which is a reference for later ones.
+Change: the move clears them; the record right after it sets the user's. SPEC-pipeline §16.3.
+Acceptance: `TestResolveWithoutItsValuesTeachesNothing`.
+
+**C162 (low) Nothing is written into a closed journal.** Evidence: an append after `Close` opened the file again, although another process may hold the lock by then.
+Change: `Close` ends all writing. SPEC-pipeline §15.3.
+Acceptance: `TestNoAppendAfterClose`.
 
 ## 3. Refactoring: round 4, towards level 3
 
@@ -45,8 +64,8 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 | Measure | Start | Result |
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | |
-| Failures without a test | 6 | |
-| Serious defects in the last full review | 2 (both fixed) | |
+| Failures without a test | 6 | 0 |
+| Serious defects in the last full review | 2 (both fixed) | 3 (RF-63, all fixed) |
 | Level | 2 | |
 
 ### 3.3 Items
@@ -55,13 +74,17 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 Change: tests that check the result of each decision, first where the report shows bugs that no test reaches.
 Acceptance: at least 80 % over all critical packages.
 
-**RF-62 (P2) Each failure has a test.** Evidence: the report names six: full disk and missing drive during an upload, a missing drive while the bin is emptied, and a crash, a full disk and a missing drive while rules and settings are saved.
+**RF-62 (P2) Each failure has a test.** Done 2026-12-24: a disk that is full after so many bytes is made with a limit of the kernel (`internal/testutil/fulldisk`), so the real code writes, fails or crashes in the middle of a file. None of the new tests found a defect. Evidence: the report names six: full disk and missing drive during an upload, a missing drive while the bin is emptied, and a crash, a full disk and a missing drive while rules and settings are saved.
 Change: a test for each, against the real operation.
 Acceptance: no open cell in the table "Failure tests" of the report.
 
-**RF-63 (P1) Full review of the critical packages.** Evidence: the last one found two serious defects.
+**RF-63 (P1) Full review of the critical packages.** Done 2026-12-24: all 13 packages read; three serious defects (C158, C159, C160) and two smaller ones (C161, C162), all fixed. Evidence: the last one found two serious defects.
 Change: all 13 packages read with the checklist of SPEC-refactoring section 4; each finding becomes an item with a test that fails on the old code.
 Acceptance: the review is entered in `quality/evidence.json` with its count.
+
+**RF-64 (P1) Second full review.** Evidence: RF-63 found three serious defects, so level 3 needs another review that finds none (SPEC-quality).
+Change: all 13 packages read again with the checklist, and with the two questions that found most of RF-63: what if the clock is wrong, and what if the user has changed the archive since the index was written?
+Acceptance: as for RF-63, with no serious defect; otherwise another one follows.
 
 ### 3.4 Carried over
 
