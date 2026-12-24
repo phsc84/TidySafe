@@ -113,8 +113,8 @@ func TestExceptionsHoldUpToTheirValue(t *testing.T) {
 }
 
 func TestProjectCheck(t *testing.T) {
-	p := Project{Exceptions: []Exception{{Over{"a.go f", Complexity, 30}, " "}}}
-	if got := p.Check(); len(got) != 2 {
+	p := Project{Exceptions: []Exception{{Over{"a.go f", Complexity, 30}, " "}}, Sandbox: Sandbox{Skip: map[string]string{"TestX": ""}}}
+	if got := p.Check(); len(got) != 3 {
 		t.Errorf("got %q", got)
 	}
 	if got := (&Project{Critical: []string{"a"}, Targets: []string{"windows/amd64"}}).Check(); len(got) != 0 {
@@ -184,6 +184,7 @@ func TestLevels(t *testing.T) {
 		{"mutants", func(_ *Project, r *Results, _ *Evidence) { r.Mutation["a"].Killed = 47 }, 2},
 		{"mutants of old code", func(_ *Project, r *Results, _ *Evidence) { r.Sources["b"] = "3" }, 2},
 		{"mutants that could not run", func(_ *Project, r *Results, _ *Evidence) { r.Mutation["b"].Error = "x" }, 2},
+		{"no checks", func(_ *Project, r *Results, _ *Evidence) { r.Checks = nil }, 0},
 		{"no mutants at all", func(_ *Project, r *Results, _ *Evidence) { r.Mutation = nil }, 2},
 		{"a failure test that is gone", func(_ *Project, r *Results, _ *Evidence) { r.Tests = nil }, 2},
 		{"no operations", func(_ *Project, _ *Results, e *Evidence) { e.Operations = nil }, 2},

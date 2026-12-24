@@ -100,6 +100,8 @@ Some mutants change nothing that matters, so no test can notice them. That is wh
 - on a GitHub runner, a virtual machine that is thrown away afterwards; or
 - on a Mac, in a sandbox in which the system forbids writing outside one folder. `run` tries to write to the home folder first and stops if that works.
 
+Some tests cannot pass inside a sandbox. For them, `sandbox` in `project.json` names a source file that is compiled differently into the test programs with mutants, or a test to leave out, with the reason. The program itself does not change, and a mutant that only a left-out test would notice counts as not noticed.
+
 ## 6. Use
 
 1. **Before every merge**, `guard` and the checks of level 1 run.
@@ -116,9 +118,11 @@ Some mutants change nothing that matters, so no test can notice them. That is wh
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts\quality.ps1              # everything
   powershell -ExecutionPolicy Bypass -File scripts\quality.ps1 -NoMutants   # coverage and checks only
+  powershell -ExecutionPolicy Bypass -File scripts\quality.ps1 -Only internal/pipeline   # the mutants of one critical package
   ```
 
-- **The sandbox on the Mac** (`scripts/mac/quality.sh`, `sandbox-exec`): a mutant can write only to `~/tidysafe-quality` and its own temporary folder, reach only the Mac itself but neither the daemon nor the model server, and end only processes of the same sandbox. The archive cannot be changed from there. Nothing is installed.
+- **The sandbox on the Mac** (`scripts/mac/quality.sh`, `sandbox-exec`): a mutant can write only to `~/tidysafe-quality`, its own temporary folder and the short socket folders of the tests (`/tmp/tsi*`, `/tmp/tsp*`), reach only the Mac itself but neither the daemon nor the model server, and end only processes of the same sandbox. The archive cannot be changed from there. Nothing is installed.
+- **The daemon in the sandbox:** it reads documents with tools that each run in a sandbox of their own, and macOS starts none inside another. The test programs with mutants therefore start these tools directly (`internal/extract/testdata/nosandbox.go.txt`); the outer sandbox holds them.
 - **Dead code:** the toolkit copied from RestoreSafe is exempt (SPEC-refactoring section 6).
 - **Manual checklist:** §23.9.
 - **Exceptions** come from SPEC-refactoring section 6 and from RF-41 (files with one topic).

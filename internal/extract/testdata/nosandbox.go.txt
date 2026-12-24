@@ -1,0 +1,12 @@
+package extract
+
+import "context"
+
+// Compiled in place of sandbox.go into the test programs with mutants (docs/quality/project.json,
+// "sandbox"), never into the program. They already run in a sandbox (scripts/mac/quality.sh), and
+// macOS starts none inside another.
+
+// RunSandboxed is Run: the sandbox around the test program holds the tool too.
+func (r *Runner) RunSandboxed(ctx context.Context, dir, tool string, args ...string) (Result, error) {
+	return r.Run(ctx, dir, tool, args...)
+}

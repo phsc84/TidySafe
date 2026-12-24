@@ -77,7 +77,11 @@ func Conditions(p *Project, r *Results, e *Evidence, today time.Time) []Conditio
 		if all > n {
 			value += fmt.Sprintf(", and %d with a reason", all-n)
 		}
-		out = append(out, Condition{2, m.name, "0 without a reason", value, met(n == 0)})
+		c := Condition{2, m.name, "0 without a reason", value, met(n == 0)}
+		if len(r.Checks) == 0 {
+			c.Value, c.State = "not measured", Unknown
+		}
+		out = append(out, c)
 	}
 	out = append(out, coverage(p, r)...)
 	out = append(out, mutation(p, r), failureTests(r, e))

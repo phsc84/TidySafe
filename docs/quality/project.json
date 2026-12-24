@@ -25,6 +25,10 @@
   ],
   "deadcodeAllowed": "^internal/pcgui/(win32|widget)/",
   "profiles": ["darwin/arm64"],
+  "sandbox": {
+    "replace": {"internal/extract/sandbox.go": "internal/extract/testdata/nosandbox.go.txt"},
+    "skip": {"TestListenerUID": "macOS does not show the list of open ports to a program in a sandbox"}
+  },
   "exceptions": [
     {"name": "internal/config/validate.go validate", "measure": "complexity", "value": 120, "reason": "One list or sequence of steps (SPEC-refactoring section 6)"},
     {"name": "internal/config/validate.go validate", "measure": "lines", "value": 321, "reason": "One list or sequence of steps (SPEC-refactoring section 6)"},

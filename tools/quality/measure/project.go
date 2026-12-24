@@ -28,7 +28,18 @@ type Project struct {
 	DeadcodeAllowed string `json:"deadcodeAllowed,omitempty"`
 	// Profiles names the coverage profiles needed besides that of this PC.
 	Profiles   []string    `json:"profiles,omitempty"`
+	Sandbox    Sandbox     `json:"sandbox,omitzero"`
 	Exceptions []Exception `json:"exceptions"`
+}
+
+// Sandbox is what the test programs with mutants need to run in a sandbox. It
+// changes nothing in the program itself.
+type Sandbox struct {
+	// Replace maps a source file to the one that is compiled in its place.
+	Replace map[string]string `json:"replace,omitempty"`
+	// Skip maps a test that cannot pass there to the reason. A mutant that
+	// only such a test would notice counts as not noticed.
+	Skip map[string]string `json:"skip,omitempty"`
 }
 
 // Exception allows one function or file to stay above a limit, up to Value.
@@ -120,6 +131,11 @@ func (p *Project) Check() []string {
 	for _, e := range p.Exceptions {
 		if strings.TrimSpace(e.Reason) == "" {
 			bad = append(bad, "exception without a reason: "+e.Name)
+		}
+	}
+	for test, reason := range p.Sandbox.Skip {
+		if strings.TrimSpace(reason) == "" {
+			bad = append(bad, "test skipped in the sandbox without a reason: "+test)
 		}
 	}
 	if len(p.Critical) == 0 || len(p.Targets) == 0 {

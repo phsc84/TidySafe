@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,7 @@ type plan struct {
 	Source  string           `json:"source"`
 	Total   int              `json:"total"`
 	Mutants []measure.Mutant `json:"mutants"`
+	Skip    []string         `json:"skip,omitempty"` // tests that cannot pass in the sandbox
 }
 
 const testBinary = "package.test.exe" // the name is good on every system
@@ -107,6 +109,9 @@ func (r *repo) build(pkg string, env []string, dir string, n int) (*plan, error)
 	for {
 		in.Mutants = nil
 		replace := map[string]string{}
+		for file, other := range r.project.Sandbox.Replace {
+			replace[filepath.Join(r.root, filepath.FromSlash(file))] = filepath.Join(r.root, filepath.FromSlash(other))
+		}
 		write := func(name string, data []byte) error {
 			replace[filepath.Join(info.Dir, name)] = filepath.Join(src, name)
 			return os.WriteFile(filepath.Join(src, name), data, 0o600)
@@ -149,7 +154,8 @@ func (r *repo) build(pkg string, env []string, dir string, n int) (*plan, error)
 		return nil, err
 	}
 	usable := in.Usable()
-	return &plan{pkg, sum, len(usable), measure.Sample(usable, n)}, nil
+	skip := slices.Sorted(maps.Keys(r.project.Sandbox.Skip))
+	return &plan{pkg, sum, len(usable), measure.Sample(usable, n), skip}, nil
 }
 
 // run runs what prepare built and writes result.json beside each plan.json.
@@ -245,7 +251,7 @@ type trial struct {
 // which tests get to which mutant: only those run on it.
 func (t trial) all(p *plan, jobs int) *measure.Mutation {
 	m := &measure.Mutation{Source: p.Source, Total: p.Total, Tried: len(p.Mutants), Survived: []string{}}
-	tests, err := t.tests()
+	tests, err := t.tests(p.Skip)
 	if err == nil {
 		err = t.unchanged(tests, jobs)
 	}
@@ -292,14 +298,14 @@ type test struct {
 	reaches map[int]bool
 }
 
-func (t trial) tests() ([]*test, error) {
+func (t trial) tests(skip []string) ([]*test, error) {
 	out, err := output(t.dir, nil, t.program, "-test.list=.")
 	if err != nil {
 		return nil, err
 	}
 	var tests []*test
 	for name := range strings.FieldsSeq(out) {
-		if !strings.HasPrefix(name, "Benchmark") {
+		if !strings.HasPrefix(name, "Benchmark") && !slices.Contains(skip, name) {
 			tests = append(tests, &test{name: name})
 		}
 	}

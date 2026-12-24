@@ -66,7 +66,7 @@ scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet, staticcheck
 scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
 scripts\mac-test.ps1 -Race              # the same tests with the race detector
-scripts\quality.ps1 [-NoMutants]        # measures the level of docs/SPEC-quality.md on PC and Mac, writes docs/quality/REPORT.md
+scripts\quality.ps1 [-NoMutants|-Only PKG] # measures the level of docs/SPEC-quality.md on PC and Mac, writes docs/quality/REPORT.md
 scripts\build.ps1                       # dist\tidysafe (Mac) and dist\tidysafe-pc.exe (PC app)
 scripts\mac-kit.ps1                     # dist\tidysafe + installer to ~/tidysafe-install on the Mac (docs/INSTALL-MAC.md); installs nothing
 scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting
