@@ -70,10 +70,7 @@ func (a *Agent) toTrash(it control.IngestDiscard) (status string, err error) {
 	if !ok {
 		return control.DiscardMissing, nil
 	}
-	if err := fsx.CheckDirChain(src, a.p.Ingest.DoneSubdir+"/"+month); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return control.DiscardMissing, nil
-		}
+	if err := fsx.CheckDirChain(src, a.p.Ingest.DoneSubdir+"/"+month); err != nil { // not for a folder that is missing
 		return control.DiscardChanged, nil
 	}
 	from := filepath.Join(src, a.p.Ingest.DoneSubdir, month, name)
