@@ -179,7 +179,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		d.runEvent("", event.FileSkipped{OriginalName: s.Name, Reason: s.Reason})
 		res.Counts.Skipped++
 	}
-	d.closeVanished()
+	d.checkReview()
 	d.run.tracker.Retain(listing.Files)
 	processed := 0
 	for _, e := range listing.Files {

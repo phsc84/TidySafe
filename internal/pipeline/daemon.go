@@ -241,6 +241,9 @@ func Start(opts Options) (*Daemon, error) {
 		d.setAttention("chain_mismatch", true, "critical", detail)
 		d.halt(HaltChainMismatch, detail)
 	}
+	if d.halted == nil && !d.indexBroken {
+		d.halted = d.haltOfJournal()
+	}
 	if d.halted != nil {
 		d.log.Warn("daemon is halted", "reason", d.halted.Reason)
 	}
@@ -475,6 +478,19 @@ func (d *Daemon) halt(reason, detail string) {
 	}
 	d.log.Error("halted", "reason", reason, "detail", detail)
 	d.publish()
+}
+
+// haltOfJournal is the halt that the journal has without a resumed after it, if halt.json is not there: it
+// could not be written, or was deleted. Only the user ends a halt (I9, C151).
+func (d *Daemon) haltOfJournal() *HaltState {
+	h := HaltState{Detail: "halt.json was missing"}
+	if !d.row(`SELECT COALESCE(detail, 'unknown'), since, seq FROM attention WHERE kind = 'halted'`, nil, &h.Reason, &h.Since, &h.Seq) {
+		return d.halted // nil, or the index could not be read
+	}
+	if err := writeHalt(d.stateDir, h); err != nil {
+		d.log.Error("cannot write halt.json", "error", err.Error())
+	}
+	return &h
 }
 
 // Halted returns the halted state (nil when not halted). Worker only.

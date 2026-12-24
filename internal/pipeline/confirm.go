@@ -2,8 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"path"
 	"strings"
 
@@ -41,12 +39,12 @@ type ConfirmResult struct {
 // fileVersion refuses a command for a file that changed since the page was shown.
 func (d *Daemon) fileVersion(fileID string, version int64) error {
 	var last int64
-	err := d.ix.DB().QueryRow(`SELECT last_seq FROM files WHERE file_id = ?`, fileID).Scan(&last)
+	found, err := d.find(`SELECT last_seq FROM files WHERE file_id = ?`, []any{fileID}, &last)
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return control.Errorf(control.CodeNotFound, "unknown file")
 	case err != nil:
 		return err
+	case !found:
+		return control.Errorf(control.CodeNotFound, "unknown file")
 	case last != version:
 		return control.Errorf(control.CodeConflict, "This file changed. Look at it again.")
 	}
@@ -61,8 +59,8 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 		return res, err
 	}
 	var status, root, rel, method string
-	if err := d.ix.DB().QueryRow(`SELECT status, COALESCE(root, ''), COALESCE(rel_path, ''), COALESCE(method, '') FROM files WHERE file_id = ?`, fileID).
-		Scan(&status, &root, &rel, &method); err != nil {
+	if _, err := d.find(`SELECT status, COALESCE(root, ''), COALESCE(rel_path, ''), COALESCE(method, '') FROM files WHERE file_id = ?`,
+		[]any{fileID}, &status, &root, &rel, &method); err != nil {
 		return res, err
 	}
 	if status != "archived" || root != executor.RootArchive {

@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -117,28 +116,21 @@ func (d *Daemon) ingestHello(a *control.IngestHelloArgs, peer control.Peer) (any
 }
 
 func (d *Daemon) openIngestIntents() ([]control.IngestOpen, error) {
-	rows, err := d.ix.DB().Query(`SELECT seq, COALESCE(file_id, ''), json_extract(data, '$.src_name'), json_extract(data, '$.dst_name'),
+	open := []control.IngestOpen{}
+	err := d.rows(`SELECT seq, COALESCE(file_id, ''), json_extract(data, '$.src_name'), json_extract(data, '$.dst_name'),
 		json_extract(data, '$.size'), json_extract(data, '$.known') FROM events
 		WHERE event = 'ingest_intent' AND seq NOT IN (
 			SELECT CAST(json_extract(data, '$.intent_seq') AS INTEGER) FROM events WHERE event = 'ingest_result'
 				AND json_extract(data, '$.intent_seq') IS NOT NULL)
-		ORDER BY seq LIMIT 500`)
+		ORDER BY seq LIMIT 500`, nil, func(scan func(...any) error) error {
+		var o control.IngestOpen
+		err := scan(&o.IntentSeq, &o.FileID, &o.SrcName, &o.DstName, &o.Size, &o.Duplicate)
+		open = append(open, o)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	open := []control.IngestOpen{}
-	for rows.Next() {
-		var o control.IngestOpen
-		if err := rows.Scan(&o.IntentSeq, &o.FileID, &o.SrcName, &o.DstName, &o.Size, &o.Duplicate); err != nil {
-			return nil, err
-		}
-		open = append(open, o)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
 	for i := range open {
 		open[i].Known = d.ingestKnown(open[i].FileID, open[i].Size)
 	}
@@ -169,8 +161,7 @@ func (d *Daemon) ingestIntent(a *control.IngestIntentArgs, peer control.Peer) (a
 // have this content. In doubt it is copied, and the duplicate flow deals with it (§11).
 func (d *Daemon) ingestKnown(fileID string, size int64) bool {
 	var root, rel sql.NullString
-	err := d.ix.DB().QueryRow(`SELECT root, rel_path FROM files WHERE file_id = ? AND status <> 'gone'`, fileID).Scan(&root, &rel)
-	if err != nil || !root.Valid || !rel.Valid {
+	if !d.row(`SELECT root, rel_path FROM files WHERE file_id = ? AND status <> 'gone'`, []any{fileID}, &root, &rel) || !root.Valid || !rel.Valid {
 		return false
 	}
 	dir, ok := d.run.exec.Roots[root.String]
@@ -192,19 +183,18 @@ func (d *Daemon) ingestResult(a *control.IngestResultArgs, peer control.Peer) (a
 	if d.indexBroken {
 		return nil, control.Errorf(control.CodeHalted, "the index is not available; the intent stays open")
 	}
-	db := d.ix.DB()
 	var fileID, src string
-	err := db.QueryRow(`SELECT COALESCE(file_id, ''), json_extract(data, '$.src_name') FROM events
-		WHERE seq = ? AND event = 'ingest_intent'`, a.IntentSeq).Scan(&fileID, &src)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, control.Errorf(control.CodeNotFound, "no ingest intent with seq %d", a.IntentSeq)
-	}
+	found, err := d.find(`SELECT COALESCE(file_id, ''), json_extract(data, '$.src_name') FROM events
+		WHERE seq = ? AND event = 'ingest_intent'`, []any{a.IntentSeq}, &fileID, &src)
 	if err != nil {
 		return nil, err
 	}
+	if !found {
+		return nil, control.Errorf(control.CodeNotFound, "no ingest intent with seq %d", a.IntentSeq)
+	}
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE seq > ? AND event = 'ingest_result'
-		AND json_extract(data, '$.intent_seq') = ?`, a.IntentSeq, a.IntentSeq).Scan(&n); err != nil {
+	if _, err := d.find(`SELECT COUNT(*) FROM events WHERE seq > ? AND event = 'ingest_result'
+		AND json_extract(data, '$.intent_seq') = ?`, []any{a.IntentSeq, a.IntentSeq}, &n); err != nil {
 		return nil, err
 	}
 	if n > 0 {

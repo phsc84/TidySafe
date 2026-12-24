@@ -139,43 +139,30 @@ func (d *Daemon) status() (any, error) {
 	if d.indexBroken {
 		return s, nil // the index cannot be trusted; journal tail and halt state are still exact
 	}
-	db := d.ix.DB()
-	rows, err := db.Query(`SELECT kind, severity, since, COALESCE(detail, '') FROM attention ORDER BY severity, kind`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := d.rows(`SELECT kind, severity, since, COALESCE(detail, '') FROM attention ORDER BY severity, kind`, nil, func(scan func(...any) error) error {
 		var a AttentionItem
-		if err := rows.Scan(&a.Kind, &a.Severity, &a.Since, &a.Detail); err != nil {
-			return nil, err
-		}
+		err := scan(&a.Kind, &a.Severity, &a.Since, &a.Detail)
 		s.Attention = append(s.Attention, a)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	lastSeen, err := SeenSeq(db)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ?`, lastSeen).Scan(&s.UnseenNotable); err != nil {
-		return nil, err
-	}
-	rs, err := db.Query(`SELECT status, COUNT(*) FROM files GROUP BY status`)
+	lastSeen, err := SeenSeq(d.ix.DB())
 	if err != nil {
 		return nil, err
 	}
-	defer rs.Close()
-	for rs.Next() {
+	if _, err := d.find(`SELECT COUNT(*) FROM events WHERE notable = 1 AND seq > ?`, []any{lastSeen}, &s.UnseenNotable); err != nil {
+		return nil, err
+	}
+	err = d.rows(`SELECT status, COUNT(*) FROM files GROUP BY status`, nil, func(scan func(...any) error) error {
 		var st string
 		var n int
-		if err := rs.Scan(&st, &n); err != nil {
-			return nil, err
-		}
+		err := scan(&st, &n)
 		s.Counts[st] = n
-	}
-	return s, rs.Err()
+		return err
+	})
+	return s, err
 }
 
 // resume leaves the halted state (§12.6): no kill switch; after journal or index problems the

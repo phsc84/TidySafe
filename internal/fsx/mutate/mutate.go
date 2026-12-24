@@ -76,8 +76,8 @@ func Mkdir(root, rel string) ([]string, error) {
 	return created, nil
 }
 
-// RemoveTrashed removes the file name from the trash folder dir and makes that durable. name is one
-// path segment; it cannot leave dir and is never a folder.
+// RemoveTrashed removes the file name from the trash folder dir; the caller makes that durable (SyncDir).
+// name is one path segment; it cannot leave dir and is never a folder.
 func RemoveTrashed(dir, name string) error {
 	if err := fsx.CheckRel(name); err != nil || strings.Contains(name, "/") {
 		return fmt.Errorf("mutate: not a file name in the trash: %q", name)
@@ -93,7 +93,7 @@ func RemoveTrashed(dir, name string) error {
 	if err := r.Remove(name); err != nil {
 		return fmt.Errorf("mutate: %w", err)
 	}
-	return SyncDir(dir)
+	return nil
 }
 
 // Probe is startup check S5 in dir (state_dir/tmp or archive_root/.tidysafe-probe): a

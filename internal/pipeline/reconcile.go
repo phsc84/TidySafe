@@ -363,19 +363,14 @@ func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, err
 // withoutMethod are the archived files that nobody has filed or imported yet: path → file ID.
 func (d *Daemon) withoutMethod() (map[string]string, error) {
 	open := map[string]string{}
-	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id FROM files WHERE status = 'archived' AND COALESCE(method, '') = '' AND COALESCE(rel_path, '') != ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var rel, id string
-		if err := rows.Scan(&rel, &id); err != nil {
-			return nil, err
-		}
-		open[rel] = id
-	}
-	return open, rows.Err()
+	err := d.rows(`SELECT rel_path, file_id FROM files WHERE status = 'archived' AND COALESCE(method, '') = '' AND COALESCE(rel_path, '') != ''`,
+		nil, func(scan func(...any) error) error {
+			var rel, id string
+			err := scan(&rel, &id)
+			open[rel] = id
+			return err
+		})
+	return open, err
 }
 
 // cachedHashes returns the contents read in earlier passes that are still valid, and forgets
@@ -417,11 +412,7 @@ func isReference(method string) bool {
 // attentionDetail returns the detail of an active attention item ("-" if it has none), "" if
 // the item is not active.
 func (d *Daemon) attentionDetail(kind string) string {
-	var s string
-	if err := d.ix.DB().QueryRow(`SELECT COALESCE(detail, '-') FROM attention WHERE kind = ?`, kind).Scan(&s); err != nil {
-		return ""
-	}
-	return s
+	return one[string](d, `SELECT COALESCE(detail, '-') FROM attention WHERE kind = ?`, kind)
 }
 
 // learnFromMove turns a move or rename into a correction (§12.7 What TidySafe learns): nil if
@@ -433,9 +424,9 @@ func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 		return nil, nil
 	}
 	var cat, issuer, docDate, dirPattern, namePattern string
-	if err := d.ix.DB().QueryRow(`SELECT COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(doc_date, ''),
-		COALESCE(dir_pattern, ''), COALESCE(name_pattern, '') FROM files WHERE file_id = ?`, m.entry.fileID).
-		Scan(&cat, &issuer, &docDate, &dirPattern, &namePattern); err != nil {
+	if _, err := d.find(`SELECT COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(doc_date, ''),
+		COALESCE(dir_pattern, ''), COALESCE(name_pattern, '') FROM files WHERE file_id = ?`, []any{m.entry.fileID},
+		&cat, &issuer, &docDate, &dirPattern, &namePattern); err != nil {
 		return nil, err
 	}
 	date, err := dates.Parse(docDate)
@@ -518,21 +509,15 @@ type scheme struct {
 
 // learnedSchemes lists the distinct learned schemes of the references.
 func (d *Daemon) learnedSchemes() ([]scheme, error) {
-	rows, err := d.ix.DB().Query(`SELECT DISTINCT COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, '')
-		FROM files f WHERE ` + refWhere + ` AND (f.dir_pattern IS NOT NULL OR f.name_pattern IS NOT NULL)`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []scheme
-	for rows.Next() {
+	err := d.rows(`SELECT DISTINCT COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, '')
+		FROM files f WHERE `+refWhere+` AND (f.dir_pattern IS NOT NULL OR f.name_pattern IS NOT NULL)`, nil, func(scan func(...any) error) error {
 		var s scheme
-		if err := rows.Scan(&s.category, &s.issuer, &s.dirPattern, &s.namePattern); err != nil {
-			return nil, err
-		}
+		err := scan(&s.category, &s.issuer, &s.dirPattern, &s.namePattern)
 		out = append(out, s)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // syncForImport is the reconciliation part of `tidysafe index-archive` (first call only): moves

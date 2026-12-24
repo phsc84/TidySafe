@@ -54,6 +54,8 @@ func TestRules(t *testing.T) {
 	}{
 		{"dropped scan error", map[string]string{"internal/api/x.go": "package api\n\nfunc f(r interface{ Scan(...any) error }) {\n\tvar n int\n\tr.Scan(&n)\n\t_ = r.Scan(&n)\n}\n"}, "", []string{"scan-error", "scan-error"}},
 		{"returned scan error", map[string]string{"internal/api/x.go": "package api\n\nfunc f(r interface{ Scan(...any) error }) error {\n\tvar n int\n\treturn r.Scan(&n)\n}\n"}, "", nil},
+		{"worker reads past query.go", map[string]string{"internal/pipeline/x.go": "package pipeline\n\nfunc (d *Daemon) f() { d.ix.DB().QueryRow(``); d.ix.DB().Query(``) }\n",
+			"internal/pipeline/query.go": "package pipeline\n\nfunc (d *Daemon) g() { d.ix.DB().QueryRow(``) }\n"}, "", []string{"worker-read", "worker-read"}},
 		{"mutate allowed in executor", map[string]string{"internal/executor/e.go": src("executor", in+"fsx/mutate")}, "", nil},
 		{"mutate allowed in other tests", map[string]string{"internal/api/x_test.go": src("api", in+"fsx/mutate")}, "", nil},
 		{"mutate forbidden in api", map[string]string{"internal/api/u.go": src("api", in+"fsx/mutate")}, "", []string{"mutate-importer"}},

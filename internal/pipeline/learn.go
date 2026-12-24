@@ -69,8 +69,7 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 		return nil // the name speaks of another date
 	}
 	if c.SeparateBy != "" {
-		n := 0
-		if err := d.ix.DB().QueryRow(`SELECT COUNT(*) FROM sender_keys WHERE file_id = ? AND kind = ?`, fileID, c.SeparateBy).Scan(&n); err != nil || n != 1 {
+		if one[int](d, `SELECT COUNT(*) FROM sender_keys WHERE file_id = ? AND kind = ?`, fileID, c.SeparateBy) != 1 {
 			return nil
 		}
 	}
@@ -89,34 +88,33 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	}
 	var out decide.Payment
 	out.Due, out.Invoice = dates.Printed(text, w)
-	rows, err := d.ix.DB().Query(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+olderWhere+`
-		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, category, issuer, d.before(), d.before())
-	if !d.readOK(err) {
+	type invoice struct{ id, day, method string }
+	var last []invoice
+	err := d.rows(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+olderWhere+`
+		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, []any{category, issuer, d.before(), d.before()}, func(scan func(...any) error) error {
+		var i invoice
+		err := scan(&i.id, &i.day, &i.method)
+		last = append(last, i)
+		return err
+	})
+	if err != nil || len(last) < 3 {
 		return &out
 	}
-	defer rows.Close()
-	n, due, invoice := 0, true, true
-	for rows.Next() {
-		var id, day, method string
-		if !d.readOK(rows.Scan(&id, &day, &method)) || method == "" || (n > 0 && method != out.Method) {
-			out.Method = ""
-			return &out
-		}
-		out.Method = method
-		pr := d.profile(id)
-		due, invoice = due && day == pr.due, invoice && day == pr.invoice
-		n++
-	}
-	kind, known := p.Payments[out.Method]
-	if !d.readOK(rows.Err()) || n < 3 || !known {
-		out.Method = ""
+	kind, known := p.Payments[last[0].method]
+	if !known || last[1].method != last[0].method || last[2].method != last[0].method {
 		return &out
+	}
+	out.Method = last[0].method
+	due, printed := true, true
+	for _, i := range last {
+		pr := d.profile(i.id)
+		due, printed = due && i.day == pr.due, printed && i.day == pr.invoice
 	}
 	switch {
 	case kind != config.PaymentCard:
 	case due:
 		out.DateFrom = decide.PrintedDue
-	case invoice:
+	case printed:
 		out.DateFrom = decide.PrintedInvoice
 	}
 	return &out

@@ -235,7 +235,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		if err != nil {
 			return MoveResult{}, err
 		}
-		if name, ok, _ := freeName(dir, req.Names, nil, false, ""); ok && !req.Wanted(Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}) {
+		if name, ok, _, _ := freeName(dir, req.Names, nil, false, ""); ok && !req.Wanted(Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}) {
 			return MoveResult{Status: StatusRejected, Reason: ReasonNotWanted}, nil
 		}
 	}
@@ -280,7 +280,10 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	tried := map[string]bool{}
 	for attempt := 0; attempt < 3; attempt++ {
 		// 4. Name: the first candidate not present in the folder (case-insensitive, §11).
-		name, ok, dup := freeName(dstDirPath, req.Names, tried, dstRoot == RootArchive, req.FileID)
+		name, ok, dup, err := freeName(dstDirPath, req.Names, tried, dstRoot == RootArchive, req.FileID)
+		if err != nil {
+			return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+		}
 		if dup {
 			return MoveResult{Status: StatusDuplicate}, nil
 		}
@@ -406,6 +409,8 @@ func (x *Executor) Purge(fileID, name, actor, actorID string) (MoveResult, error
 	if !missing {
 		if err := mutate.RemoveTrashed(x.Roots[RootTrash], name); err != nil {
 			data.Status, data.Error = StatusFailed, &event.Failure{Code: "remove"}
+		} else if err := x.SyncDir(x.Roots[RootTrash]); err != nil { // as in step 8: no result, the daemon halts (C151)
+			return MoveResult{}, err
 		}
 	}
 	crashAt("before_result")

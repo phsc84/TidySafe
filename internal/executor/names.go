@@ -1,7 +1,9 @@
 package executor
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,13 +23,16 @@ func nameKey(name string) string { return fold.String(norm.NFC.String(name)) }
 
 // freeName returns the first candidate whose case-folded NFC key is not in the folder (§11).
 // A missing folder is empty (dry run). With checkDup, a taken candidate that holds a regular
-// file with the hash fileID means the document is already there: dup (§11, duplicate flow).
-func freeName(dir string, candidates []string, tried map[string]bool, checkDup bool, fileID string) (name string, ok, dup bool) {
+// file with the hash fileID means the document is already there: dup (§11, duplicate flow). A folder that
+// cannot be read is an error, not empty.
+func freeName(dir string, candidates []string, tried map[string]bool, checkDup bool, fileID string) (name string, ok, dup bool, err error) {
 	taken := map[string]string{} // key → entry name
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, e := range entries {
-			taken[nameKey(e.Name())] = e.Name()
-		}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", false, false, err
+	}
+	for _, e := range entries {
+		taken[nameKey(e.Name())] = e.Name()
 	}
 	for _, c := range candidates {
 		k := nameKey(c)
@@ -36,13 +41,13 @@ func freeName(dir string, candidates []string, tried map[string]bool, checkDup b
 		}
 		existing, isTaken := taken[k]
 		if !isTaken {
-			return c, true, false
+			return c, true, false, nil
 		}
 		if checkDup && sameContent(filepath.Join(dir, existing), fileID) {
-			return "", false, true
+			return "", false, true, nil
 		}
 	}
-	return "", false, false
+	return "", false, false, nil
 }
 
 // sameContent reports whether path is a regular file whose SHA-256 is fileID.

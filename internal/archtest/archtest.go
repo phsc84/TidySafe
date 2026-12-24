@@ -256,6 +256,20 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		return true
 	})
 
+	// The worker reads the index through pipeline/query.go, which halts if that fails (§12.6, C148, C151).
+	if pkg == "pipeline" && !strings.HasSuffix(rel, "/query.go") {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Query" || sel.Sel.Name == "QueryRow") {
+				if c, ok := sel.X.(*ast.CallExpr); ok {
+					if db, ok := c.Fun.(*ast.SelectorExpr); ok && db.Sel.Name == "DB" {
+						add("worker-read", "%s on the index: use rows, row, find or one of query.go (§12.6)", sel.Sel.Name)
+					}
+				}
+			}
+			return true
+		})
+	}
+
 	// Selector rules: wall clock in pure packages, HTTP client use outside llm.
 	timeName, hasTime := localNames["time"]
 	httpName, hasHTTP := localNames["net/http"]

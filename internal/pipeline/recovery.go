@@ -100,6 +100,9 @@ func (d *Daemon) recover() {
 	results, err := d.run.exec.Recover(pending)
 	for _, r := range results {
 		d.log.Info("recovered intent", "intent_seq", r.Intent.Seq, "status", r.Status)
+		if r.Intent.Op == executor.OpPurge && r.Status == executor.StatusRecoveredOK {
+			d.dropCache(r.Intent.FileID) // as after a purge that was not broken off (§12.8)
+		}
 	}
 	switch {
 	case err == nil:

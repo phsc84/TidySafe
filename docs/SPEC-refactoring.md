@@ -66,6 +66,7 @@ No item may break one of these. A plan may add constraints, never remove one.
 - Follow every `error` in `executor`, `journal`, `index`, `ingest` and the worker to its end: is it returned, does it halt, or does it vanish? Search for `, _ :=`, `Scan(…) != nil { continue }`, `QueryRow(…).Scan(…)` without a result, and rows without `rows.Err()`.
 - Between `action_intent` and `action_result`: what happens after an error, a panic, a lost disk at each step (I7)? Each has a fault-injection test.
 - "File not found" is not "deleted" while the volume may be missing (§12.7, C101, C120).
+- After a move: which events follow it, and what does the user see if the daemon stops before them? The index is right after the move alone, or the next scan repairs it (C151).
 - SQL: a condition with `NOT IN` finds nothing as soon as one value is NULL; the inner query excludes NULL.
 
 ### 4.4 Security
@@ -144,6 +145,9 @@ A dropped item keeps its ID with "Dropped: reason".
 
 - **Compare what the program writes, not only what the tests expect.** For a change to the journal, the tests of the pipeline run with the old and the new code, and every record is compared (round 1: 4,369 records). Records written by older versions must be readable: build the tests of older commits, let them write, and read the result.
 - **Fault tests find neighbors.** The tests for RF-10 showed two more ways to lose sight of an unfinished move.
+- **Stop between two events, too.** The crash points of round 1 lay inside the move; round 2 found the lost document between the move and the event after it. A journal that fails at one chosen event shows this without a crash build (`noReviewCreated` in the tests of the pipeline).
+- **Run a new test against the old code.** Only a test that fails there shows that there was a defect.
+- **An empty folder of an earlier package** stays in a checkout, because git does not track folders, and fails `TestPackagesOfSpec`. Delete it.
 - **The Mac has no source.** A test that reads the repository belongs in `archtest`, which runs on the PC only.
 - **A setting that goes needs a step in the installer,** because unknown keys refuse the start. Try it on a copy of the settings in force.
 
