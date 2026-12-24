@@ -99,17 +99,11 @@ func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, 
 	}
 	defer done()
 	small := d.sizeOK(f)
-	byRules := target == nil && d.byRules(f.rel)
 	cached := ""
 	if knownID != "" {
 		cached = d.cachedText(knownID) // read before: nothing to extract
 	}
-	fileID, ftype, err := copyAndHash(f.abs, f.info, work, small && cached == "")
-	if err == nil {
-		if now, lerr := fsx.Lstat(f.abs); lerr != nil || now.Identity != f.info.Identity {
-			err = errChangedSinceScan // still being written
-		}
-	}
+	fileID, ftype, err := copyUnchanged(f, work, small && cached == "")
 	if errors.Is(err, errChangedSinceScan) || errors.Is(err, fs.ErrNotExist) {
 		res.Skipped++
 		return nil
@@ -133,13 +127,24 @@ func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, 
 	if err != nil {
 		return err
 	}
-	if byRules {
+	if target == nil && d.byRules(f.rel) {
 		target = d.ruleTarget(f.rel, fileID, text)
 	}
 	if target == nil {
 		return nil // only tracked: a precedent (§10.9)
 	}
 	return d.makeReference(f, fileID, text, target, res)
+}
+
+// copyUnchanged is copyAndHash for a file of the archive that the user may be writing just now.
+func copyUnchanged(f archiveFile, work string, keep bool) (fileID string, ftype extract.FileType, err error) {
+	if fileID, ftype, err = copyAndHash(f.abs, f.info, work, keep); err != nil {
+		return "", "", err
+	}
+	if now, err := fsx.Lstat(f.abs); err != nil || now.Identity != f.info.Identity {
+		return "", "", errChangedSinceScan
+	}
+	return fileID, ftype, nil
 }
 
 // archivedText is the text of an archived document: cached, or extracted from its copy in work.

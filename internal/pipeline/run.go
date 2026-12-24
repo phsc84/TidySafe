@@ -392,6 +392,7 @@ func (d *Daemon) read(s *study, work string, ftype extract.FileType) (extracted 
 		s.in.ExtractionFail = "encrypted"
 		return false, nil
 	case errors.Is(err, extract.ErrFailed):
+		d.log.Warn("document not readable", "file_id", s.fileID, "reason", err.Error()) // the tool and how it ended
 		s.in.ExtractionFail = "tool"
 		return false, nil
 	case err != nil:

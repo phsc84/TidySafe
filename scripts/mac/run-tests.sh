@@ -75,11 +75,12 @@ rc=$?
 if [ "$rc" -eq 2 ]; then ok "llm-check refuses a non-loopback endpoint (I11)"; else bad "llm-check accepted a non-loopback endpoint (exit $rc)"; fi
 
 echo "== Model server"
-listen=$(lsof -nP -iTCP:11434 -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' | sort -u | tr '\n' ' ')
+# netstat, because lsof does not show the programs of another user, and the server runs as tidysafe-llm.
+listen=$(netstat -anp tcp 2>/dev/null | awk '$NF == "LISTEN" && $4 ~ /[.]11434$/ {sub(/[.]11434$/, ":11434", $4); print $4}' | sort -u | tr '\n' ' ')
 if [ -z "$listen" ]; then
   warn "nothing listens on port 11434 (Ollama not running?)"
-elif printf '%s' "$listen" | grep -qE '(^| )(\*|0\.0\.0\.0|\[::\]):11434'; then
-  bad "Ollama listens on all interfaces ($listen); it must be 127.0.0.1 only"
+elif printf '%s' "$listen" | grep -vqE '^((127\.0\.0\.1|::1):11434 )+$'; then
+  bad "Ollama listens on $listen; it must be 127.0.0.1 only"
 else
   ok "Ollama listens on $listen"
 fi

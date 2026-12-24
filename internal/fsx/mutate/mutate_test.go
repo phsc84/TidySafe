@@ -50,6 +50,12 @@ func TestUnsupportedElsewhere(t *testing.T) {
 	if err := RenameNoReplace("a", "b"); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("RenameNoReplace = %v, want ErrUnsupported (no non-atomic fallback, I2)", err)
 	}
+	if made, err := Mkdir(t.TempDir(), "a/b"); !errors.Is(err, ErrUnsupported) || strings.Join(made, ",") != "a" {
+		t.Errorf("Mkdir = %v, %v: a folder that cannot be made durable", made, err)
+	}
+	if err := Probe(t.TempDir()); !errors.Is(err, ErrProbe) {
+		t.Errorf("Probe = %v", err)
+	}
 }
 
 func TestRenameNoReplace(t *testing.T) {
