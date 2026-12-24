@@ -53,7 +53,7 @@ const (
 	DateFromGeneric = "generic"
 )
 
-// Where a known file_id lives (row 7).
+// Where a known file_id lives (row 5).
 const (
 	InArchive    = "archive"
 	InReview     = "review"
@@ -113,9 +113,9 @@ type Input struct {
 	Stable         bool   // row 2
 	Blocked        bool   // row 3
 	Memoized       bool   // row 4
-	TooLarge       bool   // row 5
-	TypeOK         bool   // row 6: magic type supported and matching the extension
-	KnownIn        string // row 7: InArchive, InReview, InDuplicates or ""
+	KnownIn        string // row 5: InArchive, InReview, InDuplicates or ""
+	TooLarge       bool   // row 6
+	TypeOK         bool   // row 7: magic type supported and matching the extension
 	ExtractionFail string // row 8: "" or a detail code ("encrypted", "tool", ...)
 
 	Rules     *rules.Result // rows 9–13; nil if rules were not evaluated
@@ -156,13 +156,13 @@ func Decide(in Input) Decision {
 		return Decision{Kind: Skip, Reason: ReasonBlocked}
 	case in.Memoized: // 4
 		return Decision{Kind: Skip, Reason: ReasonMemoized}
-	case in.TooLarge: // 5
-		return Decision{Kind: Review, Reason: ReasonTooLarge}
-	case !in.TypeOK: // 6
-		return Decision{Kind: Review, Reason: ReasonUnsupportedType}
-	case in.KnownIn != "": // 7
+	case in.KnownIn != "": // 5, before size and type: a second copy never takes the place of the document (C174)
 		reason := map[string]string{InArchive: ReasonDuplicateArchive, InReview: ReasonDuplicateReview, InDuplicates: ReasonDuplicateDups}[in.KnownIn]
 		return Decision{Kind: Duplicate, Reason: reason}
+	case in.TooLarge: // 6
+		return Decision{Kind: Review, Reason: ReasonTooLarge}
+	case !in.TypeOK: // 7
+		return Decision{Kind: Review, Reason: ReasonUnsupportedType}
 	case in.ExtractionFail != "": // 8
 		return Decision{Kind: Review, Reason: ReasonExtractionFailed, Detail: in.ExtractionFail}
 	case in.Rules != nil && in.Rules.Conflict: // 9

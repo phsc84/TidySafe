@@ -63,11 +63,11 @@ func TestRows(t *testing.T) {
 		{"2 not stable", func(i *Input) { i.Stable = false }, Defer, ReasonNotStable},
 		{"3 blocked", func(i *Input) { i.Blocked = true }, Skip, ReasonBlocked},
 		{"4 memoized", func(i *Input) { i.Memoized = true }, Skip, ReasonMemoized},
-		{"5 too large", func(i *Input) { i.TooLarge = true }, Review, ReasonTooLarge},
-		{"6 type", func(i *Input) { i.TypeOK = false }, Review, ReasonUnsupportedType},
-		{"7 archive", func(i *Input) { i.KnownIn = InArchive }, Duplicate, ReasonDuplicateArchive},
-		{"7 review", func(i *Input) { i.KnownIn = InReview }, Duplicate, ReasonDuplicateReview},
-		{"7 duplicates", func(i *Input) { i.KnownIn = InDuplicates }, Duplicate, ReasonDuplicateDups},
+		{"6 too large", func(i *Input) { i.TooLarge = true }, Review, ReasonTooLarge},
+		{"7 type", func(i *Input) { i.TypeOK = false }, Review, ReasonUnsupportedType},
+		{"5 archive", func(i *Input) { i.KnownIn = InArchive }, Duplicate, ReasonDuplicateArchive},
+		{"5 review", func(i *Input) { i.KnownIn = InReview }, Duplicate, ReasonDuplicateReview},
+		{"5 duplicates", func(i *Input) { i.KnownIn = InDuplicates }, Duplicate, ReasonDuplicateDups},
 		{"8 extraction", func(i *Input) { i.ExtractionFail = "encrypted" }, Review, ReasonExtractionFailed},
 		{"9 conflict", func(i *Input) { i.Rules = &rules.Result{Matched: []string{"r-0001", "r-0002"}, Conflict: true} }, Review, ReasonRuleConflict},
 		{"10 rule dates ambiguous", func(i *Input) { i.RuleDates = []dates.Date{nov3, {Y: 2026, M: 11, D: 4}} }, Review, ReasonDateAmbiguous},
@@ -115,6 +115,10 @@ func TestFirstRowWins(t *testing.T) {
 	in.TooLarge, in.TypeOK = true, false
 	if d := Decide(in); d.Reason != ReasonTooLarge {
 		t.Errorf("too_large before unsupported_type: %s", d.Reason)
+	}
+	in.KnownIn = InArchive
+	if d := Decide(in); d.Reason != ReasonDuplicateArchive {
+		t.Errorf("a known file is a duplicate whatever its size and name (C174): %s", d.Reason)
 	}
 	in = ok()
 	in.KnownIn, in.ExtractionFail = InReview, "tool"

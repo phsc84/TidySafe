@@ -13,7 +13,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
-// Further copies of a document that has its place (§11, row 7 of §10.6): they are put away, and what TidySafe
+// Further copies of a document that has its place (§11, row 5 of §10.6): they are put away, and what TidySafe
 // knows about the document stays as it is.
 
 // known is everything the index has about a document, without the number of its last event.
@@ -107,5 +107,30 @@ func TestCopyOutlivesTheDocumentInReview(t *testing.T) {
 	s.settle(t, s.e)
 	if len(s.e.files("duplicates")) != 1 {
 		t.Errorf("the same document again: duplicates %v, review %v", s.e.files("duplicates"), s.e.files("review"))
+	}
+}
+
+// A second copy may have another name, or be larger than the limit is by now. It is a copy all the same, and
+// the document keeps its place and what is known about it (C174).
+func TestCopyThatIsNotWanted(t *testing.T) {
+	s := newShelf(t)
+	s.sync(t, s.e)
+	before := map[string]string{}
+	for _, id := range []string{s.archived.fileID, s.open.fileID} {
+		before[id] = s.known(t, id)
+	}
+	s.e.inbox("strom.docx", shelfPDF("4"))
+	s.e.inbox("offen.txt", shelfPDF("1"))
+	s.settle(t, s.e)
+	if got := s.e.files("duplicates"); len(got) != 2 {
+		t.Errorf("duplicates %v, review %v", got, s.e.files("review"))
+	}
+	for id, was := range before {
+		if got := s.known(t, id); got != was {
+			t.Errorf("the document is %s, was %s", got, was)
+		}
+	}
+	if n := s.queryStr(t, `SELECT COUNT(*) FROM review_items WHERE file_id = ?`, s.open.fileID); n != "1" {
+		t.Errorf("%s review items for the open document", n)
 	}
 }
