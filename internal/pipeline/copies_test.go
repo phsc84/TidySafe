@@ -166,5 +166,11 @@ func TestTwinInReviewGoesDuringAScan(t *testing.T) {
 		if rel := s.queryStr(t, `SELECT rel_path FROM files WHERE file_id = ?`, s.open.fileID); !strings.Contains(rel, "again") {
 			t.Errorf("replaced %v: the document waits as %s", replaced, rel)
 		}
+		if got := s.queryStr(t, `SELECT group_concat(status) FROM (SELECT status FROM review_items WHERE file_id = ? ORDER BY created_seq)`, s.open.fileID); got != "vanished,open" {
+			t.Errorf("replaced %v: its items are %s (C185)", replaced, got)
+		}
+		if _, err := os.Stat(p); (err == nil) != replaced {
+			t.Errorf("replaced %v: the file of the user: %v", replaced, err)
+		}
 	}
 }

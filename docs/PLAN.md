@@ -16,15 +16,15 @@
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 | RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-| RF-68 | Sixth full review of the critical packages (3.3) | developer | open |
+
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C183, RF-69.
+Next free IDs: C186, RF-69.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found; all are done (2026-12-24), each with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24), each with a test that fails on the old code.
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -126,6 +126,18 @@ Acceptance: `TestKillSwitchRemovedWhileStopped`.
 Change: loaded as soon as the index can be read. SPEC-pipeline §12.4.
 Acceptance: `TestRateLimitAfterAHaltedStart`.
 
+**C183 (low) A category that a rule files into cannot leave the settings.** Evidence: SPEC-mac promised it, and *Edit settings…* checks it, but a reload of a file edited on the Mac did not: every document of that rule failed, and the next start was refused (S12). The other way round, a rule for a new category that was saved before the settings stayed refused although both files were right by then.
+Change: the reload refuses such a policy and names the rule. When the categories change, the rules file is read again; when the rules change, a refused policy is. SPEC-mac §7.5.
+Acceptance: `TestCategoryOfARuleStays`, `TestCategoryRenamed`.
+
+**C184 (low) Archived documents of a removed category teach nothing.** Evidence: the archive match still proposed that category, which has no folder any more: the next documents of the sender failed until TidySafe halted.
+Change: such documents are no references; a new one of the sender comes to review. SPEC-pipeline §10.8.
+Acceptance: `TestCategoryOfTheArchiveGoes`.
+
+**C185 (low) One document has one review item.** Evidence: whoever edited a waiting document in `review/` and scanned the original again (C177) got a second item for it. After one of them was filed, the other could never be closed.
+Change: the first item is closed as `vanished`. The edited file stays in `review/`. SPEC-pipeline §14.1.
+Acceptance: `TestTwinInReviewGoesDuringAScan`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -178,7 +190,7 @@ Acceptance: as for RF-64.
 Change: all 13 packages read again with the checklist; first the corrections C174 to C176 themselves, then every place where the first match in a list of cases decides (is the order right for a document that is already known?), and everything that is kept in memory only (what is different after a restart?).
 Acceptance: as for RF-64.
 
-**RF-68 (P1) Sixth full review.** Evidence: RF-67 found three serious defects.
+**RF-68 (P1) Sixth full review.** Done 2026-12-24: all 13 packages read, and SPEC-pipeline compared with them; no serious defect, three smaller ones (C183 to C185), all fixed. Evidence: RF-67 found three serious defects.
 Change: all 13 packages read again with the checklist; first the corrections C177 to C182 themselves, then two questions: what is checked once and relied on later (what can the user, another program or the clock change in between?), and which promise of the specification or of a text in the window does no code keep?
 Acceptance: as for RF-64.
 

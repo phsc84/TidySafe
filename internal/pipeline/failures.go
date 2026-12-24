@@ -268,31 +268,56 @@ func (d *Daemon) lostDecision(fileID, rel string) (decide.Decision, error) {
 // those the user left unfiled: the same document would be called a duplicate of nothing (C170). Virtual
 // items (dry run) have no file there and are left alone.
 func (d *Daemon) closeVanished() {
-	type item struct {
-		id, fileID, rel string
-		version         int64
-	}
-	var gone []item
 	review := d.cfg.Policy.Paths.Review
-	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status IN ('open', 'unfiled') AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
-		var it item
-		if err := scan(&it.id, &it.fileID, &it.rel, &it.version); err != nil {
-			return err
+	gone := d.waitingItems(func(it waitingItem) bool {
+		p, err := fsx.Join(review, it.rel)
+		if err != nil {
+			return false
 		}
-		if p, err := fsx.Join(review, it.rel); err == nil {
-			if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-				gone = append(gone, it)
-			}
-		}
-		return nil
+		_, err = os.Lstat(p)
+		return errors.Is(err, fs.ErrNotExist)
 	})
-	if err != nil || len(gone) == 0 {
+	if len(gone) == 0 {
 		return
 	}
 	if fi, err := os.Stat(review); err != nil || !fi.IsDir() || d.run.exec.CheckVolume() != nil {
 		return // the disk went away while we looked (C168)
 	}
-	for _, it := range gone {
+	d.closeItems(gone)
+}
+
+// closeReplaced closes the item of a document that has arrived again while another file lies in its place in
+// review/, e.g. because the user edited it there. The document gets a new item or is filed; the old item
+// could never be resolved any more (C185). The file in review/ is not touched.
+func (d *Daemon) closeReplaced(fileID string) {
+	d.closeItems(d.waitingItems(func(it waitingItem) bool { return it.fileID == fileID }))
+}
+
+type waitingItem struct {
+	id, fileID, rel string
+	version         int64
+}
+
+// waitingItems are the review items with a file in review/, open or left unfiled, that which chooses.
+func (d *Daemon) waitingItems(which func(waitingItem) bool) (list []waitingItem) {
+	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status IN ('open', 'unfiled') AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
+		var it waitingItem
+		if err := scan(&it.id, &it.fileID, &it.rel, &it.version); err != nil {
+			return err
+		}
+		if which(it) {
+			list = append(list, it)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil
+	}
+	return list
+}
+
+func (d *Daemon) closeItems(list []waitingItem) {
+	for _, it := range list {
 		d.runEvent(it.fileID, event.ReviewResolved{ReviewID: it.id, Action: "vanished", Version: it.version + 1})
 	}
 }

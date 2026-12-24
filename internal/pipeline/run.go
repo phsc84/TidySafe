@@ -146,6 +146,9 @@ func (d *Daemon) loadRules() error {
 	}
 	sum := sha256.Sum256(b)
 	d.run.rules, d.rulesSHA256 = c, hex.EncodeToString(sum[:])
+	if d.configBad {
+		d.policyStamp = stamp{} // the policy may have been refused because of the old rules (C183)
+	}
 	return nil
 }
 
@@ -408,6 +411,9 @@ func (d *Daemon) archiveChanged(in *decide.Input, fileID string, size int64) (wa
 		return true
 	}
 	delete(d.run.notThere, fileID)
+	if in.KnownIn == decide.InReview {
+		d.closeReplaced(fileID)
+	}
 	in.KnownIn = ""
 	return false
 }

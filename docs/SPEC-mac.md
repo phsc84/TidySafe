@@ -278,8 +278,8 @@ Precedence is applied in three places:
 **Extending the set** is a user action in `policy.yaml`. Add an entry with a new, never-used ID, a folder, a template, a label, a description and a unique precedence, then reload (§7.4).
 
 - Existing archived files are not moved or renamed.
-- Removing or renaming a category ID is rejected while any enabled rule references it (rules validation fails, the old config stays active, and attention item `config_rejected` is raised).
-- Archived files keep their folder. The index keeps the old ID as a plain string.
+- Removing or renaming a category ID is rejected while a rule references it, also a disabled one (rules validation fails, the old config stays active, and attention item `config_rejected` is raised). If `rules.yaml` is changed already and fits the new categories, the policy is accepted and the rules are read again. A refused policy is looked at again after the rules have changed (C183).
+- Archived files keep their folder. The index keeps the old ID as a plain string. They are no references any more (SPEC-pipeline §10.8, C184).
 - After adding categories, the evaluation set SHOULD be extended and `tidysafe eval` re-run (§23.8).
 
 

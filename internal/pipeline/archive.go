@@ -24,13 +24,19 @@ type reference struct {
 	archivedSeq                                                            int64
 }
 
+// queryRefs reads references. One of a category that the policy does not have any more teaches nothing: its
+// document stays where it is, but no new one can be filed like it (C184).
 func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 	var out []reference
+	categories := d.cfg.Policy.Categories
 	err := d.rows(`SELECT f.file_id, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.issuer_text, ''),
 		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0) `+q, args, func(scan func(...any) error) error {
 		var r reference
 		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
 			return err
+		}
+		if _, ok := categories[r.category]; !ok && r.category != "" {
+			return nil
 		}
 		if b := d.before(); b == "" || r.docDate != "" && r.docDate < b {
 			r.dirPattern = yearlyDir(r.dirPattern, r.docDate)
