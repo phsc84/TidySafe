@@ -9,7 +9,7 @@
 
 ## 1. Summary
 
-The first measurement gave level 1. Level 2 asks that a person can understand each function, and that the tests reach the code. All long functions are split by what they do, and the critical packages have tests for their failures: every step of the index, the journal, the executor and the upload fails once. These tests found no document lost and no defect in the program.
+The first measurement gave level 1. Level 2 asks that a person can understand each function, and that the tests reach the code. All long functions are split by what they do, and the critical packages have tests for their failures: every step of the index, the journal, the executor and the upload fails once. These tests found no document lost and no defect that harms one.
 
 ## 2. Baseline
 
@@ -18,10 +18,10 @@ The first measurement gave level 1. Level 2 asks that a person can understand ea
 | Functions with a complexity over 20, without a reason | 55 | 0 |
 | Functions over 100 lines, without a reason | 17 | 0 |
 | Files over 500 lines | 7, all with a reason | 5, all with a reason |
-| Test coverage of the program | 75.8 % | @TOTAL@ |
+| Test coverage of the program | 75.8 % | 78.6 % |
 | Critical packages with 90 % coverage by their own tests | 2 of 13 | 13 of 13 |
-| `fsx/mutate` / `index` / `ingest` / `journal` / `executor` / `pipeline` | 69 / 75 / 79 / 80 / 84 / 86 % | @PKGS@ |
-| Deliberate bugs noticed | 64.6 % | @MUT@ |
+| `fsx/mutate` / `index` / `ingest` / `journal` / `executor` / `pipeline` | 69 / 75 / 79 / 80 / 84 / 86 % | 94 / 96 / 92 / 96 / 98 / 91 % |
+| Deliberate bugs noticed | 64.6 % | 71.5 % |
 
 No limit was raised and no exception added to reach this. The exceptions for `pipeline/daemon.go` and `pipeline/reconcile.go` are gone.
 
@@ -37,6 +37,10 @@ Change: a test makes each step fail once instead of one test per error. `interna
 Acceptance: 90 % in all 13.
 **Done.**
 
+**RF-60 (P3) The log says which tool could not read a document.** Evidence: a document went to review as `extraction_failed`, and neither the log nor the journal told why.
+Change: a warning with the tool and how it ended, without the name of the document. The tests show the daemon's warnings when they fail. `mac-test.ps1` finds the model server again, which runs as another user, and checks that it listens on 127.0.0.1 only.
+**Done.**
+
 ## 4. Looked at without an item
 
 - **The same document twice with a type that cannot be read** (e.g. two copies of a `.txt`): both files go to `review/`. If the index fails exactly before the second item is made, only one item is there. Its content is the same, so nothing is hidden; stays.
@@ -50,6 +54,7 @@ Acceptance: 90 % in all 13.
 ## 6. Carried over
 
 - For level 3: the deliberate bugs, the failures without a test in `docs/quality/evidence.json` (upload, bin, rules), and a full review without a serious defect.
+- **Not explained:** in one measurement, `TestUndoAndCorrect` failed once right after the deliberate bugs had run, because a tool could not read its document. It passed 960 times under load and in the next measurement. If it happens again, the message names the tool (RF-60).
 - From round 1: *Documents* sorted or filtered by result takes 0.9 s at 2,500 documents, because the state of every document is needed. Worth an item if the user notices it.
 
-The next free ID is RF-60.
+The next free ID is RF-61.
