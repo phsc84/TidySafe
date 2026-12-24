@@ -156,6 +156,47 @@ func TestFillSettings(t *testing.T) {
 	}
 }
 
+// drop_retired takes out what the program no longer knows (C150), however it is written, and nothing else.
+func TestDropRetired(t *testing.T) {
+	sh, fn := shell(t), block(t, "retired")
+	ui := func(lines string) string {
+		s := strings.ReplaceAll(string(configs.PolicyExample), "\r\n", "\n")
+		return strings.Replace(s, "\nui:\n", "\nui:\n"+lines, 1)
+	}
+	for _, c := range []struct{ name, lines, kept, said string }{
+		{"nothing", "", "", ""},
+		{"inline", "  username: anna\n  api: { enabled: true, rate_limit_per_hour: 60 }   # old\n", "", "ui.username\nui.api\n"},
+		{"block", "  api:\n    enabled: true\n    # note\n    rate_limit_per_hour: 60\n  # mine\n  ssh_host: mac\n", "    # note\n  # mine\n", "ui.api\nui.ssh_host\n"},
+	} {
+		file := filepath.Join(t.TempDir(), "policy.yaml")
+
+		const tail = "\n# end\n"
+		if err := os.WriteFile(file, []byte(ui(c.lines)+tail), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(sh, "-c", fn+"\ndrop_retired \"$FS_FILE\"\n")
+		cmd.Env = append(os.Environ(), "FS_FILE="+filepath.ToSlash(file))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", c.name, err, out)
+		}
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.ReplaceAll(string(b), "\r\n", "\n")
+		if said := strings.ReplaceAll(string(out), "\r\n", "\n"); got != ui(c.kept)+tail || said != c.said {
+			t.Errorf("%s: said %q, file\n%s", c.name, said, got)
+		}
+		if _, err := config.Parse([]byte(got)); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if _, err := config.Parse([]byte(ui(c.lines))); (err != nil) != (c.said != "") {
+			t.Errorf("%s: before: %v", c.name, err)
+		}
+	}
+}
+
 // The scripts read policy.yaml only through the program (C136): reading YAML with sed and awk got valid
 // files wrong. Every key they ask for is a setting.
 func TestSettingsReadByProgram(t *testing.T) {

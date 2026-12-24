@@ -77,7 +77,6 @@ pc_tokens:
 - One token per paired PC (C137): 32 random bytes, base64url, prefix `ts_`. Only its SHA-256 is stored: 256 random bits cannot be guessed, so no slow hash is needed.
 - `sudo -u tidysafe tidysafe secrets set pc-token NAME [--policy PATH]` creates the token of this PC, or replaces it, and prints it **once**, for the installer. `NAME` has 1–32 characters of `[A-Za-z0-9_-]`; the installer takes the name of the PC (§20.2 step 5). `secrets list` shows names and dates, `secrets remove pc-token NAME` shuts one PC out.
 - The daemon reads the file for every check, so a removed token stops working at once.
-- `ui_password_bcrypt` and `api_token_bcrypt` from before C137 are accepted and open nothing; the first `set pc-token` deletes them.
 - The daemon refuses to start if the mode is not 0600 or the owner is not `tidysafe` (also for symlinks and non-regular files, and for a malformed entry). A missing file or no token is allowed: then nobody can use the interface. The same checks of mode and owner apply to `state/sender.key` (32 bytes), which is created once at first start and never replaced.
 
 ### 6.6 Installation
@@ -115,7 +114,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 
 ### 7.1 `policy.yaml` reference
 
-Strict decoding: unknown keys are errors. The full example is in Appendix C.
+Strict decoding: unknown keys are errors. The full example is in Appendix C. The installer takes out the settings of the former web pages (`ui.username`, `ui.ssh_host`, `ui.api`; C150) and says so in its overview.
 
 | Key | Type | Default | Constraint |
 |---|---|---|---|
@@ -169,14 +168,11 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C.
 | `classification.llm.max_input_chars` | int | 6000 | 500–50000 |
 | `classification.llm.auto_file.{enabled,min_confidence,categories,min_prior_approvals}` | | `false,0.85,[],3` | min_confidence 0–1; categories exist; approvals ≥ 1 |
 | `ui.bind` | host:port | `127.0.0.1:8484` | host must be `127.0.0.1` (S13, D2) |
-| `ui.username` | string | `admin` | no longer used since C137 (the login of the web pages); still accepted, so that existing settings stay valid |
 | `ui.timezone` | IANA | `Europe/Zurich` | display, date window; `Local` is not accepted |
 | `ui.mask_sensitive` | bool | true | §18.8 |
-| `ui.ssh_host` | string | `tidysafe-admin` | no longer used since C132 (it named the Mac in the vim commands of the pages); still accepted, so that existing settings stay valid |
 | `ui.archive_shown_as` | string | `""` | `archive_root` as the user sees it, e.g. `M:\Archive` (then shown with `\`); for display, the folder to copy (C104) and *Open folder* (§18.7); `""` = the path on the Mac |
 | `ui.since.max_rows` | int | 500 | 50–5000 rows per page of *New since your last visit* |
 | `ui.since.refresh_seconds` | int | 60 | 0 (off) or 15–3600; the Dashboard loads itself again (§18.6.1) |
-| `ui.api.enabled`, `ui.api.rate_limit_per_hour` | | | no longer used since C137 (the numbers for the notifications could be switched off); still accepted |
 | `attention.archive_unavailable_after` | duration | `15m` | |
 | `attention.llm_unavailable_after` | duration | `1h` | |
 | `attention.review_older_than` | duration | `168h` | marks old review items as a warning |

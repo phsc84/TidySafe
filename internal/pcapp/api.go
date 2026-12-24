@@ -76,7 +76,7 @@ func (a *API) get(ctx context.Context, path string, v any) error {
 	case http.StatusOK:
 		return json.NewDecoder(body).Decode(v)
 	case http.StatusUnauthorized:
-		return unauthorized(resp)
+		return ErrTokenRejected
 	case http.StatusNotFound:
 		return ErrNoRecord
 	case http.StatusServiceUnavailable:
@@ -85,15 +85,6 @@ func (a *API) get(ctx context.Context, path string, v any) error {
 		return errBadRange
 	}
 	return fmt.Errorf("HTTP %d", resp.StatusCode)
-}
-
-// unauthorized tells a refused token from a Mac before C137: that one asked for the password of its web
-// pages, the API never asks for anything.
-func unauthorized(resp *http.Response) error {
-	if resp.Header.Get("WWW-Authenticate") != "" {
-		return ErrMacOlder
-	}
-	return ErrTokenRejected
 }
 
 // Summary asks for the counts after seq after; nil asks without after (first run, §20.7.4).

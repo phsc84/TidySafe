@@ -59,8 +59,6 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 		}
 		if exists(e.exe()) {
 			e.Sys.Start(e.exe(), "run")
-		} else if old := e.oldExe(); old != "" { // the move to the new folder did not happen (C138)
-			e.Sys.Start(old, "run")
 		}
 	}()
 	for {
@@ -159,10 +157,6 @@ func (r *setupRun) finish(ctx context.Context, ir *installRun) error {
 	notes, notified, err := e.integrate()
 	if err != nil {
 		return r.failed(ctx, "Windows could not be set up", sentence(err.Error()), "The connection to the Mac works. Try again completes the setup.")
-	}
-	// Nothing in Windows points to the old folder any more (C138).
-	if err := e.deleteOld(); err != nil {
-		notes = append(notes, "The earlier copy of the program is not needed any more but could not be deleted. You can delete this folder: "+e.OldProgramDir+". Windows says: "+sentence(err.Error()))
 	}
 	for _, n := range notes {
 		p.Warn(n)

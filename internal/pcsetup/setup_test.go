@@ -391,7 +391,6 @@ type pc struct {
 	dist       string
 	token      string // the token the fake daemon accepts
 	macVersion string // the version the fake daemon reports
-	older      bool   // the Mac has a TidySafe from before C137
 }
 
 func hostKeyLine(t *testing.T) string {
@@ -424,11 +423,6 @@ func newPC(t *testing.T) *pc {
 
 	p := &pc{t: t, home: home, dist: dist, token: "ts_" + strings.Repeat("Q", 30), macVersion: "v-test"}
 	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p.older { // from before C137: asks for the password of its web pages
-			w.Header().Set("WWW-Authenticate", "Basic")
-			w.WriteHeader(401)
-			return
-		}
 		if r.Header.Get("Authorization") != "Bearer "+p.token {
 			w.WriteHeader(401)
 			return
@@ -450,7 +444,7 @@ func newPC(t *testing.T) *pc {
 		b, _ := os.ReadFile(files.PubKey())
 		p.tunnel.authorize(strings.TrimSpace(string(b)))
 	}
-	p.env = &Env{Files: files, ProgramDir: programDir, OldProgramDir: filepath.Join(local, "Programs", "TidySafe"), Self: self, Home: home, Computer: "PC1", Version: "v-test",
+	p.env = &Env{Files: files, ProgramDir: programDir, Self: self, Home: home, Computer: "PC1", Version: "v-test",
 		Sys: p.sys, Out: &p.out, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond, TestTimeout: 20 * time.Millisecond}
 	p.script(scriptUI{})
 	return p
@@ -512,7 +506,6 @@ func ready(t *testing.T) *pc {
 
 func TestSetupFreshPC(t *testing.T) {
 	p := newPC(t)
-	p.sys.protocols = map[string]string{"tidysafe-edit-rules": "old", "tidysafe-edit-settings": "old"} // from before C137
 	r := p.setup(Options{}, fresh())
 	if r.Kind != ResultDone || r.Title != "TidySafe is ready" || !r.Open || !strings.Contains(r.all(), "nothing is filed without your approval") {
 		t.Errorf("result %+v", r)
@@ -611,40 +604,20 @@ func TestSetupUpdatesProgram(t *testing.T) {
 	}
 }
 
-// installedOld is a PC with the program in the folder from before C138, running.
-func installedOld(t *testing.T) (p *pc, old string) {
-	t.Helper()
-	p = ready(t)
-	old = filepath.Join(p.env.OldProgramDir, pcapp.ExeName)
-	os.MkdirAll(p.env.OldProgramDir, 0o755)
-	if err := os.Rename(p.env.exe(), old); err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(p.env.ProgramDir)
-	p.sys.run, p.sys.asked = `"`+old+`" run --logon`, 0
-	return p, old
-}
-
-// The program moves to C:\Program Files\TidySafe (C138): Windows points to the new one, the old one goes.
-func TestSetupMovesProgram(t *testing.T) {
-	p, old := installedOld(t)
-	// No to the question of Windows: nothing changed, and the old program runs again.
-	p.sys.noAdmin = true
+// Copying the program needs the permission of an administrator (C138).
+func TestSetupPermission(t *testing.T) {
+	p := ready(t)
+	os.WriteFile(p.env.Self, []byte("newer exe"), 0o755)
+	// No to the question of Windows: nothing changed, and the program runs again.
+	p.sys.noAdmin, p.sys.running, p.sys.started = true, true, nil
 	r := p.setup(Options{}, scriptUI{choices: []int{1}})
-	if r.Kind != ResultUnchanged || r.Again == "" || !exists(old) || exists(p.env.exe()) || !strings.Contains(p.sys.run, old) || !slices.Equal(p.sys.started, []string{old + " run"}) {
-		t.Errorf("no permission: %+v, started %v, run %s", r, p.sys.started, p.sys.run)
+	if b, _ := os.ReadFile(p.env.exe()); r.Kind != ResultUnchanged || r.Again == "" || string(b) == "newer exe" || !slices.Equal(p.sys.started, []string{p.env.exe() + " run"}) {
+		t.Errorf("no permission: %+v, started %v", r, p.sys.started)
 	}
-	// Stopped after the copy: the old program stays, because Windows still points to it.
-	p.sys.noAdmin, p.sys.started = false, nil
-	ui := p.tunnel.ui
-	p.tunnel.ui = "127.0.0.1:1"
-	if p.setup(Options{}, scriptUI{choices: []int{1}}); !exists(old) || !exists(p.env.exe()) {
-		t.Error("setup did not end: the old program is gone or the new one is missing")
-	}
-	p.tunnel.ui = ui
-	r = p.setup(Options{}, scriptUI{})
-	if r.Kind != ResultDone || exists(p.env.OldProgramDir) || !exists(p.env.exe()) || p.sys.run != `"`+p.env.exe()+`" run --logon` || !strings.Contains(p.sys.protocols[pcapp.ProtocolOpen], p.env.exe()) {
-		t.Errorf("%+v, run %s", r, p.sys.run)
+	p.sys.noAdmin = false
+	r = p.setup(Options{}, scriptUI{choices: []int{1}})
+	if b, _ := os.ReadFile(p.env.exe()); r.Kind != ResultDone || string(b) != "newer exe" {
+		t.Errorf("%+v", r)
 	}
 	// Nothing to replace: Windows does not ask.
 	p.sys.asked = 0

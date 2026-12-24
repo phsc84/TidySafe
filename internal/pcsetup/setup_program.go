@@ -140,11 +140,6 @@ func (e *Env) integrate() (notes []string, notified bool, err error) {
 			return nil, false, fmt.Errorf("the link %s: %w", pcapp.ProtocolOpen, err)
 		}
 	}
-	for _, name := range pcapp.OldProtocols {
-		if err := e.Sys.DeleteProtocol(name); err != nil {
-			return nil, false, fmt.Errorf("the link %s: %w", name, err)
-		}
-	}
 	var size uint32
 	if fi, err := os.Stat(exe); err == nil {
 		size = uint32(fi.Size() / 1024)

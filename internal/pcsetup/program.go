@@ -32,23 +32,3 @@ func DeleteProgram(dir, parking string) (parked string, err error) {
 	os.Remove(dir)
 	return parked, nil
 }
-
-// oldExe is the program where versions before C138 installed it; "" if there is none.
-func (e *Env) oldExe() string {
-	if e.OldProgramDir == "" {
-		return ""
-	}
-	if exe := filepath.Join(e.OldProgramDir, pcapp.ExeName); exists(exe) {
-		return exe
-	}
-	return ""
-}
-
-// deleteOld deletes the program of a version before C138. That folder belongs to the user.
-func (e *Env) deleteOld() error {
-	if e.oldExe() == "" {
-		return nil
-	}
-	_, err := DeleteProgram(e.OldProgramDir, os.TempDir())
-	return err
-}

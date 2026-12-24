@@ -137,6 +137,7 @@ Acceptance: the same lines before and after; the remaining files are named here 
 **RF-42 (P2) Names of journal fields in one place.** Evidence: `pipeline` and `executor` build their data with about 80 `map[string]any` literals; `index/project.go` and `api` read the same names again, partly in about 35 SQL expressions. A typing error shows only as an empty value.
 Change: one type per event in `internal/journal/event`, used for writing and reading; the SQL names are checked against these types by a test. In steps: `action_intent` and `action_result` first, then `decision` and `classification`, then the rest. Old records stay readable (constraint 2).
 Acceptance: a journal written before and after is the same byte for byte for the same input; no literal is left in the converted events.
+**Done:** all 38 events, in one step. The tests of the pipeline wrote 4,369 records with the old and the new code; they are the same, except for sequence numbers in a test whose documents finish in varying order.
 
 **RF-43 (P3) State of the worker in groups.** Evidence: `runner` has 23 fields for scan, model, precedents, dry run, trash and archive.
 Change: a type of its own, with its methods, for the model's answers and waiting times, and one for precedents and text profiles. No new packages.
@@ -151,6 +152,7 @@ Acceptance: `deadcode` reports only names on the list of RF-6.
 **RF-45 (P3) Traces of the web pages.** Evidence: deletion of the Chrome and Edge profiles, the old protocols and the old program folder (`pcapp/files.go`); `ui_password_bcrypt`, `api_token_bcrypt`, `ui.username`, `ui.api`, which are accepted and do nothing.
 Change: remove them once every PC and the Mac have been updated (question 2). A setting that is no longer known would then refuse the start, so the installer removes it first. Spec: §6.5, §7.1, §20.3.
 Acceptance: an update from the installed version works, tried with a copy of its settings.
+**Done** (C150). The settings in force on the Mac still had `ui.username` and `ui.api`; the installer's function takes out these two lines and nothing else, and the new program accepts the result. The old entries in `secrets.yaml` need no step: the first token of a PC has deleted them.
 
 **RF-46 (P3) Copies that can be compared.** Evidence: a change to the toolkit or the shared parts "is made to the other" (`CLAUDE.md`), but nothing reminds of it. Most files of `win32` differ from RestoreSafe only by origin note and import path; `widget/sidebar.go` and `widget/header.go` have really diverged.
 Change: `scripts\compare-copies.ps1` shows the differences, if the other repositories lie beside this one; intended ones are listed with a reason. Not part of `check.ps1`.

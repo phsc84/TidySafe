@@ -319,13 +319,10 @@ func (e *Env) remove() error {
 			errs = append(errs, fmt.Errorf("%s: %w", what, err))
 		}
 	}
-	failed("an earlier copy of the program in "+e.OldProgramDir, e.deleteOld())
 	// Before the shortcuts go: the notification center finds TidySafe by its app ID (§20.7.4).
 	e.Sys.ClearNotifications() //nolint:errcheck // they go away by themselves
 	failed("the start at logon", e.Sys.DeleteRunEntry())
-	for _, name := range append([]string{pcapp.ProtocolOpen}, pcapp.OldProtocols...) {
-		failed("the link "+name, e.Sys.DeleteProtocol(name))
-	}
+	failed("the link "+pcapp.ProtocolOpen, e.Sys.DeleteProtocol(pcapp.ProtocolOpen))
 	desktop, programs, err := e.Sys.Folders()
 	failed("the shortcuts", err)
 	if err == nil {
@@ -340,9 +337,6 @@ func (e *Env) remove() error {
 	tmp, _ := filepath.Glob(filepath.Join(f.Dir, ".tmp-*")) // of an interrupted write
 	for _, p := range append(own, tmp...) {
 		failed("a file", os.Remove(p))
-	}
-	if err := f.DeleteProfiles(); err != nil {
-		errs = append(errs, fmt.Errorf("the browser data of an earlier version could not be deleted completely: close its TidySafe window, then try again (%w)", err))
 	}
 	os.Remove(f.Dir)    // only if it is empty
 	if len(errs) == 0 { // last: with it the user can start the removal again

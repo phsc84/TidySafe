@@ -836,7 +836,7 @@ Append(ev):
 
 ### 15.5 Event catalog
 
-`Loc = {"root":..., "path":...}`.
+`Loc = {"root":..., "path":...}`. Each event is one type in `internal/journal/event`, used for writing and reading; a test compares the names in SQL with these types.
 
 | Event | Actor | `data` |
 |---|---|---|
@@ -869,7 +869,7 @@ Append(ev):
 | `retry` | user | — |
 | `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`/`llm_user`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `other_user`, `digest_mismatch`, `cloud_model`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
-| `seen` | user | `from_seq`, `to_seq` |
+| `seen` | user | `to_seq` |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |
 | `ingest_stopped` | daemon | `reason` (`stale` when heartbeats stop) |
 | `ingest_intent` | ingest | `src_name`, `size`, `file_id`, `dst_name`, `known` (bool: `file_id` already known) |

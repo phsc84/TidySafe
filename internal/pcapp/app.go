@@ -249,7 +249,7 @@ func (a *App) Poll(ctx context.Context) {
 			notes = append(notes, note{KindError, "TidySafe: notifications stopped", "The Mac does not know this PC any more. Run setup.", false})
 			a.saveStateLocked()
 		}
-	case errors.Is(err, ErrMacOlder): // from before C137: it answers, but not to this app
+	case errors.Is(err, ErrMacOlder): // it answers, but not to this app
 		a.mac, a.failedPolls, a.daemonDown, a.daemonShown = -1, 0, false, false
 	case errors.Is(err, errBadRange):
 		a.stateKnown = false // the journal is behind state.json (restored Mac): start again

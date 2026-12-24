@@ -380,7 +380,7 @@ func (e *Env) macUpdateOnce(ctx context.Context, cfg pcapp.Config) (again bool, 
 }
 
 // askAccess reads what this PC signs in with. If the Mac does not accept it now, the installer makes a
-// new token: before C137 all PCs had one together, which opens nothing any more.
+// new token.
 func (r *installRun) askAccess(ctx context.Context, m Mac, cfg pcapp.Config) error {
 	e := r.e
 	key, err := pcapp.LoadKey(e.Sys.Protector(), e.Files.Key())
