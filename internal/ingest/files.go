@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/text/unicode/norm"
@@ -63,47 +64,69 @@ func (a *Agent) scan(ctx context.Context) {
 			continue // gone, a folder (also _ingested), a symlink or a hard link
 		}
 		present[name] = true
-		f := a.files[name]
-		if f == nil || f.id != info.Identity {
-			reported := map[string]bool{}
-			if f != nil {
-				reported = f.reported
-			}
-			f = &fileState{id: info.Identity, since: now, reported: reported}
-			a.files[name] = f
-		}
-		if info.Dataless {
+		switch a.look(ctx, name, info, now) {
+		case uploadNotDownloaded:
 			notDownloaded++
-			f.since = now // the content is still to come
-			a.deferred(ctx, name, f, control.IngestNotDownloaded)
-			continue
-		}
-		if now.Sub(f.since) < in.StableAfter.D() {
+		case uploadWaits:
 			pending++
-			continue
+		case uploadReady:
+			pending++
+			ready = append(ready, name)
 		}
-		if f.id.Size > int64(a.p.Runtime.MaxFileSizeMB)<<20 {
-			a.deferred(ctx, name, f, control.IngestTooLarge)
-			continue
-		}
-		if !a.supported(name) {
-			a.deferred(ctx, name, f, control.IngestUnsupported)
-			continue
-		}
-		pending++
-		if now.Before(f.next) {
-			continue
-		}
-		ready = append(ready, name)
 	}
 	for name := range a.files {
 		if !present[name] {
 			delete(a.files, name)
 		}
 	}
-	taken := 0
+	a.pending, a.notDownloaded = pending-a.takeAll(ctx, ready), notDownloaded
+}
+
+// uploadState is what a scan does with a file of the upload folder.
+type uploadState int
+
+const (
+	uploadDeferred      uploadState = iota // stays where it is; the daemon knows why
+	uploadNotDownloaded                    // the content is still in the cloud
+	uploadWaits                            // still being written, or tried again later
+	uploadReady
+)
+
+// look updates what is known of one file and says what to do with it.
+func (a *Agent) look(ctx context.Context, name string, info fsx.Info, now time.Time) uploadState {
+	f := a.files[name]
+	if f == nil || f.id != info.Identity {
+		reported := map[string]bool{}
+		if f != nil {
+			reported = f.reported
+		}
+		f = &fileState{id: info.Identity, since: now, reported: reported}
+		a.files[name] = f
+	}
+	switch {
+	case info.Dataless:
+		f.since = now // the content is still to come
+		a.deferred(ctx, name, f, control.IngestNotDownloaded)
+		return uploadNotDownloaded
+	case now.Sub(f.since) < a.p.Ingest.StableAfter.D():
+		return uploadWaits
+	case f.id.Size > int64(a.p.Runtime.MaxFileSizeMB)<<20:
+		a.deferred(ctx, name, f, control.IngestTooLarge)
+		return uploadDeferred
+	case !a.supported(name):
+		a.deferred(ctx, name, f, control.IngestUnsupported)
+		return uploadDeferred
+	case now.Before(f.next):
+		return uploadWaits
+	}
+	return uploadReady
+}
+
+// takeAll brings the files into the inbox, up to the limit of one scan, and returns how many have
+// left the folder.
+func (a *Agent) takeAll(ctx context.Context, ready []string) (taken int) {
 	for i, name := range ready {
-		if i >= in.MaxFilesPerScan || a.needHello || ctx.Err() != nil {
+		if i >= a.p.Ingest.MaxFilesPerScan || a.needHello || ctx.Err() != nil {
 			break
 		}
 		gone, err := a.take(ctx, name, a.files[name])
@@ -115,7 +138,7 @@ func (a *Agent) scan(ctx context.Context) {
 			break
 		}
 	}
-	a.pending, a.notDownloaded = pending-taken, notDownloaded
+	return taken
 }
 
 func (a *Agent) ignored(name string) bool {

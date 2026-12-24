@@ -23,6 +23,30 @@ const (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
+// commands are the commands with their arguments; version and help are handled by run.
+var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
+	"verify-log": cmdVerifyLog,
+	"llm-check":  cmdLLMCheck,
+	"secrets":    cmdSecrets,
+	"daemon":     func(args []string, _, stderr io.Writer) int { return cmdDaemon(args, stderr) },
+	"doctor":     cmdDoctor,
+	"status":     cmdStatus,
+	"stop": func(args []string, stdout, stderr io.Writer) int {
+		return cmdStop(args, stdout, stderr, clock.System{})
+	},
+	"resume":        cmdResume,
+	"reindex":       cmdReindex,
+	"run":           cmdRunOnce,
+	"retry":         cmdRetry,
+	"undo":          cmdUndo,
+	"index-archive": cmdIndexArchive,
+	"ingest":        func(args []string, _, stderr io.Writer) int { return cmdIngest(args, stderr) },
+	"eval":          cmdEval,
+	"rules":         cmdRules,
+	"policy":        func(args []string, stdout, stderr io.Writer) int { return cmdPolicy(args, os.Stdin, stdout, stderr) },
+	"internal-exec": func(args []string, _, stderr io.Writer) int { return cmdInternalExec(args, stderr) },
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -30,60 +54,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "version":
-		commit := "unknown"
-		if bi, ok := debug.ReadBuildInfo(); ok {
-			for _, s := range bi.Settings {
-				if s.Key == "vcs.revision" {
-					commit = s.Value
-				}
-			}
-		}
-		fmt.Fprintf(stdout, "tidysafe %s (commit %s, %s)\n", version, commit, runtime.Version())
+		fmt.Fprintf(stdout, "tidysafe %s (commit %s, %s)\n", version, commit(), runtime.Version())
 		return exitOK
-	case "verify-log":
-		return cmdVerifyLog(args[1:], stdout, stderr)
-	case "llm-check":
-		return cmdLLMCheck(args[1:], stdout, stderr)
-	case "secrets":
-		return cmdSecrets(args[1:], stdout, stderr)
-	case "daemon":
-		return cmdDaemon(args[1:], stderr)
-	case "doctor":
-		return cmdDoctor(args[1:], stdout, stderr)
-	case "status":
-		return cmdStatus(args[1:], stdout, stderr)
-	case "stop":
-		return cmdStop(args[1:], stdout, stderr, clock.System{})
-	case "resume":
-		return cmdResume(args[1:], stdout, stderr)
-	case "reindex":
-		return cmdReindex(args[1:], stdout, stderr)
-	case "run":
-		return cmdRunOnce(args[1:], stdout, stderr)
-	case "retry":
-		return cmdRetry(args[1:], stdout, stderr)
-	case "undo":
-		return cmdUndo(args[1:], stdout, stderr)
-	case "index-archive":
-		return cmdIndexArchive(args[1:], stdout, stderr)
-	case "ingest":
-		return cmdIngest(args[1:], stderr)
-	case "eval":
-		return cmdEval(args[1:], stdout, stderr)
-	case "rules":
-		return cmdRules(args[1:], stdout, stderr)
-	case "policy":
-		return cmdPolicy(args[1:], os.Stdin, stdout, stderr)
-	case "internal-exec":
-		return cmdInternalExec(args[1:], stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
-	default:
-		fmt.Fprintf(stderr, "tidysafe: unknown command %q\n", args[0])
-		usage(stderr)
-		return exitUsage
 	}
+	if cmd, ok := commands[args[0]]; ok {
+		return cmd(args[1:], stdout, stderr)
+	}
+	fmt.Fprintf(stderr, "tidysafe: unknown command %q\n", args[0])
+	usage(stderr)
+	return exitUsage
+}
+
+// commit is the commit this program was built from.
+func commit() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return "unknown"
 }
 
 func usage(w io.Writer) {

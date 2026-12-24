@@ -143,179 +143,215 @@ func Check(root string) ([]Violation, error) {
 }
 
 func checkFile(module, rel string, f *ast.File) []Violation {
-	var vs []Violation
-	add := func(rule, format string, a ...any) {
-		vs = append(vs, Violation{rel, rule, fmt.Sprintf(format, a...)})
-	}
-	isTest := strings.HasSuffix(rel, "_test.go")
 	dir := rel[:max(strings.LastIndex(rel, "/"), 0)]
-	pkg, isInternal := strings.CutPrefix(dir, "internal/") // "" for cmd/..., "fsx/mutate", ...
+	pkg, isInternal := strings.CutPrefix(dir, "internal/")
 	if !isInternal {
 		pkg = ""
 	}
-	internalPrefix := module + "/internal/"
-	isPC := pcPackages[pkg] || dir == "cmd/tidysafe-pc"
-	isTool := dir == "tools" || strings.HasPrefix(dir, "tools/")
-
-	localNames := map[string]string{} // import path -> local name
-	for _, imp := range f.Imports {
-		p, err := strconv.Unquote(imp.Path.Value)
+	c := &fileCheck{module: module, rel: rel, dir: dir, pkg: pkg, names: map[string]string{},
+		isTest: strings.HasSuffix(rel, "_test.go"),
+		isPC:   pcPackages[pkg] || dir == "cmd/tidysafe-pc",
+		isTool: dir == "tools" || strings.HasPrefix(dir, "tools/")}
+	for _, spec := range f.Imports {
+		p, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			continue
 		}
 		local := p[strings.LastIndex(p, "/")+1:]
-		if imp.Name != nil {
-			local = imp.Name.Name
+		if spec.Name != nil {
+			local = spec.Name.Name
 		}
-		localNames[p] = local
-		target, toInternal := strings.CutPrefix(p, internalPrefix)
-
-		// Rules for every file, tests included.
-		switch {
-		case p == "C":
-			add("no-cgo", "imports \"C\" (release builds use CGO_ENABLED=0, §4.4)")
-		case p == "net/smtp" || p == "net/mail":
-			add("no-mail", "imports %s (I11)", p)
-		}
-		if mod := moduleOf(p); testOnlyModules[mod] && !isTest && pkg != "testutil" && !strings.HasPrefix(pkg, "testutil/") {
-			add("test-only-module", "%s may only be used in tests (§4.5)", mod)
-		}
-		if isTest {
+		c.names[p] = local
+		i := imported{path: p}
+		i.target, i.internal = strings.CutPrefix(p, module+"/internal/")
+		c.everywhere(i)
+		if c.isTest {
 			continue // the remaining rules concern production code
 		}
-
-		if toInternal && target == "fsx/mutate" && pkg != "fsx/mutate" && !mutateImporters[pkg] {
-			add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
-		}
-		if isTool && (toInternal || strings.HasPrefix(p, module+"/cmd/")) || !isTool && strings.HasPrefix(p, module+"/tools/") {
-			add("tools-apart", "the tools for development and the programs do not import each other (§5.1)")
-		}
-		if p == "os/exec" && !execImporters[pkg] && !isTool {
-			add("exec-importer", "only extract and rulesrepo may import os/exec; the PC app runs no program this way (§5.1)")
-		}
-		if p == "html/template" || p == "text/template" {
-			add("no-templates", "%s: the interface has no web page (D36)", p)
-		}
-		if isPC {
-			own, _ := strings.CutPrefix(p, module+"/")
-			switch {
-			case isTest && toInternal && target == "pcgui/guitest":
-			case toInternal && pcInternal[target] && pcLayers[pkg] != nil && !pcLayers[pkg][target] && !isTest:
-				add("pc-layers", "%s must not import internal/%s (§5.1, C136)", pkg, target)
-			case toInternal && !pcInternal[target]:
-				add("pc-imports", "the PC app must not import the daemon package internal/%s (§5.1, I17)", target)
-			case strings.HasPrefix(p, module+"/") && !toInternal && !pcOwnPaths[own]:
-				add("pc-imports", "the PC app must not import %s (§5.1, I17)", p)
-			case isThirdParty(p) && !strings.HasPrefix(p, module+"/") && !hasAnyPrefix(p, pcModulePaths):
-				add("pc-imports", "the PC app may use only x/sys/windows and x/crypto/ssh, not %s (§5.1)", p)
-			}
-		} else if (toInternal && pcPackages[target]) || p == "golang.org/x/crypto/ssh" || strings.HasPrefix(p, "golang.org/x/crypto/ssh/") {
-			add("daemon-imports-pc", "a daemon package must not import %s (§5.1)", p)
-		}
-		if (p == "net/http" || strings.HasPrefix(p, "net/http/")) && !httpPackages[pkg] {
-			add("http-importer", "only llm (client), api (server) and pcapp (client) may import %s (§5.1, I11)", p)
-		}
-		if noExecutor[pkg] && toInternal && target == "executor" {
-			add("api-control-executor", "%s must submit commands to pipeline, not call executor (§5.1)", pkg)
+		c.programRules(i)
+		if c.isPC {
+			c.pcImport(i)
+		} else if (i.internal && pcPackages[i.target]) || i.within("golang.org/x/crypto/ssh") {
+			c.add("daemon-imports-pc", "a daemon package must not import %s (§5.1)", p)
 		}
 		if pkg == "ingest" {
-			if toInternal && !ingestInternal[target] {
-				add("ingest-imports", "ingest may import only config, fsx, fsx/mutate, control and clock, not %s (§5.1)", target)
-			}
-			if p == "net" || strings.HasPrefix(p, "net/") {
-				add("ingest-network", "ingest uses the network only through the control client, not %s (§5.1)", p)
-			}
+			c.ingestImport(i)
 		}
 		if pureInternal[pkg] {
-			for _, fb := range pureForbiddenStd {
-				if p == fb || strings.HasPrefix(p, fb+"/") {
-					add("pure-imports", "pure package %s must not import %s (§5.1)", pkg, p)
-				}
-			}
-			if toInternal && pureForbiddenInternal[target] {
-				add("pure-imports", "pure package %s must not import internal/%s (§5.1)", pkg, target)
-			}
+			c.pureImport(i)
 		}
 	}
-	if isTest {
-		return vs
+	if c.isTest {
+		return c.found
 	}
-
-	// A database value whose error nobody looks at: "cannot be read" would look like "not there" (I7).
 	ast.Inspect(f, func(n ast.Node) bool {
-		var call ast.Expr
-		switch n := n.(type) {
-		case *ast.ExprStmt:
-			call = n.X
-		case *ast.AssignStmt:
-			if id, ok := n.Lhs[0].(*ast.Ident); ok && len(n.Lhs) == 1 && id.Name == "_" {
-				call = n.Rhs[0]
-			}
-		}
-		if c, ok := call.(*ast.CallExpr); ok && len(c.Args) > 0 {
-			if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Scan" {
-				add("scan-error", "the error of Scan is dropped (I7)")
-			}
+		c.scanError(n)
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			c.workerRead(sel)
+			c.pcCalls(sel)
+			c.clockAndHTTP(sel)
 		}
 		return true
 	})
+	return c.found
+}
 
-	// The worker reads the index through pipeline/query.go, which halts if that fails (§12.6, C148, C151).
-	if pkg == "pipeline" && !strings.HasSuffix(rel, "/query.go") {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Query" || sel.Sel.Name == "QueryRow") {
-				if c, ok := sel.X.(*ast.CallExpr); ok {
-					if db, ok := c.Fun.(*ast.SelectorExpr); ok && db.Sel.Name == "DB" {
-						add("worker-read", "%s on the index: use rows, row, find or one of query.go (§12.6)", sel.Sel.Name)
-					}
-				}
-			}
-			return true
-		})
-	}
+// fileCheck applies the rules to one file.
+type fileCheck struct {
+	module, rel          string
+	dir                  string
+	pkg                  string // below internal/: "fsx/mutate", ...; "" for cmd/...
+	isTest, isPC, isTool bool
+	names                map[string]string // import path -> local name
+	found                []Violation
+}
 
-	// Selector rules: wall clock in pure packages, HTTP client use outside llm.
-	timeName, hasTime := localNames["time"]
-	httpName, hasHTTP := localNames["net/http"]
-	_, hasSSH := localNames["golang.org/x/crypto/ssh"]
-	if isPC {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok && sshSessionCalls[sel.Sel.Name] && (hasSSH || pcPackages[pkg]) && !pcSessionFiles[rel] {
-				add("pc-ssh-session", "%s: the PC app opens only direct-tcpip channels; only pcsetup/mac.go opens sessions for the maintenance runs (I15, I17, D30, C111)", sel.Sel.Name)
-			}
-			return true
-		})
+func (c *fileCheck) add(rule, format string, a ...any) {
+	c.found = append(c.found, Violation{c.rel, rule, fmt.Sprintf(format, a...)})
+}
+
+// imported is an import; target is its path below internal/, if it is one of ours there.
+type imported struct {
+	path     string
+	target   string
+	internal bool
+}
+
+// within reports whether the import is the package or one below it.
+func (i imported) within(pkg string) bool {
+	return i.path == pkg || strings.HasPrefix(i.path, pkg+"/")
+}
+
+// everywhere has the rules for every file, tests included.
+func (c *fileCheck) everywhere(i imported) {
+	switch i.path {
+	case "C":
+		c.add("no-cgo", "imports \"C\" (release builds use CGO_ENABLED=0, §4.4)")
+	case "net/smtp", "net/mail":
+		c.add("no-mail", "imports %s (I11)", i.path)
 	}
-	if netName, ok := localNames["net"]; ok && isPC {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "Listen") {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == netName || sel.Sel.Name == "ListenConfig" {
-					add("pc-listen", "net.%s: the PC app opens no port (I17)", sel.Sel.Name)
-				}
-			}
-			return true
-		})
+	if mod := moduleOf(i.path); testOnlyModules[mod] && !c.isTest && c.pkg != "testutil" && !strings.HasPrefix(c.pkg, "testutil/") {
+		c.add("test-only-module", "%s may only be used in tests (§4.5)", mod)
 	}
-	if (pureInternal[pkg] && hasTime) || (!httpClients[pkg] && hasHTTP) {
-		ast.Inspect(f, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			id, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			switch {
-			case pureInternal[pkg] && hasTime && id.Name == timeName && clockFuncs[sel.Sel.Name]:
-				add("pure-clock", "pure package %s calls time.%s; pass the time in (§5.1)", pkg, sel.Sel.Name)
-			case !httpClients[pkg] && hasHTTP && id.Name == httpName && httpClientIdents[sel.Sel.Name]:
-				add("http-client", "only llm and pcapp make HTTP requests, found http.%s (§5.1, I11)", sel.Sel.Name)
-			}
-			return true
-		})
+}
+
+// programRules say which package may import what others may not.
+func (c *fileCheck) programRules(i imported) {
+	if i.internal && i.target == "fsx/mutate" && c.pkg != "fsx/mutate" && !mutateImporters[c.pkg] {
+		c.add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
 	}
-	return vs
+	if c.isTool && (i.internal || strings.HasPrefix(i.path, c.module+"/cmd/")) || !c.isTool && strings.HasPrefix(i.path, c.module+"/tools/") {
+		c.add("tools-apart", "the tools for development and the programs do not import each other (§5.1)")
+	}
+	if i.path == "os/exec" && !execImporters[c.pkg] && !c.isTool {
+		c.add("exec-importer", "only extract and rulesrepo may import os/exec; the PC app runs no program this way (§5.1)")
+	}
+	if i.path == "html/template" || i.path == "text/template" {
+		c.add("no-templates", "%s: the interface has no web page (D36)", i.path)
+	}
+	if i.within("net/http") && !httpPackages[c.pkg] {
+		c.add("http-importer", "only llm (client), api (server) and pcapp (client) may import %s (§5.1, I11)", i.path)
+	}
+	if noExecutor[c.pkg] && i.internal && i.target == "executor" {
+		c.add("api-control-executor", "%s must submit commands to pipeline, not call executor (§5.1)", c.pkg)
+	}
+}
+
+func (c *fileCheck) pcImport(i imported) {
+	own, ours := strings.CutPrefix(i.path, c.module+"/")
+	switch {
+	case i.internal && pcInternal[i.target] && pcLayers[c.pkg] != nil && !pcLayers[c.pkg][i.target]:
+		c.add("pc-layers", "%s must not import internal/%s (§5.1, C136)", c.pkg, i.target)
+	case i.internal && !pcInternal[i.target]:
+		c.add("pc-imports", "the PC app must not import the daemon package internal/%s (§5.1, I17)", i.target)
+	case ours && !i.internal && !pcOwnPaths[own]:
+		c.add("pc-imports", "the PC app must not import %s (§5.1, I17)", i.path)
+	case !ours && isThirdParty(i.path) && !hasAnyPrefix(i.path, pcModulePaths):
+		c.add("pc-imports", "the PC app may use only x/sys/windows and x/crypto/ssh, not %s (§5.1)", i.path)
+	}
+}
+
+func (c *fileCheck) ingestImport(i imported) {
+	if i.internal && !ingestInternal[i.target] {
+		c.add("ingest-imports", "ingest may import only config, fsx, fsx/mutate, control and clock, not %s (§5.1)", i.target)
+	}
+	if i.within("net") {
+		c.add("ingest-network", "ingest uses the network only through the control client, not %s (§5.1)", i.path)
+	}
+}
+
+func (c *fileCheck) pureImport(i imported) {
+	for _, std := range pureForbiddenStd {
+		if i.within(std) {
+			c.add("pure-imports", "pure package %s must not import %s (§5.1)", c.pkg, i.path)
+		}
+	}
+	if i.internal && pureForbiddenInternal[i.target] {
+		c.add("pure-imports", "pure package %s must not import internal/%s (§5.1)", c.pkg, i.target)
+	}
+}
+
+// scanError finds a database value whose error nobody looks at: "cannot be read" would look like
+// "not there" (I7).
+func (c *fileCheck) scanError(n ast.Node) {
+	var call ast.Expr
+	switch n := n.(type) {
+	case *ast.ExprStmt:
+		call = n.X
+	case *ast.AssignStmt:
+		if id, ok := n.Lhs[0].(*ast.Ident); ok && len(n.Lhs) == 1 && id.Name == "_" {
+			call = n.Rhs[0]
+		}
+	}
+	if call, ok := call.(*ast.CallExpr); ok && len(call.Args) > 0 {
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Scan" {
+			c.add("scan-error", "the error of Scan is dropped (I7)")
+		}
+	}
+}
+
+// workerRead: the worker reads the index through pipeline/query.go, which halts if that fails
+// (§12.6, C148, C151).
+func (c *fileCheck) workerRead(sel *ast.SelectorExpr) {
+	if c.pkg != "pipeline" || strings.HasSuffix(c.rel, "/query.go") || sel.Sel.Name != "Query" && sel.Sel.Name != "QueryRow" {
+		return
+	}
+	if call, ok := sel.X.(*ast.CallExpr); ok {
+		if db, ok := call.Fun.(*ast.SelectorExpr); ok && db.Sel.Name == "DB" {
+			c.add("worker-read", "%s on the index: use rows, row, find or one of query.go (§12.6)", sel.Sel.Name)
+		}
+	}
+}
+
+// pcCalls finds SSH sessions and open ports in the PC app.
+func (c *fileCheck) pcCalls(sel *ast.SelectorExpr) {
+	if !c.isPC {
+		return
+	}
+	_, hasSSH := c.names["golang.org/x/crypto/ssh"]
+	if sshSessionCalls[sel.Sel.Name] && (hasSSH || pcPackages[c.pkg]) && !pcSessionFiles[c.rel] {
+		c.add("pc-ssh-session", "%s: the PC app opens only direct-tcpip channels; only pcsetup/mac.go opens sessions for the maintenance runs (I15, I17, D30, C111)", sel.Sel.Name)
+	}
+	if _, hasNet := c.names["net"]; hasNet && strings.HasPrefix(sel.Sel.Name, "Listen") && (c.isFrom(sel, "net") || sel.Sel.Name == "ListenConfig") {
+		c.add("pc-listen", "net.%s: the PC app opens no port (I17)", sel.Sel.Name)
+	}
+}
+
+// clockAndHTTP finds the wall clock in pure packages, and HTTP requests outside the clients.
+func (c *fileCheck) clockAndHTTP(sel *ast.SelectorExpr) {
+	switch {
+	case pureInternal[c.pkg] && c.isFrom(sel, "time") && clockFuncs[sel.Sel.Name]:
+		c.add("pure-clock", "pure package %s calls time.%s; pass the time in (§5.1)", c.pkg, sel.Sel.Name)
+	case !httpClients[c.pkg] && c.isFrom(sel, "net/http") && httpClientIdents[sel.Sel.Name]:
+		c.add("http-client", "only llm and pcapp make HTTP requests, found http.%s (§5.1, I11)", sel.Sel.Name)
+	}
+}
+
+// isFrom reports whether sel is a name of the imported package at path.
+func (c *fileCheck) isFrom(sel *ast.SelectorExpr, path string) bool {
+	name, ok := c.names[path]
+	id, isIdent := sel.X.(*ast.Ident)
+	return ok && isIdent && id.Name == name
 }
 
 // readGoMod returns the module path and the direct requirements (no "// indirect").

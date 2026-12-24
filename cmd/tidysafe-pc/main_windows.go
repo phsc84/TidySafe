@@ -62,87 +62,104 @@ func run(args []string) int {
 			cmd = "setup" // install, repair or update (§20.4.1)
 		}
 	}
-	switch cmd {
-	case "setup":
-		fs := newFlags("setup")
-		var o pcsetup.Options
-		fs.BoolVar(&o.NewToken, "new-token", false, "")
-		fs.BoolVar(&o.NewKey, "new-key", false, "")
-		plan := fs.Bool("plan", false, "")
-		if !parse(fs, args) {
-			return 2
-		}
-		if *plan {
-			return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error { return pcsetup.Plan(e, o) })
-		}
-		return windowCommand(pcgui.RequestSetup, files, func(ctx context.Context, e *pcsetup.Env) error { return pcsetup.Setup(ctx, e, o) })
-	case "uninstall", "mac-update", "edit-rules", "edit-settings", "status", "diag", "version":
+	if c, ok := plainCommands[cmd]; ok {
 		if !parse(newFlags(cmd), args) {
 			return 2
 		}
+		return c(files)
 	}
-	switch cmd {
-	case "uninstall":
-		return windowCommand(pcgui.RequestUninstall, files, pcsetup.Uninstall)
-	case "mac-update":
-		return windowCommand(pcgui.RequestMacUpdate, files, pcsetup.MacUpdate)
-	case "edit-rules":
-		return windowCommand(pcgui.RequestEditRules, files, pcsetup.EditRules)
-	case "edit-settings":
-		return windowCommand(pcgui.RequestEditSettings, files, pcsetup.EditSettings)
-	case "status":
-		return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error { pcsetup.Status(e); return nil })
-	case "diag":
-		return consoleCommand(files, pcsetup.Diag)
-	case "version":
-		return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error {
-			fmt.Fprintf(e.Out, "tidysafe-pc %s (commit %s, %s)\n", version, commit(), runtime.Version())
-			return nil
-		})
-	case "test-notify":
-		fs := newFlags("test-notify")
-		balloon := fs.Bool("balloon", false, "")
-		if !parse(fs, args) {
-			return 2
-		}
-		var err error
-		if *balloon {
-			err = testBalloon()
-		} else {
-			_, err = testNotify()
-		}
-		if err != nil {
-			win.MessageBox("TidySafe: "+err.Error(), true)
-			return 1
-		}
-		return 0
-	case "quit":
-		win.PostCommand(win.CmdQuit)
-		return 0
-	case "open":
-		fs := newFlags("open")
-		note := fs.Bool("note", false, "") // a click on a notification
-		if !parse(fs, args) {
-			return 2
-		}
-		cmd := win.CmdOpen
-		if *note {
-			cmd = win.CmdOpenNote
-		}
-		if win.PostCommand(cmd) {
-			return 0
-		}
-		return runApp(files, false, cmd)
-	case "run":
-		fs := newFlags("run")
-		logon := fs.Bool("logon", false, "")
-		if !parse(fs, args) {
-			return 2
-		}
-		return runApp(files, *logon, 0)
+	if c, ok := flagCommands[cmd]; ok {
+		return c(files, args)
 	}
 	win.MessageBox("TidySafe: unknown command "+cmd+"\n\n"+usage, true)
 	return 2
+}
+
+// plainCommands take no options.
+var plainCommands = map[string]func(pcapp.Files) int{
+	"uninstall":     func(f pcapp.Files) int { return windowCommand(pcgui.RequestUninstall, f, pcsetup.Uninstall) },
+	"mac-update":    func(f pcapp.Files) int { return windowCommand(pcgui.RequestMacUpdate, f, pcsetup.MacUpdate) },
+	"edit-rules":    func(f pcapp.Files) int { return windowCommand(pcgui.RequestEditRules, f, pcsetup.EditRules) },
+	"edit-settings": func(f pcapp.Files) int { return windowCommand(pcgui.RequestEditSettings, f, pcsetup.EditSettings) },
+	"diag":          func(f pcapp.Files) int { return consoleCommand(f, pcsetup.Diag) },
+	"status": func(f pcapp.Files) int {
+		return consoleCommand(f, func(_ context.Context, e *pcsetup.Env) error { pcsetup.Status(e); return nil })
+	},
+	"version": func(f pcapp.Files) int {
+		return consoleCommand(f, func(_ context.Context, e *pcsetup.Env) error {
+			fmt.Fprintf(e.Out, "tidysafe-pc %s (commit %s, %s)\n", version, commit(), runtime.Version())
+			return nil
+		})
+	},
+}
+
+// flagCommands read their options themselves.
+var flagCommands = map[string]func(pcapp.Files, []string) int{
+	"setup":       setupCommand,
+	"test-notify": testNotifyCommand,
+	"open":        openCommand,
+	"run":         runCommand,
+	"quit":        func(pcapp.Files, []string) int { win.PostCommand(win.CmdQuit); return 0 },
+}
+
+func setupCommand(files pcapp.Files, args []string) int {
+	fs := newFlags("setup")
+	var o pcsetup.Options
+	fs.BoolVar(&o.NewToken, "new-token", false, "")
+	fs.BoolVar(&o.NewKey, "new-key", false, "")
+	plan := fs.Bool("plan", false, "")
+	if !parse(fs, args) {
+		return 2
+	}
+	if *plan {
+		return consoleCommand(files, func(_ context.Context, e *pcsetup.Env) error { return pcsetup.Plan(e, o) })
+	}
+	return windowCommand(pcgui.RequestSetup, files, func(ctx context.Context, e *pcsetup.Env) error { return pcsetup.Setup(ctx, e, o) })
+}
+
+func testNotifyCommand(_ pcapp.Files, args []string) int {
+	fs := newFlags("test-notify")
+	balloon := fs.Bool("balloon", false, "")
+	if !parse(fs, args) {
+		return 2
+	}
+	var err error
+	if *balloon {
+		err = testBalloon()
+	} else {
+		_, err = testNotify()
+	}
+	if err != nil {
+		win.MessageBox("TidySafe: "+err.Error(), true)
+		return 1
+	}
+	return 0
+}
+
+// openCommand opens the window of the running app, or starts the app.
+func openCommand(files pcapp.Files, args []string) int {
+	fs := newFlags("open")
+	note := fs.Bool("note", false, "") // a click on a notification
+	if !parse(fs, args) {
+		return 2
+	}
+	cmd := win.CmdOpen
+	if *note {
+		cmd = win.CmdOpenNote
+	}
+	if win.PostCommand(cmd) {
+		return 0
+	}
+	return runApp(files, false, cmd)
+}
+
+func runCommand(files pcapp.Files, args []string) int {
+	fs := newFlags("run")
+	logon := fs.Bool("logon", false, "")
+	if !parse(fs, args) {
+		return 2
+	}
+	return runApp(files, *logon, 0)
 }
 
 // The two steps setup and uninstall run with administrator rights (C138), in a process of their own that
@@ -372,75 +389,19 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	app := &pcapp.App{Files: files, Version: version, Clock: clock.System{}, Log: log}
-	cfg, err := pcapp.LoadConfig(files.Config())
-	app.Cfg = cfg
-	var key []byte
-	if err != nil {
-		app.DataErr = fmt.Errorf("%w; run setup again", err)
-	} else if k, err := pcapp.LoadKey(win.DPAPI{}, files.Key()); err != nil {
-		app.DataErr = err
-	} else {
-		key = k
-	}
-	app.LoadToken = func() (string, error) { return pcapp.LoadToken(win.DPAPI{}, files.Token()) }
-	hostKey, _ := cfg.HostPublicKey()
-	sup := &pcapp.Supervisor{Clock: clock.System{}, OnUp: app.OnUp, OnDown: app.OnDown,
-		Dialer: &pcapp.SSHDialer{Addr: cfg.SSHAddr(), HostKey: hostKey, Key: key, UIAddr: cfg.UIAddr()}}
-	app.Tunnel, app.Reconnect = sup.Current, sup.Reconnect
-
+	app, sup := loadApp(files, log)
 	maintain := func(r pcgui.Request) {
 		if err := win.StartProgram(selfPath(), maintenanceCommands[r]); err != nil {
 			log.Error("maintenance window", "command", maintenanceCommands[r], "error", err.Error())
 		}
 	}
-	window := pcgui.NewWindow(pcgui.Options{App: app, Mac: pcapp.NewClient(sup.Current, cfg.UIAddr(), app.Token),
+	window := pcgui.NewWindow(pcgui.Options{App: app, Mac: pcapp.NewClient(sup.Current, app.Cfg.UIAddr(), app.Token),
 		Reconnect: sup.Reconnect, Maintain: maintain, Log: log})
 	var tray *win.Tray
-	tray = win.NewTray(win.Handlers{
-		Open:      func() { app.Open(ctx) },
-		OpenNote:  func() { app.OpenNote(ctx) },
-		Quit:      func() { log.Info("quit"); cancel(); tray.Close() },
-		Reconnect: sup.Reconnect,
-		Resume:    app.Resume,
-		SetShowNotifications: func(on bool) {
-			if err := app.SetShowNotifications(on); err != nil {
-				log.Warn("config.json not written", "error", err.Error())
-			}
-		},
-		SetOpenAtLogon: func(on bool) {
-			if err := app.SetOpenAtLogon(on); err != nil {
-				log.Warn("config.json not written", "error", err.Error())
-			}
-		},
-		Settings:     app.Settings,
-		Status:       func() string { return app.View().Status },
-		OpenLog:      func() { win.ShellOpen(files.Log()) },
-		EditRules:    func() { maintain(pcgui.RequestEditRules) },
-		EditSettings: func() { maintain(pcgui.RequestEditSettings) },
-		UpdateMac:    func() { maintain(pcgui.RequestMacUpdate) },
-		About: func() {
-			mac := app.MacVersion()
-			if mac == "" {
-				mac = "unknown (not connected)"
-			}
-			win.MessageBox(fmt.Sprintf("TidySafe\n\nPC app:  %s\nMac:  %s\n\n%s", buildver.Text(version, time.Local), buildver.Text(mac, time.Local), files.Dir), false)
-		},
-		BalloonResult: func(title string, err error) {
-			if err != nil {
-				log.Warn("balloon not accepted by Windows", "title", title, "error", err.Error())
-				return
-			}
-			log.Info("balloon accepted by Windows", "title", title)
-		},
-		IconResult: func(err error) {
-			if err != nil {
-				log.Warn("tray icon not updated, trying again", "error", err.Error())
-				return
-			}
-			log.Info("tray icon updated after a retry")
-		},
-	})
+	h := trayHandlers(ctx, app, log, maintain)
+	h.Reconnect = sup.Reconnect
+	h.Quit = func() { log.Info("quit"); cancel(); tray.Close() }
+	tray = win.NewTray(h)
 	app.Shell = shell{Tray: tray, window: window}
 	app.Init()
 	err = tray.Run(func() {
@@ -459,4 +420,69 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 		return 1
 	}
 	return 0
+}
+
+// loadApp reads the settings and the key and makes the app with its connection. What cannot be read
+// is shown by the app.
+func loadApp(files pcapp.Files, log *slog.Logger) (*pcapp.App, *pcapp.Supervisor) {
+	app := &pcapp.App{Files: files, Version: version, Clock: clock.System{}, Log: log}
+	cfg, err := pcapp.LoadConfig(files.Config())
+	app.Cfg = cfg
+	var key []byte
+	if err != nil {
+		app.DataErr = fmt.Errorf("%w; run setup again", err)
+	} else if k, err := pcapp.LoadKey(win.DPAPI{}, files.Key()); err != nil {
+		app.DataErr = err
+	} else {
+		key = k
+	}
+	app.LoadToken = func() (string, error) { return pcapp.LoadToken(win.DPAPI{}, files.Token()) }
+	hostKey, _ := cfg.HostPublicKey()
+	sup := &pcapp.Supervisor{Clock: clock.System{}, OnUp: app.OnUp, OnDown: app.OnDown,
+		Dialer: &pcapp.SSHDialer{Addr: cfg.SSHAddr(), HostKey: hostKey, Key: key, UIAddr: cfg.UIAddr()}}
+	app.Tunnel, app.Reconnect = sup.Current, sup.Reconnect
+	return app, sup
+}
+
+// trayHandlers is what the menu of the tray icon does, without Quit and Reconnect.
+func trayHandlers(ctx context.Context, app *pcapp.App, log *slog.Logger, maintain func(pcgui.Request)) win.Handlers {
+	saved := func(err error) {
+		if err != nil {
+			log.Warn("config.json not written", "error", err.Error())
+		}
+	}
+	return win.Handlers{
+		Open:                 func() { app.Open(ctx) },
+		OpenNote:             func() { app.OpenNote(ctx) },
+		Resume:               app.Resume,
+		SetShowNotifications: func(on bool) { saved(app.SetShowNotifications(on)) },
+		SetOpenAtLogon:       func(on bool) { saved(app.SetOpenAtLogon(on)) },
+		Settings:             app.Settings,
+		Status:               func() string { return app.View().Status },
+		OpenLog:              func() { win.ShellOpen(app.Files.Log()) },
+		EditRules:            func() { maintain(pcgui.RequestEditRules) },
+		EditSettings:         func() { maintain(pcgui.RequestEditSettings) },
+		UpdateMac:            func() { maintain(pcgui.RequestMacUpdate) },
+		About: func() {
+			mac := app.MacVersion()
+			if mac == "" {
+				mac = "unknown (not connected)"
+			}
+			win.MessageBox(fmt.Sprintf("TidySafe\n\nPC app:  %s\nMac:  %s\n\n%s", buildver.Text(version, time.Local), buildver.Text(mac, time.Local), app.Files.Dir), false)
+		},
+		BalloonResult: func(title string, err error) {
+			if err != nil {
+				log.Warn("balloon not accepted by Windows", "title", title, "error", err.Error())
+				return
+			}
+			log.Info("balloon accepted by Windows", "title", title)
+		},
+		IconResult: func(err error) {
+			if err != nil {
+				log.Warn("tray icon not updated, trying again", "error", err.Error())
+				return
+			}
+			log.Info("tray icon updated after a retry")
+		},
+	}
 }

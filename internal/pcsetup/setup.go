@@ -72,20 +72,31 @@ func Setup(ctx context.Context, e *Env, o Options) error {
 func (r *setupRun) once(ctx context.Context) error {
 	e := r.e
 	r.notes = nil
-	if err := r.program(ctx); err != nil {
-		return err
-	}
-	if err := r.configure(ctx); err != nil {
-		return err
-	}
-	if err := r.loadKey(ctx); err != nil {
-		return err
+	for _, step := range []func(context.Context) error{r.program, r.configure, r.loadKey} {
+		if err := step(ctx); err != nil {
+			return err
+		}
 	}
 	if t, err := pcapp.LoadToken(e.Sys.Protector(), e.Files.Token()); err == nil && !r.o.NewToken {
 		r.token = t
 	}
+	other, err := r.probe(ctx)
+	if err != nil {
+		return err
+	}
+	if !r.accepted || r.token == "" || other != "" {
+		done, err := r.handOver(ctx, other)
+		if done || err != nil {
+			return err
+		}
+	}
+	return r.finish(ctx, nil)
+}
 
-	p := e.track
+// probe finds out whether the Mac knows the key and the token. other is another version on the Mac,
+// which this app would update.
+func (r *setupRun) probe(ctx context.Context) (other string, err error) {
+	e, p := r.e, r.e.track
 	if !r.newKey {
 		p.Begin(stepProbe)
 		switch c, err := e.dialer(r.cfg, r.key).Dial(ctx); {
@@ -95,19 +106,18 @@ func (r *setupRun) once(ctx context.Context) error {
 		case errors.Is(err, pcapp.ErrAuth):
 			r.accepted = false
 		case errors.Is(err, pcapp.ErrHostKey):
-			return e.stopPage(ctx, "The Mac's identity has changed", "It changed while setup was running. Start setup again: it shows both keys and asks which one is right.")
+			return "", e.stopPage(ctx, "The Mac's identity has changed", "It changed while setup was running. Start setup again: it shows both keys and asks which one is right.")
 		default:
-			return again(e.unreachablePage(ctx, r.cfg, err), nil)
+			return "", again(e.unreachablePage(ctx, r.cfg, err), nil)
 		}
 	}
-	other := "" // another version on the Mac, which this app would update
 	if r.accepted && r.token != "" {
 		_, mac, err := ConnectionTest(ctx, e.dialer(r.cfg, r.key), r.cfg, r.token)
 		switch {
 		case errors.Is(err, errTokenRejected):
 			r.token = ""
 		case err != nil:
-			return r.failed(ctx, "The connection to TidySafe on the Mac does not work", sentence(err.Error()))
+			return "", r.failed(ctx, "The connection to TidySafe on the Mac does not work", sentence(err.Error()))
 		case mac != "" && version.Compare(mac, e.Version) == version.Newer: // never a step back (C134)
 			r.notes = append(r.notes, "This app is older than TidySafe on the Mac ("+e.versionText(mac)+"). Please use the newer tidysafe-pc.exe.")
 		case mac != "" && mac != e.Version:
@@ -121,13 +131,7 @@ func (r *setupRun) once(ctx context.Context) error {
 		}
 		p.End()
 	}
-	if !r.accepted || r.token == "" || other != "" {
-		done, err := r.handOver(ctx, other)
-		if done || err != nil {
-			return err
-		}
-	}
-	return r.finish(ctx, nil)
+	return other, nil
 }
 
 // errAgain: the user chose Try again on a page.
@@ -221,26 +225,7 @@ func (r *setupRun) configure(ctx context.Context) error {
 			return err
 		}
 	}
-
-	khPath := filepath.Join(e.Home, ".ssh", "known_hosts")
-	kh, err := os.ReadFile(khPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return r.failed(ctx, "A file could not be read", sentence(err.Error()))
-	}
-	pinned, _, _, _, perr := ssh.ParseAuthorizedKey([]byte(cfg.HostKey))
-	if perr != nil {
-		line, err := FindHostKey(kh, cfg.Host, cfg.SSHPort)
-		switch {
-		case err == nil: // a PC set up with setup-ssh.ps1
-			cfg.HostKey = line
-			if pinned, _, _, _, err = ssh.ParseAuthorizedKey([]byte(line)); err != nil {
-				return r.failed(ctx, "The key of the Mac cannot be read", sentence(err.Error()))
-			}
-		case !errors.Is(err, ErrNoKnownHost):
-			return e.stopPage(ctx, "This Mac is blocked on this PC", sentence(err.Error())+" It stands in "+khPath+".")
-		}
-	}
-	if err := r.hostKey(ctx, &cfg, pinned, kh, khPath); err != nil {
+	if err := r.pinHost(ctx, &cfg); err != nil {
 		return err
 	}
 	if err := cfg.Validate(); err != nil {
@@ -258,6 +243,30 @@ func (r *setupRun) configure(ctx context.Context) error {
 	}
 	r.cfg = cfg
 	return nil
+}
+
+// pinHost finds the key of the Mac in the settings or in OpenSSH's known_hosts, and compares it with
+// the one the Mac shows.
+func (r *setupRun) pinHost(ctx context.Context, cfg *pcapp.Config) error {
+	khPath := filepath.Join(r.e.Home, ".ssh", "known_hosts")
+	kh, err := os.ReadFile(khPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return r.failed(ctx, "A file could not be read", sentence(err.Error()))
+	}
+	pinned, _, _, _, perr := ssh.ParseAuthorizedKey([]byte(cfg.HostKey))
+	if perr != nil {
+		line, err := FindHostKey(kh, cfg.Host, cfg.SSHPort)
+		switch {
+		case err == nil: // a PC set up with setup-ssh.ps1
+			cfg.HostKey = line
+			if pinned, _, _, _, err = ssh.ParseAuthorizedKey([]byte(line)); err != nil {
+				return r.failed(ctx, "The key of the Mac cannot be read", sentence(err.Error()))
+			}
+		case !errors.Is(err, ErrNoKnownHost):
+			return r.e.stopPage(ctx, "This Mac is blocked on this PC", sentence(err.Error())+" It stands in "+khPath+".")
+		}
+	}
+	return r.hostKey(ctx, cfg, pinned, kh, khPath)
 }
 
 // wantToken asks the installer for a token for this PC (§20.3 step 7): the file has its name.

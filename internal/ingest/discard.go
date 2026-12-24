@@ -100,18 +100,26 @@ func (a *Agent) toTrash(it control.IngestDiscard) (status string, err error) {
 	if now, err := a.opts.Lstat(from); hash != it.FileID || err != nil || now.Identity != info.Identity {
 		return control.DiscardChanged, nil
 	}
+	if err := a.moveToTrash(from, seg[2]); err != nil {
+		return control.DiscardFailed, err
+	}
+	return control.DiscardTrashed, nil
+}
+
+// moveToTrash moves the file under its name, with a number if the Trash already has one.
+func (a *Agent) moveToTrash(from, name string) (err error) {
 	trash := a.opts.Trash
 	if trash == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return control.DiscardFailed, err
+			return err
 		}
 		trash = filepath.Join(home, ".Trash")
 	}
-	ext := path.Ext(seg[2])
-	stem := strings.TrimSuffix(seg[2], ext)
+	ext := path.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
 	for n := 1; n <= maxSuffix; n++ {
-		to := seg[2]
+		to := name
 		if n > 1 {
 			to = fmt.Sprintf("%s (%d)%s", stem, n, ext)
 		}
@@ -120,12 +128,12 @@ func (a *Agent) toTrash(it control.IngestDiscard) (status string, err error) {
 			continue
 		}
 		if err != nil {
-			return control.DiscardFailed, err
+			return err
 		}
 		if serr := mutate.SyncDir(filepath.Dir(from)); serr != nil {
 			a.log.Warn("upload folder not synced", "error", reason(serr))
 		}
-		return control.DiscardTrashed, nil
+		return nil
 	}
-	return control.DiscardFailed, err
+	return err
 }
