@@ -20,9 +20,9 @@ Written by `go run ./tools/quality` from the files beside it; do not edit it. [S
 | 2 | Files over 500 lines | 0 without a reason | 0, and 5 with a reason | met |
 | 2 | Test coverage of the program | 75 % | 78.7 % | met |
 | 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
-| 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 74.2 % | **open** |
+| 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 81.8 %, 1 packages missing or out of date | **unknown** |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |
-| 3 | Serious defects in the last full review | 0 | 3 (2026-12-24) | **open** |
+| 3 | Serious defects in the last full review | 0 | 1 (2026-12-24) | **open** |
 | 4 | Full reviews in a row without a serious defect | 2 | 0 | **open** |
 | 4 | Manual checklist passed | yes | no | **open** |
 | 4 | Days of real use without a serious defect | 90 | 1 | **open** |
@@ -42,7 +42,7 @@ Only a package's own tests count. A mutant is a deliberate bug.
 | `internal/ingest` | 91.7 % | 76 % | 150 of 345 |
 | `internal/journal` | 95.3 % | 89 % | 150 of 403 |
 | `internal/naming` | 95.3 % | 85 % | 150 of 229 |
-| `internal/pipeline` | 91.2 % | 66 % | 150 of 3168 |
+| `internal/pipeline` | 91.2 % | 79 %, out of date | 150 of 3169 |
 | `internal/rules` | 99.7 % | 87 % | 150 of 245 |
 | `internal/rulesrepo` | 99.2 % | 85 % | 86 of 86 |
 | `internal/secrets` | 90.1 % | 88 % | 101 of 101 |
@@ -69,6 +69,7 @@ None.
 | 2026-12-24 | Refactoring round 1 | 3 | RF-10, RF-11, RF-13 |
 | 2026-12-24 | Refactoring round 2 (worker, executor, recovery, ingest agent, journal) | 2 | RF-52, RF-53 |
 | 2026-12-24 | Full review of all critical packages (RF-63) | 3 | C158, C159, C160 |
+| 2026-12-24 | Second full review of all critical packages (RF-64) | 1 | C165 |
 
 ## Mutants no test noticed
 
@@ -268,59 +269,39 @@ After each of these changes all tests of the package still passed. Some change n
 
 </details>
 
-<details><summary>internal/pipeline: 51</summary>
+<details><summary>internal/pipeline: 31</summary>
 
-- `archive.go:150 archiveMatcher.keepRecent: group[i].archivedSeq > group[j].archivedSeq with >=`
-- `archive.go:163 archiveMatcher.keepRecent: without m.group = kept`
-- `attention.go:180 CountRange: return nil for the error rows.Err()`
-- `cache.go:59 Daemon.cacheTick: return nil for the error err (no test gets there)`
-- `cache.go:64 Daemon.cacheTick: without delete(stored, id)`
-- `commands.go:252 Daemon.reindex: return nil for the error control.Errorf(control.CodeInternal, "rebuilt index does not end at... (no test gets there)`
-- `confirm.go:176 Daemon.readTracked: ftype == "" || !extract.ExtensionMatches(rel, ftype) with &&`
-- `confirm.go:69 Daemon.Confirm: return nil for the error control.Errorf(control.CodeConflict, "the file is not in the archive") (no test gets there)`
-- `daemon.go:203 Daemon.Run: without close(d.stopped)`
-- `daemon.go:268 Daemon.tick: without d.purgeTick()`
-- `doctoronly.go:217 checkMatchBlock: n <= 0 with <`
-- `documents.go:107 Daemon.Preview: return nil for the error ErrNoDocument (no test gets there)`
+- `commands.go:202 Daemon.resume: return nil for the error err (no test gets there)`
+- `commands.go:216 Daemon.finishMoves: d.run == nil || d.indexBroken with &&`
+- `commands.go:293 Daemon.reload: return nil for the error err (no test gets there)`
 - `documents.go:124 Daemon.renderPreview: return nil for the error ErrNoDocument`
-- `documents.go:70 Daemon.OpenDocument: err != nil || !info.Regular() with &&`
-- `evalarchive.go:71 Daemon.evalArchive: without res.Next = docs[i-1].id (no test gets there)`
-- `failures.go:113 Daemon.ensureDetected: err != nil || found && root.String == executor.RootInbox && rel.Str... with &&`
-- `filing.go:138 Daemon.reviewCreated: return nil for the error err (no test gets there)`
-- `filing.go:88 Daemon.execute: return nil for the error fmt.Errorf("pipeline: %s: %s %s", req.Op, res.Status, res.Reason) (no test gets there)`
-- `importfile.go:164 Daemon.recordAdded: return nil for the error err`
-- `indexarchive.go:312 archiveWalk.add: without rel = norm.NFC.String(filepath.ToSlash(rel))`
-- `listener_darwin.go:15 listenerUID: not (err != nil) (no test gets there)`
-- `listener_darwin.go:44 parseListener: kind == kindInPCB && n >= 20 with || (no test gets there)`
-- `llm.go:98 Daemon.proposer: not (err != nil) (no test gets there)`
-- `ownfolder.go:114 ownScheme: return nil for the error err (no test gets there)`
+- `evalarchive.go:55 Daemon.evalArchive: return nil for the error err`
+- `health.go:134 defaultProber.LLMUser: return nil for the error err (no test gets there)`
+- `importfile.go:84 Daemon.importTarget: not (found.category != s.category) (no test gets there)`
+- `indexarchive.go:298 Daemon.walkArchive: return nil for the error err`
+- `ingest.go:190 Daemon.ingestResult: return nil for the error err (no test gets there)`
+- `listener_darwin.go:36 parseListener: not (at+n > len(b)) (no test gets there)`
+- `llm.go:226 GroundLLM: err == nil && w.Contains(date) with ||`
 - `ownfolder.go:123 ownScheme: return nil for the error err (no test gets there)`
-- `precedent.go:171 Daemon.similarDocs: pr.evidence || fm.tokens[t] with &&`
-- `precedent.go:247 Daemon.finishPrecedent: without out.DirPattern, out.NamePattern = own.Dir, own.Name (no test gets there)`
-- `precedent.go:250 Daemon.finishPrecedent: out.NamePattern == "" && !p.HasPayment(out.Category) with ||`
-- `precedent.go:254 Daemon.finishPrecedent: without out.DirPattern = "" (no test gets there)`
-- `query.go:62 Daemon.readOK: not (d.ctx == nil)`
-- `reconcile.go:103 Daemon.syncArchive: err != nil && ctx.Err() != nil with ||`
-- `reconcile.go:322 Daemon.cachedHashes: without d.run.sync.hashes = keep`
-- `review.go:151 Daemon.resolve: p == nil || p.Category == "" || p.Issuer == "" with &&`
-- `review.go:270 Daemon.checkedIdentity: return nil for the error control.Errorf(control.CodeConflict, "the move failed (%s)", execut... (no test gets there)`
+- `reconcile.go:162 Daemon.syncMoves: len(w.unstable) > 0 with >=`
+- `reconcile.go:292 Daemon.notImported: t != nil || d.byRules(f.rel) with &&`
+- `reconcile.go:308 Daemon.withoutMethod: return nil for the error err`
+- `reconcile.go:413 Daemon.nameScheme: not (p.HasPayment(category))`
+- `reconcile.go:419 Daemon.nameScheme: ok && parsed.Issuer == label && parsed.Date == date with ||`
+- `reconcile.go:98 Daemon.syncArchive: not (q.knownID != "")`
+- `recovery.go:112 Daemon.recover: without d.halt(HaltRecoveryConflict, err.Error()) (no test gets there)`
+- `recovery.go:27 Daemon.appendForExecutor: not (ev.Actor == journal.ActorDaemon)`
+- `recovery.go:47 Daemon.recentMoves: return nil for the error err`
+- `review.go:146 Daemon.resolve: return nil for the error control.Errorf(control.CodeConflict, "the file is not in review") (no test gets there)`
 - `review.go:273 Daemon.checkedIdentity: err != nil || !info.Regular() with &&`
-- `review.go:340 Daemon.Undo: err == nil && len(target) < 17 with ||`
-- `review.go:362 Daemon.Undo: return nil for the error err (no test gets there)`
-- `review.go:392 Daemon.Undo: return nil for the error err (no test gets there)`
-- `review.go:421 Daemon.noteOf: not (d.cfg.Policy.HasPayment(category))`
-- `reviewvalues.go:140 TargetNames: without q.Suffix = suffix`
-- `ruledraft.go:325 Daemon.createRule: return nil for the error err (no test gets there)`
-- `rulesedit.go:166 ruleLines: i+1 < len(m) with <=`
-- `rulesedit.go:259 Daemon.saveRules: not (err != nil)`
-- `run.go:183 Daemon.runScan: processed >= p.Runtime.MaxFilesPerRun with >`
+- `rulesedit.go:260 Daemon.saveRules: return nil for the error err (no test gets there)`
+- `run.go:103 Daemon.initRun: without ex.InArchive = p.Paths.InArchive`
 - `run.go:186 Daemon.runScan: processed > 0 with >=`
-- `run.go:355 Daemon.handleStable: return nil for the error err (no test gets there)`
-- `run.go:481 copyAndHash: return nil for the error err (no test gets there)`
-- `start.go:52 Options.fillDefaults: without o.Clock = clock.System{} (no test gets there)`
-- `state.go:93 writeAtomic: without werr = cerr`
-- `study.go:225 Daemon.classifyWithoutRule: not (like.Category == "")`
-- `trash.go:85 Daemon.Restore: return nil for the error err (no test gets there)`
+- `start.go:154 Daemon.begin: without d.setAttention("chain_mismatch", true, "critical", detail)`
+- `start.go:75 Daemon.prepareState: not (err == nil)`
+- `state.go:114 syncDir: return nil for the error d.Sync()`
+- `target.go:21 withScheme: err == nil && p.Paths.InArchive(dirPattern) with ||`
+- `trash.go:105 Daemon.userMove: not (err != nil)`
 
 </details>
 
