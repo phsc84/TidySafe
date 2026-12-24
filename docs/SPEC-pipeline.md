@@ -360,7 +360,7 @@ The first matching row wins.
 - **Model server away** (row 19, M3.1): the document is deferred (`file_deferred`, once) without a decision. It is tried again after 1, 2, 4 … 30 minutes, and only while the health probe finds the server or if rules or references have changed. Documents that a rule or the archive decides are not affected. In `dry_run` the last decision stays.
 - **Answers are kept in memory** for the current fingerprint: while the archive teaches, a waiting document is decided again and again, but the model is asked once.
 - **A second copy comes first** (row 5 before rows 6 and 7, C174): the copy may have another extension than the document that is filed. In review it would take the place of that document in the index.
-- **Known in the archive, but not there** (row 5, C158): a document is a duplicate only if the other file is really at its place, with the same content. If the index has it in the archive and it is not there, the user has moved, changed or deleted it. The document is then deferred (`archive_changed`, once), and the reconciliation (§12.7) runs at the next scan interval. After a complete pass that does not explain it, or without reconciliation, the document is treated as new. So is one whose copy in `duplicates/` is gone.
+- **Known in the archive, but not there** (row 5, C158): a document is a duplicate only if the other file is really at its place, with the same content. If the index has it in the archive and it is not there, the user has moved, changed or deleted it. The document is then deferred (`archive_changed`, once), and the reconciliation (§12.7) runs at the next scan interval. After a complete pass that does not explain it, or without reconciliation, the document is treated as new. So is one whose copy in `duplicates/` is gone. If the other one is known in `review/` and is not there any more, or is another file by now, the document waits for the next scan, which begins with a look into `review/` (C177).
 - Executor reasons: `rate_limited`, `archive_unavailable`, `disk_low`, `halted` (defer); `name_exhausted`, `content_changed`, `action_failed` (review).
 - Mode and user reasons: `supervised`, `undone` (review); `user_resolved` (file).
 
@@ -594,7 +594,7 @@ Details (M1.9):
 
 ### 12.4 Rate limit
 
-A sliding 60-min window over `action_result{status: ok}` of rate-limited ops, initialized from the index. A time in the future (the clock was ahead) counts as now, or not at all when the window is initialized (C166).
+A sliding 60-min window over `action_result{status: ok}` of rate-limited ops, initialized from the index. A time in the future (the clock was ahead) counts as now, or not at all when the window is initialized (C166). If the start is halted, that is done as soon as the index can be read, at the latest at `resume` (C182).
 
 ### 12.5 Crash recovery
 
@@ -620,11 +620,11 @@ Before `recovered_ok` is recorded, the source and destination folders are synced
 ### 12.6 Errors and the halted state
 
 - **Environmental** (`archive_unavailable`, `disk_low`, `llm_unavailable`): defer. Not counted as errors. An attention item is raised after its threshold.
-- **Per-file errors:** backoff of 1 s, 5 s and 30 s. Then one `to_review` (`action_failed`). Then `blocked` with attention item `file_blocked`.
+- **Per-file errors:** backoff of 1 s, 5 s and 30 s. Then one `to_review` (`action_failed`). Then `blocked` with attention item `file_blocked`. Only the file that failed is held back: another file under its name is a document of its own, and with it the blocked one counts as gone (C180).
 - **Circuit breaker:** consecutive per-file errors ≥ threshold → halted.
 - **Panics** (C148): a panic while a document is read or decided is a per-file error of that document. In the middle of a move, i.e. with an intent and no result, it halts (`move_unfinished`). One in another step of the worker halts, too (`internal_error`): what the worker knows is no longer certain, and a restart by launchd would run into it again. The log names the place in the program, never a text of the document (§22.2).
 - **The index cannot be read** (C148): the daemon halts with `index_failure`, as after a failed write. "Cannot be read" is never taken for "not there": no document is decided, no attention item ends and no review item is closed because of it. The API answers 503 instead of a count of 0.
-- **An attention item ends with its cause, also after a restart** (C176): an item that was raised before the start ends when the first probe finds its component well, when the settings are loaded (`config_rejected`), or when journal and index agree again (`chain_mismatch`, at the start or at `resume`).
+- **An attention item ends with its cause, also after a restart** (C176): an item that was raised before the start ends when the first probe finds its component well, when the settings are loaded (`config_rejected`), when the kill switch is looked for (C181), or when journal and index agree again (`chain_mismatch`, at the start or at `resume`).
 - **Halted:**
   - The daemon writes `halt.json` (`reason`, `since`, `detail`, `seq`) atomically, logs `halted`, and raises a critical attention item.
   - The window shows a bar and disables its actions.

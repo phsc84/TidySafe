@@ -232,6 +232,7 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 - `paths.*`, `control.*`, `secrets.file` and `ui.bind` are read only at start: a reload that changes them is rejected (`config_rejected`, "restart required") and the old policy stays active.
 - A change of `runtime.mode` to `supervised` or `live` without write access to the archive folders is rejected with the hint to run the installer (C51).
 - Every load logs `config_loaded`; a mode change also logs `mode_changed`.
+- Every other setting counts from the next file on, `scan_interval` from the next scan on (C178). A part of the daemon that keeps a setting for itself gets it again with every reload (`applySettings`).
 
 **Settings that need the installer** (C136). The daemon takes every other setting over by itself. The list is a table in `internal/config`; a test fails if a key of §7.1 is missing there.
 
