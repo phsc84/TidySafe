@@ -40,8 +40,6 @@
     {"name": "internal/pcapp/win/tray_windows.go", "measure": "file", "value": 562, "reason": "One part of Windows; a cut would separate what is read together (RF-41)"},
     {"name": "internal/pcapp/win/system_windows.go", "measure": "file", "value": 528, "reason": "One part of Windows; a cut would separate what is read together (RF-41)"},
     {"name": "internal/pcgui/build_windows.go", "measure": "file", "value": 506, "reason": "One topic; a cut would separate what is read together (RF-41)"},
-    {"name": "internal/pcgui/session.go", "measure": "file", "value": 501, "reason": "One topic; a cut would separate what is read together (RF-41)"},
-    {"name": "internal/pipeline/daemon.go", "measure": "file", "value": 530, "reason": "One topic; a cut would separate what is read together (RF-41)"},
-    {"name": "internal/pipeline/reconcile.go", "measure": "file", "value": 575, "reason": "One topic; a cut would separate what is read together (RF-41)"}
+    {"name": "internal/pcgui/session.go", "measure": "file", "value": 501, "reason": "One topic; a cut would separate what is read together (RF-41)"}
   ]
 }

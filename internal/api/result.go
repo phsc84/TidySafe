@@ -30,29 +30,17 @@ func (r result) complete() bool { return len(r.Open) == 0 }
 
 // result computes folder and name for the values v as far as they are known.
 func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text string) result {
-	var r result
 	ext := "." + it.ext()
 	if note := strings.Trim(v.Suffix, "_ "); note != "" {
 		ext = "_" + note + ext
 	}
-	c, ok := p.Categories[v.Category]
-	if !ok {
-		r.Dir, r.File = v.Dir, v.Name+ext
-		marker := r.open("category")
-		if r.Dir == "" {
-			r.Dir = marker
-		}
-		if v.Name == "" {
-			r.File = marker + ext
-		}
-		return r
+	if _, ok := p.Categories[v.Category]; !ok {
+		return withoutCategory(v, ext)
 	}
-	paid := p.HasPayment(v.Category)
 	date, err := dates.Parse(v.Date)
-	hasDate := err == nil
-	if hasDate && v.Issuer != "" && (v.Payment != "" || !paid) {
+	if err == nil && v.Issuer != "" && (v.Payment != "" || !p.HasPayment(v.Category)) {
 		if dir, name, ok := it.computed(p, v, text); ok { // everything is known: the real thing
-			r.Dir, r.File = dir, name
+			r := result{Dir: dir, File: name}
 			if v.Dir != "" {
 				r.Dir = v.Dir
 			}
@@ -62,7 +50,26 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 			return r
 		}
 	}
-	// The templates, with values that let learned patterns be checked.
+	return it.unfinished(p, v, date, err == nil, text, ext)
+}
+
+func withoutCategory(v pipeline.ResolveValues, ext string) result {
+	r := result{Dir: v.Dir, File: v.Name + ext}
+	marker := r.open("category")
+	if r.Dir == "" {
+		r.Dir = marker
+	}
+	if v.Name == "" {
+		r.File = marker + ext
+	}
+	return r
+}
+
+// unfinished fills the templates of folder and name with the values known so far and marks the others.
+func (it reviewItem) unfinished(p *config.Policy, v pipeline.ResolveValues, date dates.Date, hasDate bool, text, ext string) result {
+	var r result
+	c, paid := p.Categories[v.Category], p.HasPayment(v.Category)
+	// With values that let learned patterns be checked.
 	params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: v.Category, Issuer: "X", Payment: "X"},
 		dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
 	values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.IBANs, p.Accounts)}

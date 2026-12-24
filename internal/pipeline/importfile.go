@@ -129,12 +129,8 @@ func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, 
 	if !readable || d.halted != nil {
 		return nil
 	}
-	text := cached
-	if text == "" {
-		if text, err = d.extractArchived(ctx, work, fileID, ftype); err != nil {
-			return err
-		}
-	} else if err := d.rekeyFile(f, fileID, &IndexArchiveResult{}); err != nil { // accounts or clients may have changed
+	text, err := d.archivedText(ctx, f, work, fileID, ftype, cached)
+	if err != nil {
 		return err
 	}
 	if byRules {
@@ -144,6 +140,14 @@ func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, 
 		return nil // only tracked: a precedent (§10.9)
 	}
 	return d.makeReference(f, fileID, text, target, res)
+}
+
+// archivedText is the text of an archived document: cached, or extracted from its copy in work.
+func (d *Daemon) archivedText(ctx context.Context, f archiveFile, work, fileID string, ftype extract.FileType, cached string) (string, error) {
+	if cached == "" {
+		return d.extractArchived(ctx, work, fileID, ftype)
+	}
+	return cached, d.rekeyFile(f, fileID, &IndexArchiveResult{}) // accounts or clients may have changed
 }
 
 // recordAdded records a file that is not tracked yet. original is false if there is nothing more

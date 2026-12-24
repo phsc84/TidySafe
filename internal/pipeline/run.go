@@ -330,16 +330,9 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	}
 	in := decide.Input{Stable: true, Mode: p.Runtime.Mode, TooLarge: tooLarge,
 		TypeOK: ftype != "" && extract.ExtensionMatches(e.Name, ftype) && typeAllowed(p, ftype)}
-	status := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID)
-	in.Blocked = status == "blocked"
-	in.KnownIn = map[string]string{"archived": decide.InArchive, "review": decide.InReview, "duplicate": decide.InDuplicates}[status]
 	mode := d.moveMode(forceDryRun)
-	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
-	if in.Blocked || in.Memoized {
-		return "", nil // rows 3 and 4: silent, so re-scans add no events
-	}
-	if mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, in, mode) {
-		return "", nil // decided again after the archive has learned: nothing new to say
+	if d.nothingNew(&in, e, fileID, ftype, mode) {
+		return "", nil
 	}
 	// Executor preconditions (§12.3 step 1) before any decision: a file that cannot move now
 	// (rate limit, disk, archive volume) waits without being decided again at every scan.
@@ -376,6 +369,17 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		return "", err
 	}
 	return d.execute(e, fileID, ftype, dec, s.facts, mode)
+}
+
+// nothingNew adds what is known of the document to in. true: it is blocked, or was decided before
+// with the same result, so it is passed over in silence and re-scans add no events.
+func (d *Daemon) nothingNew(in *decide.Input, e scan.Entry, fileID string, ftype extract.FileType, mode string) bool {
+	status := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID)
+	in.Blocked = status == "blocked"
+	in.KnownIn = map[string]string{"archived": decide.InArchive, "review": decide.InReview, "duplicate": decide.InDuplicates}[status]
+	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
+	return in.Blocked || in.Memoized || // rows 3 and 4
+		mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, *in, mode) // the archive has learned, but nothing changes
 }
 
 // read extracts the text of the copy in work and records that. A document that cannot be read is
