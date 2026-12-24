@@ -20,8 +20,8 @@ The base is good: static analysis reports nothing, no known vulnerability is cal
 
 | Measure | Start | Result |
 |---|---|---|
-| Tracked files | 497 | 541 |
-| Go lines | 51,124 production, 26,429 tests | 52,747 production, 28,002 tests |
+| Tracked files | 497 | 542 |
+| Go lines | 51,124 production, 26,429 tests | 52,747 production, 28,001 tests |
 | Production files over 500 lines | 18; largest: `pcgui/maintenance_windows.go` 1,186, `pipeline/run.go` 926, `pcgui/native_windows.go` 922, `index/project.go` 871, `pcsetup/setup.go` 804 | 7, the largest 654 (RF-41 says why) |
 | `gofmt`, `go vet`, `staticcheck` (both systems) | nothing reported | nothing reported |
 | `govulncheck` (both systems) | nothing reported | nothing reported |
