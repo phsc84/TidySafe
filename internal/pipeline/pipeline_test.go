@@ -77,6 +77,7 @@ type env struct {
 	src    string // policy text
 	clk    *clock.Fake
 	prober *fakeProber
+	last   *running // started last
 }
 
 func newEnv(t *testing.T) *env {
@@ -203,6 +204,7 @@ func (e *env) start(opts ...func(*Options)) *running {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{Daemon: d, cancel: cancel, done: make(chan struct{})}
+	e.last = r
 	go func() { d.Run(ctx, func() string { return "SIGTERM" }); close(r.done) }()
 	e.t.Cleanup(r.stop)
 	r.probe() // the first health round, as the health goroutine does at start

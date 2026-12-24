@@ -92,3 +92,83 @@ func TestCommit(t *testing.T) {
 		t.Errorf("remote: %v", err)
 	}
 }
+
+// TestOverwriteRefuses: the rules stay as they are when they cannot be written as a whole.
+func TestOverwriteRefuses(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rules.yaml")
+	old, next := []byte("version: 1\n"), []byte("version: 1\nrules: []\n")
+	write := func() {
+		if err := os.WriteFile(path, old, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Overwrite(path, old, next); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("no rules file: %v", err)
+	}
+	write()
+	if err := Overwrite(path, []byte("version: 2\n"), next); !errors.Is(err, ErrChanged) {
+		t.Errorf("changed meanwhile: %v", err)
+	}
+	os.Mkdir(path+".tmp", 0o750)
+	if err := Overwrite(path, old, next); err == nil {
+		t.Error("written, though a folder stands at the temp file")
+	}
+	os.Remove(path + ".tmp")
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, old) {
+		t.Errorf("the rules changed: %q", b)
+	}
+	if err := Overwrite(path, old, next); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, next) {
+		t.Errorf("rules: %q", b)
+	}
+	if _, err := os.Lstat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("temp file: %v", err)
+	}
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return // the rest needs the permissions of unix
+	}
+	write()
+	link := filepath.Join(dir, "link.yaml")
+	os.Symlink(path, link)
+	if err := Overwrite(link, old, next); err == nil {
+		t.Error("a symlink was replaced")
+	}
+	os.WriteFile(path+".tmp", nil, 0o600)
+	os.Chmod(dir, 0o550) // the temp file can be written, but not renamed
+	defer os.Chmod(dir, 0o750)
+	if err := Overwrite(path, old, next); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("no rename: %v", err)
+	}
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, old) {
+		t.Errorf("the rules changed: %q", b)
+	}
+}
+
+func TestCommitRefuses(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("runs on the Mac")
+	}
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	ctx := context.Background()
+	if _, err := Commit(ctx, git, dir, "rules.yaml", "x"); !errors.Is(err, ErrNotRepo) {
+		t.Errorf("no repository: %v", err)
+	}
+	if out, err := exec.Command(git, "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatalf("%s", out)
+	}
+	if _, err := Commit(ctx, filepath.Join(dir, "no-git"), dir, "rules.yaml", "x"); !errors.Is(err, ErrCommit) {
+		t.Errorf("git is missing: %v", err)
+	}
+	if _, err := Commit(ctx, git, dir, "rules.yaml", "x"); !errors.Is(err, ErrCommit) {
+		t.Errorf("the file is missing: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := Commit(cancelled, git, dir, "rules.yaml", "x"); !errors.Is(err, ErrCommit) {
+		t.Errorf("cancelled: %v", err)
+	}
+}

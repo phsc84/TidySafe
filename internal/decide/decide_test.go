@@ -203,3 +203,30 @@ func TestArchiveRows(t *testing.T) {
 		t.Error("Decide changed the caller's proposal")
 	}
 }
+
+// Row 14a: the category is known from the archive, the sender is not. The user is asked for it, with what
+// does not depend on the sender.
+func TestSenderOpen(t *testing.T) {
+	found := dates.Result{Date: nov3, Found: true}
+	for _, c := range []struct {
+		name           string
+		generic        dates.Result
+		payment        *Payment
+		date, due, inv string
+		fields         string
+	}{
+		{"with a date", found, nil, "2026-11-03", "", "", "issuer"},
+		{"without a date", dates.Result{}, nil, "", "", "", "issuer date"},
+		{"invoice", found, &Payment{Method: "Karte", DateFrom: PrintedInvoice, Due: found, Invoice: found}, "", "2026-11-03", "2026-11-03", "issuer date payment"},
+		{"invoice without dates", found, &Payment{Method: "Karte"}, "", "", "", "issuer date payment"},
+	} {
+		for _, mode := range []string{"live", "supervised", "dry_run"} {
+			d := Decide(Input{Stable: true, TypeOK: true, Rules: &rules.Result{}, Archive: &Proposal{Category: "rechnung"}, Generic: c.generic, Payment: c.payment, Mode: mode})
+			p := d.Proposal
+			if d.Kind != Review || d.Reason != ReasonSenderOpen || strings.Join(d.Fields, " ") != c.fields || p.Method != "archive" || p.Category != "rechnung" ||
+				p.Date != c.date || p.DueDate != c.due || p.InvoiceDate != c.inv || p.Payment != "" {
+				t.Errorf("%s, %s: %s/%s %v %+v", c.name, mode, d.Kind, d.Reason, d.Fields, p)
+			}
+		}
+	}
+}

@@ -188,3 +188,85 @@ func TestLoadMalformed(t *testing.T) {
 		}
 	}
 }
+
+// TestSecretsCannotBeWritten: the old file stays whole and no copy of a secret is left behind.
+func TestSecretsCannotBeWritten(t *testing.T) {
+	requireUnix(t)
+	if os.Getuid() == 0 {
+		t.Skip("root may do everything")
+	}
+	me := os.Getuid()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secrets.yaml")
+	if _, err := NewPCToken(path, me, "PC1", testNow, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	os.Chmod(dir, 0o500)
+	if tok, err := NewPCToken(path, me, "PC2", testNow, nil); tok != "" || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("read-only folder: %v", err)
+	}
+	if _, _, err := EnsureSenderKey(dir, me, nil); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("key in a read-only folder: %v", err)
+	}
+	os.Chmod(dir, 0o700)
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("the file changed")
+	}
+	if key, created, err := EnsureSenderKey(dir, me, strings.NewReader("too short")); err == nil || created || key != nil {
+		t.Errorf("not enough random bytes: %v %v %v", key, created, err)
+	}
+	if err := writeAtomic(dir, []byte("x")); err == nil { // a folder stands at the target
+		t.Error("a folder was replaced")
+	}
+	for _, d := range []string{dir, filepath.Dir(dir)} {
+		entries, _ := os.ReadDir(d)
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".tmp") || e.Name() == SenderKeyName {
+				t.Errorf("left behind: %s", e.Name())
+			}
+		}
+	}
+
+	os.Chmod(path, 0)
+	if _, err := Load(path, me); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("unreadable: %v", err)
+	}
+	if err := syncDir(filepath.Join(dir, "none")); err == nil {
+		t.Error("a missing folder was synced")
+	}
+}
+
+// late is a source of randomness during which something else happens.
+type late func()
+
+func (f late) Read(p []byte) (int, error) { f(); return len(p), nil }
+
+// TestSenderKeyIsNeverReplaced: a key that appears while a new one is made stays, and the sender keys
+// of the archive stay valid (§10.8).
+func TestSenderKeyIsNeverReplaced(t *testing.T) {
+	requireUnix(t)
+	me, dir := os.Getuid(), t.TempDir()
+	path := filepath.Join(dir, SenderKeyName)
+	first := bytes.Repeat([]byte{7}, SenderKeyLen)
+	appears := late(func() { os.WriteFile(path, first, FileMode) })
+	if key, created, err := EnsureSenderKey(dir, me, appears); !errors.Is(err, fs.ErrExist) || created || key != nil {
+		t.Errorf("%v %v %v", key, created, err)
+	}
+	if key, created, err := EnsureSenderKey(dir, me, nil); err != nil || created || !bytes.Equal(key, first) {
+		t.Errorf("the first key: %v %v %v", key, created, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left behind: %v", entries)
+	}
+	if me == 0 {
+		return // root may do everything
+	}
+	// A folder that cannot be opened cannot be made durable: the key is not used before that is sure.
+	blind := t.TempDir()
+	os.Chmod(blind, 0o300)
+	defer os.Chmod(blind, 0o700)
+	if key, created, err := EnsureSenderKey(blind, me, nil); !errors.Is(err, fs.ErrPermission) || created || key != nil {
+		t.Errorf("not durable: %v %v %v", key, created, err)
+	}
+}

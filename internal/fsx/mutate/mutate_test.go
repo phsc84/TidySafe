@@ -163,3 +163,73 @@ func TestSyncDir(t *testing.T) {
 		t.Error("missing dir accepted")
 	}
 }
+
+// TestRemoveTrashed: the only removal of a document takes one file name in the trash, nothing else.
+func TestRemoveTrashed(t *testing.T) {
+	top := realTempDir(t)
+	dir := filepath.Join(top, "trash")
+	os.MkdirAll(filepath.Join(dir, "folder"), 0o750)
+	write(t, filepath.Join(top, "outside.pdf"), "keep")
+	write(t, filepath.Join(dir, "folder", "inside.pdf"), "keep")
+	write(t, filepath.Join(dir, "a.pdf"), "doc")
+	write(t, filepath.Join(dir, "b.pdf"), "other")
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(top, "outside.pdf"), filepath.Join(dir, "link.pdf")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"", ".", "..", "../outside.pdf", "folder/inside.pdf", "folder", "link.pdf", "none.pdf", filepath.Join(top, "outside.pdf")} {
+		if err := RemoveTrashed(dir, name); err == nil {
+			t.Errorf("RemoveTrashed(%q) worked", name)
+		}
+	}
+	if read(t, filepath.Join(top, "outside.pdf")) != "keep" || read(t, filepath.Join(dir, "folder", "inside.pdf")) != "keep" || read(t, filepath.Join(dir, "a.pdf")) != "doc" {
+		t.Error("something else was removed")
+	}
+	if err := RemoveTrashed(dir, "a.pdf"); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "a.pdf")); !os.IsNotExist(err) {
+		t.Errorf("still there: %v", err)
+	}
+	if read(t, filepath.Join(dir, "b.pdf")) != "other" {
+		t.Error("the other document changed")
+	}
+	if err := RemoveTrashed(filepath.Join(top, "none"), "a.pdf"); err == nil {
+		t.Error("a missing trash accepted")
+	}
+}
+
+// TestFolderCannotBeMade: what was made before the error is named, so that it can be journaled (I7).
+func TestFolderCannotBeMade(t *testing.T) {
+	requireDarwin(t)
+	if os.Getuid() == 0 {
+		t.Skip("root may do everything")
+	}
+	root := realTempDir(t)
+	if made, err := Mkdir(filepath.Join(root, "none"), "a"); err == nil || made != nil {
+		t.Errorf("missing root: %v %v", made, err)
+	}
+	if made, err := Mkdir(root, "a/"+strings.Repeat("x", 300)); err == nil || strings.Join(made, ",") != "a" {
+		t.Errorf("name too long: %v %v", made, err)
+	}
+	os.Mkdir(filepath.Join(root, "locked"), 0o550)
+	write(t, filepath.Join(root, "locked.pdf"), "x")
+	if made, err := Mkdir(root, "locked/b"); err == nil || made != nil {
+		t.Errorf("read-only: %v %v", made, err)
+	}
+	os.Chmod(filepath.Join(root, "locked"), 0o750)
+	write(t, filepath.Join(root, "locked", "a.pdf"), "doc")
+	os.Chmod(filepath.Join(root, "locked"), 0o550)
+	defer os.Chmod(filepath.Join(root, "locked"), 0o750)
+	if err := RemoveTrashed(filepath.Join(root, "locked"), "a.pdf"); err == nil || read(t, filepath.Join(root, "locked", "a.pdf")) != "doc" {
+		t.Errorf("a removal that is not allowed: %v", err)
+	}
+	if err := Probe(filepath.Join(root, "locked")); !errors.Is(err, ErrProbe) {
+		t.Errorf("probe in a read-only folder: %v", err)
+	}
+	var le *os.LinkError
+	if err := RenameNoReplace(filepath.Join(root, "locked.pdf"), filepath.Join(root, "locked", "b.pdf")); !errors.As(err, &le) || errors.Is(err, ErrExist) {
+		t.Errorf("rename into a read-only folder: %v", err)
+	}
+}

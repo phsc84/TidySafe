@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -153,5 +154,71 @@ func TestVolume(t *testing.T) {
 	}
 	if err := CheckSameAPFS(a, filepath.Join(a, "missing")); err == nil {
 		t.Error("missing path accepted")
+	}
+}
+
+func TestJoin(t *testing.T) {
+	if p, err := Join("root", "a/b.pdf"); err != nil || p != filepath.Join("root", "a", "b.pdf") {
+		t.Errorf("%q, %v", p, err)
+	}
+	for _, rel := range []string{"", "../a", "/a", "a//b"} {
+		if p, err := Join("root", rel); !errors.Is(err, ErrBadRelPath) || p != "" {
+			t.Errorf("Join(%q) = %q, %v", rel, p, err)
+		}
+	}
+	if err := CheckDirChain("root", "../a"); !errors.Is(err, ErrBadRelPath) {
+		t.Errorf("CheckDirChain: %v", err)
+	}
+}
+
+// TestCannotLook: what cannot be looked at is an error, never "it is fine" or "it is not there".
+func TestCannotLook(t *testing.T) {
+	requireDarwin(t)
+	if os.Getuid() == 0 {
+		t.Skip("root may do everything")
+	}
+	root := realTempDir(t)
+	missing := filepath.Join(root, "missing")
+	if _, err := Lstat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Lstat: %v", err)
+	}
+	if err := CheckCanonical(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("CheckCanonical: %v", err)
+	}
+	if err := CheckDirChain(root, strings.Repeat("x", 300)+"/a"); err == nil || errors.Is(err, ErrSymlink) {
+		t.Errorf("CheckDirChain: %v", err)
+	}
+	const id = "00000000-0000-4000-8000-000000000000"
+	marker := filepath.Join(root, MarkerName)
+	os.WriteFile(marker, []byte(id), 0)
+	if err := CheckMarker(root, id); !errors.Is(err, ErrMarker) {
+		t.Errorf("unreadable marker: %v", err)
+	}
+	os.Chmod(marker, 0o600)
+	if err := CheckMarker(root, " "+id+"\n"); err != nil {
+		t.Errorf("readable marker: %v", err)
+	}
+	if err := CheckSameAPFS(root, "/System/Volumes/Preboot"); !errors.Is(err, ErrVolume) || !strings.Contains(err.Error(), "different volumes") {
+		t.Errorf("another volume of the same disk: %v", err)
+	}
+}
+
+// TestInfoOfOpenFile: an open file is the one that was listed, or it is noticed that it is another one.
+func TestInfoOfOpenFile(t *testing.T) {
+	requireDarwin(t)
+	p := filepath.Join(realTempDir(t), "a.pdf")
+	os.WriteFile(p, []byte("doc"), 0o600)
+	listed, err := Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fi, _ := f.Stat()
+	if opened, err := InfoOf(fi); err != nil || opened != listed || opened.Dataless || opened.Nlink != 1 || opened.Identity.Size != 3 {
+		t.Errorf("%+v, %v, want %+v", opened, err, listed)
 	}
 }

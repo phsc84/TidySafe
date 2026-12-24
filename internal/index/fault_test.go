@@ -1,9 +1,7 @@
 package index
 
 import (
-	"context"
 	"database/sql"
-	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,86 +11,17 @@ import (
 	"testing"
 
 	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/testutil/faultdb"
 )
 
-// errDisk is what the database says when a step fails, e.g. because the disk is full.
-var errDisk = errors.New("injected: the disk is full")
-
-// failing is SQLite with a step that fails: the left-th statement, beginning or end of a transaction
-// from now on. 0: none.
-type failing struct {
-	driver.Driver
-	left int
-}
-
-func (f *failing) step() error {
-	if f.left > 0 {
-		if f.left--; f.left == 0 {
-			return errDisk
-		}
-	}
-	return nil
-}
-
-func (f *failing) Open(name string) (driver.Conn, error) {
-	c, err := f.Driver.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	return &failingConn{c, f}, nil
-}
-
-type failingConn struct {
-	driver.Conn
-	f *failing
-}
-
-func (c *failingConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
-	if err := c.f.step(); err != nil {
-		return nil, err
-	}
-	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, args)
-}
-
-func (c *failingConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
-	if err := c.f.step(); err != nil {
-		return nil, err
-	}
-	return c.Conn.(driver.QueryerContext).QueryContext(ctx, q, args)
-}
-
-func (c *failingConn) BeginTx(ctx context.Context, o driver.TxOptions) (driver.Tx, error) {
-	if err := c.f.step(); err != nil {
-		return nil, err
-	}
-	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, o)
-	return failingTx{tx, c.f}, err
-}
-
-type failingTx struct {
-	driver.Tx
-	f *failing
-}
-
-func (tx failingTx) Commit() error {
-	if err := tx.f.step(); err != nil {
-		tx.Tx.Rollback()
-		return err
-	}
-	return tx.Tx.Commit()
-}
-
 // openFailing is openT with a database whose steps can fail.
-func openFailing(t *testing.T) (*Index, *failing) {
+func openFailing(t *testing.T) (*Index, *faultdb.Steps) {
 	t.Helper()
-	plain, err := sql.Open("sqlite", ":memory:")
+	name, f, err := faultdb.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &failing{Driver: plain.Driver()}
-	plain.Close()
-	sql.Register(t.Name(), f)
-	db, err := sql.Open(t.Name(), dsn(filepath.Join(t.TempDir(), "tidysafe.db"), false, "OFF"))
+	db, err := sql.Open(name, dsn(filepath.Join(t.TempDir(), "tidysafe.db"), false, "OFF"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,20 +32,20 @@ func openFailing(t *testing.T) (*Index, *failing) {
 
 // failEveryStep does do with the first step failing, then the second, and so on, until none fails.
 // Every time do has to report it, and the index has to be as before.
-func failEveryStep(t *testing.T, ix *Index, f *failing, what string, do func() error) {
+func failEveryStep(t *testing.T, ix *Index, f *faultdb.Steps, what string, do func() error) {
 	t.Helper()
 	before := dump(t, ix)
 	for n := 1; ; n++ {
-		f.left = n
+		f.Fail(n)
 		err := do()
-		if f.left > 0 { // the failure was not reached: this time it was done
-			f.left = 0
+		if f.Done() < n { // the failure was not reached: this time it was done
+			f.Fail(0)
 			if err != nil {
 				t.Fatalf("%s: %v", what, err)
 			}
 			return
 		}
-		if !errors.Is(err, errDisk) {
+		if !errors.Is(err, faultdb.ErrDisk) {
 			t.Fatalf("%s: step %d failed, but the answer is %v", what, n, err)
 		}
 		if after := dump(t, ix); after != before {
@@ -140,21 +69,21 @@ func kindOf(r journal.Record) string {
 // every single step: the event is then not in the index at all, and works the next time (I7, §16.1).
 func TestEveryStepCanFail(t *testing.T) {
 	ix, f := openFailing(t)
-	f.left = 1
-	if err := ix.migrate(); !errors.Is(err, errDisk) {
+	f.Fail(1)
+	if err := ix.migrate(); !errors.Is(err, faultdb.ErrDisk) {
 		t.Fatalf("migrate: %v", err)
 	}
 	for n := 2; ; n++ {
-		f.left = n
+		f.Fail(n)
 		err := ix.migrate()
-		if f.left > 0 {
-			f.left = 0
+		if f.Done() < n {
+			f.Fail(0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			break
 		}
-		if !errors.Is(err, errDisk) {
+		if !errors.Is(err, faultdb.ErrDisk) {
 			t.Fatalf("migrate: step %d failed, but the answer is %v", n, err)
 		}
 	}
@@ -181,7 +110,7 @@ func TestEveryStepCanFail(t *testing.T) {
 		func() error { _, err := ix.CatchUp(t.TempDir()); return err },
 		func() error { _, err := ix.SyncWithJournal(t.TempDir(), 1500, ""); return err },
 	} {
-		if f.left = 1; !errors.Is(do(), errDisk) {
+		if f.Fail(1); !errors.Is(do(), faultdb.ErrDisk) {
 			t.Error("a tail that cannot be read is not reported")
 		}
 	}
