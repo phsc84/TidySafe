@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Done 2026-12-24.** Carried over from round 1: the counts of `eval --archive` (section 6) |
+| Status | **Done 2026-12-24.** The counts of `eval --archive` are the same before and after both rounds (section 6) |
 | Follows | [SPEC-refactoring.md](SPEC-refactoring.md) (method, constraints, checklist) |
 | Baseline | `main` at `8a47297` (C1–C150), the result of round 1 (`git show 843b4ec:docs/PLAN-refactoring.md`) |
 | Scope | asked for by the user the day after round 1, so no second pass over everything: the worker, the executor, the recovery, the ingest agent, the journal and the PC's connection were read again for what happens between two steps |
@@ -67,7 +67,7 @@ Acceptance: the rule is active without exceptions.
 
 ## 6. Carried over
 
-- From round 1: compare the counts of `eval --archive` after the update of the Mac. The counts of the version before both rounds are on the Mac (`~/tidysafe-eval/before.json`).
+- From round 1, done 2026-12-24: the counts of `eval --archive` after the update of the Mac are exactly those of the version before both rounds.
 - From round 1: *Documents* sorted or filtered by result takes 0.9 s at 2,500 documents, because the state of every document is needed. Worth an item if the user notices it.
 
 The next free ID is RF-58.
