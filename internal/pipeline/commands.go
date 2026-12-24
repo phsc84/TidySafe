@@ -18,90 +18,99 @@ import (
 // Handle is the control socket handler (§17.1). Commands run in the worker; commands of later
 // milestones answer not_implemented.
 func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
-	var fn func() (any, error)
 	switch c.Name {
-	case "status":
-		fn = d.status
-	case "reload":
-		fn = func() (any, error) {
-			if err := d.reload("socket"); err != nil {
-				return nil, err
-			}
-			return map[string]any{"fingerprint": d.fingerprint}, nil
-		}
-	case "resume":
-		fn = func() (any, error) { return d.resume(c.Peer) }
-	case "reindex":
-		fn = d.reindex
-	case "retry":
-		a, _ := c.Args.(*control.RetryArgs)
-		if a == nil {
-			return nil, control.Errorf(control.CodeBadRequest, "retry needs a file_id")
-		}
-		fn = func() (any, error) { return d.retry(a.FileID, c.Peer) }
-	case "resolve":
-		a, _ := c.Args.(*control.ResolveArgs)
-		if a == nil {
-			return nil, control.Errorf(control.CodeBadRequest, "resolve needs arguments")
-		}
-		var v *ResolveValues
-		if len(a.Values) > 0 {
-			v = &ResolveValues{}
-			dec := json.NewDecoder(bytes.NewReader(a.Values))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(v); err != nil {
-				return nil, control.Errorf(control.CodeBadRequest, "values: unknown or invalid field")
-			}
-		}
-		fn = func() (any, error) { return wrapField(d.Resolve(a.ReviewID, a.Action, v, a.Version, c.Peer.ActorID())) }
-	case "undo":
-		a, _ := c.Args.(*control.UndoArgs)
-		if a == nil {
-			return nil, control.Errorf(control.CodeBadRequest, "undo needs a target")
-		}
-		fn = func() (any, error) { return d.Undo(a.Target, "cli", c.Peer.ActorID()) }
-	case "index_archive":
-		var args control.IndexArchiveArgs
-		if a, _ := c.Args.(*control.IndexArchiveArgs); a != nil {
-			args = *a
-		}
-		fn = func() (any, error) { return d.indexArchive(ctx, args) }
-	case "eval_archive":
-		var args control.EvalArchiveArgs
-		if a, _ := c.Args.(*control.EvalArchiveArgs); a != nil {
-			args = *a
-		}
-		fn = func() (any, error) { return d.evalArchive(ctx, args) }
-	case "rules_read":
-		fn = d.rulesRead
-	case "rules_save":
-		a, _ := c.Args.(*control.RulesSaveArgs)
-		if a == nil {
-			return nil, control.Errorf(control.CodeBadRequest, "rules_save needs arguments")
-		}
-		fn = func() (any, error) {
-			s, err := d.saveRules([]byte(a.Text), a.Version, c.Peer.ActorID())
-			if errors.Is(err, ErrRulesInvalid) {
-				err = nil // the problems are the answer
-			}
-			return s, err
-		}
-	case "run_once":
-		dry := false
-		if a, ok := c.Args.(*control.RunOnceArgs); ok {
-			dry = a.DryRun
-		}
-		fn = func() (any, error) { return d.runScan("run_once", dry), nil }
 	case "ingest_hello", "ingest_intent", "ingest_result", "ingest_deferred", "ingest_discarded", "ingest_heartbeat":
 		fn, err := d.ingestCommand(c)
 		if err != nil {
 			return nil, err
 		}
 		return d.submitTo(ctx, d.quick, fn)
-	default:
-		return nil, control.Errorf(control.CodeNotImplemented, "%s is not known to this version", c.Name)
+	}
+	fn, err := d.command(ctx, c)
+	if err != nil {
+		return nil, err
 	}
 	return d.submit(ctx, fn)
+}
+
+// command returns what the worker does for a command of the user.
+func (d *Daemon) command(ctx context.Context, c control.Command) (func() (any, error), error) {
+	switch c.Name {
+	case "status":
+		return d.status, nil
+	case "reload":
+		return func() (any, error) {
+			if err := d.reload("socket"); err != nil {
+				return nil, err
+			}
+			return map[string]any{"fingerprint": d.fingerprint}, nil
+		}, nil
+	case "resume":
+		return func() (any, error) { return d.resume(c.Peer) }, nil
+	case "reindex":
+		return d.reindex, nil
+	case "retry":
+		a, err := neededArgs[control.RetryArgs](c, "a file_id")
+		return func() (any, error) { return d.retry(a.FileID, c.Peer) }, err
+	case "resolve":
+		return d.resolveCommand(c)
+	case "undo":
+		a, err := neededArgs[control.UndoArgs](c, "a target")
+		return func() (any, error) { return d.Undo(a.Target, "cli", c.Peer.ActorID()) }, err
+	case "index_archive":
+		return func() (any, error) { return d.indexArchive(ctx, args[control.IndexArchiveArgs](c)) }, nil
+	case "eval_archive":
+		return func() (any, error) { return d.evalArchive(ctx, args[control.EvalArchiveArgs](c)) }, nil
+	case "rules_read":
+		return d.rulesRead, nil
+	case "rules_save":
+		a, err := neededArgs[control.RulesSaveArgs](c, "arguments")
+		return func() (any, error) {
+			s, err := d.saveRules([]byte(a.Text), a.Version, c.Peer.ActorID())
+			if errors.Is(err, ErrRulesInvalid) {
+				err = nil // the problems are the answer
+			}
+			return s, err
+		}, err
+	case "run_once":
+		return func() (any, error) { return d.runScan("run_once", args[control.RunOnceArgs](c).DryRun), nil }, nil
+	}
+	return nil, control.Errorf(control.CodeNotImplemented, "%s is not known to this version", c.Name)
+}
+
+// args are the arguments of a command that can do without them.
+func args[T any](c control.Command) T {
+	if a, _ := c.Args.(*T); a != nil {
+		return *a
+	}
+	var none T
+	return none
+}
+
+// neededArgs are the arguments of a command that needs what.
+func neededArgs[T any](c control.Command, what string) (*T, error) {
+	a, _ := c.Args.(*T)
+	if a == nil {
+		return nil, control.Errorf(control.CodeBadRequest, "%s needs %s", c.Name, what)
+	}
+	return a, nil
+}
+
+func (d *Daemon) resolveCommand(c control.Command) (func() (any, error), error) {
+	a, err := neededArgs[control.ResolveArgs](c, "arguments")
+	if err != nil {
+		return nil, err
+	}
+	var v *ResolveValues
+	if len(a.Values) > 0 {
+		v = &ResolveValues{}
+		dec := json.NewDecoder(bytes.NewReader(a.Values))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(v); err != nil {
+			return nil, control.Errorf(control.CodeBadRequest, "values: unknown or invalid field")
+		}
+	}
+	return func() (any, error) { return wrapField(d.Resolve(a.ReviewID, a.Action, v, a.Version, c.Peer.ActorID())) }, nil
 }
 
 // StatusResult is the status answer (§17.1).

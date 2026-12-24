@@ -67,39 +67,10 @@ func (d *Daemon) profile(fileID string) textProfile {
 // key: "issuer_text" if only names decided, else "text". features are what pointed to them, e.g.
 // "web:example.org", for the audit trail.
 func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []string, kind string, features []string) {
-	tokens := textTokens(text)
-	holders := map[string]map[string]int{} // feature → issuer → references
-	names := map[string]map[string]bool{}  // issuer text in the document → issuers that write themselves so
-	for _, r := range refs {
-		if utf8.RuneCountInString(r.issuerText) >= d.cfg.Policy.Classification.ArchiveMatch.MinIssuerChars && containsWord(head, r.issuerText) {
-			if names[r.issuerText] == nil {
-				names[r.issuerText] = map[string]bool{}
-			}
-			names[r.issuerText][issuerKey(r.issuer)] = true
-		}
-	}
-	for _, r := range refs {
-		issuer, p := issuerKey(r.issuer), d.profile(r.fileID)
-		add := func(feature string) {
-			if holders[feature] == nil {
-				holders[feature] = map[string]int{}
-			}
-			holders[feature][issuer]++
-		}
-		for t := range tokens {
-			if p.tokens[t] {
-				add(t)
-			}
-		}
-		for n := range names {
-			if r.issuerText == n || containsWord(p.head, n) {
-				add("name:" + n)
-			}
-		}
-	}
+	names := d.namesIn(refs, head)
 	found := map[string]bool{}
 	kind = "issuer_text"
-	for feature, by := range holders {
+	for feature, by := range d.featureHolders(refs, textTokens(text), names) {
 		total, best, top := 0, 0, ""
 		for issuer, n := range by {
 			total += n
@@ -123,6 +94,47 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 	sort.Strings(issuers)
 	sort.Strings(features)
 	return issuers, kind, features
+}
+
+// namesIn are the issuer texts of the references that stand in the document, each with the
+// issuers that write themselves so.
+func (d *Daemon) namesIn(refs []reference, head string) map[string]map[string]bool {
+	names := map[string]map[string]bool{}
+	for _, r := range refs {
+		if utf8.RuneCountInString(r.issuerText) >= d.cfg.Policy.Classification.ArchiveMatch.MinIssuerChars && containsWord(head, r.issuerText) {
+			if names[r.issuerText] == nil {
+				names[r.issuerText] = map[string]bool{}
+			}
+			names[r.issuerText][issuerKey(r.issuer)] = true
+		}
+	}
+	return names
+}
+
+// featureHolders counts, for each token and name of the document, the references of each issuer
+// that have it, too.
+func (d *Daemon) featureHolders(refs []reference, tokens map[string]bool, names map[string]map[string]bool) map[string]map[string]int {
+	holders := map[string]map[string]int{} // feature → issuer → references
+	for _, r := range refs {
+		issuer, p := issuerKey(r.issuer), d.profile(r.fileID)
+		add := func(feature string) {
+			if holders[feature] == nil {
+				holders[feature] = map[string]int{}
+			}
+			holders[feature][issuer]++
+		}
+		for t := range tokens {
+			if p.tokens[t] {
+				add(t)
+			}
+		}
+		for n := range names {
+			if r.issuerText == n || containsWord(p.head, n) {
+				add("name:" + n)
+			}
+		}
+	}
+	return holders
 }
 
 // contradicts reports whether a document that points to an issuer by its text lacks what the issuer's

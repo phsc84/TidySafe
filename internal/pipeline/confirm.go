@@ -4,7 +4,9 @@ import (
 	"context"
 	"path"
 	"strings"
+	"time"
 
+	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/executor"
@@ -72,19 +74,8 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 	if err := d.importGate(); err != nil {
 		return res, err
 	}
-
 	p := d.cfg.Policy
-	errs := FieldErrors{}
-	if _, ok := p.Categories[v.Category]; !ok {
-		errs["category"] = "unknown category"
-	}
-	checkIssuer(v.Issuer, errs)
-	date, err := dates.Parse(v.Date)
-	if err != nil {
-		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
-	} else if latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays)); date.String() > latest.String() {
-		errs["date"] = "is in the future" // it would stay the sender's latest reference (§10.8)
-	}
+	date, errs := checkConfirm(p, v, d.clk.Now())
 	if len(errs) > 0 {
 		return res, errs
 	}
@@ -99,14 +90,8 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 			issuerText = d.importedIssuerText(label, text)
 		}
 	}
-	dirPattern, namePattern := "", ""
-	if v.LearnScheme {
-		dirPattern = d.dirScheme(path.Dir(rel), v.Category, folderDate(p, v.Category, text, date))
-		namePattern = d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(extract.IBANs(text), p.Accounts))
-	} else if p.Categories[v.Category].SeparateBy != "" {
-		s := d.ownScheme(v.Category, fileID) // not that of the sender's other accounts (C42)
-		dirPattern, namePattern = s.Dir, s.Name
-	} else if dirPattern, namePattern, err = d.currentScheme(v.Category, v.Issuer); err != nil {
+	kept, err := d.confirmedScheme(fileID, rel, text, v, date)
+	if err != nil {
 		return res, err
 	}
 	payment := ""
@@ -116,7 +101,7 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 		}
 	}
 	found := d.classification(path.Base(rel), MethodImported, v.Category, v.Issuer)
-	found.DirPattern, found.NamePattern, found.Payment = new(dirPattern), new(namePattern), new(payment)
+	found.DirPattern, found.NamePattern, found.Payment = new(kept.Dir), new(kept.Name), new(payment)
 	found.Imported = &event.Imported{Date: date.String(), IssuerText: issuerText}
 	rec, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, FileID: fileID, Data: found})
 	if err := d.recorded(err); err != nil {
@@ -127,7 +112,38 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 		return res, err
 	}
 	return ConfirmResult{Seq: rec.Seq, Recognizable: issuerText != "" || strings.Contains(keys, `iban"`),
-		NoDate: v.LearnScheme && namePattern != "" && !strings.Contains(namePattern, "{date}") && !strings.Contains(namePattern, "{year}")}, nil
+		NoDate: v.LearnScheme && kept.Name != "" && !strings.Contains(kept.Name, "{date}") && !strings.Contains(kept.Name, "{year}")}, nil
+}
+
+// checkConfirm checks the values of the form.
+func checkConfirm(p *config.Policy, v ConfirmValues, now time.Time) (dates.Date, FieldErrors) {
+	errs := FieldErrors{}
+	if _, ok := p.Categories[v.Category]; !ok {
+		errs["category"] = "unknown category"
+	}
+	checkIssuer(v.Issuer, errs)
+	date, err := dates.Parse(v.Date)
+	if err != nil {
+		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
+	} else if latest := dates.FromTime(now.In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays)); date.String() > latest.String() {
+		errs["date"] = "is in the future" // it would stay the sender's latest reference (§10.8)
+	}
+	return date, errs
+}
+
+// confirmedScheme is the folder and name scheme the confirmed file stands for: learned from where
+// it is, if the user wants that, else the one in use.
+func (d *Daemon) confirmedScheme(fileID, rel, text string, v ConfirmValues, date dates.Date) (Scheme, error) {
+	p := d.cfg.Policy
+	switch {
+	case v.LearnScheme:
+		return Scheme{Dir: d.dirScheme(path.Dir(rel), v.Category, folderDate(p, v.Category, text, date)),
+			Name: d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(extract.IBANs(text), p.Accounts))}, nil
+	case p.Categories[v.Category].SeparateBy != "":
+		return d.ownScheme(v.Category, fileID), nil // not that of the sender's other accounts (C42)
+	}
+	dir, name, err := d.currentScheme(v.Category, v.Issuer)
+	return Scheme{Dir: dir, Name: name}, err
 }
 
 // readTracked extracts an archived file after checking that it is still the one in the index,

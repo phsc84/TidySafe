@@ -46,29 +46,7 @@ func (d *Daemon) cacheTick() {
 		return
 	}
 	d.run.cacheChecked = now
-	stored := map[string]time.Time{} // file ID → when the cache was written
-	for _, dir := range []string{"text", "preview"} {
-		root := filepath.Join(d.stateDir, "cache", dir)
-		entries, err := os.ReadDir(root)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			d.log.Warn("cache not checked", "dir", dir)
-		}
-		for _, e := range entries {
-			fi, err := e.Info()
-			if err != nil {
-				continue
-			}
-			id := strings.TrimSuffix(e.Name(), ".txt.gz")
-			switch {
-			case fileIDRE.MatchString(id):
-				if fi.ModTime().After(stored[id]) {
-					stored[id] = fi.ModTime()
-				}
-			case strings.HasPrefix(e.Name(), ".tmp-"): // a crash while writing; the worker writes nothing now
-				os.RemoveAll(filepath.Join(root, e.Name()))
-			}
-		}
-	}
+	stored := d.cachedFiles()
 	if len(stored) == 0 {
 		return
 	}
@@ -95,6 +73,35 @@ func (d *Daemon) cacheTick() {
 			d.removeCache(id)
 		}
 	}
+}
+
+// cachedFiles are the files with something in the cache, and when it was written. What a crash
+// left there is removed.
+func (d *Daemon) cachedFiles() map[string]time.Time {
+	stored := map[string]time.Time{}
+	for _, dir := range []string{"text", "preview"} {
+		root := filepath.Join(d.stateDir, "cache", dir)
+		entries, err := os.ReadDir(root)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			d.log.Warn("cache not checked", "dir", dir)
+		}
+		for _, e := range entries {
+			fi, err := e.Info()
+			if err != nil {
+				continue
+			}
+			id := strings.TrimSuffix(e.Name(), ".txt.gz")
+			switch {
+			case fileIDRE.MatchString(id):
+				if fi.ModTime().After(stored[id]) {
+					stored[id] = fi.ModTime()
+				}
+			case strings.HasPrefix(e.Name(), ".tmp-"): // a crash while writing; the worker writes nothing now
+				os.RemoveAll(filepath.Join(root, e.Name()))
+			}
+		}
+	}
+	return stored
 }
 
 // leftInbox: the user has taken the document out of the inbox. No event records that (§8.4).

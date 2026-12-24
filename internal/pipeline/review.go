@@ -12,6 +12,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/extract"
@@ -170,10 +171,7 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 	if len(errs) > 0 {
 		return ResolveResult{}, errs
 	}
-	cat, name := p.Categories[v.Category], v.Name
-
 	text := d.cachedText(it.fileID)
-	ibans := extract.IBANs(text)
 	dir, names, errs := TargetNames(p, v, date, it.proposal, own, text, extOf(it.fileRel))
 	if len(errs) > 0 {
 		return ResolveResult{}, errs
@@ -197,29 +195,39 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 		return ResolveResult{}, err
 	}
 
-	corrected := v.Dir != "" || v.Name != "" || it.proposal == nil ||
-		it.proposal.Category != v.Category || it.proposal.Issuer != v.Issuer || it.proposal.Date != v.Date || it.proposal.Payment != v.Payment
-	// The suffix belongs to this document only and is never part of a learned scheme.
-	data := event.ReviewResolved{ReviewID: it.id, Action: action, Corrected: corrected, Version: it.version + 1,
+	data := event.ReviewResolved{ReviewID: it.id, Action: action, Corrected: corrected(it.proposal, v), Version: it.version + 1,
 		Values: event.Values{Filed: &event.Filed{Category: v.Category, Issuer: v.Issuer, Date: v.Date, Dir: v.Dir, Name: v.Name, Payment: v.Payment, Suffix: v.Suffix}},
-		Kept:   &event.Kept{DirPattern: kept.Dir, NamePattern: kept.Name, IssuerText: d.userIssuerText(v.Issuer, text, it.proposal)}}
-	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
-		data.IssuerText = it.proposal.IssuerText // an approval enters nothing new (C31)
-	}
-	if v.LearnScheme && (v.Dir != "" || v.Name != "") {
-		if v.Dir != "" {
-			data.DirPattern = naming.DirPattern(dir, folderDate(p, v.Category, text, date))
-		}
-		if v.Name != "" {
-			data.NamePattern = naming.NamePattern(name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
-				Label: cat.Label, AccountLabel: accountLabel(ibans, p.Accounts), Payment: v.Payment})
-		}
-	}
+		Kept:   d.keptOf(it, action, v, date, kept, dir, text)}
 	rec, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, FileID: it.fileID, Data: data})
 	if err != nil {
 		return ResolveResult{}, err
 	}
 	return ResolveResult{ReviewID: it.id, Seq: rec.Seq, Target: res.Dst.Path}, nil
+}
+
+// corrected reports whether the user filed other values than those proposed.
+func corrected(pr *decide.Proposal, v ResolveValues) bool {
+	return v.Dir != "" || v.Name != "" || pr == nil ||
+		pr.Category != v.Category || pr.Issuer != v.Issuer || pr.Date != v.Date || pr.Payment != v.Payment
+}
+
+// keptOf is what TidySafe learns from a document the user filed into dir: scheme, the one it had,
+// or what the user entered instead. The suffix belongs to this document only and is never part of
+// a learned scheme.
+func (d *Daemon) keptOf(it *reviewItem, action string, v ResolveValues, date dates.Date, scheme Scheme, dir, text string) *event.Kept {
+	p := d.cfg.Policy
+	kept := &event.Kept{DirPattern: scheme.Dir, NamePattern: scheme.Name, IssuerText: d.userIssuerText(v.Issuer, text, it.proposal)}
+	if action == ActionApprove && it.proposal != nil && it.proposal.IssuerText != "" {
+		kept.IssuerText = it.proposal.IssuerText // an approval enters nothing new (C31)
+	}
+	if v.LearnScheme && v.Dir != "" {
+		kept.DirPattern = naming.DirPattern(dir, folderDate(p, v.Category, text, date))
+	}
+	if v.LearnScheme && v.Name != "" {
+		kept.NamePattern = naming.NamePattern(v.Name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
+			Label: p.Categories[v.Category].Label, AccountLabel: accountLabel(extract.IBANs(text), p.Accounts), Payment: v.Payment})
+	}
+	return kept
 }
 
 // moveErr maps an executor outcome of a user move to a control error (nil for ok).
