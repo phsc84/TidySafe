@@ -185,6 +185,10 @@ func TestArchiveRows(t *testing.T) {
 			i.Rules = winner("Musterwerk")
 		}, File, ReasonRuleMatch},
 		{"16a new account", func(i *Input) { i.NewAccount = true; i.Mode = "supervised" }, Review, ReasonNewAccount},
+		{"16a new account, paid", func(i *Input) { // C179
+			i.NewAccount = true
+			i.Payment = &Payment{Method: "Karte", DateFrom: PrintedInvoice, Invoice: i.Generic}
+		}, Review, ReasonNewAccount},
 		{"12a new account by rule", func(i *Input) { i.NewAccount = true; i.Rules = winner("Musterwerk") }, Review, ReasonNewAccount},
 		{"16 before 16a", func(i *Input) { i.NewAccount = true; i.Generic = dates.Result{} }, Review, ReasonNoDate},
 		{"18 without match", func(i *Input) { i.Archive = nil }, Review, ReasonNoRule},

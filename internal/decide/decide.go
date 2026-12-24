@@ -234,9 +234,9 @@ func decideArchive(in Input) Decision {
 		return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: &p, Fields: []string{"date"}}
 	default:
 		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
-		if in.NewAccount { // 16a
-			return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: &p, Fields: []string{"dir"}}
-		}
+	}
+	if in.NewAccount { // 16a, also for an invoice named by payment (C179)
+		return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: &p, Fields: []string{"dir"}}
 	}
 	if in.Mode == "supervised" {
 		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
