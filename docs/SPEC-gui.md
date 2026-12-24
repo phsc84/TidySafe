@@ -424,7 +424,7 @@ Unchanged (`ui.mask_sensitive`): IBANs as country, check digits and last 4 (`LI7
 
 ### 18.11 Alignment with DeskSafe
 
-Look, colors, shell and the order of the keys stay like DeskSafe's pages, so both tools keep feeling like one family (D25). What no longer has a counterpart in DeskSafe: the window itself (native here), the request guard for browsers, the page port on the PC. §20.8 lists what is still shared.
+Look, colors, shell and the order of the keys stay like DeskSafe's pages, so both tools keep feeling like one family (D25). DeskSafe's window is native too since 2026-12-24. §20.8 lists what is still shared.
 
 ---
 
