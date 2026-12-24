@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Agreed 2026-12-24** (section 9); in progress. A finished item says **Done** with what came out of it |
+| Status | **Done 2026-12-24.** One check follows after the update of the Mac: the counts of `eval --archive` (section 12) |
 | Follows | [SPEC-refactoring.md](SPEC-refactoring.md) (method, constraints, checklist) |
 | Baseline | `main` at `7f622e1` (C1–C145) |
 | Scope | both programs, scripts and docs; focus on code quality, security and performance. No change to decisions, folder and file names |
@@ -20,21 +20,21 @@ The base is good: static analysis reports nothing, no known vulnerability is cal
 
 | Measure | Start | Result |
 |---|---|---|
-| Tracked files | 497 | |
-| Go lines | 51,124 production, 26,429 tests | |
-| Production files over 500 lines | 18; largest: `pcgui/maintenance_windows.go` 1,186, `pipeline/run.go` 926, `pcgui/native_windows.go` 922, `index/project.go` 871, `pcsetup/setup.go` 804 | |
-| `gofmt`, `go vet`, `staticcheck` (both systems) | nothing reported | |
-| `govulncheck` (both systems) | nothing reported | |
-| `deadcode -test`, on both systems | 2 functions, and 23 of the copied toolkit | |
-| Tests on the PC | pass; coverage 54.2 % in total | |
-| Coverage of the packages that move files, PC only | `executor` 8.0 %, `pipeline` 6.2 %, `fsx/mutate` 1.8 %, `ingest` 0.4 %, `journal` 16.0 %: their tests skip on Windows. On the Mac: not measured (RF-3) | |
-| Slowest packages (all checks at once) | `pcgui` 121 s, `deploy/mac` 91 s, `index` 45 s, `pcsetup` 43 s | |
-| Race detector | never run | |
-| Fuzz targets, benchmarks | 10 (not run for this plan), 0 | |
-| *Documents* (`/v1/documents`) | 500 documents: 384 ms; 2,500: 8,190 ms | |
-| Dashboard, Log, Bin at 2,500 documents | 2 ms, 4 ms, 0.5 ms | |
-| `/v1/summary` over all events, at 2,500 documents | 92 ms | |
-| Hash of one old journal record | 20,000 records (10.5 MiB): 0.56 s; 80,000 (42 MiB): 2.2 s | |
+| Tracked files | 497 | 541 |
+| Go lines | 51,124 production, 26,429 tests | 52,747 production, 28,002 tests |
+| Production files over 500 lines | 18; largest: `pcgui/maintenance_windows.go` 1,186, `pipeline/run.go` 926, `pcgui/native_windows.go` 922, `index/project.go` 871, `pcsetup/setup.go` 804 | 7, the largest 654 (RF-41 says why) |
+| `gofmt`, `go vet`, `staticcheck` (both systems) | nothing reported | nothing reported |
+| `govulncheck` (both systems) | nothing reported | nothing reported |
+| `deadcode -test`, on both systems | 2 functions, and 23 of the copied toolkit | only the copied toolkit; `check.ps1` fails for others |
+| Tests on the PC | pass; coverage 54.2 % in total | pass; `check.ps1` takes 195 s |
+| Coverage of the packages that move files, PC only | `executor` 8.0 %, `pipeline` 6.2 %, `fsx/mutate` 1.8 %, `ingest` 0.4 %, `journal` 16.0 %: their tests skip on Windows. On the Mac: not measured (RF-3) | On the Mac: `executor` 85 %, `pipeline` 85 %, `fsx` 84 %, `ingest` 79 %, `journal` 77 %, `index` 74 %, `fsx/mutate` 69 %; `mac-test.ps1` fails below a floor |
+| Slowest packages (all checks at once) | `pcgui` 121 s, `deploy/mac` 91 s, `index` 45 s, `pcsetup` 43 s | `pcgui` 106 s, `deploy/mac` 70 s, `pcsetup` 28 s, `index` 26 s |
+| Race detector | never run | daemon, tunnel and setup on the Mac: no race |
+| Fuzz targets, benchmarks | 10 (not run for this plan), 0 | 17 (the new ones 60 s each without a finding), 3 |
+| *Documents* (`/v1/documents`) | 500 documents: 384 ms; 2,500: 8,190 ms | 500: 35 ms; 2,500: 160 ms |
+| Dashboard, Log, Bin at 2,500 documents | 2 ms, 4 ms, 0.5 ms | 130 ms, 33 ms, 30 ms with the generator of RF-5, where nothing has been seen; the old code takes the same with this data |
+| `/v1/summary` over all events, at 2,500 documents | 92 ms | 114 ms (old code with this data: 117 ms) |
+| Hash of one old journal record | 20,000 records (10.5 MiB): 0.56 s; 80,000 (42 MiB): 2.2 s | 20,000 records in four months: 0.24 s, before 2.6 s with the same data |
 
 Speed was measured on the PC with generated data (8 events per document; best of 5 for pages, one run for the journal). The numbers of the Mac differ; the growth does not. `mac-test.ps1` was not run for this plan.
 
@@ -204,8 +204,11 @@ If RF-20 is wanted at once, it can go first: it depends on nothing.
 - Every P1 and P2 item is done or dropped with a reason.
 - `check.ps1`, `mac-test.ps1`, `mac-test.ps1 -Race` and `mac-test.ps1 -Tags integration,faultinject` are green on the same commit.
 - The column *Result* in section 2 is filled in, and no value is worse without a reason.
-- `eval --archive` on the Mac gives the same counts as before the round.
+- `eval --archive` on the Mac gives the same counts as before the round. *Open:* the self-test runs in the daemon, so it needs the new version there; the counts of the version before the round are kept on the Mac (`~/tidysafe-eval/before.json`).
 
 ## 13. Carried over
 
-Filled in when the round closes. The next free ID is RF-52.
+- The comparison of the `eval --archive` counts, after the update of the Mac.
+- *Documents* sorted or filtered by result: 0.9 s at 2,500 documents, because the state of every document is needed. Worth an item if the user notices it.
+
+The next free ID is RF-52.
