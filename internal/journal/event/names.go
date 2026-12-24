@@ -1,6 +1,6 @@
 package event
 
-// All has one value of every type, for the tests that compare names (§15.5).
+// All has one value of every type, for the test of the names in SQL (archtest, §15.5).
 var All = []Data{
 	DaemonStarted{},
 	DaemonStopped{},

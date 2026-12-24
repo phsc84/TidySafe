@@ -199,7 +199,7 @@ func TestPanicInMove(t *testing.T) {
 // A panic that belongs to no document halts instead of ending the process again and again.
 func TestPanicOutsideDocument(t *testing.T) {
 	e, d := liveInvoice(t)
-	d.do(func() { d.guarded("scan", func() { var m map[string]int; m["x"]++ }) })
+	d.do(func() { d.guarded("scan", func() { panic("test") }) })
 	if got := d.haltReason(); got != HaltInternalError {
 		t.Errorf("halted: %q", got)
 	}
