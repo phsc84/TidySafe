@@ -331,7 +331,12 @@ func (t trial) unchanged(tests []*test, jobs int) error {
 			test.reaches[n] = true
 		}
 	})
-	return errors.Join(errs...)
+	for _, err := range errs {
+		if err != nil {
+			return err // one is enough to explain it
+		}
+	}
+	return nil
 }
 
 // each calls f for 0 to n-1, jobs at a time.
@@ -358,7 +363,13 @@ func (t trial) once(names []string, mutant int, hits string, limit time.Duration
 	defer os.RemoveAll(tmp) // what a mutant still holds open stays in the sandbox
 	ctx, cancel := context.WithTimeout(context.Background(), limit+5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, t.program, "-test.run=^("+strings.Join(names, "|")+")$", "-test.failfast", "-test.count=1", "-test.timeout="+limit.String())
+	// A name of its own: some tests look for other processes of their program.
+	program := filepath.Join(filepath.Dir(t.program), filepath.Base(tmp)+".exe")
+	if err := os.Link(t.program, program); err != nil {
+		return 0, err
+	}
+	defer os.Remove(program)
+	cmd := exec.CommandContext(ctx, program, "-test.run=^("+strings.Join(names, "|")+")$", "-test.failfast", "-test.count=1", "-test.timeout="+limit.String())
 	cmd.Dir = t.dir
 	if cmd.Dir == "" {
 		cmd.Dir = tmp
