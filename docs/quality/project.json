@@ -1,0 +1,47 @@
+{
+  "gate": "`scripts\\check.ps1` before every merge (no CI service, D17)",
+  "targets": ["windows/amd64", "darwin/arm64"],
+  "tools": {
+    "staticcheck": "honnef.co/go/tools/cmd/staticcheck@v0.8.2",
+    "govulncheck": "golang.org/x/vuln/cmd/govulncheck@v1.11.0",
+    "deadcode": "golang.org/x/tools/cmd/deadcode@v0.54.0"
+  },
+  "skip": [],
+  "support": ["tools", "internal/archtest", "internal/testutil", "internal/pcgui/guitest"],
+  "critical": [
+    "internal/decide",
+    "internal/executor",
+    "internal/fsx",
+    "internal/fsx/mutate",
+    "internal/grounding",
+    "internal/index",
+    "internal/ingest",
+    "internal/journal",
+    "internal/naming",
+    "internal/pipeline",
+    "internal/rules",
+    "internal/rulesrepo",
+    "internal/secrets"
+  ],
+  "deadcodeAllowed": "^internal/pcgui/(win32|widget)/",
+  "profiles": ["darwin/arm64"],
+  "sandbox": {
+    "replace": {"internal/extract/sandbox.go": "internal/extract/testdata/nosandbox.go.txt"},
+    "skip": {"TestListenerUID": "macOS does not show the list of open ports to a program in a sandbox"}
+  },
+  "exceptions": [
+    {"name": "internal/config/validate.go validate", "measure": "complexity", "value": 120, "reason": "One list or sequence of steps (SPEC-refactoring section 6)"},
+    {"name": "internal/config/validate.go validate", "measure": "lines", "value": 321, "reason": "One list or sequence of steps (SPEC-refactoring section 6)"},
+    {"name": "internal/pipeline/checks.go RunChecks", "measure": "complexity", "value": 45, "reason": "One list or sequence of steps (SPEC-refactoring section 6)"},
+    {"name": "internal/pipeline/checks.go RunChecks", "measure": "lines", "value": 180, "reason": "One list or sequence of steps (SPEC-refactoring section 6)"},
+    {"name": "internal/executor/executor.go Executor.Move", "measure": "complexity", "value": 58, "reason": "The order of the steps is the safety argument and is read in one piece (SPEC-refactoring section 6)"},
+    {"name": "internal/executor/executor.go Executor.Move", "measure": "lines", "value": 176, "reason": "The order of the steps is the safety argument and is read in one piece (SPEC-refactoring section 6)"},
+    {"name": "internal/wire/wire.go", "measure": "file", "value": 654, "reason": "One list of types; a cut would separate what is read together (RF-41)"},
+    {"name": "internal/pcapp/win/tray_windows.go", "measure": "file", "value": 562, "reason": "One part of Windows; a cut would separate what is read together (RF-41)"},
+    {"name": "internal/pcapp/win/system_windows.go", "measure": "file", "value": 528, "reason": "One part of Windows; a cut would separate what is read together (RF-41)"},
+    {"name": "internal/pcgui/build_windows.go", "measure": "file", "value": 506, "reason": "One topic; a cut would separate what is read together (RF-41)"},
+    {"name": "internal/pcgui/session.go", "measure": "file", "value": 501, "reason": "One topic; a cut would separate what is read together (RF-41)"},
+    {"name": "internal/pipeline/daemon.go", "measure": "file", "value": 530, "reason": "One topic; a cut would separate what is read together (RF-41)"},
+    {"name": "internal/pipeline/reconcile.go", "measure": "file", "value": 575, "reason": "One topic; a cut would separate what is read together (RF-41)"}
+  ]
+}

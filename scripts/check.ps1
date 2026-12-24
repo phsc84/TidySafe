@@ -124,6 +124,7 @@ try {
     $steps += $dead
     $steps += New-Step 'privacy guard' "`"$bash`" scripts/check-private.sh"
     $steps += New-Step 'gofmt' 'gofmt -l .' -Silent
+    $steps += New-Step 'size limits' 'go run ./tools/quality guard'
     $failed = @(Invoke-Steps $steps)
 
     # Dead is only what is unreachable on both systems, tests included.

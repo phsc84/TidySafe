@@ -1,0 +1,31 @@
+{
+  "reviews": [
+    {"date": "2026-12-24", "what": "Refactoring round 1", "serious": 3, "items": "RF-10, RF-11, RF-13"},
+    {"date": "2026-12-24", "what": "Refactoring round 2 (worker, executor, recovery, ingest agent, journal)", "serious": 2, "items": "RF-52, RF-53"}
+  ],
+  "realUseSince": "2026-12-23",
+  "defects": [],
+  "checklist": {"file": "docs/SPEC-testing.md, section 23.9", "passed": ""},
+  "operations": [
+    {"name": "File a document", "tests": {
+      "crash": "internal/executor TestCrashPoints",
+      "disk full": "internal/pipeline TestJournalFailureHalts",
+      "drive missing": "internal/pipeline TestRunArchiveUnavailable",
+      "cancel": "n/a: a move is one rename"}},
+    {"name": "Take in an upload", "tests": {
+      "crash": "internal/ingest TestReconcile",
+      "disk full": "",
+      "drive missing": "",
+      "cancel": "internal/ingest TestKillSwitchStopsReconcile"}},
+    {"name": "Empty the bin", "tests": {
+      "crash": "internal/executor TestRecoverPurge",
+      "disk full": "internal/pipeline TestJournalFailureHalts",
+      "drive missing": "",
+      "cancel": "n/a: each file is removed in one step"}},
+    {"name": "Save rules and settings", "tests": {
+      "crash": "",
+      "disk full": "",
+      "drive missing": "",
+      "cancel": "n/a: saving is one step"}}
+  ]
+}

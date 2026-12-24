@@ -12,6 +12,7 @@ decides, the PC draws (D36). Read this file before changing anything.
   the spec looks wrong, **stop and propose a spec change** (with a new row in `docs/CHANGES.md`) before coding.
 - The current work plan is `docs/IMPLEMENTATION-PLAN.md`. Work milestone by milestone, task by task.
 - Refactoring follows `docs/SPEC-refactoring.md`; findings and state are in `docs/PLAN-refactoring.md` (`RF-n`).
+- Quality and maturity are measured as in `docs/SPEC-quality.md` (level 3 is the goal for 1.0); the state is in `docs/quality/REPORT.md`.
 
 ## Non-negotiable rules
 
@@ -65,6 +66,7 @@ scripts\check.ps1 [-Fuzz]               # privacy guard, gofmt, vet, staticcheck
 scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, scp to the Mac, run them there
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
 scripts\mac-test.ps1 -Race              # the same tests with the race detector
+scripts\quality.ps1 [-NoMutants|-Only PKG] # measures the level of docs/SPEC-quality.md on PC and Mac, writes docs/quality/REPORT.md
 scripts\build.ps1                       # dist\tidysafe (Mac) and dist\tidysafe-pc.exe (PC app)
 scripts\mac-kit.ps1                     # dist\tidysafe + installer to ~/tidysafe-install on the Mac (docs/INSTALL-MAC.md); installs nothing
 scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting

@@ -61,6 +61,8 @@ func TestRules(t *testing.T) {
 		{"mutate forbidden in api", map[string]string{"internal/api/u.go": src("api", in+"fsx/mutate")}, "", []string{"mutate-importer"}},
 		{"mutate forbidden in cmd", map[string]string{"cmd/x/main.go": src("main", in+"fsx/mutate")}, "", []string{"mutate-importer"}},
 		{"exec allowed in extract", map[string]string{"internal/extract/x.go": src("extract", "os/exec")}, "", nil},
+		{"tools may run programs", map[string]string{"tools/x/main.go": src("main", "os/exec", testModule+"/tools/x/y")}, "", nil},
+		{"tools and programs stay apart", map[string]string{"tools/x/main.go": src("main", in+"journal"), "internal/api/x.go": src("api", testModule+"/tools/x")}, "", []string{"tools-apart", "tools-apart"}},
 		{"exec forbidden in pcsetup", map[string]string{"internal/pcsetup/x.go": src("pcsetup", "os/exec")}, "", []string{"exec-importer"}},
 		{"exec forbidden in llm", map[string]string{"internal/llm/x.go": src("llm", "os/exec")}, "", []string{"exec-importer"}},
 		{"http forbidden in index", map[string]string{"internal/index/x.go": src("index", "net/http")}, "", []string{"http-importer"}},
