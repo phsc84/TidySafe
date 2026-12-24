@@ -11,7 +11,7 @@ const ActEmpty = "empty"
 
 // Bin is §18.6.7.
 func Bin(d wire.Bin, sh wire.Shell, s ListState) Page {
-	p := Page{Title: "Bin", Desc: "What you deleted or moved back to Downloads. After 30 days it is removed for good."}
+	p := Page{Title: "Bin", Desc: "What you deleted or moved back to Downloads. After 30 days it is removed for good. Uploaded originals are in the Mac's Trash; empty that on the Mac."}
 	if len(d.Rows) == 0 {
 		p.Blocks = []Block{Text{ID: "none", Text: "The bin is empty.", Quiet: true}}
 		return p

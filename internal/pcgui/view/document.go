@@ -190,7 +190,7 @@ func removeCard(sh wire.Shell, s WaitingState) Card {
 		del.Text = "Deleting…"
 	}
 	return Card{ID: "remove", Title: "Does not belong here?", Blocks: []Block{
-		Text{ID: "remove", Quiet: true, Text: "Both take the document out of TidySafe, and its original out of iCloud. TidySafe learns nothing from it."},
+		Text{ID: "remove", Quiet: true, Text: "Both take the document out of TidySafe. Its original in iCloud goes to the Mac's Trash. TidySafe learns nothing from it."},
 		Row{ID: "remove", Items: []Button{back, del}}}}
 }
 
