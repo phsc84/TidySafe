@@ -197,7 +197,7 @@ tidysafe/
 │   ├── pcapp/        (PC app: tunnel, client, poller, states; win/ = Windows-only layer)
 │   ├── pcsetup/      (PC app setup, uninstall and maintenance runs; kit/ = the installer for the Mac)
 │   ├── pcgui/        (windows of the PC app: view/, guitest/; win32/ and widget/ = toolkit from RestoreSafe)
-│   └── testutil/     (docgen/ = fictitious documents, corpus/ = a large fictitious archive)
+│   └── testutil/     (docgen/ = fictitious documents, corpus/ = a large fictitious archive, faultdb/ = an index that fails)
 ├── configs/policy.example.yaml     # App. C
 ├── configs/rules.example.yaml      # App. D
 ├── configs/configs.go              # embeds both examples (tests run without the source tree, D28)

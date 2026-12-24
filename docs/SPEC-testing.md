@@ -14,6 +14,7 @@ Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CH
 | Component | executor, journal, index projection, extract (real tools), llm (fake Ollama), api (`httptest`) | `t.TempDir()` roots |
 | Integration | full daemon, temp roots, fake Ollama; dry_run → supervised → live; since/seen flow | tag `integration` |
 | Crash | re-exec with `TIDYSAFE_CRASH_AT=after_intent\|after_rename\|before_result\|mid_journal_write`, `os.Exit(99)` | tag `faultinject` |
+| Index fails | `testutil/faultdb`: SQLite whose n-th step fails, for each operation of the daemon that changes something; afterwards no document is missing, the daemon is halted, and after `resume` the result is the same (I1, I7) | 8 steps of each operation; all with the tag `faultinject` |
 | Platform | APFS case-insensitivity, `RenamexNp`, `sips`, HEIC | test binaries built on the PC, run natively on the Mac by `scripts/mac-test.ps1` (D28); none may skip there |
 | PC app | `pcapp` (platform-neutral, fake SSH dialer, fake clock, `httptest` behind a fake tunnel) and `pcapp/win`, `pcsetup` (real Windows APIs) | `go test` on the PC in `check.ps1`; manual checklist §23.9 |
 
