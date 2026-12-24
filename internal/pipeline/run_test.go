@@ -256,6 +256,40 @@ func TestDuplicateOnlyIfTheOtherIsThere(t *testing.T) {
 	}
 }
 
+// The same document is missing a second time, long after the first: it waits for the reconciliation again (C177).
+func TestMissingASecondTime(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	pdf := docgen.TextPDF(invoiceText)
+	e.archive("Rechnungen/2026/x.pdf", pdf)
+	d.sync(t, e)
+	d.do(func() { d.run.sync.next = e.clk.Now().Add(time.Hour) })
+	e.userDelete("Rechnungen/2026/x.pdf")
+	e.inbox("first.pdf", pdf)
+	d.settle(t, e)
+	d.sync(t, e)
+	d.runOnce(t)
+	it := d.lastItem(t)
+	if _, err := d.resolve(t, it.id, ActionApprove, nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	d.sync(t, e)
+	filed := d.queryStr(t, `SELECT rel_path FROM files WHERE file_id = ?`, it.fileID)
+	d.do(func() { d.run.sync.next = e.clk.Now().Add(time.Hour) })
+	e.userMove(filed, "Rechnungen/2026/moved.pdf")
+	e.inbox("second.pdf", pdf)
+	d.settle(t, e)
+	d.sync(t, e)
+	d.runOnce(t)
+	if n := e.count("file_deferred", dataIs("reason", "archive_changed")); n != 2 {
+		t.Errorf("waited %d times", n)
+	}
+	if len(e.files("duplicates")) != 1 || len(e.files("review")) != 0 {
+		t.Errorf("duplicates %v, review %v", e.files("duplicates"), e.files("review"))
+	}
+}
+
 // The copy in duplicates/ was deleted by hand: the same document again is not one of two.
 func TestDuplicateOfDeletedDuplicate(t *testing.T) {
 	e := newEnv(t)

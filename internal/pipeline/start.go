@@ -34,6 +34,9 @@ func Start(opts Options) (*Daemon, error) {
 		health: map[string]componentState{}, queue: make(chan job, 64), quick: make(chan job, 64), stopped: make(chan struct{}),
 		again: make(chan struct{}, 1), ctx: context.Background(), attentionCounts: map[string]int{},
 	}
+	if d.prober == nil {
+		d.prober = defaultProber{policy: d.policyInForce}
+	}
 	if err := d.prepareState(); err != nil {
 		return nil, err
 	}
@@ -63,9 +66,7 @@ func (o *Options) fillDefaults() {
 	if o.StopTimeout == 0 {
 		o.StopTimeout = 30 * time.Second
 	}
-	if o.Prober == nil {
-		o.Prober = NewProber(o.Loaded.Policy)
-	}
+
 }
 
 // prepareState makes the folders below state_dir, refuses to start if a check fails, and reads the
@@ -164,8 +165,9 @@ func (d *Daemon) begin() (err error) {
 		d.log.Warn("daemon is halted", "reason", d.halted.Reason)
 	}
 	d.checkKillSwitch()
-	if d.halted == nil {
-		d.startRecovery() // §8.1, §12.5: open intents before the first scan
+	d.seedRate()
+	if d.halted == nil && !d.indexBroken && !d.journalBroken {
+		d.recover() // §8.1, §12.5: open intents before the first scan
 	}
 	d.openRead()
 	d.publish()

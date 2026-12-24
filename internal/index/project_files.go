@@ -28,9 +28,11 @@ var statusByOp = map[string]string{
 var fold = cases.Fold()
 
 // claimLoc frees a location held by another file row, so idx_files_loc stays unique even if a
-// file disappeared without an event (e.g. removed from the inbox by hand).
+// file disappeared without an event (e.g. removed from the inbox by hand). A blocked file that is gone needs
+// nobody's attention any more (C180).
 func (p *projector) claimLoc(id string, l loc) error {
-	return p.exec(`UPDATE files SET root = NULL, rel_path = NULL WHERE root = ? AND rel_path = ? AND file_id <> ?`, l.Root, l.Path, id)
+	return p.exec(`UPDATE files SET root = NULL, rel_path = NULL, status = CASE status WHEN 'blocked' THEN 'gone' ELSE status END
+		WHERE root = ? AND rel_path = ? AND file_id <> ?`, l.Root, l.Path, id)
 }
 
 func (p *projector) fileMethodStatus(id string) (method, status string, ok bool, err error) {

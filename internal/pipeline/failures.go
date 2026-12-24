@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/decide"
@@ -30,7 +31,7 @@ func (d *Daemon) fileError(e scan.Entry, err error) string {
 	d.log.Error("file processing failed", "name_len", len(e.Name), "error", err.Error())
 	f := d.run.failures[e.Name]
 	if f == nil {
-		f = &failure{}
+		f = &failure{identity: e.Info.Identity}
 		d.run.failures[e.Name] = f
 	}
 	f.attempts++
@@ -126,9 +127,28 @@ func extOf(name string) string {
 	return strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
 }
 
-// blockedInInbox reports whether the index has a blocked file at inbox/<name>.
-func (d *Daemon) blockedInInbox(name string) bool {
-	return one[int](d, `SELECT COUNT(*) FROM files WHERE root = 'inbox' AND rel_path = ? AND status = 'blocked'`, name) > 0
+// heldBack: the file waits for its next attempt, or is blocked until `tidysafe retry` (§12.6, row 3), also from
+// before a restart. Another file under the same name, like the next scan of a scanner that always writes
+// scan.pdf, is a document of its own (C180).
+func (d *Daemon) heldBack(e scan.Entry, path string, now time.Time) bool {
+	f := d.run.failures[e.Name]
+	if f == nil || f.identity != e.Info.Identity {
+		delete(d.run.failures, e.Name)
+		blocked := one[string](d, `SELECT file_id FROM files WHERE root = 'inbox' AND rel_path = ? AND status = 'blocked'`, e.Name)
+		if blocked == "" {
+			return false
+		}
+		sum, err := executor.FileSHA256(path)
+		if err != nil {
+			return true // looked at again at the next scan
+		}
+		if sum != blocked {
+			return false
+		}
+		f = &failure{identity: e.Info.Identity, fileID: blocked, blocked: true} // so that it is read once only
+		d.run.failures[e.Name] = f
+	}
+	return f.blocked || now.Before(f.next)
 }
 
 // RetryResult answers `retry`.

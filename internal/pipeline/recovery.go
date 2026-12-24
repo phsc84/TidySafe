@@ -47,17 +47,18 @@ func (d *Daemon) recentMoves() ([]time.Time, error) {
 	return out, err
 }
 
-// startRecovery seeds the rate limiter and runs crash recovery after config_loaded (§8.1).
-func (d *Daemon) startRecovery() {
-	if d.indexBroken || d.journalBroken {
-		return // halted already; recovery runs after reindex and restart
+// seedRate tells the rate limiter the moves of the last hour from before the start: once, as soon as the
+// index can be read, also while the daemon is halted (C182).
+func (d *Daemon) seedRate() {
+	if d.run == nil || d.run.seeded || d.indexBroken || d.journalBroken {
+		return
 	}
 	moves, err := d.recentMoves()
 	if err != nil {
 		return // halted
 	}
 	d.run.exec.Rate.Seed(moves)
-	d.recover()
+	d.run.seeded = true
 }
 
 // unfinishedMoves are the intents without a result (§12.5).

@@ -195,6 +195,7 @@ func (d *Daemon) resume(peer control.Peer) (any, error) {
 		d.indexBroken = false
 		d.endAttention("chain_mismatch", "critical")
 	}
+	d.seedRate()
 	if err := d.finishMoves(); err != nil {
 		return nil, err
 	}
@@ -299,6 +300,7 @@ func (d *Daemon) reload(trigger string) error {
 		d.ingest.hello = false // the agent compares its settings again (§22.4.3)
 	}
 	d.cfg = l
+	d.applySettings()
 	if err := d.logConfigLoaded(trigger); err != nil {
 		return err
 	}

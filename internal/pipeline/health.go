@@ -48,13 +48,15 @@ type Prober interface {
 	LLMUser() error                   // S17: nil when the model server runs as LLMUser, else ErrLLMNotIsolated
 }
 
-type defaultProber struct{ cfg *config.Policy }
+type defaultProber struct{ policy func() *config.Policy }
 
 // NewProber returns the production prober for cfg.
-func NewProber(cfg *config.Policy) Prober { return defaultProber{cfg: cfg} }
+func NewProber(cfg *config.Policy) Prober {
+	return defaultProber{policy: func() *config.Policy { return cfg }}
+}
 
 func (p defaultProber) LLM(ctx context.Context) (llm.ModelInfo, error) {
-	l := p.cfg.Classification.LLM
+	l := p.policy().Classification.LLM
 	prov, err := llm.New(llm.Config{Provider: l.Provider, Endpoint: l.Endpoint, Model: l.Model,
 		ModelDigest: l.ModelDigest, DisableThinking: l.DisableThinking, Timeout: 10 * time.Second})
 	if err != nil {
@@ -64,7 +66,7 @@ func (p defaultProber) LLM(ctx context.Context) (llm.ModelInfo, error) {
 }
 
 func (p defaultProber) Archive() error {
-	ps := p.cfg.Paths
+	ps := p.policy().Paths
 	if _, err := os.Lstat(ps.ArchiveRoot); errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: %v", ErrArchiveMissing, err)
 	}
@@ -76,7 +78,8 @@ func (p defaultProber) Archive() error {
 
 func (p defaultProber) DiskFreeMB() (uint64, error) {
 	var min uint64
-	for i, path := range []string{p.cfg.Paths.StateDir, p.cfg.Paths.ArchiveRoot} {
+	paths := p.policy().Paths
+	for i, path := range []string{paths.StateDir, paths.ArchiveRoot} {
 		v, err := fsx.VolumeOf(path)
 		if err != nil {
 			return 0, err
@@ -121,7 +124,7 @@ const LLMUser = "tidysafe-llm"
 var ErrLLMNotIsolated = errors.New("the model server does not run as " + LLMUser)
 
 func (p defaultProber) LLMUser() error {
-	u, err := url.Parse(p.cfg.Classification.LLM.Endpoint)
+	u, err := url.Parse(p.policy().Classification.LLM.Endpoint)
 	if err != nil {
 		return err
 	}

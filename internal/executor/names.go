@@ -69,6 +69,9 @@ type RateLimiter struct {
 // NewRateLimiter allows max moves per hour.
 func NewRateLimiter(max int) *RateLimiter { return &RateLimiter{max: max} }
 
+// SetMax changes the limit; what was moved in the last hour still counts.
+func (r *RateLimiter) SetMax(max int) { r.max = max }
+
 // Seed loads the times of recent moves (from the index at start, §12.4), in any order.
 func (r *RateLimiter) Seed(times []time.Time) {
 	r.times = append(r.times, times...)

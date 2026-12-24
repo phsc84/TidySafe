@@ -134,3 +134,37 @@ func TestCopyThatIsNotWanted(t *testing.T) {
 		t.Errorf("%s review items for the open document", n)
 	}
 }
+
+// The document in review/ is taken away, or replaced, while a scan is going on. The one in the inbox is then
+// the only one, not a copy (C177).
+func TestTwinInReviewGoesDuringAScan(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		s := newShelf(t)
+		p := filepath.Join(s.e.root, "review", s.queryStr(t, `SELECT rel_path FROM files WHERE file_id = ?`, s.open.fileID))
+		s.e.inbox("again.pdf", shelfPDF("1"))
+		s.runOnce(t)
+		s.e.clk.Advance(31 * time.Second)
+		s.do(func() {
+			volume, calls := s.run.exec.CheckVolume, 0
+			s.run.exec.CheckVolume = func() error {
+				if calls++; calls == 2 { // the first time before review/ is compared, now before the document is
+					os.Remove(p)
+					if replaced {
+						os.WriteFile(p, shelfPDF("9"), 0o640)
+					}
+				}
+				return volume()
+			}
+		})
+		for range 3 {
+			s.runOnce(t)
+			s.e.clk.Advance(31 * time.Second)
+		}
+		if got := s.known(t, s.open.fileID); len(s.e.files("duplicates")) != 0 || len(s.e.files("inbox")) != 0 || !strings.Contains(got, `"review","review"`) {
+			t.Errorf("replaced %v: duplicates %v, inbox %v, known %s", replaced, s.e.files("duplicates"), s.e.files("inbox"), got)
+		}
+		if rel := s.queryStr(t, `SELECT rel_path FROM files WHERE file_id = ?`, s.open.fileID); !strings.Contains(rel, "again") {
+			t.Errorf("replaced %v: the document waits as %s", replaced, rel)
+		}
+	}
+}

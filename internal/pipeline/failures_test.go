@@ -120,6 +120,43 @@ func TestBlockedAndRetry(t *testing.T) {
 	}
 }
 
+// A scanner that always writes the same name: a blocked document does not hold up the next one, before and
+// after a restart, and is no longer reported once it is gone (C180).
+func TestNextFileOfABlockedName(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		e := newEnv(t)
+		e.setPolicy("mode: dry_run", "mode: live")
+		e.setPolicy("consecutive_errors: 5", "consecutive_errors: 20")
+		d := e.startProcessing(t)
+		e.inbox("scan.pdf", docgen.TextPDF(invoiceText))
+		d.runOnce(t)
+		review := filepath.Join(e.root, "review")
+		os.Chmod(review, 0o500)
+		failUntil(t, e, d)
+		os.Chmod(review, 0o750)
+		os.Chmod(filepath.Join(e.root, "state", "tmp"), 0o700)
+		if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE status = 'blocked'`); n != 1 {
+			t.Fatalf("%d blocked", n)
+		}
+		if restart {
+			d.stop()
+			d = e.startProcessing(t)
+		}
+		e.clk.Advance(time.Minute)
+		if d.settle(t, e); len(e.files("inbox")) != 1 {
+			t.Fatal("the blocked document was moved")
+		}
+		os.Remove(filepath.Join(e.root, "inbox", "scan.pdf"))
+		e.inbox("scan.pdf", docgen.TextPDF(strings.Replace(invoiceText, "03.11.2026", "04.11.2026", 1)))
+		if r := d.settle(t, e); r.Counts.Filed != 1 {
+			t.Errorf("restart %v: the next document: %+v, inbox %v", restart, r.Counts, e.files("inbox"))
+		}
+		if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE status = 'blocked'`); n != 0 {
+			t.Errorf("restart %v: %d still blocked", restart, n)
+		}
+	}
+}
+
 // The disk goes away while review/ is compared with its items: that says nothing about the documents (C168).
 func TestReviewDiskGoesAway(t *testing.T) {
 	e := newEnv(t)
