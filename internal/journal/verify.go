@@ -43,16 +43,14 @@ func (e *VerifyError) Error() string {
 // strict parsing, canonical form, hashes, seq continuity and the hash chain. Anchors within
 // the verified range must match; an anchor beyond the tail indicates truncation.
 func Verify(dir, fromMonth string, anchors []Anchor) (VerifyResult, error) {
-	var res VerifyResult
 	files, err := monthFiles(dir)
 	if err != nil {
-		return res, err
+		return VerifyResult{}, err
 	}
-	want := map[int64]string{}
+	c := chain{whole: fromMonth == "", want: map[int64]string{}}
 	for _, a := range anchors {
-		want[a.Seq] = a.Hash
+		c.want[a.Seq] = a.Hash
 	}
-	var prev *Record
 	for _, path := range files {
 		name := filepath.Base(path)
 		if fromMonth != "" && name < fromMonth+".jsonl" {
@@ -60,51 +58,66 @@ func Verify(dir, fromMonth string, anchors []Anchor) (VerifyResult, error) {
 		}
 		recs, err := readFileRecords(path)
 		if err != nil {
-			return res, &VerifyError{Reason: err.Error()}
+			return c.res, &VerifyError{Reason: err.Error()}
 		}
-		res.Files++
+		c.res.Files++
 		for i := range recs {
-			r := recs[i]
-			if r.TS[:7]+".jsonl" != name {
-				return res, &VerifyError{BadSeq: r.Seq, Reason: "record is in the wrong monthly file"}
+			if reason := c.check(&recs[i], name); reason != "" {
+				return c.res, &VerifyError{BadSeq: recs[i].Seq, Reason: reason}
 			}
-			switch {
-			case prev == nil && fromMonth == "":
-				if r.Seq != 1 || r.PrevHash != GenesisHash {
-					return res, &VerifyError{BadSeq: r.Seq, Reason: "journal does not start at seq 1 / genesis"}
-				}
-			case prev != nil:
-				if r.Seq != prev.Seq+1 {
-					return res, &VerifyError{BadSeq: r.Seq, Reason: fmt.Sprintf("seq gap after %d", prev.Seq)}
-				}
-				if r.PrevHash != prev.Hash {
-					return res, &VerifyError{BadSeq: r.Seq, Reason: "prev_hash does not match previous record"}
-				}
-			}
-			if h, ok := want[r.Seq]; ok {
-				if h != r.Hash {
-					return res, &VerifyError{BadSeq: r.Seq, Reason: "anchor hash mismatch (record rewritten)"}
-				}
-				res.Anchors++
-				delete(want, r.Seq)
-			}
-			if res.Records == 0 {
-				res.FirstSeq = r.Seq
-			}
-			res.Records++
-			prev = &recs[i]
 		}
 	}
-	if prev != nil {
-		res.LastSeq, res.LastHash = prev.Seq, prev.Hash
+	if c.prev != nil {
+		c.res.LastSeq, c.res.LastHash = c.prev.Seq, c.prev.Hash
 	}
-	for seq := range want {
-		if seq > res.LastSeq {
-			return res, &VerifyError{BadSeq: seq, Reason: fmt.Sprintf("anchor beyond tail %d (truncation)", res.LastSeq)}
+	for seq := range c.want {
+		if seq > c.res.LastSeq {
+			return c.res, &VerifyError{BadSeq: seq, Reason: fmt.Sprintf("anchor beyond tail %d (truncation)", c.res.LastSeq)}
 		}
 		// Anchors before the verified range (fromMonth) are skipped.
 	}
-	return res, nil
+	return c.res, nil
+}
+
+// chain is the state of Verify between two records.
+type chain struct {
+	res   VerifyResult
+	whole bool             // the first record must be the first of the journal
+	want  map[int64]string // the anchors not met yet, by seq
+	prev  *Record
+}
+
+// check says what is wrong with r, the next record, in the monthly file name; "" if nothing is.
+func (c *chain) check(r *Record, name string) string {
+	if r.TS[:7]+".jsonl" != name {
+		return "record is in the wrong monthly file"
+	}
+	switch {
+	case c.prev == nil && c.whole:
+		if r.Seq != 1 || r.PrevHash != GenesisHash {
+			return "journal does not start at seq 1 / genesis"
+		}
+	case c.prev != nil:
+		if r.Seq != c.prev.Seq+1 {
+			return fmt.Sprintf("seq gap after %d", c.prev.Seq)
+		}
+		if r.PrevHash != c.prev.Hash {
+			return "prev_hash does not match previous record"
+		}
+	}
+	if h, ok := c.want[r.Seq]; ok {
+		if h != r.Hash {
+			return "anchor hash mismatch (record rewritten)"
+		}
+		c.res.Anchors++
+		delete(c.want, r.Seq)
+	}
+	if c.res.Records == 0 {
+		c.res.FirstSeq = r.Seq
+	}
+	c.res.Records++
+	c.prev = r
+	return ""
 }
 
 // ParseAnchor parses "SEQ:HASH".

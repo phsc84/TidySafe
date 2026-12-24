@@ -117,93 +117,118 @@ func boolInt(b bool) int {
 	return 0
 }
 
+// project applies the record of one event. Events without a projection (daemon_started, run_started,
+// file_skipped, action_intent, mkdir, …) only go into events.
 func (p *projector) project() error {
-	switch p.rec.Event {
-	case "file_detected":
-		return p.fileDetected()
-	case "extraction_done":
-		return p.extractionDone()
-	case "classification":
-		return p.classification()
-	case "decision":
-		return p.decision()
-	case "action_result":
-		return p.actionResult()
-	case "review_created":
-		return p.reviewCreated()
-	case "review_resolved":
-		return p.reviewResolved()
-	case "retry":
-		p.notable = true
-		id, err := p.needFile()
-		if err != nil {
-			return err
-		}
-		return p.exec(`UPDATE files SET status = 'inbox', last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
-	case "undo", "rule_created", "rules_edited", "config_rejected", "journal_repaired", "error":
-		p.notable = true
-	case "archive_moved":
-		return p.archiveMoved()
-	case "archive_removed":
-		return p.archiveRemoved()
-	case "archive_added":
-		return p.archiveAdded()
-	case "attention_changed":
-		return p.attentionChanged()
-	case "halted", "resumed", "kill_switch":
-		return p.haltState()
-	case "seen":
-		var d event.Seen
-		if err := p.decode(&d); err != nil {
-			return err
-		}
-		if err := p.setMeta("last_seen_seq", strconv.FormatInt(d.ToSeq, 10)); err != nil {
-			return err
-		}
-		return p.setMeta("last_seen_at", p.rec.TS)
-	case "ingest_started":
-		p.notable = true
-		return p.setMeta("ingest_state", "running")
-	case "ingest_stopped":
-		p.notable = true
-		var d event.IngestStopped
-		if err := p.decode(&d); err != nil {
-			return err
-		}
-		return p.setMeta("ingest_state", "stopped:"+d.Reason)
-	case "ingest_result":
-		return p.ingestResult()
-	case "ingest_discarded":
-		return p.ingestDiscarded()
-	case "run_finished":
-		var d event.RunFinished
-		if err := p.decode(&d); err != nil {
-			return err
-		}
-		c := d.Counts
-		for k, n := range map[string]int{"filed": c.Filed, "review": c.Review, "duplicate": c.Duplicate, "deferred": c.Deferred, "skipped": c.Skipped, "errors": c.Errors} {
-			if err := p.addStat("run_"+k, int64(n)); err != nil {
-				return err
-			}
-		}
-	case "config_loaded":
-		return p.configLoaded()
-	case "mode_changed":
-		p.notable = true
-		var d event.ModeChanged
-		if err := p.decode(&d); err != nil {
-			return err
-		}
-		return p.setMeta("mode", d.To)
-	case "health":
-		var d event.Health
-		if err := p.decode(&d); err != nil {
-			return err
-		}
-		p.notable = !d.OK
+	if f := projections[p.rec.Event]; f != nil {
+		return f(p)
 	}
-	// Other events (daemon_started, run_started, file_skipped, action_intent, mkdir, …) only
-	// go into events.
+	return nil
+}
+
+// projections holds how each event changes the index.
+var projections = map[string]func(*projector) error{
+	"file_detected":     (*projector).fileDetected,
+	"extraction_done":   (*projector).extractionDone,
+	"classification":    (*projector).classification,
+	"decision":          (*projector).decision,
+	"action_result":     (*projector).actionResult,
+	"review_created":    (*projector).reviewCreated,
+	"review_resolved":   (*projector).reviewResolved,
+	"retry":             (*projector).retry,
+	"undo":              (*projector).onlyNotable,
+	"rule_created":      (*projector).onlyNotable,
+	"rules_edited":      (*projector).onlyNotable,
+	"config_rejected":   (*projector).onlyNotable,
+	"journal_repaired":  (*projector).onlyNotable,
+	"error":             (*projector).onlyNotable,
+	"archive_moved":     (*projector).archiveMoved,
+	"archive_removed":   (*projector).archiveRemoved,
+	"archive_added":     (*projector).archiveAdded,
+	"attention_changed": (*projector).attentionChanged,
+	"halted":            (*projector).haltState,
+	"resumed":           (*projector).haltState,
+	"kill_switch":       (*projector).haltState,
+	"seen":              (*projector).seen,
+	"ingest_started":    (*projector).ingestStarted,
+	"ingest_stopped":    (*projector).ingestStopped,
+	"ingest_result":     (*projector).ingestResult,
+	"ingest_discarded":  (*projector).ingestDiscarded,
+	"run_finished":      (*projector).runFinished,
+	"config_loaded":     (*projector).configLoaded,
+	"mode_changed":      (*projector).modeChanged,
+	"health":            (*projector).health,
+}
+
+// onlyNotable marks an event the user should see that changes nothing else.
+func (p *projector) onlyNotable() error {
+	p.notable = true
+	return nil
+}
+
+func (p *projector) retry() error {
+	p.notable = true
+	id, err := p.needFile()
+	if err != nil {
+		return err
+	}
+	return p.exec(`UPDATE files SET status = 'inbox', last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
+}
+
+func (p *projector) seen() error {
+	var d event.Seen
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	if err := p.setMeta("last_seen_seq", strconv.FormatInt(d.ToSeq, 10)); err != nil {
+		return err
+	}
+	return p.setMeta("last_seen_at", p.rec.TS)
+}
+
+func (p *projector) ingestStarted() error {
+	p.notable = true
+	return p.setMeta("ingest_state", "running")
+}
+
+func (p *projector) ingestStopped() error {
+	p.notable = true
+	var d event.IngestStopped
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	return p.setMeta("ingest_state", "stopped:"+d.Reason)
+}
+
+func (p *projector) runFinished() error {
+	var d event.RunFinished
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	c := d.Counts
+	for k, n := range map[string]int{"filed": c.Filed, "review": c.Review, "duplicate": c.Duplicate, "deferred": c.Deferred, "skipped": c.Skipped, "errors": c.Errors} {
+		if err := p.addStat("run_"+k, int64(n)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *projector) modeChanged() error {
+	p.notable = true
+	var d event.ModeChanged
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	return p.setMeta("mode", d.To)
+}
+
+func (p *projector) health() error {
+	var d event.Health
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	p.notable = !d.OK
 	return nil
 }
 

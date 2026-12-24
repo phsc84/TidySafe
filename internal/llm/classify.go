@@ -13,6 +13,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -257,61 +258,70 @@ func DecodeOutput(raw []byte, cats []Category) (Output, error) {
 	if r.Category == nil || r.Issuer == nil || r.DocumentDate == nil || r.DocType == nil || r.Amount == nil || r.Confidence == nil {
 		return Output{}, errors.New("missing required field")
 	}
-	var out Output
 
-	out.Category = *r.Category
-	ok := out.Category == "unknown"
-	for _, c := range cats {
-		ok = ok || c.ID == out.Category
-	}
-	if !ok {
+	out := Output{Category: *r.Category, DocType: *r.DocType}
+	if out.Category != "unknown" && !slices.ContainsFunc(cats, func(c Category) bool { return c.ID == out.Category }) {
 		return Output{}, fmt.Errorf("category %q not allowed", out.Category)
 	}
-
-	out.Issuer = strings.TrimSpace(*r.Issuer)
-	if utf8.RuneCountInString(out.Issuer) > 40 || !utf8.ValidString(out.Issuer) {
-		return Output{}, errors.New("issuer too long or not UTF-8")
+	var err error
+	if out.Issuer, err = decodeIssuer(*r.Issuer); err != nil {
+		return Output{}, err
 	}
-	for _, ru := range out.Issuer {
-		if unicode.IsControl(ru) || unicode.In(ru, unicode.Cf) {
-			return Output{}, errors.New("issuer contains control or format characters")
-		}
+	if out.DocumentDate, err = decodeDate(r.DocumentDate); err != nil {
+		return Output{}, err
 	}
-
-	if string(r.DocumentDate) != "null" {
-		var d string
-		if err := json.Unmarshal(r.DocumentDate, &d); err != nil || !dateRe.MatchString(d) {
-			return Output{}, errors.New("document_date must be YYYY-MM-DD or null")
-		}
-		if t, err := time.Parse("2006-01-02", d); err != nil || t.Format("2006-01-02") != d {
-			return Output{}, fmt.Errorf("document_date %q is not a calendar date", d)
-		}
-		out.DocumentDate = d
-	}
-
-	out.DocType = *r.DocType
-	known := false
-	for _, t := range docTypes {
-		known = known || t == out.DocType
-	}
-	if !known {
+	if !slices.Contains(docTypes, out.DocType) {
 		return Output{}, fmt.Errorf("doc_type %q not allowed", out.DocType)
 	}
-
-	if string(r.Amount) != "null" {
-		var a Amount
-		ad := json.NewDecoder(bytes.NewReader(r.Amount))
-		ad.DisallowUnknownFields()
-		if err := ad.Decode(&a); err != nil || !valueRe.MatchString(a.Value) || !currencyRe.MatchString(a.Currency) {
-			return Output{}, errors.New("amount invalid")
-		}
-		out.Amount = &a
+	if out.Amount, err = decodeAmount(r.Amount); err != nil {
+		return Output{}, err
 	}
-
 	c := *r.Confidence
 	if math.IsNaN(c) || c < 0 || c > 1 {
 		return Output{}, errors.New("confidence out of range")
 	}
 	out.ConfidencePM = int(math.Round(c * 1000))
 	return out, nil
+}
+
+func decodeIssuer(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > 40 || !utf8.ValidString(s) {
+		return "", errors.New("issuer too long or not UTF-8")
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
+			return "", errors.New("issuer contains control or format characters")
+		}
+	}
+	return s, nil
+}
+
+// decodeDate returns "" for null.
+func decodeDate(raw json.RawMessage) (string, error) {
+	if string(raw) == "null" {
+		return "", nil
+	}
+	var d string
+	if err := json.Unmarshal(raw, &d); err != nil || !dateRe.MatchString(d) {
+		return "", errors.New("document_date must be YYYY-MM-DD or null")
+	}
+	if t, err := time.Parse("2006-01-02", d); err != nil || t.Format("2006-01-02") != d {
+		return "", fmt.Errorf("document_date %q is not a calendar date", d)
+	}
+	return d, nil
+}
+
+// decodeAmount returns nil for null.
+func decodeAmount(raw json.RawMessage) (*Amount, error) {
+	if string(raw) == "null" {
+		return nil, nil
+	}
+	var a Amount
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil || !valueRe.MatchString(a.Value) || !currencyRe.MatchString(a.Currency) {
+		return nil, errors.New("amount invalid")
+	}
+	return &a, nil
 }

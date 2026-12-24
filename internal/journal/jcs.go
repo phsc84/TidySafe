@@ -62,11 +62,7 @@ func encodeValue(b *bytes.Buffer, v any) error {
 	case nil:
 		b.WriteString("null")
 	case bool:
-		if x {
-			b.WriteString("true")
-		} else {
-			b.WriteString("false")
-		}
+		b.WriteString(strconv.FormatBool(x))
 	case string:
 		writeString(b, x)
 	case json.Number:
@@ -91,29 +87,34 @@ func encodeValue(b *bytes.Buffer, v any) error {
 		}
 		b.WriteByte(']')
 	case map[string]any:
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			if err := checkKey(k); err != nil {
-				return err
-			}
-			keys = append(keys, k)
-		}
-		sort.Strings(keys) // ASCII keys: byte order equals UTF-16 code unit order
-		b.WriteByte('{')
-		for i, k := range keys {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			writeString(b, k)
-			b.WriteByte(':')
-			if err := encodeValue(b, x[k]); err != nil {
-				return err
-			}
-		}
-		b.WriteByte('}')
+		return encodeObject(b, x)
 	default:
 		return fmt.Errorf("%w: unsupported type %T", ErrNotCanonicalizable, v)
 	}
+	return nil
+}
+
+func encodeObject(b *bytes.Buffer, x map[string]any) error {
+	keys := make([]string, 0, len(x))
+	for k := range x {
+		if err := checkKey(k); err != nil {
+			return err
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys) // ASCII keys: byte order equals UTF-16 code unit order
+	b.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		writeString(b, k)
+		b.WriteByte(':')
+		if err := encodeValue(b, x[k]); err != nil {
+			return err
+		}
+	}
+	b.WriteByte('}')
 	return nil
 }
 
