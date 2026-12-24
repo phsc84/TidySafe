@@ -261,83 +261,89 @@ func (v *PageView) message(hwnd win32.HWND, msg uint32, wparam, lparam uintptr) 
 		if v.hwnd != 0 {
 			v.Refresh()
 		}
-		return 0, true
 	case win32.WM_KEYDOWN:
-		switch wparam {
-		case win32.VK_UP:
-			v.scrollBy(0, -line)
-		case win32.VK_DOWN:
-			v.scrollBy(0, line)
-		case win32.VK_LEFT:
-			v.scrollBy(-line, 0)
-		case win32.VK_RIGHT:
-			v.scrollBy(line, 0)
-		case win32.VK_PRIOR:
-			v.scrollBy(0, -page)
-		case win32.VK_NEXT:
-			v.scrollBy(0, page)
-		case win32.VK_HOME:
-			v.scrollTo(v.pics.x, 0)
-		case win32.VK_END:
-			v.scrollTo(v.pics.x, 1<<30)
-		default:
-			return 0, false
-		}
-		return 0, true
+		return 0, v.key(wparam, line, page)
 	case win32.WM_MOUSEWHEEL:
-		notches := int32(int16(win32.HiWord(wparam)))
-		if win32.KeyDown(win32.VK_CONTROL) {
-			if notches > 0 {
-				v.Zoom(1)
-			} else {
-				v.Zoom(-1)
-			}
-			return 0, true
-		}
-		v.scrollBy(0, -notches*line/win32.WHEEL_DELTA)
-		return 0, true
+		v.wheel(int32(int16(win32.HiWord(wparam))), line)
 	case win32.WM_VSCROLL:
-		x, y := v.offset()
-		switch win32.LoWord(wparam) {
-		case win32.SB_LINEUP:
-			y -= line
-		case win32.SB_LINEDOWN:
-			y += line
-		case win32.SB_PAGEUP:
-			y -= page
-		case win32.SB_PAGEDOWN:
-			y += page
-		case win32.SB_THUMBTRACK:
-			y = win32.VScrollTrack(hwnd)
-		}
-		v.scrollPx(x, y)
-		return 0, true
+		v.scrollBar(hwnd, win32.LoWord(wparam), line, page)
 	case win32.WM_LBUTTONDOWN:
 		win32.SetFocus(hwnd)
 		at := win32.PointParam(lparam)
 		v.drag = &at
 		v.from.X, v.from.Y = v.offset()
 		win32.SetCapture(hwnd)
-		return 0, true
 	case win32.WM_MOUSEMOVE:
 		if v.drag != nil {
 			at := win32.PointParam(lparam)
 			v.scrollPx(v.from.X+v.drag.X-at.X, v.from.Y+v.drag.Y-at.Y)
 		}
-		return 0, true
 	case win32.WM_LBUTTONUP:
 		v.drag = nil
 		win32.ReleaseCapture()
-		return 0, true
 	case win32.WM_CAPTURECHANGED:
 		v.drag = nil
-		return 0, true
 	case win32.WM_SETFOCUS, win32.WM_KILLFOCUS:
 		v.focused = msg == win32.WM_SETFOCUS
 		win32.Invalidate(hwnd)
-		return 0, true
+	default:
+		return 0, false
 	}
-	return 0, false
+	return 0, true
+}
+
+// key scrolls with the keyboard; false: the key has no meaning here.
+func (v *PageView) key(key uintptr, line, page int32) bool {
+	switch key {
+	case win32.VK_UP:
+		v.scrollBy(0, -line)
+	case win32.VK_DOWN:
+		v.scrollBy(0, line)
+	case win32.VK_LEFT:
+		v.scrollBy(-line, 0)
+	case win32.VK_RIGHT:
+		v.scrollBy(line, 0)
+	case win32.VK_PRIOR:
+		v.scrollBy(0, -page)
+	case win32.VK_NEXT:
+		v.scrollBy(0, page)
+	case win32.VK_HOME:
+		v.scrollTo(v.pics.x, 0)
+	case win32.VK_END:
+		v.scrollTo(v.pics.x, 1<<30)
+	default:
+		return false
+	}
+	return true
+}
+
+// wheel scrolls, or zooms with Ctrl.
+func (v *PageView) wheel(notches, line int32) {
+	switch {
+	case !win32.KeyDown(win32.VK_CONTROL):
+		v.scrollBy(0, -notches*line/win32.WHEEL_DELTA)
+	case notches > 0:
+		v.Zoom(1)
+	default:
+		v.Zoom(-1)
+	}
+}
+
+func (v *PageView) scrollBar(hwnd win32.HWND, code uint16, line, page int32) {
+	x, y := v.offset()
+	switch code {
+	case win32.SB_LINEUP:
+		y -= line
+	case win32.SB_LINEDOWN:
+		y += line
+	case win32.SB_PAGEUP:
+		y -= page
+	case win32.SB_PAGEDOWN:
+		y += page
+	case win32.SB_THUMBTRACK:
+		y = win32.VScrollTrack(hwnd)
+	}
+	v.scrollPx(x, y)
 }
 
 // Retry forgets the pages that did not come.

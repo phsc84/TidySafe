@@ -280,17 +280,9 @@ func (n *native) renderBody(c screen, fresh bool) {
 		return
 	}
 	n.bodySig = sig
-	had, from, to, inBody := "", 0, 0, false
-	tops := map[string][2]int{}
+	var was bodyPlace
 	if n.bodyB != nil && !fresh {
-		h := n.focused()
-		if had, inBody = n.bodyB.keys[h]; inBody && n.bodyB.fields[h] != nil && isText(n.bodyB.fields[h].v.Kind) {
-			from, to = win32.Selection(h)
-		}
-		for _, g := range n.bodyB.grids {
-			top, page := win32.ListTop(g.hwnd)
-			tops[g.v.ID] = [2]int{top, page}
-		}
+		was = n.placeInBody()
 	}
 	if n.overlay != nil {
 		n.closeOverlay() // its field goes
@@ -305,21 +297,50 @@ func (n *native) renderBody(c screen, fresh bool) {
 	n.body.OnCommand, n.body.OnNotify = n.bodyB.command, n.bodyB.notify
 	n.bodyB.blocks(n.bodySt, blocks)
 	win32.SendMessage(n.body.HWND(), win32.WM_SETREDRAW, 1, 0)
-	for _, g := range n.bodyB.grids {
-		if t, ok := tops[g.v.ID]; ok {
-			g.scrollTo(t[0], t[1])
-		}
-	}
-	switch h := n.bodyB.focus[had]; {
-	case h != 0 && inBody:
-		n.setFocus(h)
-		if f := n.bodyB.fields[h]; f != nil && isText(f.v.Kind) {
-			win32.SetSelection(h, from, to)
-		}
-	case inBody || fresh && n.focused() != n.nav.HWND():
+	if !n.returnTo(was) && (was.inBody || fresh && n.focused() != n.nav.HWND()) {
 		n.focusPage()
 	}
 	win32.RedrawAll(n.body.HWND())
+}
+
+// bodyPlace is where the user is in the body, kept while its controls are made anew.
+type bodyPlace struct {
+	inBody   bool   // the focus is in the body
+	control  string // the key of the control with the focus
+	from, to int    // the selection in its text
+	tops     map[string][2]int
+}
+
+func (n *native) placeInBody() bodyPlace {
+	at := bodyPlace{tops: map[string][2]int{}}
+	h := n.focused()
+	if at.control, at.inBody = n.bodyB.keys[h]; at.inBody && n.bodyB.fields[h] != nil && isText(n.bodyB.fields[h].v.Kind) {
+		at.from, at.to = win32.Selection(h)
+	}
+	for _, g := range n.bodyB.grids {
+		top, page := win32.ListTop(g.hwnd)
+		at.tops[g.v.ID] = [2]int{top, page}
+	}
+	return at
+}
+
+// returnTo scrolls the tables to where they were and sets the focus to the same control. false: the
+// focus was not in the body, or the control is gone.
+func (n *native) returnTo(at bodyPlace) bool {
+	for _, g := range n.bodyB.grids {
+		if t, ok := at.tops[g.v.ID]; ok {
+			g.scrollTo(t[0], t[1])
+		}
+	}
+	h := n.bodyB.focus[at.control]
+	if h == 0 || !at.inBody {
+		return false
+	}
+	n.setFocus(h)
+	if f := n.bodyB.fields[h]; f != nil && isText(f.v.Kind) {
+		win32.SetSelection(h, at.from, at.to)
+	}
+	return true
 }
 
 func (n *native) layout() {
