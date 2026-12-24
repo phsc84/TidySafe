@@ -172,7 +172,7 @@ func TestPanicInDocument(t *testing.T) {
 			if got := d.haltReason(); got != "" {
 				t.Fatalf("halted: %q", got)
 			}
-			if f := d.run.failures["a.pdf"]; f == nil || f.attempts != 1 || d.run.trial {
+			if f := d.run.failures["a.pdf"]; f == nil || f.attempts != 1 {
 				t.Errorf("failure %+v", f)
 			}
 			d.do(func() { d.run.extractor = x })

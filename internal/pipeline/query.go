@@ -73,7 +73,6 @@ func (d *Daemon) panicked(what string, r any) {
 	}
 	d.log.Error("panic", "in", what, "reason", reason, "at", strings.Join(at, " < "))
 	if d.run != nil {
-		d.run.trial = false
 		d.checkMove()
 	}
 }

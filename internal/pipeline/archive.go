@@ -7,7 +7,6 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
-	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -52,7 +51,8 @@ func yearlyDir(pattern, docDate string) string {
 // issuer_text, learned patterns; the date is resolved by decide) or nil, and journals the
 // classification for a match or a signal-term conflict. If only the category is open, the hint
 // says what is known about the sender.
-func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Proposal, *senderHint) {
+func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
+	fileID, name, f := s.fileID, s.name, s.facts
 	p := d.cfg.Policy
 	am := p.Classification.ArchiveMatch
 	if !am.Enabled {
@@ -132,7 +132,7 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 			one = latestSender(group)
 		}
 		if one == nil {
-			return d.severalSenders(fileID, name, kind, group, issuers), nil
+			return d.severalSenders(s, kind, group, issuers), nil
 		}
 		group = one
 	}
@@ -149,9 +149,9 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 	ref := group[0] // step 6: the latest document of the group
 	hint := &senderHint{issuer: ref.issuer, issuerText: ref.issuerText, categories: catList, refs: group}
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
-		s := d.ownScheme(ref.category, fileID)
-		ref.dirPattern, ref.namePattern = s.Dir, s.Name
-		schemeRef = s.Ref
+		own := d.ownScheme(ref.category, fileID)
+		ref.dirPattern, ref.namePattern = own.Dir, own.Name
+		schemeRef = own.Ref
 	}
 	data := map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{}, "shadowed_rules": []string{},
 		"rule_id": "", "category": ref.category, "issuer": ref.issuer, "fingerprint": d.fingerprint,
@@ -166,12 +166,10 @@ func (d *Daemon) archiveMatch(fileID, name string, f extract.Facts) (*decide.Pro
 	// Step 5: a signal term of another category and none of the reference's category.
 	if signalConflict(head, ref.category, p.Categories) {
 		data["archive_signal_conflict"] = true
-		d.runEvent("classification", fileID, data)
+		s.note(data)
 		return nil, hint
 	}
-	if _, err := d.runEvent("classification", fileID, data); err != nil {
-		return nil, nil
-	}
+	s.note(data)
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
 		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}, nil
 }
@@ -187,18 +185,16 @@ func latestSender(group []reference) []reference {
 
 // severalSenders proposes what is certain although the sender is not: the category, if all agree,
 // and the possible senders. The document goes to review (sender_open).
-func (d *Daemon) severalSenders(fileID, name, kind string, group []reference, issuers []string) *decide.Proposal {
+func (d *Daemon) severalSenders(s *study, kind string, group []reference, issuers []string) *decide.Proposal {
 	for _, r := range group {
 		if r.category != group[0].category || d.cfg.Policy.Categories[r.category].SeparateBy != "" {
 			return nil
 		}
 	}
-	if _, err := d.runEvent("classification", fileID, map[string]any{"original_name": name, "method": "archive", "matched_rules": []string{},
+	s.note(map[string]any{"original_name": s.name, "method": "archive", "matched_rules": []string{},
 		"shadowed_rules": []string{}, "rule_id": "", "category": group[0].category, "issuer": "", "fingerprint": d.fingerprint,
 		"ref_file_id": "", "ref_seq": 0, "key_kind": kind, "group_size": len(group), "group_categories": []string{group[0].category},
-		"archive_signal_conflict": false, "dir_pattern": "", "name_pattern": ""}); err != nil {
-		return nil
-	}
+		"archive_signal_conflict": false, "dir_pattern": "", "name_pattern": ""})
 	return &decide.Proposal{Method: "archive", Category: group[0].category, Issuers: issuers}
 }
 

@@ -127,6 +127,7 @@ Acceptance: `archtest` fails if a permitted module is not in `go.mod`.
 **RF-40 (P2) One way from a document to its decision.** Evidence: `handleStable` and `sameAsBefore` (`pipeline/run.go`) both build the facts, call `classify`, `Decide` and `nameTaken`, and choose the review for a taken name; the self-test has its own version (`evalarchive.go`). What must not be journaled is suppressed by the flag `d.run.trial`, which `askLLM` switches back and forth.
 Change: `classify` returns its result with the events it wants to record; the caller journals them or not. One function for the steps, three callers, no flag.
 Acceptance: `trial` is gone; the acceptance tests and `eval --archive` give the same decisions as before.
+**Done:** a `study` holds what is known about a document and what the methods say to it; only `handleStable` journals it.
 
 **RF-41 (P2) Files under 500 lines.** Evidence: 18 files (section 2). Order by use: `pipeline/run.go` (scan, decision, recovery, moves), `pcgui/maintenance_windows.go` (window, pages, progress), `pcgui/native_windows.go` (window, keys and focus, drawing), `index/project.go` (by group of events), `pcsetup/setup.go`. Of the others, only those with more than one topic; `wire.go` is one list of types and may stay.
 Change: moves only, one commit per file.
@@ -139,6 +140,7 @@ Acceptance: a journal written before and after is the same byte for byte for the
 **RF-43 (P3) State of the worker in groups.** Evidence: `runner` has 23 fields for scan, model, precedents, dry run, trash and archive.
 Change: a type of its own, with its methods, for the model's answers and waiting times, and one for precedents and text profiles. No new packages.
 Acceptance: `runner` holds no field that only one of them uses.
+**Done:** `modelState` (`llm.go`) and `archiveTexts` (`precedent.go`).
 
 **RF-44 (P3) Unused functions.** Evidence: `control.Commands` and `RangeCounts.Filed` are called by nobody; `Server.Handler`, `pcsetup.sameKey`, `version.Short` and `version.Commit` only by tests.
 Change: delete the first two; move the others into the tests or delete them with their tests.

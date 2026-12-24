@@ -48,19 +48,14 @@ type runner struct {
 	exec         *executor.Executor
 	rules        *rules.Compiled
 	senderKey    []byte
-	profiles     map[string]textProfile // texts of the references (features.go)
-	forms        *forms                 // beginnings of the archived texts (precedent.go)
-	checked      map[string]string      // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
-	trial        bool                   // runEvent journals nothing
-	asOf         *dates.Date            // self-test (C127): decide as on this day, knowing only older documents
-	noPreview    map[string]bool        // documents the tools cannot render (§18.6.3)
-	keepTrash    map[string]bool        // files in the trash that are not the document any more (§12.8)
-	cacheChecked time.Time              // last look for texts without a document (§12.7)
-	answers      map[string]llmAnswer   // of the language model, by document and hint (llm.go)
-	answersFor   string                 // policy, model and prompt they belong to
-	llmWait      map[string]*llmWait    // inbox name → waiting for the model server
-	timeouts     map[string]int         // of the model, like answers
-	waitSince    map[string]time.Time   // inbox name → deferred since
+	texts        archiveTexts
+	model        modelState
+	checked      map[string]string    // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
+	asOf         *dates.Date          // self-test (C127): decide as on this day, knowing only older documents
+	noPreview    map[string]bool      // documents the tools cannot render (§18.6.3)
+	keepTrash    map[string]bool      // files in the trash that are not the document any more (§12.8)
+	cacheChecked time.Time            // last look for texts without a document (§12.7)
+	waitSince    map[string]time.Time // inbox name → deferred since
 	sync         syncState
 	n            int // per-file tmp dir counter
 }
@@ -121,9 +116,9 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, profiles: map[string]textProfile{}, forms: &forms{byID: map[string]form{}, ids: map[string]int32{}}, checked: map[string]string{},
-		llmWait: map[string]*llmWait{}, waitSince: map[string]time.Time{},
-		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
+		waitSince: map[string]time.Time{},
+		sync:      syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
@@ -343,9 +338,6 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 
 // runEvent appends a daemon event of the current run, starting the run first if needed.
 func (d *Daemon) runEvent(event, fileID string, data map[string]any) (journal.Record, error) {
-	if d.run.trial { // only looking what the decision would be (sameAsBefore)
-		return journal.Record{}, nil
-	}
 	if d.currentRun == "" && d.pendingRun != "" {
 		d.currentRun = d.pendingRun
 		if _, err := d.appendAs(journal.Event{Event: "run_started", Actor: journal.ActorDaemon, RunID: d.currentRun,
@@ -458,6 +450,7 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		return "", err
 	}
 	var facts extract.Facts
+	extracted := false
 	if !in.TooLarge && in.TypeOK && in.KnownIn == "" {
 		start := d.clk.Now()
 		facts, err = d.run.extractor.Extract(context.Background(), work, "src."+ftype.Ext(), ftype)
@@ -476,10 +469,16 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 			if _, err := d.runEvent("extraction_done", fileID, d.extractionData(facts, start)); err != nil {
 				return "", err
 			}
-			d.classify(&in, e.Name, fileID, facts)
+			extracted = true
 		}
 	}
-	dec := decide.Decide(in)
+	s := study{fileID: fileID, name: e.Name, facts: facts, in: in}
+	dec := d.study(&s, extracted)
+	for _, data := range s.found {
+		if _, err := d.runEvent("classification", fileID, data); err != nil {
+			return "", err
+		}
+	}
 	if dec.Kind == decide.Defer { // row 19: no decision before the model server is back
 		if d.ctx.Err() != nil {
 			return "", nil // the daemon is stopping
@@ -487,10 +486,8 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		d.waitForLLM(e)
 		return d.deferOnce(e.Name, dec.Reason), nil
 	}
-	delete(d.run.llmWait, e.Name)
-	if d.nameTaken(e, fileID, ftype, dec, facts, mode) {
-		dec = decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
-	}
+	delete(d.run.model.waiting, e.Name)
+	dec = d.freeName(e, fileID, ftype, dec, facts, mode)
 	if err := d.logDecision(fileID, dec, facts, mode); err != nil {
 		return "", err
 	}
@@ -520,14 +517,8 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 		return false
 	}
 
-	d.run.trial = true
-	facts := extract.Facts{Type: ftype, Text: text, TextHead: extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars), IBANs: extract.IBANs(text)}
-	d.classify(&in, e.Name, fileID, facts)
-	dec := decide.Decide(in)
-	if d.nameTaken(e, fileID, ftype, dec, facts, mode) {
-		dec = decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
-	}
-	d.run.trial = false
+	facts := d.factsOf(ftype, text)
+	dec := d.freeName(e, fileID, ftype, d.study(&study{fileID: fileID, name: e.Name, facts: facts, in: in}, true), facts, mode)
 	if dec.Kind == decide.Defer { // the model server is away: the last decision stays until it is back
 		d.waitForLLM(e)
 		return true
@@ -562,6 +553,40 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 	}
 	d.run.checked[fileID] = state
 	return true
+}
+
+// study is one look at a document: what is known about it, and what the rules, the archive and the
+// model say to it. Looking journals nothing and changes nothing, so it also shows what a decision would
+// be (sameAsBefore, the self-test); only handleStable journals what was found.
+type study struct {
+	fileID, name string
+	facts        extract.Facts
+	in           decide.Input
+	found        []map[string]any // data of the classification events (§15.5), in order
+}
+
+// note keeps what one method says to the document.
+func (s *study) note(data map[string]any) { s.found = append(s.found, data) }
+
+// study decides a document. One that was not read (too large, encrypted, known) is not classified.
+func (d *Daemon) study(s *study, extracted bool) decide.Decision {
+	if extracted {
+		d.classify(s)
+	}
+	return decide.Decide(s.in)
+}
+
+// factsOf are the facts of a document whose text was read before.
+func (d *Daemon) factsOf(t extract.FileType, text string) extract.Facts {
+	return extract.Facts{Type: t, Text: text, TextHead: extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars), IBANs: extract.IBANs(text)}
+}
+
+// freeName sends a document to review whose name is taken.
+func (d *Daemon) freeName(e scan.Entry, fileID string, ftype extract.FileType, dec decide.Decision, f extract.Facts, mode string) decide.Decision {
+	if !d.nameTaken(e, fileID, ftype, dec, f, mode) {
+		return dec
+	}
+	return decide.Decision{Kind: decide.Review, Reason: decide.ReasonNameTaken, Proposal: dec.Proposal, Fields: []string{"suffix"}}
 }
 
 // nameTaken: an invoice would be filed under a name that another document already has, i.e. a
@@ -607,8 +632,9 @@ func (d *Daemon) moveMode(forceDryRun bool) string {
 	return d.cfg.Policy.Runtime.Mode
 }
 
-// classify evaluates the rules and the dates (§10.1, §10.4) and journals classification.
-func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts) {
+// classify asks the rules, the archive and the model, in this order, and finds the dates (§10.1, §10.4).
+func (d *Daemon) classify(s *study) {
+	in, name, fileID, f := &s.in, s.name, s.fileID, s.facts
 	p := d.cfg.Policy
 	res := d.run.rules.Evaluate(rules.Doc{Text: f.Text, TextHead: f.TextHead, Filename: name, IBANs: f.IBANs})
 	in.Rules = &res
@@ -624,28 +650,28 @@ func (d *Daemon) classify(in *decide.Input, name, fileID string, f extract.Facts
 			"matched_rules": res.Matched, "shadowed_rules": res.Shadowed, "rule_id": res.Winner.ID,
 			"category": res.Winner.Set.Category, "issuer": res.Winner.Set.Issuer, "fingerprint": d.fingerprint}
 		if p.Categories[res.Winner.Set.Category].SeparateBy != "" {
-			s := d.ownScheme(res.Winner.Set.Category, fileID)
-			in.DirPattern, in.NamePattern, in.NewAccount = s.Dir, s.Name, s.Dir == ""
-			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = s.Dir, s.Name, s.Ref
-		} else if s := d.senderScheme(res.Winner.Set.Category, res.Winner.Set.Issuer, fileID); s != (Scheme{}) {
-			in.DirPattern, in.NamePattern = s.Dir, s.Name
-			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = s.Dir, s.Name, s.Ref
+			own := d.ownScheme(res.Winner.Set.Category, fileID)
+			in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
+			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = own.Dir, own.Name, own.Ref
+		} else if like := d.senderScheme(res.Winner.Set.Category, res.Winner.Set.Issuer, fileID); like != (Scheme{}) {
+			in.DirPattern, in.NamePattern = like.Dir, like.Name
+			data["dir_pattern"], data["name_pattern"], data["scheme_ref"] = like.Dir, like.Name, like.Ref
 		}
-		d.runEvent("classification", fileID, data)
+		s.note(data)
 	} else if !res.Conflict {
 		var hint *senderHint
-		in.Archive, hint = d.archiveMatch(fileID, name, f)
+		in.Archive, hint = d.archiveMatch(s)
 		pr := in.Archive
 		var like *foundPrecedent
 		if pr == nil {
 			like = d.findPrecedent(fileID, f, hint)
 		}
 		if pr == nil && (like == nil || like.Category == "" || like.Issuer == "") && llmEnabled(p) && d.run.asOf == nil {
-			in.LLM = d.classifyLLM(fileID, name, f, hint, w)
+			in.LLM = d.classifyLLM(s, hint, w)
 			pr = &in.LLM.Proposal
 		}
 		if like != nil {
-			in.Precedent = d.finishPrecedent(fileID, name, like, in.LLM)
+			in.Precedent = d.finishPrecedent(s, like, in.LLM)
 			pr = in.Precedent
 		}
 		if pr != nil {
