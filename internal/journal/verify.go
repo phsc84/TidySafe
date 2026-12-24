@@ -85,13 +85,16 @@ type chain struct {
 	whole bool             // the first record must be the first of the journal
 	want  map[int64]string // the anchors not met yet, by seq
 	prev  *Record
+	file  string // that of prev
 }
 
 // check says what is wrong with r, the next record, in the monthly file name; "" if nothing is.
 func (c *chain) check(r *Record, name string) string {
-	if r.TS[:7]+".jsonl" != name {
+	// Only the first record of a file has to be of its month: the clock may have been set back since (C159).
+	if month := r.TS[:7] + ".jsonl"; month > name || month < name && c.file != name {
 		return "record is in the wrong monthly file"
 	}
+	c.file = name
 	switch {
 	case c.prev == nil && c.whole:
 		if r.Seq != 1 || r.PrevHash != GenesisHash {
