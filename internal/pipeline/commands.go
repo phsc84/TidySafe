@@ -193,6 +193,7 @@ func (d *Daemon) resume(peer control.Peer) (any, error) {
 			return nil, control.Errorf(control.CodeConflict, "journal and index disagree; run tidysafe reindex first")
 		}
 		d.indexBroken = false
+		d.endAttention("chain_mismatch", "critical")
 	}
 	if err := d.finishMoves(); err != nil {
 		return nil, err
@@ -253,8 +254,10 @@ func (d *Daemon) reindex() (any, error) {
 	}
 	wasBroken := d.indexBroken
 	d.indexBroken = false
-	if wasBroken || d.attentionActive("chain_mismatch") {
+	if wasBroken {
 		d.setAttention("chain_mismatch", false, "critical", "")
+	} else {
+		d.endAttention("chain_mismatch", "critical")
 	}
 	seq, _, _ = d.ix.Tail()
 	return map[string]any{"last_seq": seq}, nil
@@ -262,6 +265,13 @@ func (d *Daemon) reindex() (any, error) {
 
 func (d *Daemon) attentionActive(kind string) bool {
 	return one[int](d, `SELECT COUNT(*) FROM attention WHERE kind = ?`, kind) > 0
+}
+
+// endAttention ends an item whose cause is gone, also one from before the start (C176).
+func (d *Daemon) endAttention(kind, severity string) {
+	if !d.indexBroken && d.attentionActive(kind) {
+		d.setAttention(kind, false, severity, "")
+	}
 }
 
 // reload re-reads the policy (§7.4). An invalid policy keeps the old one and logs
@@ -295,10 +305,8 @@ func (d *Daemon) reload(trigger string) error {
 	if l.Policy.Runtime.Mode != oldMode {
 		d.appendEvent("", event.ModeChanged{From: oldMode, To: l.Policy.Runtime.Mode})
 	}
-	if d.configBad {
-		d.setAttention("config_rejected", false, "critical", "")
-		d.configBad = false
-	}
+	d.endAttention("config_rejected", "critical")
+	d.configBad = false
 	return nil
 }
 

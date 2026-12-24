@@ -257,6 +257,10 @@ func (d *Daemon) applyHealth(r probeResult) {
 // keeps a new attention item from being raised (an item already raised stays until comp is ok).
 func (d *Daemon) updateComponent(comp string, ok bool, detail string, now time.Time, kind string, after time.Duration, raise bool) {
 	st := d.health[comp]
+	if !st.known { // since the start; the item may be from before it (C176)
+		had := d.attentionDetail(kind)
+		st.attention = had != "" && had != detailManyMissing
+	}
 	if !st.known || st.ok != ok {
 		d.appendEvent("", event.Health{Component: comp, OK: ok, Detail: detail})
 		if !ok {

@@ -153,7 +153,10 @@ func (d *Daemon) begin() (err error) {
 		}
 		d.setAttention("chain_mismatch", true, "critical", detail)
 		d.halt(HaltChainMismatch, detail)
+	} else {
+		d.endAttention("chain_mismatch", "critical")
 	}
+	d.endAttention("config_rejected", "critical") // the policy in force is the one in the file
 	if d.halted == nil && !d.indexBroken {
 		d.halted = d.haltOfJournal()
 	}
