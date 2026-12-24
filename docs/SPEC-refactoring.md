@@ -1,8 +1,8 @@
 # TidySafe — Specification: refactoring rounds
 
-Status: living document; the current round is [PLAN-refactoring.md](PLAN-refactoring.md).
+Status: living document; the current round is [PLAN.md](PLAN.md).
 Applies to: structure, dead and old code, performance, security hardening, tests, tools, build and docs of both programs.
-Not for: new features and changes to what TidySafe does for the user. They get a row in [CHANGES.md](CHANGES.md) and a task in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
+Not for: new features and changes to what TidySafe does for the user. They are the changes (C items) of the plan.
 
 Adapted from RestoreSafe's `SPEC-refactoring.md`. The method is the same; constraints, baseline and checklist are TidySafe's: a daemon that moves the user's only copy of a document, an audit journal, untrusted documents, and two programs on two systems.
 
@@ -17,7 +17,7 @@ Start a round
 - before 1.0, and then after each minor or major release;
 - earlier if a signal says so: `check.ps1` got noticeably slower, a file passed the limit of 4.1, a page of the window needs more than a second, or a feature took much longer because of the code around it.
 
-At most one round is open. A new round replaces the content of `PLAN-refactoring.md`; git keeps the earlier ones. Item IDs (`RF-n`) count on across rounds and are never reused.
+At most one round is open. A new round replaces the part *Refactoring* of `PLAN.md`; git keeps the earlier ones. Item IDs (`RF-n`) count on across rounds and are never reused.
 
 ## 2. Standing constraints
 
@@ -26,7 +26,7 @@ No item may break one of these. A plan may add constraints, never remove one.
 1. **The invariants I1–I17 (SPEC §2) and their tests (§23.4) stay.** A round may make them stricter.
 2. **Existing journals stay valid.** Record form, canonical encoding, event names and data keys (§15) do not change for records already written: every old journal verifies, and `reindex` builds the same index from it.
 3. **The index may change, the journal may not.** A change of the schema is a migration, and a rebuilt index equals the live one (§16).
-4. **Behavior stays**: decisions, folders, file names and texts. A change the user can see, or one the specification describes differently, gets its row in `CHANGES.md` first (`CLAUDE.md`).
+4. **Behavior stays**: decisions, folders, file names and texts. A change the user can see, or one the specification describes differently, becomes a C item of the plan first (`CONTRIBUTING.md`).
 5. **Fail closed.** A simplification never turns an error into "nothing there" or "go on".
 6. **Import rules get stricter, never looser** (`internal/archtest`, §5.1). No new module without a row in §4.5.
 7. **Both programs stay compatible:** a change to `wire` changes its example files, and the API number if an older partner would misread it.
@@ -38,7 +38,7 @@ No item may break one of these. A plan may add constraints, never remove one.
 
 1. **Baseline** (section 5) on a clean checkout of `main`.
 2. **Review** with the checklist (section 4). A finding needs evidence: a file and function, a tool's output or a number. "Could be nicer" without a cost is no finding. What section 6 decided against is not raised again unless the change named there has happened.
-3. **Plan** in `PLAN-refactoring.md`: items (section 7), phases, questions for the user, what is left out.
+3. **Plan** in `PLAN.md`: items (section 7), phases, questions for the user, what is left out.
 4. **Decide:** the user answers the questions; the status becomes "Agreed".
 5. **Work** phase by phase, one branch and pull request per item or small group (`rf-<n>-<slug>`). The commit that finishes an item marks it in the plan.
 6. **Close:** measure again, carry open P3 items over, add to this file what the round taught.
@@ -100,7 +100,7 @@ No item may break one of these. A plan may add constraints, never remove one.
 
 - §4.2 (layout, packages), §5.3 and §5.4 against the code; numbers of rows and versions in the headers.
 - A section cited in a comment still says what the comment claims.
-- `docs/` holds no finished proposal (see `CHANGES.md`).
+- `docs/` holds no finished plan or proposal (SPEC-docs section 4).
 
 ## 5. Baseline
 

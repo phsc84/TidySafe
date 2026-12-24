@@ -23,7 +23,7 @@ type Options struct {
 	NewKey   bool // generate a new key
 }
 
-// Paths on the Mac, relative to the admin user's home (INSTALL-MAC.md B1, §20.2).
+// Paths on the Mac, relative to the admin user's home (GUIDE-install.md B1, §20.2).
 const (
 	kit      = "tidysafe-install"
 	kitToken = kit + "/api-token"

@@ -1,7 +1,7 @@
 # Security
 
 TidySafe handles personal documents. Its security model is described in
-[docs/SPEC.md](docs/SPEC.md) (§2 safety invariants, §21 security model).
+[docs/SPEC-core.md](docs/SPEC-core.md) (§2 safety invariants, §21 security model).
 
 ## Reporting a vulnerability
 

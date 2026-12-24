@@ -1,6 +1,6 @@
 # TidySafe — Specification: Testing, evaluation and model selection
 
-Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; overview, decisions and invariants: [SPEC-core.md](SPEC-core.md); which file holds which section: [README.md](README.md). Section and appendix numbers are global across all files.
 
 ---
 
@@ -192,7 +192,7 @@ A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (al
 - 0 critical silent errors on the eval set.
 - Before `live`: `eval --archive` files no document in another folder; each one that remains is looked at and explained (C127).
 - 0 category/date corrections on would-be-auto-filed items.
-- Crash, kill-switch, halted, unmounted-volume, pf, model server and tunnel checks pass on the target. `deploy/mac/golive-check.sh` (C100, run with `sudo` on the Mac, INSTALL-MAC B7) runs them on the real installation and puts everything back:
+- Crash, kill-switch, halted, unmounted-volume, pf, model server and tunnel checks pass on the target. `deploy/mac/golive-check.sh` (C100, run with `sudo` on the Mac, GUIDE-install B7) runs them on the real installation and puts everything back:
   1. **Crash:** `SIGKILL` to the daemon; launchd restarts it within 2 minutes, and `verify-log` passes.
   2. **Kill switch:** `tidysafe stop` shows it in `status`; `tidysafe resume` removes it.
   3. **Halted:** a `halt.json` (reason `golive_check`) written while the daemon is stopped makes it start `HALTED`, a restart keeps it, and only `tidysafe resume` ends it.
@@ -275,44 +275,6 @@ Both thinking variants fail the gates 2 and 4. None passes gate 1; it matters on
 
 **Result:** the winner (model and thinking setting) is set in `policy.yaml` (`classification.llm.model`, `disable_thinking`, `max_tokens`). Its digest becomes part of the fingerprint, and the eval reports of all candidates are kept privately with the fingerprint. The evaluation is re-run when Ollama updates the model digest, when categories are added, when the prompt changes, or when a new open-weight model that fits the budget is released.
 
-### 23.9 PC checklist (M4b, M5c, M6, and again before go-live)
+### 23.9 Manual checklist
 
-On the user's PC, with the Mac running. Notifications are checked where they appear: on screen and afterwards in the notification center (C79). A shortened `offline_notify_after_seconds` (minimum 60) is allowed for items 4 and 9; reset it afterwards. The app is restarted by the user (tray *Quit*, then the Start menu), not from a developer's shell.
-
-1. Double-click `dist\tidysafe-pc.exe`. Setup's window has the focus; Windows asks once for the permission to copy the program to `C:\Program Files\TidySafe` (C138), and *No* changes nothing; the connection test says OK, the test notification appears and stays in the notification center, the window opens. All steps are in one list, also those before the password; the last page keeps them and shows the result below, scrolled into view, each line with a check mark (C140, C142).
-2. Build a new version and double-click `dist\tidysafe-pc.exe` again: the running app quits, is replaced and starts again; nothing else changes.
-3. Log off and on: tray icon, window opens without any prompt (G6).
-4. Network off: *Offline* within 2 minutes; the open window keeps its page and shows the bar of §18.4, and recovers by itself; one notification after 10 minutes, "Connection restored" afterwards, which replaces it in the notification center.
-5. Sleep and resume the PC: connected again within seconds, no notification.
-6. Restart the Mac: reconnects by itself, *Daemon down* ends within 15 s after the daemon is back; no notification if back within 10 minutes.
-7. Remove the PC's line from `authorized_keys`: *Error* and one notification; `tidysafe-pc.exe setup` repairs it after the installer ran. After `setup --new-key`, `authorized_keys` holds one line for this PC (C87).
-8. Change `host_key` in `config.json`: *Blocked*, no retry, a message without scripts; setup shows both fingerprints and replaces the key only after *Both are the same* (C81).
-9. Stop the daemon: *Daemon down*, one notification after 10 minutes.
-10. `tidysafe stop` (kill switch): red icon and a notification within one poll, repeated after 60 minutes.
-11. *Open* (tray click, shortcut, notification) brings the open window to the front, also when it was minimized, and opens no second one.
-12. `key.dpapi` copied to another Windows account: unreadable, *Error: run setup again*.
-13. Do not disturb on: no notification on screen, states still change.
-14. **Versions** (C134): *Update the Mac…* shows the versions of the Mac and of the app as dates and says whether there is an update; right after an update it says that the Mac is up to date. The window (bottom left) and *About* (for the PC app and the Mac) show the same date. When a newer `tidysafe-pc.exe` updates the PC, its first page shows the current and the new version (C152). An older `tidysafe-pc.exe` warns that it is older than the Mac and setup offers no update; install the newest one again afterwards.
-15. **Document without a day** (C133): with a rule that reads the month and a document of this sender in the archive named by year and month, upload a new one, e.g. a payslip, that also mentions the full date of something else. The proposal has the folder of the right year and the archive's name with the new `YYYY-MM`; *Only month and year* is ticked. A bank statement named by year and month, with a full date, does not show the box (C145). In `supervised` and `live`, the filed document has that name.
-
-The windows for the Mac (C136):
-
-16. *Update the Mac…*: the overview names only what changes; each step gets its check mark, *Sign in to the Mac* first (C140); *Details* shows the raw output; at the end *TidySafe is up to date*. No console appears.
-17. *Edit settings…*, from the *Settings* page and from the tray: change a label → in force at once, without a second password. A typing error in `mode` → problem with its line, a click goes there, nothing was saved. `dry_run` → `supervised` → password, overview with "write access", progress (only when the time for `supervised` has come).
-18. *Edit rules…*, from the *Rules* page and from the tray: as 17, without the installer.
-19. Pull the network cable while the language model starts: *The connection to the Mac was lost*; afterwards *Try again* completes the installation.
-20. Setup on a PC without TidySafe data (`TIDYSAFE_PC_DATA`): all pages by keyboard only, and at 150 %.
-
-The native interface (C137):
-
-21. Uninstall Chrome or rename its *App Paths* key: nothing changes for TidySafe. `netstat -ano` shows no listening port of `tidysafe-pc.exe`.
-22. File ten documents only by keyboard. Then ten by mouse.
-23. While typing in a waiting document: pull the network cable, wait for the bar, plug it in: the text is still there, *File now* works.
-24. The same document in two PCs, or corrected in the archive while it is open: *File now* refuses with a clear message.
-25. *Open folder* for a filed document: Explorer shows it selected. *Save original…*, open it in the PDF reader: protected view.
-26. 100, 150 and 200 %, a second screen, high contrast; Narrator reads a waiting document so that it can be filed.
-27. **Sorting** (C139): click each header in *Rules* and in *Settings → Categories*, twice: the rows and the arrow follow, a selected rule stays selected, and the order is still there after a look at another page.
-28. **Delete and move back** (C143), with unimportant documents: *Delete…*, then *Restore* on the page *Bin*: it waits again. Delete two more, *Empty bin…*: the page is empty, and the documents' pages say so. *Move back to Downloads*: the file is in Downloads and opens; its original has left `_ingested/` within 10 minutes and is in the Trash of the Mac.
-29. A week of normal use. What was better in the web page?
-30. Last, because it removes TidySafe (C146). First on a second PC, if there is one: Windows *Settings → Apps → Installed apps → TidySafe → Uninstall*, *Only this PC*: the program, its data folder, its shortcuts and its notifications are gone, and `secrets list` on the Mac does not name it. Then, with one unimportant document waiting, *The Mac and this PC* with *Save the history first*: the document is in *TidySafe – not filed* and opens, the history is in the home folder, `ls -le` of the archive shows no `tidysafe`, and the steps of the last page can be done as written.
-
+What only a person can check, on the user's PC with the Mac running, is in [GUIDE-test.md](GUIDE-test.md) (before 1.0, and again before go-live). "§23.9 item 12" is its item 12.

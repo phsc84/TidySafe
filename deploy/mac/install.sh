@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs or updates TidySafe on the Mac. Guide: docs/INSTALL-MAC.md.
+# Installs or updates TidySafe on the Mac. Guide: docs/GUIDE-install.md.
 #   sudo bash install.sh
 # Run it from the folder with policy.yaml, rules.yaml, bin/tidysafe, the .plist files and the pf anchor. All
 # paths come from policy.yaml. It can be run again at any time; existing data is kept.
@@ -272,7 +272,7 @@ for v in "$ARCHIVE" "$ID" "$INBOX" "$REVIEW" "$DUPS" "$UPLOAD" "$SOCKET"; do [ -
 [ "$(val paths.state_dir)" = "$HOME_TS/state" ] && [ "$(val paths.rules_repo)" = "$HOME_TS/rules" ] || die "In the settings, state_dir and rules_repo must be in $HOME_TS (paths)."
 [ "$(val control.allowed_uids)" = "$ADMIN_UID" ] || die "In the settings, control.allowed_uids must be [$ADMIN_UID], the number of your user."
 
-# --- what has to be there before (INSTALL-MAC.md, part A) ---
+# --- what has to be there before (GUIDE-install.md, part A) ---
 [ -d "$ARCHIVE" ] || die "The archive folder $ARCHIVE is missing. Is the disk connected?"
 for d in "${FOLDERS[@]}"; do [ -d "$ARCHIVE/$d" ] && [ ! -L "$ARCHIVE/$d" ] || die "The folder $ARCHIVE/$d is missing. Create it, or take it out of the settings (paths.archive_folders)."; done
 DISK=$(df -P "$ARCHIVE" | awk 'NR==2{for(i=6;i<=NF;i++) printf "%s%s",$i,(i<NF?" ":"")}')
@@ -751,7 +751,7 @@ if [ -n "$PC_KEY" ]; then
   # repairs older installs; the shell never runs (ForceCommand, command= in the key line).
   dscl . -create "/Users/$TU" UserShell /sbin/nologin
   [ "$(dscl . -read "/Users/$TU" UserShell | awk '{print $2}')" = /sbin/nologin ] || die "The access of the PC could not be set up safely ($TU has another shell)."
-  # Remote Login for selected users only (INSTALL-MAC.md, A2): the tunnel user has to be one of them.
+  # Remote Login for selected users only (GUIDE-install.md, A2): the tunnel user has to be one of them.
   if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then dseditgroup -o edit -a "$TU" -t user com.apple.access_ssh; fi
   dir "$TH" root:wheel 0755; dir "$TH/.ssh" root:wheel 0755 # the user itself can change nothing here
   K="$TH/.ssh/authorized_keys"; [ ! -L "$K" ] || die "$K is a link to another place. Remove it, then install again."

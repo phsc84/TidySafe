@@ -1,32 +1,18 @@
 # TidySafe — Specification
 
-Status: current with the last row of `CHANGES.md` · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
+Status: living · Product name: **TidySafe** · binary, module and service names: `tidysafe` (Mac), `tidysafe-pc` (PC)
 Audience: implementers (Go). Language of UI, logs and code: English.
 Normative terms: **MUST**, **MUST NOT**, **SHOULD**, **MAY** as in RFC 2119.
 
-The specification is split into files by area (see "Documents" below). Together they are self-contained: every file that must exist in the repository at M0 is reproduced in the appendices (A–J). The user interface is specified in `SPEC-gui.md`, with wireframes in Appendix J.2.
+The specification is split into files by area ([README.md](README.md)). Together they are self-contained: every file that must exist in the repository at M0 is reproduced in the appendices (A–J). The user interface is specified in `SPEC-gui.md`, with wireframes in Appendix J.2.
 
-**Documents.** Section (§) and appendix numbers are global across the files; a reference such as §10.2 or App. I is found via this map.
-
-| File | Sections | Appendices |
-|---|---|---|
-| `SPEC.md` (this file) | 0–5 overview, decisions, invariants, architecture, repository, package design; 21 security model; 24 milestones; 25 open questions | A `.gitignore`, B privacy guard |
-| `SPEC-mac.md` | 6 deployment and privileges; 7 configuration; 17 control socket and CLI; 22 operations and iCloud ingest | C policy, D rules, F launchd, G pf, H sshd, J.1 install checklist, K model server |
-| `SPEC-pipeline.md` | 8 pipeline; 9 extraction; 10 classification and LLM; 11 naming; 12 executor; 13 modes; 14 review and rules; 15 journal; 16 index | E system prompt |
-| `SPEC-gui.md` | 18 native user interface and its API (C137): 19 since and attention | J.2 wireframes |
-| `SPEC-pc.md` | 20 PC side: the `tidysafe-pc` app (tunnel, app window, notifications, setup; 20.8 shared with DeskSafe) | I PC files |
-| `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
-| `CHANGES.md` | change log (C1 …) | — |
-| `SPEC-refactoring.md`, `PLAN-refactoring.md` | how a refactoring round works; findings and state of the current round | — |
-| `SPEC-quality.md`, `quality/REPORT.md` | how quality and maturity are measured, with the goal for 1.0; the level reached | — |
-| `INSTALL-MAC.md` | the installation guide on the Mac and the PC (user-facing, not normative); App. J.1 points to it | — |
-
+**Documents.** Section (§) and appendix numbers are global across the files; [README.md](README.md) says which file holds which section.
 
 ---
 
 ## 0. Changes
 
-The change log is in [CHANGES.md](CHANGES.md). The spec files describe the current state only.
+The spec files describe the current state only. What changed up to 2026-12-24 is in [CHANGES.md](CHANGES.md) (C1–C157), later changes are in [PLAN.md](PLAN.md).
 
 ---
 
@@ -107,7 +93,7 @@ The following are out of scope for v1:
 | D30 | The tunnel uses an **embedded SSH client** (`golang.org/x/crypto/ssh`). The tunnel key and the token are stored with **DPAPI** (user scope). At run time neither OpenSSH nor the ssh-agent is used; setup uses the admin login (`tidysafe-admin`, which installing and updating needs anyway) once per PC. Supersedes D12. **Since C111** the admin login of setup and of the other maintenance runs (*Update the Mac*, *Edit rules*, *Edit settings*, §20.3.1) also uses the embedded client, with the Mac password typed in the maintenance window and never stored; OpenSSH stays for development only (D28). | Confirmed by the user: no dependency on the agent service; offline theft of the key file stays useless; same exposure as the agent in a compromised session. Setup stays on OpenSSH (confirmed by the user, 2026-12-15): the PC needs it anyway for installing, updating and development, so `x/crypto/ssh` for setup would remove no dependency; the interactive installer run (`sudo`, questions) is what `ssh.exe -t` does well, while Go would need an agent client, an `ssh_config` parser and a PTY with a raw console; and the program then contains no code that opens an SSH session, so admin rights on the Mac stay with OpenSSH, the agent and its passphrase (checked by `archtest`, §5.1) |
 | D31 | The PC app **supervises the tunnel**: keepalive, reconnect, sleep/resume, state in the tray icon within about 2 minutes, a notification after 10 minutes offline, the state in the window. | A silently dead tunnel hid even critical attention items |
 | D32 | Notifications are **tray icon states plus balloons**; the app polls every 2 minutes. | Confirmed by the user |
-| D33 | **Backups:** Time Machine on the Mac (everything, Part D of `INSTALL-MAC.md`) and **RestoreSafe** on the PC (the archive, through the archive drive, encrypted). TidySafe makes no backups itself. | Confirmed by the user (RestoreSafe); Time Machine already covers journal, rules and settings, so no export command is needed |
+| D33 | **Backups:** Time Machine on the Mac (everything, Part D of `GUIDE-install.md`) and **RestoreSafe** on the PC (the archive, through the archive drive, encrypted). TidySafe makes no backups itself. | Confirmed by the user (RestoreSafe); Time Machine already covers journal, rules and settings, so no export command is needed |
 | D34 | **The model server is an untrusted compute service** (C123). It gets text over loopback and returns text. It runs as a hidden user of its own, `tidysafe-llm`, which can read no document, cannot reach the control socket or the API, cannot change its own model and has no network (App. G, App. K). | Confirmed by the user (2026-12-22). As the admin user it could have read every document, answered *resolve* and *undo* over the control socket and changed files that later run with `sudo` |
 | D35 | **Everything the user does on the Mac from the PC happens in one native window**, the *maintenance window* (§20.3.1): setup, *Update the Mac…*, *Edit rules…*, *Edit settings…*, uninstall. It is a native window in a process of its own. `install.sh` stays the installer on the Mac and reports to the window line by line (§20.3.2). No console and no Notepad. | Confirmed by the user (C136): the console is hard to read. A process of its own, so that the resident app with the tunnel key never holds the Mac password |
 | D36 | **The user interface is native** (C137): Win32 windows in the PC app, from RestoreSafe's window code. The daemon has an API and no web page. **The Mac decides, the PC draws:** the app has no domain logic, and both programs share only the pure packages `wire`, `version` and `clock`. Replaces D24. | Decided by the user (2026-12-23): Chrome was the most annoying part; no browser engine, no diagnostic data, a smaller attack surface and full integration into Windows are worth the effort |
@@ -173,7 +159,7 @@ The source repository is **public on GitHub**. Everything pushed is public, incl
 |---|---|
 | Go source, tests, synthetic fixture generators | `policy.yaml`, `rules.yaml`, the rules repo |
 | `configs/*.example.yaml` with fictitious values (App. C, D) | `state/` (index, journal, caches, `halt.json`, secrets) |
-| `docs/SPEC.md` | Real documents, previews, text caches |
+| `docs/SPEC-core.md` | Real documents, previews, text caches |
 | Deploy templates with placeholders (App. F–I) | Evaluation sets, screenshots of real data |
 | System prompt (App. E) | SSH private keys, `anchors.log` on the PC |
 
@@ -210,14 +196,13 @@ tidysafe/
 ├── deploy/pc/ssh_config.example    # App. I.6 (admin login only)
 ├── deploy/pc/icons/                # App. I.4: state icons and app.ico (gen.go draws them)
 ├── deploy/pc/winres/winres.json    # App. I.4: resources → cmd/tidysafe-pc/rsrc_windows_amd64.syso
-├── deploy/mac/install.sh           # installs and updates on the Mac (docs/INSTALL-MAC.md)
+├── deploy/mac/install.sh           # installs and updates on the Mac (docs/GUIDE-install.md)
 ├── deploy/mac/uninstall.sh         # removes it
-├── docs/INSTALL-MAC.md             # every step on the Mac
-├── docs/CHANGES.md                 # change log (C1 …)
-├── docs/SPEC.md                    # overview + document map
-├── docs/SPEC-{mac,pipeline,gui,pc,testing}.md
-├── docs/{SPEC,PLAN}-refactoring.md  # refactoring rounds
-├── docs/SPEC-quality.md, docs/quality/  # levels of quality and maturity: data and report
+├── docs/GUIDE-install.md             # every step on the Mac
+├── CLAUDE.md                       # imports docs/CONTRIBUTING.md
+├── docs/README.md                  # index of the documents, with the map of the sections
+├── docs/                           # CONTRIBUTING, PLAN, SPEC-*, GUIDE-*: SPEC-docs
+├── docs/quality/                   # level of quality and maturity: data and report
 ├── tools/quality/                  # measures them (SPEC-quality)
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
@@ -271,7 +256,7 @@ tidysafe/
 
 The commands of `tidysafe` (§17) are in `cmd/tidysafe`.
 
-**Minimal `README.md`:** a one-paragraph description, links to `docs/SPEC.md`, the license (GPL-3.0), build and check commands (`make build`, `make check`), and a privacy notice: the repo contains code only, private files are ignored and checked, and the rules repo stays local. `LICENSE` is GPL-3.0, like DeskSafe and RestoreSafe; a `SECURITY.md` is added before the first push.
+**Minimal `README.md`:** a one-paragraph description, links to `docs/SPEC-core.md`, the license (GPL-3.0), build and check commands (`make build`, `make check`), and a privacy notice: the repo contains code only, private files are ignored and checked, and the rules repo stays local. `LICENSE` is GPL-3.0, like DeskSafe and RestoreSafe; a `SECURITY.md` is added before the first push.
 
 ### 4.3 Privacy guard (I14)
 
@@ -528,7 +513,7 @@ while IFS= read -r f; do
 done < <(git ls-files | grep -E "$forbidden" || true)
 
 # 2. Private key material
-if git grep -nI -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ":(exclude)$self" ":(exclude)docs/SPEC.md" >/dev/null; then
+if git grep -nI -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ":(exclude)$self" ":(exclude)docs/SPEC-core.md" >/dev/null; then
   report "private key material found (git grep 'PRIVATE KEY')"
 fi
 
