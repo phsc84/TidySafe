@@ -86,7 +86,7 @@ Coverage says that a line ran, not that a test would notice if it were wrong. So
 The changes: a limit moved by one (`<` for `<=`), a condition turned around, `&&` for `||`, `++` for `--`, a call or an assignment left out, no error returned where there was one.
 
 - All mutants of a package are compiled into one test program and switched on one at a time. No file of the project is changed.
-- Up to 60 mutants per package are tried. Which ones depends only on the code, so the choice stays the same while the code does. A package counts by its number of mutants.
+- Up to 150 mutants per package are tried. Which ones depends only on the code of the package and its tests: the same state gives the same choice, and any change gives a new one. Otherwise tests written for the mutants of one choice would raise the number without saying anything about the others. A package counts by its number of mutants.
 - Each mutant runs only the tests that reach it. One that no test reaches counts as not noticed.
 - Each test must pass alone without a mutant, before and after the run, also several at once. Otherwise the package has no result.
 - A result belongs to one state of a package. If a Go file in it changes, tests included, the result is out of date.

@@ -25,7 +25,7 @@ const usage = `Usage: go run ./tools/quality <command> [flags]
               -profile NAME=FILE   add the coverage profile of another system
   guard     fail if code went above a size limit since the last results
   prepare   build the tests of the critical packages with their mutants
-              -out DIR [-target GOOS/GOARCH] [-only PACKAGE] [-n 60]
+              -out DIR [-target GOOS/GOARCH] [-only PACKAGE] [-n 150]
   run       run what prepare built; only in a sandbox (SPEC-quality 5.2)
               -dir DIR [-src] [-j N]
   merge     take over the result files of run:  merge FILE_OR_FOLDER...
