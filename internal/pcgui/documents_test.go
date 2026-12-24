@@ -464,7 +464,7 @@ func TestBin(t *testing.T) {
 	}
 	f.yes = false
 	s.act(button(t, s, "empty").Act)
-	if m.count("POST /v1/bin/empty") != 0 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "All 2 documents") {
+	if m.count("POST /v1/bin/empty") != 0 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "All 2 documents") || !strings.Contains(f.asked[0], "Mac's Trash") {
 		t.Errorf("asked: %v", f.asked)
 	}
 	f.yes = true

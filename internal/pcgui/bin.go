@@ -65,6 +65,7 @@ func (p *binPage) act(s *session, a view.Act) {
 		if p.d.At.Total == 1 {
 			what = "The document in it is removed for good. It cannot be restored afterwards."
 		}
+		what += " Originals in the Mac's Trash stay there until you empty it on the Mac."
 		if s.running != "" || !s.online() || !p.d.CanEmpty || !s.f.ask("Empty the bin?", what, "Empty bin") {
 			return
 		}

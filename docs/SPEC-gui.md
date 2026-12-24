@@ -385,11 +385,11 @@ A document in the bin has the card *In the bin*: when it was deleted or moved ba
 
 #### 18.6.7 Bin
 
-What the user deleted or moved back to Downloads (C143, C144), newest first: when, original name, why, kept until. 50 per page.
+What the user deleted or moved back to Downloads (C143, C144), newest first: when, original name, why, kept until. 50 per page. The page says that uploaded originals are in the Mac's Trash, which the user empties on the Mac (C154).
 
 - *Restore* for the selected row: the document waits for the user again. The page stays, so that several can be restored one after the other. Disabled if the same document has arrived again meanwhile.
 - *Open* leads to the document's page (§18.6.5), with its images and *Restore*.
-- *Empty bin…* asks first, with the number of documents, then removes all of them for good. What was put into the bin after the page was loaded stays. The message says how many were removed, and whether some had to stay.
+- *Empty bin…* asks first, with the number of documents, then removes all of them for good. The question says that originals in the Mac's Trash stay there (C154). What was put into the bin after the page was loaded stays. The message says how many were removed, and whether some had to stay.
 - Both are disabled in `dry_run` and while the daemon is stopped.
 
 ### 18.7 Files and folders on the PC
