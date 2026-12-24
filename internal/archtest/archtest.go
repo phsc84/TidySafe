@@ -155,6 +155,7 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 	}
 	internalPrefix := module + "/internal/"
 	isPC := pcPackages[pkg] || dir == "cmd/tidysafe-pc"
+	isTool := dir == "tools" || strings.HasPrefix(dir, "tools/")
 
 	localNames := map[string]string{} // import path -> local name
 	for _, imp := range f.Imports {
@@ -186,7 +187,10 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 		if toInternal && target == "fsx/mutate" && pkg != "fsx/mutate" && !mutateImporters[pkg] {
 			add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
 		}
-		if p == "os/exec" && !execImporters[pkg] {
+		if isTool && (toInternal || strings.HasPrefix(p, module+"/cmd/")) || !isTool && strings.HasPrefix(p, module+"/tools/") {
+			add("tools-apart", "the tools for development and the programs do not import each other (§5.1)")
+		}
+		if p == "os/exec" && !execImporters[pkg] && !isTool {
 			add("exec-importer", "only extract and rulesrepo may import os/exec; the PC app runs no program this way (§5.1)")
 		}
 		if p == "html/template" || p == "text/template" {

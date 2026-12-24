@@ -18,6 +18,7 @@ The specification is split into files by area (see "Documents" below). Together 
 | `SPEC-testing.md` | 23 testing, evaluation, model selection | — |
 | `CHANGES.md` | change log (C1 …) | — |
 | `SPEC-refactoring.md`, `PLAN-refactoring.md` | how a refactoring round works; findings and state of the current round | — |
+| `SPEC-quality.md`, `quality/REPORT.md` | how quality and maturity are measured, with the goal for 1.0; the level reached | — |
 | `INSTALL-MAC.md` | the installation guide on the Mac and the PC (user-facing, not normative); App. J.1 points to it | — |
 
 
@@ -216,10 +217,13 @@ tidysafe/
 ├── docs/SPEC.md                    # overview + document map
 ├── docs/SPEC-{mac,pipeline,gui,pc,testing}.md
 ├── docs/{SPEC,PLAN}-refactoring.md  # refactoring rounds
+├── docs/SPEC-quality.md, docs/quality/  # levels of quality and maturity: data and report
+├── tools/quality/                  # measures them (SPEC-quality)
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
+├── scripts/quality.ps1            # SPEC-quality, complete measurement on PC and Mac
 ├── scripts/compare-copies.ps1      # §20.8, the window toolkit compared with RestoreSafe
 ├── scripts/build.ps1               # §4.4: dist\tidysafe and dist\tidysafe-pc.exe (C66)
 ├── scripts/mac-kit.ps1             # copies dist\tidysafe with the installer to the Mac
@@ -323,6 +327,7 @@ Adding a module requires updating this table, and a module nothing uses any more
 - `rules`, `dates`, `grounding`, `decide` and `naming` are pure: no filesystem, network or clock access except via parameters. `llm` may only talk HTTP to the configured endpoint. It contains the `Provider` interface and one file per backend; no other package knows which backend is in use.
 - `api` and `control` never call `executor`. They submit commands to `pipeline` through a channel. No daemon package imports `html/template` or `text/template`: there is no web page (D36).
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
+- `tools/` holds programs for development, which are never installed. They may import `os/exec`; they import no package of the two programs, and these import none of theirs.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
 - PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `view`, `win32` and `widget`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `widget` imports only `win32`, `view` only `wire`. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
 - No PC package imports `os/exec` or calls `net.Listen` (or any other listener): the app opens no port (I17). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). Opening `app.log` and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
