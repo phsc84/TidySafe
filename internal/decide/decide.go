@@ -164,55 +164,20 @@ func Decide(in Input) Decision {
 		return Decision{Kind: Duplicate, Reason: reason}
 	case in.ExtractionFail != "": // 8
 		return Decision{Kind: Review, Reason: ReasonExtractionFailed, Detail: in.ExtractionFail}
-	}
-	if in.Rules == nil || (in.Rules.Winner == nil && !in.Rules.Conflict) {
-		if in.Archive == nil {
-			if in.Precedent != nil {
-				return decidePrecedent(in) // 17b
-			}
-			return decideLLM(in) // 18–27
-		}
-		// 15–17: the date comes from the generic extractor only (§10.6).
-		p := *in.Archive
-		p.Method = "archive"
-		if p.Issuer == "" { // 14a: the date and the method depend on the sender
-			fields := []string{"issuer", "date"}
-			if in.Payment != nil {
-				payment(&Payment{Due: in.Payment.Due, Invoice: in.Payment.Invoice}, &p)
-				fields = append(fields, "payment")
-			} else if in.Generic.Found {
-				p.Date, p.DateSource, fields = in.Generic.Date.String(), DateFromGeneric, fields[:1]
-			}
-			return Decision{Kind: Review, Reason: ReasonSenderOpen, Proposal: &p, Fields: fields}
-		}
-		if in.Payment != nil { // 15a, instead of 15 and 16
-			if d := payment(in.Payment, &p); d != nil {
-				return *d
-			}
-			if in.Mode == "supervised" {
-				return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
-			}
-			return Decision{Kind: File, Reason: ReasonArchiveMatch, Proposal: &p} // 17
-		}
-		switch {
-		case in.Generic.Ambiguous: // 15
-			return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: &p, Fields: []string{"date"}}
-		case !in.Generic.Found: // 16
-			hintDate(in, &p)
-			return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: &p, Fields: []string{"date"}}
-		}
-		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
-		if in.NewAccount { // 16a
-			return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: &p, Fields: []string{"dir"}}
-		}
-		if in.Mode == "supervised" {
-			return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
-		}
-		return Decision{Kind: File, Reason: ReasonArchiveMatch, Proposal: &p} // 17
-	}
-	if in.Rules.Conflict { // 9
+	case in.Rules != nil && in.Rules.Conflict: // 9
 		return Decision{Kind: Review, Reason: ReasonRuleConflict}
+	case in.Rules != nil && in.Rules.Winner != nil:
+		return decideRule(in) // 9a–13
+	case in.Archive != nil:
+		return decideArchive(in) // 14a–17
+	case in.Precedent != nil:
+		return decidePrecedent(in) // 17b
 	}
+	return decideLLM(in) // 18–27
+}
+
+// decideRule applies the rows 9a–13: one rule wins.
+func decideRule(in Input) Decision {
 	w := in.Rules.Winner
 	p := &Proposal{Method: "rule", RuleID: w.ID, Category: w.Set.Category, Issuer: w.Set.Issuer, IssuerText: in.Rules.ContainsHit,
 		DirPattern: in.DirPattern, NamePattern: in.NamePattern}
@@ -239,6 +204,43 @@ func Decide(in Input) Decision {
 		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: p}
 	}
 	return Decision{Kind: File, Reason: ReasonRuleMatch, Proposal: p} // 13
+}
+
+// decideArchive applies the rows 14a–17: earlier documents of the sender decide. The date comes
+// from the generic extractor only (§10.6).
+func decideArchive(in Input) Decision {
+	p := *in.Archive
+	p.Method = "archive"
+	if p.Issuer == "" { // 14a: the date and the method depend on the sender
+		fields := []string{"issuer", "date"}
+		if in.Payment != nil {
+			payment(&Payment{Due: in.Payment.Due, Invoice: in.Payment.Invoice}, &p)
+			fields = append(fields, "payment")
+		} else if in.Generic.Found {
+			p.Date, p.DateSource, fields = in.Generic.Date.String(), DateFromGeneric, fields[:1]
+		}
+		return Decision{Kind: Review, Reason: ReasonSenderOpen, Proposal: &p, Fields: fields}
+	}
+	switch {
+	case in.Payment != nil: // 15a, instead of 15 to 16a
+		if d := payment(in.Payment, &p); d != nil {
+			return *d
+		}
+	case in.Generic.Ambiguous: // 15
+		return Decision{Kind: Review, Reason: ReasonDateAmbiguous, Proposal: &p, Fields: []string{"date"}}
+	case !in.Generic.Found: // 16
+		hintDate(in, &p)
+		return Decision{Kind: Review, Reason: ReasonNoDate, Proposal: &p, Fields: []string{"date"}}
+	default:
+		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+		if in.NewAccount { // 16a
+			return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: &p, Fields: []string{"dir"}}
+		}
+	}
+	if in.Mode == "supervised" {
+		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}
+	}
+	return Decision{Kind: File, Reason: ReasonArchiveMatch, Proposal: &p} // 17
 }
 
 // DateFromPrint: the payment date of a card payment is the date printed on the invoice.

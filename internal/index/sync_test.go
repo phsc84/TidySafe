@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,5 +152,73 @@ func TestSyncCorruptOutsideTailWindow(t *testing.T) {
 	_, err := openT(t).SyncWithJournal(dir, seq, hash)
 	if mismatchDetail(err) != MismatchJournalCorrupt || !errors.Is(err, journal.ErrCorrupt) {
 		t.Fatalf("err = %v, want chain_mismatch (journal_corrupt) wrapping journal.ErrCorrupt", err)
+	}
+}
+
+// TestCheckReadOnly: doctor compares index and journal without changing either (S7).
+func TestCheckReadOnly(t *testing.T) {
+	requireUnix(t)
+	dir, recs := writeJournal(t, 20, "a")
+	_, other := writeJournal(t, 20, "b")
+	db := func(recs []journal.Record, damage string) string {
+		p := filepath.Join(t.TempDir(), "tidysafe.db")
+		ix, err := Open(p, withSynchronousOff())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ix.Close()
+		applyAll(t, ix, recs)
+		if damage != "" {
+			if _, err := ix.DB().Exec(damage); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p
+	}
+	if _, _, err := CheckReadOnly(filepath.Join(t.TempDir(), "none.db"), dir); !errors.Is(err, ErrNoIndex) {
+		t.Errorf("no index: %v", err)
+	}
+	for _, c := range []struct {
+		name    string
+		recs    []journal.Record
+		journal string
+		index   int64
+		inJ     int64
+		want    string
+	}{
+		{"in step", recs, dir, 20, 20, ""},
+		{"the daemon is just writing", recs[:18], dir, 18, 20, ""},
+		{"new index", nil, dir, 0, 20, ""},
+		{"journal lost", recs, t.TempDir(), 20, 0, MismatchIndexAhead},
+		{"other journal", other[:18], dir, 18, 20, MismatchHashDiffers},
+	} {
+		iseq, jseq, err := CheckReadOnly(db(c.recs, ""), c.journal)
+		if iseq != c.index || jseq != c.inJ || mismatchDetail(err) != c.want || (err == nil) != (c.want == "") {
+			t.Errorf("%s: %d, %d, %v", c.name, iseq, jseq, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: the message does not say why: %v", c.name, err)
+		}
+	}
+	for _, damage := range []string{`UPDATE meta SET value = 'x' WHERE key = 'last_seq'`, `DROP TABLE meta`} {
+		if _, _, err := CheckReadOnly(db(recs, damage), dir); err == nil || errors.Is(err, ErrChainMismatch) {
+			t.Errorf("%s: %v", damage, err)
+		}
+	}
+
+	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	b, _ := os.ReadFile(files[0])
+	lines := bytes.SplitAfter(b, []byte("\n"))
+	if err := os.WriteFile(files[0], bytes.Join(append(lines[:5:5], lines[6:]...), nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := db(recs, "")
+	_, _, err := CheckReadOnly(path, dir)
+	if mismatchDetail(err) != MismatchJournalCorrupt || !strings.Contains(err.Error(), "chain break") {
+		t.Errorf("a record is missing in the journal: %v", err)
+	}
+	if ix, err := Rebuild(path, dir, t0); err == nil {
+		ix.Close()
+		t.Error("Rebuild from a damaged journal")
 	}
 }

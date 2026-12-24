@@ -71,115 +71,142 @@ type evalReport struct {
 	wrong   []string // only printed with --list
 }
 
+// evalOptions are the options of tidysafe eval.
+type evalOptions struct {
+	policy, testset, model, thinking, rules, json string
+	maxTokens, from                               int
+	list, archive                                 bool
+}
+
 // cmdEval measures the rules and the language model on labeled documents (§23.7, §23.8). It reads
 // the documents, changes nothing and does not need the daemon. The archive match is not part of it:
 // the labeled documents are usually the archive itself.
 func cmdEval(args []string, stdout, stderr io.Writer) int {
-	fl, policy := newFlags("eval", stderr)
-	fl.SetOutput(io.Discard)
-	testset := fl.String("testset", "", "folder with labels.yaml")
-	model := fl.String("model", "", "model instead of the one in the policy")
-	thinking := fl.String("thinking", "", "on or off")
-	maxTokens := fl.Int("max-tokens", 0, "instead of classification.llm.max_tokens")
-	rulesFile := fl.String("rules", "", "rules.yaml to apply first")
-	jsonOut := fl.String("json", "", "write the report as JSON")
-	list := fl.Bool("list", false, "name the documents with a wrong category")
-	archive := fl.Bool("archive", false, "decide the archived documents again, knowing only older ones")
-	from := fl.Int("from", 0, "with --archive: documents of this year and later")
-	bad := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "tidysafe eval: "+format+"\n", a...)
+	o, err := parseEval(args, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "tidysafe eval: %v\n", err)
 		return usageErr(stderr, evalUsage)
 	}
-	switch err := fl.Parse(args); {
-	case err != nil:
-		return bad("%v", err)
-	case fl.NArg() != 0:
-		return bad("unexpected arguments %v", fl.Args())
-	case *archive && (*testset != "" || *model != "" || *thinking != "" || *maxTokens != 0 || *rulesFile != "" || *list || *from < 0):
-		return bad("--archive takes only --from and --json")
-	case !*archive && *from != 0:
-		return bad("--from belongs to --archive")
-	case *archive:
-		return cmdEvalArchive(*policy, *jsonOut, *from, stdout, stderr)
-	case *testset == "":
-		return bad("--testset is required")
-	case *thinking != "" && *thinking != "on" && *thinking != "off":
-		return bad("--thinking must be on or off")
-	case *maxTokens < 0:
-		return bad("--max-tokens must not be negative")
+	if o.archive {
+		return cmdEvalArchive(o.policy, o.json, o.from, stdout, stderr)
 	}
-	fail := func(err error) int {
+	if err := evalTestset(o, stdout, stderr); err != nil {
 		fmt.Fprintf(stderr, "tidysafe eval: %v\n", err)
 		return exitError
 	}
-	l, err := config.Load(*policy)
+	return exitOK
+}
+
+// parseEval reads the options and says which do not go together.
+func parseEval(args []string, stderr io.Writer) (o evalOptions, err error) {
+	fl, policy := newFlags("eval", stderr)
+	fl.SetOutput(io.Discard)
+	fl.StringVar(&o.testset, "testset", "", "folder with labels.yaml")
+	fl.StringVar(&o.model, "model", "", "model instead of the one in the policy")
+	fl.StringVar(&o.thinking, "thinking", "", "on or off")
+	fl.IntVar(&o.maxTokens, "max-tokens", 0, "instead of classification.llm.max_tokens")
+	fl.StringVar(&o.rules, "rules", "", "rules.yaml to apply first")
+	fl.StringVar(&o.json, "json", "", "write the report as JSON")
+	fl.BoolVar(&o.list, "list", false, "name the documents with a wrong category")
+	fl.BoolVar(&o.archive, "archive", false, "decide the archived documents again, knowing only older ones")
+	fl.IntVar(&o.from, "from", 0, "with --archive: documents of this year and later")
+	if err := fl.Parse(args); err != nil {
+		return o, err
+	}
+	o.policy = *policy
+	switch {
+	case fl.NArg() != 0:
+		return o, fmt.Errorf("unexpected arguments %v", fl.Args())
+	case o.archive && (o.testset != "" || o.model != "" || o.thinking != "" || o.maxTokens != 0 || o.rules != "" || o.list || o.from < 0):
+		return o, errors.New("--archive takes only --from and --json")
+	case !o.archive && o.from != 0:
+		return o, errors.New("--from belongs to --archive")
+	case o.archive:
+		return o, nil
+	case o.testset == "":
+		return o, errors.New("--testset is required")
+	case o.thinking != "" && o.thinking != "on" && o.thinking != "off":
+		return o, errors.New("--thinking must be on or off")
+	case o.maxTokens < 0:
+		return o, errors.New("--max-tokens must not be negative")
+	}
+	return o, nil
+}
+
+// evalTestset asks the rules and the model for the documents of a test set and prints the report.
+func evalTestset(o evalOptions, stdout, stderr io.Writer) error {
+	l, err := config.Load(o.policy)
 	if err != nil {
-		return fail(err)
+		return err
 	}
 	p := l.Policy
 	lc := &p.Classification.LLM
-	if *model != "" {
-		lc.Model, lc.ModelDigest = *model, ""
+	if o.model != "" {
+		lc.Model, lc.ModelDigest = o.model, ""
 	}
-	if *thinking != "" {
-		lc.DisableThinking = *thinking == "off"
+	if o.thinking != "" {
+		lc.DisableThinking = o.thinking == "off"
 	}
-	if *maxTokens > 0 {
-		lc.MaxTokens = *maxTokens
+	if o.maxTokens > 0 {
+		lc.MaxTokens = o.maxTokens
 	}
-	labels, err := readLabels(*testset, p)
+	labels, err := readLabels(o.testset, p)
 	if err != nil {
-		return fail(err)
+		return err
 	}
-	var rs *rules.Compiled
-	if *rulesFile != "" {
-		b, err := os.ReadFile(*rulesFile)
-		if err != nil {
-			return fail(err)
-		}
-		known := map[string]bool{}
-		for id := range p.Categories {
-			known[id] = true
-		}
-		if rs, err = rules.Parse(b, known); err != nil {
-			return fail(err)
-		}
+	rs, err := evalRules(o.rules, p)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	prov, err := llm.New(llm.Config{Provider: lc.Provider, Endpoint: lc.Endpoint, Model: lc.Model, ModelDigest: lc.ModelDigest,
 		DisableThinking: lc.DisableThinking, Timeout: lc.Timeout.D()})
 	if err != nil {
-		return fail(err)
+		return err
 	}
 	info, err := prov.Info(ctx)
 	if err != nil {
-		return fail(err)
+		return err
 	}
 	c := &llm.Classifier{Provider: prov, Model: info, Temperature: lc.Temperature, Seed: lc.Seed, NumCtx: lc.NumCtx, MaxTokens: lc.MaxTokens, MaxInputChars: lc.MaxInputChars}
-	texts, err := newTextReader(p, *testset)
+	texts, err := newTextReader(p, o.testset)
 	if err != nil {
-		return fail(err)
+		return err
 	}
 	defer os.RemoveAll(texts.work)
 	r := evalReport{Model: info, Thinking: !lc.DisableThinking, MaxTokens: lc.MaxTokens, PromptSHA256: llm.PromptSHA256, PolicySHA256: l.SHA256,
 		Documents: len(labels), Confusion: map[string]map[string]int{}}
 	if err := r.run(ctx, p, rs, c, texts.read, labels, time.Now(), stderr); err != nil {
-		return fail(err)
+		return err
 	}
 	r.print(stdout)
-	if *list {
+	if o.list {
 		for _, w := range r.wrong {
 			fmt.Fprintln(stdout, "wrong: "+w)
 		}
 	}
-	if *jsonOut != "" {
+	if o.json != "" {
 		b, _ := json.MarshalIndent(r, "", "  ")
-		if err := os.WriteFile(*jsonOut, append(b, '\n'), 0o600); err != nil {
-			return fail(err)
-		}
+		return os.WriteFile(o.json, append(b, '\n'), 0o600)
 	}
-	return exitOK
+	return nil
+}
+
+// evalRules reads the rules to apply first; nil without a file.
+func evalRules(file string, p *config.Policy) (*rules.Compiled, error) {
+	if file == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for id := range p.Categories {
+		known[id] = true
+	}
+	return rules.Parse(b, known)
 }
 
 func readLabels(dir string, p *config.Policy) ([]evalLabel, error) {
@@ -294,16 +321,8 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 			r.NotReadable++
 			continue
 		}
-		if rs != nil {
-			res := rs.Evaluate(rules.Doc{Text: text, TextHead: extract.TextHead(text, p.Extraction.TextHeadChars), Filename: filepath.Base(l.File), IBANs: extract.IBANs(text)})
-			if res.Winner != nil {
-				r.ByRule++
-				if res.Winner.Set.Category != l.Category {
-					r.RuleWrong++
-					r.wrong = append(r.wrong, filepath.Base(l.File)+": "+res.Winner.ID)
-				}
-				continue
-			}
+		if rs != nil && r.decidedByRule(p, rs, l, text) {
+			continue
 		}
 		r.Asked++
 		start := time.Now()
@@ -320,66 +339,9 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 			failed = 0
 		}
 		took = append(took, ans.Duration)
-		got := ans.Output.Category
-		if err != nil {
-			got = "(no answer)"
-		} else {
-			r.Valid++
-		}
-		if r.Confusion[l.Category] == nil {
-			r.Confusion[l.Category] = map[string]int{}
-		}
-		r.Confusion[l.Category][got]++
-		right := got == l.Category
-		if err == nil && ans.MarginPM >= 0 {
-			r.addMargin(ans.MarginPM, right)
-		}
-		if right {
-			r.CategoryRight++
-		} else {
-			r.wrong = append(r.wrong, filepath.Base(l.File)+": "+got)
-		}
-		if l.Category == "unknown" {
-			r.UnknownTotal++
-			if right {
-				r.UnknownRight++
-			}
-		}
-		if err != nil {
-			continue
-		}
-		g, _, grounded := pipeline.GroundLLM(p, text, ans.Output, w)
-		if g.Proposal.Issuer != "" {
-			r.IssuerPrinted++
-		}
-		issuerRight := l.Issuer == "" || pipeline.SameSender(l.Issuer, g.Proposal.Issuer)
-		if l.Issuer != "" {
-			r.IssuerTotal++
-			if issuerRight {
-				r.IssuerRight++
-			}
-		}
-		cat := p.Categories[ans.Output.Category]
-		date, src, ambiguous := decide.ResolveDate(nil, dates.Generic(text, w, cat.Template == "statement"))
-		if src == "" && !ambiguous && g.Date != nil {
-			date, src = *g.Date, decide.DateFromLLM
-		}
-		dateRight := l.Date == "" || src != "" && date.String() == l.Date
-		if l.Date != "" {
-			r.DateTotal++
-			if dateRight {
-				r.DateRight++
-			}
-		}
-		// What the auto-file gate would let through, if it were open for every category.
-		if grounded && src != "" && got != "unknown" && float64(ans.Output.ConfidencePM) >= p.Classification.LLM.AutoFile.MinConfidence*1000 {
-			r.WouldAutoFile++
-			switch {
-			case !right || !dateRight:
-				r.Critical++
-			case !issuerRight:
-				r.Minor++
-			}
+		right := r.countCategory(l, ans, err)
+		if err == nil {
+			r.countValues(p, l, text, ans.Output, w, right)
 		}
 	}
 	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
@@ -387,6 +349,87 @@ func (r *evalReport) run(ctx context.Context, p *config.Policy, rs *rules.Compil
 		r.P50MS, r.P95MS = took[n/2].Milliseconds(), took[min(n*95/100, n-1)].Milliseconds()
 	}
 	return nil
+}
+
+// decidedByRule reports whether a rule decides the document, and counts it.
+func (r *evalReport) decidedByRule(p *config.Policy, rs *rules.Compiled, l evalLabel, text string) bool {
+	res := rs.Evaluate(rules.Doc{Text: text, TextHead: extract.TextHead(text, p.Extraction.TextHeadChars), Filename: filepath.Base(l.File), IBANs: extract.IBANs(text)})
+	if res.Winner == nil {
+		return false
+	}
+	r.ByRule++
+	if res.Winner.Set.Category != l.Category {
+		r.RuleWrong++
+		r.wrong = append(r.wrong, filepath.Base(l.File)+": "+res.Winner.ID)
+	}
+	return true
+}
+
+// countCategory compares the category of the answer; err: there was no usable one.
+func (r *evalReport) countCategory(l evalLabel, ans llm.Result, err error) (right bool) {
+	got := ans.Output.Category
+	if err != nil {
+		got = "(no answer)"
+	} else {
+		r.Valid++
+	}
+	if r.Confusion[l.Category] == nil {
+		r.Confusion[l.Category] = map[string]int{}
+	}
+	r.Confusion[l.Category][got]++
+	right = got == l.Category
+	if err == nil && ans.MarginPM >= 0 {
+		r.addMargin(ans.MarginPM, right)
+	}
+	if right {
+		r.CategoryRight++
+	} else {
+		r.wrong = append(r.wrong, filepath.Base(l.File)+": "+got)
+	}
+	if l.Category == "unknown" {
+		r.UnknownTotal++
+		if right {
+			r.UnknownRight++
+		}
+	}
+	return right
+}
+
+// countValues compares sender and date, and counts what would be filed without the user. right: the
+// category is right.
+func (r *evalReport) countValues(p *config.Policy, l evalLabel, text string, out llm.Output, w dates.Window, right bool) {
+	g, _, grounded := pipeline.GroundLLM(p, text, out, w)
+	if g.Proposal.Issuer != "" {
+		r.IssuerPrinted++
+	}
+	issuerRight := l.Issuer == "" || pipeline.SameSender(l.Issuer, g.Proposal.Issuer)
+	if l.Issuer != "" {
+		r.IssuerTotal++
+		if issuerRight {
+			r.IssuerRight++
+		}
+	}
+	date, src, ambiguous := decide.ResolveDate(nil, dates.Generic(text, w, p.Categories[out.Category].Template == "statement"))
+	if src == "" && !ambiguous && g.Date != nil {
+		date, src = *g.Date, decide.DateFromLLM
+	}
+	dateRight := l.Date == "" || src != "" && date.String() == l.Date
+	if l.Date != "" {
+		r.DateTotal++
+		if dateRight {
+			r.DateRight++
+		}
+	}
+	// What the auto-file gate would let through, if it were open for every category.
+	if grounded && src != "" && out.Category != "unknown" && float64(out.ConfidencePM) >= p.Classification.LLM.AutoFile.MinConfidence*1000 {
+		r.WouldAutoFile++
+		switch {
+		case !right || !dateRight:
+			r.Critical++
+		case !issuerRight:
+			r.Minor++
+		}
+	}
 }
 
 // marginRanges are the lower ends in per mille.

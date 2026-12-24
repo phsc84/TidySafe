@@ -62,6 +62,5 @@ coverage.out
 !.vscode/launch.json
 
 # Programs built with go build in the checkout (scripts\build.ps1 writes to dist\)
-/tidysafe-pc.exe
+*.exe
 /tidysafe
-/tidysafe.exe

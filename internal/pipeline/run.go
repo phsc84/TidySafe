@@ -155,13 +155,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 	if d.killSwitch {
 		return res
 	}
-	if st := statStamp(filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)); st != d.rulesStamp {
-		if err := d.loadRules(); err != nil {
-			d.appendEvent("", event.ConfigRejected{File: RulesFile, Error: err.Error()})
-		} else {
-			d.logConfigLoaded("rules_change")
-		}
-	}
+	d.reloadRules()
 	p := d.cfg.Policy
 	start := d.clk.Now()
 	runID := ulid.MustNew(ulid.Timestamp(start), rand.Reader).String()
@@ -198,30 +192,49 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		if d.killSwitch {
 			break
 		}
-		outcome := d.processFile(e, forceDryRun)
-		switch outcome {
-		case decide.File:
-			res.Counts.Filed++
-		case decide.Review:
-			res.Counts.Review++
-		case decide.Duplicate:
-			res.Counts.Duplicate++
-		case decide.Defer:
-			res.Counts.Deferred++
-		case "error":
-			res.Counts.Errors++
-		case "":
-			continue // silent (memoized, blocked, waiting for a retry)
-		default:
-			res.Counts.Skipped++
+		if count(&res.Counts, d.processFile(e, forceDryRun)) {
+			processed++
 		}
-		processed++
 	}
 	if d.currentRun != "" {
 		d.runEvent("", event.RunFinished{DurationMS: d.clk.Now().Sub(start).Milliseconds(), Counts: res.Counts})
 		res.RunID = d.currentRun
 	}
 	return res
+}
+
+// reloadRules reads the rules file again if it was changed.
+func (d *Daemon) reloadRules() {
+	if statStamp(filepath.Join(d.cfg.Policy.Paths.RulesRepo, RulesFile)) == d.rulesStamp {
+		return
+	}
+	if err := d.loadRules(); err != nil {
+		d.appendEvent("", event.ConfigRejected{File: RulesFile, Error: err.Error()})
+	} else {
+		d.logConfigLoaded("rules_change")
+	}
+}
+
+// count adds what became of a file; false if there is nothing to say about it (memoized, blocked,
+// waiting for a retry).
+func count(c *RunCounts, outcome string) bool {
+	switch outcome {
+	case "":
+		return false
+	case decide.File:
+		c.Filed++
+	case decide.Review:
+		c.Review++
+	case decide.Duplicate:
+		c.Duplicate++
+	case decide.Defer:
+		c.Deferred++
+	case "error":
+		c.Errors++
+	default:
+		c.Skipped++
+	}
+	return true
 }
 
 // runEvent appends a daemon event of the current run, starting the run first if needed.
@@ -317,16 +330,9 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	}
 	in := decide.Input{Stable: true, Mode: p.Runtime.Mode, TooLarge: tooLarge,
 		TypeOK: ftype != "" && extract.ExtensionMatches(e.Name, ftype) && typeAllowed(p, ftype)}
-	status := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID)
-	in.Blocked = status == "blocked"
-	in.KnownIn = map[string]string{"archived": decide.InArchive, "review": decide.InReview, "duplicate": decide.InDuplicates}[status]
 	mode := d.moveMode(forceDryRun)
-	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
-	if in.Blocked || in.Memoized {
-		return "", nil // rows 3 and 4: silent, so re-scans add no events
-	}
-	if mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, in, mode) {
-		return "", nil // decided again after the archive has learned: nothing new to say
+	if d.nothingNew(&in, e, fileID, ftype, mode) {
+		return "", nil
 	}
 	// Executor preconditions (§12.3 step 1) before any decision: a file that cannot move now
 	// (rate limit, disk, archive volume) waits without being decided again at every scan.
@@ -337,30 +343,13 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	if _, err := d.runEvent(fileID, event.FileDetected{OriginalName: e.Name, Size: e.Info.Identity.Size, Type: string(ftype)}); err != nil {
 		return "", err
 	}
-	var facts extract.Facts
+	s := study{fileID: fileID, name: e.Name, in: in}
 	extracted := false
 	if !in.TooLarge && in.TypeOK && in.KnownIn == "" {
-		start := d.clk.Now()
-		facts, err = d.run.extractor.Extract(context.Background(), work, "src."+ftype.Ext(), ftype)
-		switch {
-		case errors.Is(err, extract.ErrEncrypted):
-			in.ExtractionFail = "encrypted"
-		case errors.Is(err, extract.ErrFailed):
-			in.ExtractionFail = "tool"
-		case err != nil:
+		if extracted, err = d.read(&s, work, ftype); err != nil {
 			return "", err
 		}
-		if in.ExtractionFail == "" {
-			if err := extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), fileID, facts.Text); err != nil {
-				return "", err
-			}
-			if _, err := d.runEvent(fileID, d.extractionData(facts, start)); err != nil {
-				return "", err
-			}
-			extracted = true
-		}
 	}
-	s := study{fileID: fileID, name: e.Name, facts: facts, in: in}
 	dec := d.study(&s, extracted)
 	for _, data := range s.found {
 		if _, err := d.runEvent(fileID, data); err != nil {
@@ -375,11 +364,45 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 		return d.deferOnce(e.Name, dec.Reason), nil
 	}
 	delete(d.run.model.waiting, e.Name)
-	dec = d.freeName(e, fileID, ftype, dec, facts, mode)
-	if err := d.logDecision(fileID, dec, facts, mode); err != nil {
+	dec = d.freeName(e, fileID, ftype, dec, s.facts, mode)
+	if err := d.logDecision(fileID, dec, s.facts, mode); err != nil {
 		return "", err
 	}
-	return d.execute(e, fileID, ftype, dec, facts, mode)
+	return d.execute(e, fileID, ftype, dec, s.facts, mode)
+}
+
+// nothingNew adds what is known of the document to in. true: it is blocked, or was decided before
+// with the same result, so it is passed over in silence and re-scans add no events.
+func (d *Daemon) nothingNew(in *decide.Input, e scan.Entry, fileID string, ftype extract.FileType, mode string) bool {
+	status := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID)
+	in.Blocked = status == "blocked"
+	in.KnownIn = map[string]string{"archived": decide.InArchive, "review": decide.InReview, "duplicate": decide.InDuplicates}[status]
+	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
+	return in.Blocked || in.Memoized || // rows 3 and 4
+		mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, *in, mode) // the archive has learned, but nothing changes
+}
+
+// read extracts the text of the copy in work and records that. A document that cannot be read is
+// no error: s says why.
+func (d *Daemon) read(s *study, work string, ftype extract.FileType) (extracted bool, err error) {
+	start := d.clk.Now()
+	s.facts, err = d.run.extractor.Extract(context.Background(), work, "src."+ftype.Ext(), ftype)
+	switch {
+	case errors.Is(err, extract.ErrEncrypted):
+		s.in.ExtractionFail = "encrypted"
+		return false, nil
+	case errors.Is(err, extract.ErrFailed):
+		d.log.Warn("document not readable", "file_id", s.fileID, "reason", err.Error()) // the tool and how it ended
+		s.in.ExtractionFail = "tool"
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if err := extract.CacheText(filepath.Join(d.stateDir, "cache", "text"), s.fileID, s.facts.Text); err != nil {
+		return false, err
+	}
+	_, err = d.runEvent(s.fileID, d.extractionData(s.facts, start))
+	return err == nil, err
 }
 
 // extractionData is the data of extraction_done (§15.5).

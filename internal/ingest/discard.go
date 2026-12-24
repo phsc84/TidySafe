@@ -66,17 +66,14 @@ func (a *Agent) discard(ctx context.Context, list []control.IngestDiscard) {
 // toTrash moves one original. "" means: later.
 func (a *Agent) toTrash(it control.IngestDiscard) (status string, err error) {
 	src := a.p.Ingest.Source
-	seg := strings.Split(it.DonePath, "/")
-	if len(seg) != 3 || seg[0] != a.p.Ingest.DoneSubdir || !monthRE.MatchString(seg[1]) || seg[2] == "" || seg[2] == "." || seg[2] == ".." || strings.Contains(seg[2], "\x00") {
-		return control.DiscardMissing, nil // not a place this agent moves originals to
+	month, name, ok := a.donePlace(it.DonePath)
+	if !ok {
+		return control.DiscardMissing, nil
 	}
-	if err := fsx.CheckDirChain(src, seg[0]+"/"+seg[1]); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return control.DiscardMissing, nil
-		}
+	if err := fsx.CheckDirChain(src, a.p.Ingest.DoneSubdir+"/"+month); err != nil { // not for a folder that is missing
 		return control.DiscardChanged, nil
 	}
-	from := filepath.Join(src, seg[0], seg[1], seg[2])
+	from := filepath.Join(src, a.p.Ingest.DoneSubdir, month, name)
 	info, err := a.opts.Lstat(from)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -100,18 +97,36 @@ func (a *Agent) toTrash(it control.IngestDiscard) (status string, err error) {
 	if now, err := a.opts.Lstat(from); hash != it.FileID || err != nil || now.Identity != info.Identity {
 		return control.DiscardChanged, nil
 	}
+	if err := a.moveToTrash(from, name); err != nil {
+		return control.DiscardFailed, err
+	}
+	return control.DiscardTrashed, nil
+}
+
+// donePlace takes the path of an original apart. ok is false if this agent moves no originals there.
+func (a *Agent) donePlace(p string) (month, name string, ok bool) {
+	seg := strings.Split(p, "/")
+	if len(seg) != 3 || seg[0] != a.p.Ingest.DoneSubdir || !monthRE.MatchString(seg[1]) {
+		return "", "", false
+	}
+	month, name = seg[1], seg[2]
+	return month, name, name != "" && name != "." && name != ".." && !strings.Contains(name, "\x00")
+}
+
+// moveToTrash moves the file under its name, with a number if the Trash already has one.
+func (a *Agent) moveToTrash(from, name string) (err error) {
 	trash := a.opts.Trash
 	if trash == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return control.DiscardFailed, err
+			return err
 		}
 		trash = filepath.Join(home, ".Trash")
 	}
-	ext := path.Ext(seg[2])
-	stem := strings.TrimSuffix(seg[2], ext)
+	ext := path.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
 	for n := 1; n <= maxSuffix; n++ {
-		to := seg[2]
+		to := name
 		if n > 1 {
 			to = fmt.Sprintf("%s (%d)%s", stem, n, ext)
 		}
@@ -120,12 +135,12 @@ func (a *Agent) toTrash(it control.IngestDiscard) (status string, err error) {
 			continue
 		}
 		if err != nil {
-			return control.DiscardFailed, err
+			return err
 		}
 		if serr := mutate.SyncDir(filepath.Dir(from)); serr != nil {
 			a.log.Warn("upload folder not synced", "error", reason(serr))
 		}
-		return control.DiscardTrashed, nil
+		return nil
 	}
-	return control.DiscardFailed, err
+	return err
 }

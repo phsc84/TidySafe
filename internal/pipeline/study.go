@@ -62,21 +62,11 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 	switch dec.Kind {
 	case decide.File:
 		req, err := d.moveRequest(e, fileID, ftype, dec, facts, mode)
-		var target string
-		if err != nil || len(req.Names) == 0 || !d.row(`SELECT data->>'$.dst.path' FROM events WHERE file_id = ? AND event = 'action_intent' AND seq > ?
-			ORDER BY seq LIMIT 1`, []any{fileID, seq}, &target) || target != req.DstDir+"/"+req.Names[0] {
+		if err != nil || len(req.Names) == 0 || !d.sameTarget(fileID, seq, req.DstDir+"/"+req.Names[0]) {
 			return false
 		}
 	case decide.Review:
-		var stored sql.NullString
-		if !d.row(`SELECT proposal_json FROM review_items WHERE file_id = ? AND created_seq > ? ORDER BY created_seq LIMIT 1`, []any{fileID, seq}, &stored) {
-			return false
-		}
-		var before *decide.Proposal
-		if stored.Valid && json.Unmarshal([]byte(stored.String), &before) != nil {
-			return false
-		}
-		if !reflect.DeepEqual(before, dec.Proposal) {
+		if !d.sameProposal(fileID, seq, dec.Proposal) {
 			return false
 		}
 	default:
@@ -84,6 +74,26 @@ func (d *Daemon) sameAsBefore(e scan.Entry, fileID string, ftype extract.FileTyp
 	}
 	d.run.checked[fileID] = state
 	return true
+}
+
+// sameTarget reports whether the decision seq was to file the document as target.
+func (d *Daemon) sameTarget(fileID string, seq int64, target string) bool {
+	var before string
+	return d.row(`SELECT data->>'$.dst.path' FROM events WHERE file_id = ? AND event = 'action_intent' AND seq > ?
+		ORDER BY seq LIMIT 1`, []any{fileID, seq}, &before) && before == target
+}
+
+// sameProposal reports whether the decision seq asked the user with the proposal pr.
+func (d *Daemon) sameProposal(fileID string, seq int64, pr *decide.Proposal) bool {
+	var stored sql.NullString
+	if !d.row(`SELECT proposal_json FROM review_items WHERE file_id = ? AND created_seq > ? ORDER BY created_seq LIMIT 1`, []any{fileID, seq}, &stored) {
+		return false
+	}
+	var before *decide.Proposal
+	if stored.Valid && json.Unmarshal([]byte(stored.String), &before) != nil {
+		return false
+	}
+	return reflect.DeepEqual(before, pr)
 }
 
 // study is one look at a document: what is known about it, and what the rules, the archive and the
@@ -156,65 +166,73 @@ func typeAllowed(p *config.Policy, t extract.FileType) bool {
 
 // classify asks the rules, the archive and the model, in this order, and finds the dates (§10.1, §10.4).
 func (d *Daemon) classify(s *study) {
-	in, name, fileID, f := &s.in, s.name, s.fileID, s.facts
+	in, f := &s.in, s.facts
 	p := d.cfg.Policy
-	res := d.run.rules.Evaluate(rules.Doc{Text: f.Text, TextHead: f.TextHead, Filename: name, IBANs: f.IBANs})
+	res := d.run.rules.Evaluate(rules.Doc{Text: f.Text, TextHead: f.TextHead, Filename: s.name, IBANs: f.IBANs})
 	in.Rules = &res
 	w := dates.Window{Today: d.today(), PastYears: p.Extraction.DateWindow.PastYears,
 		FutureDays: p.Extraction.DateWindow.FutureDays}
-	statement := false
-	if res.Winner != nil {
+	category, issuer := "", "" // as far as they are known
+	known := true
+	switch {
+	case res.Winner != nil:
+		category, issuer = res.Winner.Set.Category, res.Winner.Set.Issuer
 		in.RuleDates = decide.InWindow(res.Winner.Dates(f.Text), w)
-		if c, ok := p.Categories[res.Winner.Set.Category]; ok {
-			statement = c.Template == "statement"
-		}
-		found := d.classification(name, "rule", res.Winner.Set.Category, res.Winner.Set.Issuer)
-		found.MatchedRules, found.ShadowedRules, found.RuleID = res.Matched, res.Shadowed, res.Winner.ID
-		if p.Categories[res.Winner.Set.Category].SeparateBy != "" {
-			own := d.ownScheme(res.Winner.Set.Category, fileID)
-			in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
-			found.DirPattern, found.NamePattern, found.SchemeRef = new(own.Dir), new(own.Name), new(own.Ref)
-		} else if like := d.senderScheme(res.Winner.Set.Category, res.Winner.Set.Issuer, fileID); like != (Scheme{}) {
-			in.DirPattern, in.NamePattern = like.Dir, like.Name
-			found.DirPattern, found.NamePattern, found.SchemeRef = new(like.Dir), new(like.Name), new(like.Ref)
-		}
-		s.note(found)
-	} else if !res.Conflict {
-		var hint *senderHint
-		in.Archive, hint = d.archiveMatch(s)
-		pr := in.Archive
-		var like *foundPrecedent
-		if pr == nil {
-			like = d.findPrecedent(fileID, f, hint)
-		}
-		if pr == nil && (like == nil || like.Category == "" || like.Issuer == "") && llmEnabled(p) && d.run.asOf == nil {
-			in.LLM = d.classifyLLM(s, hint, w)
-			pr = &in.LLM.Proposal
-		}
-		if like != nil {
-			in.Precedent = d.finishPrecedent(s, like, in.LLM)
-			pr = in.Precedent
-		}
-		if pr != nil {
-			c := p.Categories[pr.Category]
-			statement = c.Template == "statement"
-			in.NewAccount = c.SeparateBy != "" && pr.DirPattern == ""
+		d.applyRule(s, res)
+	case res.Conflict:
+		known = false
+	default:
+		pr := d.classifyWithoutRule(s, w)
+		if known = pr != nil && (in.Archive != nil || in.Precedent != nil || in.LLM.Fail == ""); pr != nil {
+			category, issuer = pr.Category, pr.Issuer
+			in.NewAccount = p.Categories[category].SeparateBy != "" && pr.DirPattern == ""
 		}
 	}
 	if res.Winner == nil || !res.Winner.MonthOnly() {
-		in.Generic = dates.Generic(f.Text, w, statement)
+		in.Generic = dates.Generic(f.Text, w, p.Categories[category].Template == "statement")
+	}
+	if known {
+		in.Payment = d.payment(category, issuer, f.Text, w)
+	}
+	d.hintDate(in, s.fileID, f, w)
+}
+
+// applyRule notes the winning rule and the scheme for its category and sender.
+func (d *Daemon) applyRule(s *study, res rules.Result) {
+	in, set := &s.in, res.Winner.Set
+	found := d.classification(s.name, "rule", set.Category, set.Issuer)
+	found.MatchedRules, found.ShadowedRules, found.RuleID = res.Matched, res.Shadowed, res.Winner.ID
+	if d.cfg.Policy.Categories[set.Category].SeparateBy != "" {
+		own := d.ownScheme(set.Category, s.fileID)
+		in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
+		found.DirPattern, found.NamePattern, found.SchemeRef = new(own.Dir), new(own.Name), new(own.Ref)
+	} else if like := d.senderScheme(set.Category, set.Issuer, s.fileID); like != (Scheme{}) {
+		in.DirPattern, in.NamePattern = like.Dir, like.Name
+		found.DirPattern, found.NamePattern, found.SchemeRef = new(like.Dir), new(like.Name), new(like.Ref)
+	}
+	s.note(found)
+}
+
+// classifyWithoutRule asks the archive, similar documents and the model; nil if none was asked
+// or knows anything.
+func (d *Daemon) classifyWithoutRule(s *study, w dates.Window) *decide.Proposal {
+	in := &s.in
+	var hint *senderHint
+	if in.Archive, hint = d.archiveMatch(s); in.Archive != nil {
+		return in.Archive
+	}
+	like := d.findPrecedent(s.fileID, s.facts, hint)
+	if (like == nil || like.Category == "" || like.Issuer == "") && llmEnabled(d.cfg.Policy) && d.run.asOf == nil {
+		in.LLM = d.classifyLLM(s, hint, w)
 	}
 	switch {
-	case res.Winner != nil:
-		in.Payment = d.payment(res.Winner.Set.Category, res.Winner.Set.Issuer, f.Text, w)
-	case in.Archive != nil:
-		in.Payment = d.payment(in.Archive.Category, in.Archive.Issuer, f.Text, w)
-	case in.Precedent != nil:
-		in.Payment = d.payment(in.Precedent.Category, in.Precedent.Issuer, f.Text, w)
-	case in.LLM != nil && in.LLM.Fail == "":
-		in.Payment = d.payment(in.LLM.Proposal.Category, in.LLM.Proposal.Issuer, f.Text, w)
+	case like != nil:
+		in.Precedent = d.finishPrecedent(s, like, in.LLM)
+		return in.Precedent
+	case in.LLM != nil:
+		return &in.LLM.Proposal
 	}
-	d.hintDate(in, fileID, f, w)
+	return nil
 }
 
 // hintDate looks for a date to pre-fill in review if no other source has one (§10.4, C126): that of the

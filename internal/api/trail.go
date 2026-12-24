@@ -137,143 +137,184 @@ func (t *trail) endCheck() {
 	t.steps = append(t.steps, *c)
 }
 
+// add tells one event.
 func (t *trail) add(e trailEvent) {
 	d := e.d
-	place := func(key string) string {
-		l, _ := d[key].(map[string]any)
-		if l == nil {
-			return ""
-		}
-		rel := eventData(l).str("path")
-		if eventData(l).str("root") == "archive_root" {
-			return fullPath(t.p, rel)
-		}
-		return rel
-	}
 	switch e.event {
-	case "ingest_result":
-		switch d.str("status") {
-		case "ok", "recovered_ok":
-			t.step(e, "Upload", "Arrived through iCloud", "Copied into the inbox as "+d.str("dst_name"))
-		case "duplicate_skipped":
-			t.step(e, "Upload", "Uploaded again", "TidySafe already has this document, so it was not copied.")
-		}
-	case "ingest_discarded":
-		switch d.str("status") {
-		case "trashed":
-			t.step(e, "Upload", "The original in iCloud is in the Mac's Trash")
-		case "failed":
-			t.step(e, "Upload", "The original in iCloud could not be moved to the Mac's Trash", "It is still at "+d.str("done_path")+" in the upload folder. TidySafe tries again.")
-		case "changed":
-			t.step(e, "Upload", "The original in iCloud stays", "The file at "+d.str("done_path")+" is not this document any more.")
-		}
+	case "ingest_result", "ingest_discarded":
+		t.upload(e)
 	case "file_detected":
 		if !t.read {
 			t.step(e, "TidySafe", "Found in the inbox", "Original name: "+d.str("original_name"))
 		}
 	case "extraction_done":
-		if n := d.str("page_count"); n != "" && !t.read {
-			t.read = true
-			how := "Text taken from the file"
-			if d["ocr_used"] == true {
-				how = "Text recognized in the image (OCR)"
-			}
-			pages := n + " pages"
-			if n == "1" {
-				pages = "1 page"
-			}
-			t.step(e, "TidySafe", "Read", how+", "+pages)
-		}
+		t.extracted(e)
 	case "classification":
-		if d.str("method") == "imported" {
-			who, title := "TidySafe", "Learned from this document"
-			if e.actor == journal.ActorUser {
-				who, title = byYou, "You said what this document is"
-			}
-			t.run.class, t.run.method = d, "imported"
-			t.step(e, who, title, t.label(d.str("category"))+" from "+d.str("issuer")+", "+d.str("date"), prefixed("Paid with ", d.str("payment")))
-			return
-		}
-		t.class = d
+		t.classified(e)
 	case "decision":
-		t.endCheck()
-		c := trailStep{When: t.time(e.ts), Who: "TidySafe"}
-		t.check, t.run = &c, trailRun{class: t.class, decision: d, method: t.class.str("method")}
-		t.class = nil
-		dry := d.str("mode") == config.ModeDryRun
-		switch d.str("decision") {
-		case decide.File:
-			c.Title = either(dry, "Would file it", "Decided to file it")
-		case decide.Review:
-			c.Title = either(dry, "Would ask you", "Asks you")
-			if text := reasonTexts[d.str("reason")]; text != "" {
-				c.Lines = append(c.Lines, text)
-			}
-		case decide.Duplicate:
-			c.Title = "Recognized a document you already have"
-		default:
-			c.Title = "Decided: " + d.str("decision")
-		}
-		t.checkKey = strings.Join([]string{d.str("decision"), d.str("reason"), d.str("mode"), t.run.class.str("category"), t.run.class.str("issuer"), d.str("date"), d.str("payment")}, "|")
+		t.decision(e)
 	case "action_intent":
 		if d.str("op") == "file" && t.check != nil {
 			l, _ := d["dst"].(map[string]any)
 			t.run.target = eventData(l).str("path")
-			t.check.Lines = append(t.check.Lines, "As "+place("dst"))
+			t.check.Lines = append(t.check.Lines, "As "+t.place(d, "dst"))
 			t.checkKey += "|" + t.run.target
 		}
 	case "action_result":
-		switch status := d.str("status"); {
-		case status == "failed":
-			t.step(e, "TidySafe", "Moving it failed")
-		case status == "ok" && d.str("op") == "file":
-			t.step(e, "TidySafe", "Filed", place("dst"))
-		case status == "ok" && d.str("op") == "to_duplicates":
-			t.step(e, "TidySafe", "Put with the duplicates", place("dst"))
-		case status != "ok" && status != "recovered_ok":
-		case d.str("op") == "delete":
-			t.step(e, byYou, "You deleted it")
-		case d.str("op") == "return":
-			t.step(e, byYou, "You moved it back to Downloads")
-		case d.str("op") == "restore":
-			t.step(e, byYou, "You restored it from the bin")
-		case d.str("op") == "purge" && e.actor == journal.ActorUser:
-			t.step(e, byYou, "You emptied the bin", "It is removed for good.")
-		case d.str("op") == "purge":
-			t.step(e, "TidySafe", "Removed from the bin for good")
-		}
+		t.moved(e)
 	case "review_created":
-		var r struct {
-			Proposal *decide.Proposal `json:"proposal"`
-		}
-		json.Unmarshal([]byte(e.raw), &r)
-		if t.check != nil {
-			t.check.ReviewID = d.str("review_id")
-			t.run.proposal = r.Proposal
-			if r.Proposal != nil {
-				b, _ := json.Marshal(r.Proposal)
-				t.checkKey += "|" + string(b)
-			}
-		} else if r.Proposal != nil { // after undo: the values it was filed with
-			t.run.proposal = r.Proposal
-		}
+		t.asked(e)
 	case "review_resolved":
 		t.resolved(e)
 	case "undo":
 		t.step(e, byYou, "You took it back from the archive")
 	case "archive_added":
-		if d["copy_of"] != nil {
-			t.step(e, byYou, "You put a copy into the archive", place("to"))
-		} else {
-			t.step(e, byYou, "You put it into the archive", place("to"))
-		}
+		t.step(e, byYou, either(d["copy_of"] != nil, "You put a copy into the archive", "You put it into the archive"), t.place(d, "to"))
 	case "archive_moved":
-		t.step(e, byYou, "You moved or renamed it", "From "+place("from"), "To "+place("to"))
+		t.step(e, byYou, "You moved or renamed it", "From "+t.place(d, "from"), "To "+t.place(d, "to"))
 		t.run.user = eventData{"dir": "x", "name": "x"}
 	case "archive_removed":
-		t.step(e, byYou, "It is no longer in the archive", "It was "+place("from"))
+		t.step(e, byYou, "It is no longer in the archive", "It was "+t.place(d, "from"))
 	case "retry":
 		t.step(e, byYou, "You asked TidySafe to try again")
+	}
+}
+
+// place is the Loc key of an event, in the archive with the archive's folder.
+func (t *trail) place(d eventData, key string) string {
+	l, _ := d[key].(map[string]any)
+	if l == nil {
+		return ""
+	}
+	rel := eventData(l).str("path")
+	if eventData(l).str("root") == "archive_root" {
+		return fullPath(t.p, rel)
+	}
+	return rel
+}
+
+// upload tells what the upload agent did with the document or its original.
+func (t *trail) upload(e trailEvent) {
+	d := e.d
+	switch e.event + " " + d.str("status") {
+	case "ingest_result ok", "ingest_result recovered_ok":
+		t.step(e, "Upload", "Arrived through iCloud", "Copied into the inbox as "+d.str("dst_name"))
+	case "ingest_result duplicate_skipped":
+		t.step(e, "Upload", "Uploaded again", "TidySafe already has this document, so it was not copied.")
+	case "ingest_discarded trashed":
+		t.step(e, "Upload", "The original in iCloud is in the Mac's Trash")
+	case "ingest_discarded failed":
+		t.step(e, "Upload", "The original in iCloud could not be moved to the Mac's Trash", "It is still at "+d.str("done_path")+" in the upload folder. TidySafe tries again.")
+	case "ingest_discarded changed":
+		t.step(e, "Upload", "The original in iCloud stays", "The file at "+d.str("done_path")+" is not this document any more.")
+	}
+}
+
+// extracted tells the first reading of the document; a rekey has no page count.
+func (t *trail) extracted(e trailEvent) {
+	n := e.d.str("page_count")
+	if n == "" || t.read {
+		return
+	}
+	t.read = true
+	how := either(e.d["ocr_used"] == true, "Text recognized in the image (OCR)", "Text taken from the file")
+	t.step(e, "TidySafe", "Read", how+", "+either(n == "1", "1 page", n+" pages"))
+}
+
+// classified keeps a classification for the decision that follows it. That of a document taken
+// from the archive has none and is told at once.
+func (t *trail) classified(e trailEvent) {
+	d := e.d
+	if d.str("method") != "imported" {
+		t.class = d
+		return
+	}
+	who, title := "TidySafe", "Learned from this document"
+	if e.actor == journal.ActorUser {
+		who, title = byYou, "You said what this document is"
+	}
+	t.run.class, t.run.method = d, "imported"
+	t.step(e, who, title, t.label(d.str("category"))+" from "+d.str("issuer")+", "+d.str("date"), prefixed("Paid with ", d.str("payment")))
+}
+
+// decision begins to tell a decision; the events after it add to it, up to endCheck.
+func (t *trail) decision(e trailEvent) {
+	t.endCheck()
+	d := e.d
+	c := trailStep{When: t.time(e.ts), Who: "TidySafe"}
+	t.check, t.run = &c, trailRun{class: t.class, decision: d, method: t.class.str("method")}
+	t.class = nil
+	dry := d.str("mode") == config.ModeDryRun
+	switch d.str("decision") {
+	case decide.File:
+		c.Title = either(dry, "Would file it", "Decided to file it")
+	case decide.Review:
+		c.Title = either(dry, "Would ask you", "Asks you")
+		if text := reasonTexts[d.str("reason")]; text != "" {
+			c.Lines = append(c.Lines, text)
+		}
+	case decide.Duplicate:
+		c.Title = "Recognized a document you already have"
+	default:
+		c.Title = "Decided: " + d.str("decision")
+	}
+	t.checkKey = strings.Join([]string{d.str("decision"), d.str("reason"), d.str("mode"), t.run.class.str("category"), t.run.class.str("issuer"), d.str("date"), d.str("payment")}, "|")
+}
+
+// moved tells what became of a move. Filing it is told only when TidySafe finished it itself, not
+// after a recovery.
+func (t *trail) moved(e trailEvent) {
+	d := e.d
+	op := d.str("op")
+	switch d.str("status") {
+	case "failed":
+		t.step(e, "TidySafe", "Moving it failed")
+		return
+	case "ok":
+		switch op {
+		case "file":
+			t.step(e, "TidySafe", "Filed", t.place(d, "dst"))
+		case "to_duplicates":
+			t.step(e, "TidySafe", "Put with the duplicates", t.place(d, "dst"))
+		}
+	case "recovered_ok":
+	default:
+		return
+	}
+	switch op {
+	case "delete":
+		t.step(e, byYou, "You deleted it")
+	case "return":
+		t.step(e, byYou, "You moved it back to Downloads")
+	case "restore":
+		t.step(e, byYou, "You restored it from the bin")
+	case "purge":
+		if e.actor == journal.ActorUser {
+			t.step(e, byYou, "You emptied the bin", "It is removed for good.")
+		} else {
+			t.step(e, "TidySafe", "Removed from the bin for good")
+		}
+	}
+}
+
+// asked adds the review item to the decision being told. After undo there is none: the proposal
+// holds the values the document was filed with.
+func (t *trail) asked(e trailEvent) {
+	var r struct {
+		Proposal *decide.Proposal `json:"proposal"`
+	}
+	json.Unmarshal([]byte(e.raw), &r)
+	if t.check == nil {
+		if r.Proposal != nil {
+			t.run.proposal = r.Proposal
+		}
+		return
+	}
+	t.check.ReviewID = e.d.str("review_id")
+	t.run.proposal = r.Proposal
+	if r.Proposal != nil {
+		b, _ := json.Marshal(r.Proposal)
+		t.checkKey += "|" + string(b)
 	}
 }
 

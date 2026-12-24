@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -58,5 +59,32 @@ func TestDateHint(t *testing.T) {
 	in := Input{Stable: true, TypeOK: true, Mode: "live", Archive: &p, Generic: dates.Result{Ambiguous: true}, DateHint: &day, DateHintSource: DateFromLLM}
 	if got := Decide(in); got.Reason != ReasonDateAmbiguous || got.Proposal.Date != "" {
 		t.Errorf("ambiguous: %s %q", got.Reason, got.Proposal.Date)
+	}
+}
+
+// Complete fills in only what the precedent does not know.
+func TestComplete(t *testing.T) {
+	model := Proposal{Category: "steuern", Issuer: "Model AG", IssuerText: "model ag", Issuers: []string{"Model AG", "Other"}, DirPattern: "X"}
+	whole := Proposal{Method: "precedent", Category: "rechnung", Issuer: "Muster", IssuerText: "muster", DirPattern: "Wohnen"}
+	folder := Proposal{Method: "precedent", DirPattern: "Wohnen"}
+	category := Proposal{Method: "precedent", Category: "rechnung", DirPattern: "Wohnen"}
+	fromModel := Proposal{Method: "precedent", Category: "steuern", Issuer: "Model AG", IssuerText: "model ag", Issuers: []string{"Model AG", "Other"}, DirPattern: "Wohnen"}
+	sender := fromModel
+	sender.Category = "rechnung"
+	for _, c := range []struct {
+		name string
+		p    Proposal
+		l    *LLM
+		want Proposal
+	}{
+		{"not asked", folder, nil, folder},
+		{"no answer", folder, &LLM{Fail: ReasonLLMInvalidOutput, Proposal: model}, folder},
+		{"everything is known", whole, &LLM{Proposal: model}, whole},
+		{"only the folder is known", folder, &LLM{Proposal: model}, fromModel},
+		{"the sender is not known", category, &LLM{Proposal: model}, sender},
+	} {
+		if got := Complete(c.p, c.l); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }

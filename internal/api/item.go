@@ -92,14 +92,33 @@ func (s *Server) loadItemBody(id string, q url.Values) (itemBody, reviewItem, er
 	if err != nil {
 		return itemBody{}, it, err
 	}
-	v := s.b.View()
-	p := v.Policy
+	p := s.b.View().Policy
 	show := masker(p, q)
 	text := s.b.Text(it.FileID)
 	b := itemBody{ID: it.ID, FileID: it.FileID, Reason: shortReason(it.Reason), ReasonText: reasonTexts[it.Reason], Check: it.Fields, Version: it.Version, Ext: it.ext()}
 	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, it, text) }); err != nil {
 		return b, it, err
 	}
+	b.state(p, show, it)
+	if it.Proposal != nil {
+		b.proposed(p, show, it.Proposal)
+	}
+	if b.CanFile || b.CanTry {
+		b.form(p, it)
+	}
+	if b.Prev, b.Next, b.Pos, b.Total, err = s.neighbors(it.ID); err != nil {
+		return b, it, err
+	}
+	b.Title, b.Status = show(it.Name), "In review since "+localTime(it.Created, p.Location)+"."
+	if it.Virtual {
+		b.Status = "In the inbox. TidySafe would ask you about it."
+	}
+	return b, it, nil
+}
+
+// state says what can be done with the item, or why nothing.
+func (b *itemBody) state(p *config.Policy, show func(string) string, it reviewItem) {
+	dry := p.Runtime.Mode == config.ModeDryRun
 	switch {
 	case it.Virtual:
 		b.CanTry = true
@@ -115,64 +134,58 @@ func (s *Server) loadItemBody(id string, q url.Values) (itemBody, reviewItem, er
 		b.Note = "The document was removed."
 	case it.Status == "vanished":
 		b.Note = "The file is no longer in the review folder."
-	case p.Runtime.Mode == config.ModeDryRun:
+	case dry:
 		b.CanTry = true
 	default:
 		b.CanFile = true
 	}
-	b.CanDelete = !it.Virtual && (it.Status == "open" || it.Status == "unfiled") && it.FileStatus == "review" && p.Runtime.Mode != config.ModeDryRun
-	if pr := it.Proposal; pr != nil {
-		for _, i := range pr.Issuers {
-			b.Senders = append(b.Senders, show(i))
-		}
-		if dirs := similarFolders(pr); len(dirs) > 0 {
-			b.Facts = append(b.Facts, fact{"Similar ones are also in", show(strings.Join(dirs, ", "))})
-			if pr.Date != "" { // else they still have open marks
-				b.Folders = append(dirs, b.Folders...)
-			}
-		}
-		if len(b.Senders) > 0 {
-			b.Facts = append(b.Facts, fact{"Possible senders", strings.Join(b.Senders, ", ")})
-		}
-		add := func(name, value string) {
-			if value != "" {
-				b.Facts = append(b.Facts, fact{name, show(value)})
-			}
-		}
-		if !b.CanFile && !b.CanTry {
-			add("Category", p.Categories[pr.Category].Label)
-			add("Sender", pr.Issuer)
-			add("Date", pr.Date)
-			add("Paid with", pr.Payment)
-		}
-	}
 	if b.CanTry {
 		b.Note = "Dry run: nothing is filed or stored. Fill in what is missing to see what TidySafe would do."
 	}
+	b.CanDelete = !it.Virtual && (it.Status == "open" || it.Status == "unfiled") && it.FileStatus == "review" && !dry
+}
+
+// proposed adds what the proposal knows: other folders and senders, and its values if there is no
+// form that shows them.
+func (b *itemBody) proposed(p *config.Policy, show func(string) string, pr *decide.Proposal) {
+	for _, i := range pr.Issuers {
+		b.Senders = append(b.Senders, show(i))
+	}
+	if dirs := similarFolders(pr); len(dirs) > 0 {
+		b.Facts = append(b.Facts, fact{"Similar ones are also in", show(strings.Join(dirs, ", "))})
+		if pr.Date != "" { // else they still have open marks
+			b.Folders = append(dirs, b.Folders...)
+		}
+	}
+	if len(b.Senders) > 0 {
+		b.Facts = append(b.Facts, fact{"Possible senders", strings.Join(b.Senders, ", ")})
+	}
 	if b.CanFile || b.CanTry {
-		b.Printed = printedDates(it)
-		b.Check = nil // the form says what to add
-		if it.Reason == decide.ReasonDateAmbiguous || it.Reason == decide.ReasonInvalidIssuer {
-			b.Check = it.Fields
-		}
-		b.Categories = categoryChoices(p)
-		for _, c := range b.Categories {
-			if p.HasPayment(c.ID) {
-				b.Payments = paymentOptions(p)
-			}
-		}
-		for i, f := range b.Folders {
-			b.Folders[i] = shownDir(p, f)
+		return
+	}
+	for _, f := range []fact{{"Category", p.Categories[pr.Category].Label}, {"Sender", pr.Issuer}, {"Date", pr.Date}, {"Paid with", pr.Payment}} {
+		if f.Text != "" {
+			b.Facts = append(b.Facts, fact{f.Name, show(f.Text)})
 		}
 	}
-	if b.Prev, b.Next, b.Pos, b.Total, err = s.neighbors(it.ID); err != nil {
-		return b, it, err
+}
+
+// form fills what the form offers to choose from.
+func (b *itemBody) form(p *config.Policy, it reviewItem) {
+	b.Printed = printedDates(it)
+	b.Check = nil // the form says what to add
+	if it.Reason == decide.ReasonDateAmbiguous || it.Reason == decide.ReasonInvalidIssuer {
+		b.Check = it.Fields
 	}
-	b.Title, b.Status = show(it.Name), "In review since "+localTime(it.Created, p.Location)+"."
-	if it.Virtual {
-		b.Status = "In the inbox. TidySafe would ask you about it."
+	b.Categories = categoryChoices(p)
+	for _, c := range b.Categories {
+		if p.HasPayment(c.ID) {
+			b.Payments = paymentOptions(p)
+		}
 	}
-	return b, it, nil
+	for i, f := range b.Folders {
+		b.Folders[i] = shownDir(p, f)
+	}
 }
 
 // similarFolders are the other folders of similar documents (§10.9), for the date of this one.
@@ -199,63 +212,92 @@ func paymentOptions(p *config.Policy) []option {
 
 // load fills the facts, the pages, the source of the proposal and the folder suggestions.
 func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, it reviewItem, text string) error {
+	read, err := loadItemReading(db, it)
+	if err != nil {
+		return err
+	}
+	b.SeveralKinds = read.severalKinds
+	b.CanRule = text != ""
+	b.Facts = []fact{{"Type", orDash(it.Type)}}
+	if read.pages > 0 {
+		b.Facts = append(b.Facts, fact{"Pages", strconv.Itoa(read.pages)})
+	}
+	if read.ocr != nil {
+		b.Facts = append(b.Facts, fact{"Text", either(*read.ocr, "read by OCR", "from the file")})
+	}
+	ibans := ibanTexts(p, text, func(iban string) string {
+		t := show(iban)
+		b.Masked = b.Masked || t != iban
+		return t
+	})
+	if ibans != "" {
+		b.Facts = append(b.Facts, fact{"IBAN", ibans})
+	}
+	if (read.pages > 0 || it.Type != "") && it.Reason != decide.ReasonTooLarge && it.FileStatus != "gone" {
+		b.Preview = previewOf(read.pages)
+	}
+	if err := b.source(db, show, it, read); err != nil {
+		return err
+	}
+	return b.suggestions(db, show)
+}
+
+// ibanTexts lists the IBANs of a text as show gives them, with the names of the user's accounts.
+func ibanTexts(p *config.Policy, text string, show func(string) string) string {
+	var out []string
+	for _, iban := range extract.IBANs(text) {
+		t := show(iban)
+		if label := p.Accounts[iban]; label != "" {
+			t += " (" + label + ")"
+		}
+		out = append(out, t)
+	}
+	return strings.Join(out, ", ")
+}
+
+// itemReading is what the journal says about the reading of a document, up to its item in review.
+type itemReading struct {
+	pages        int
+	ocr          *bool
+	severalKinds bool               // the sender sends documents of several kinds
+	class        itemClassification // the last one
+}
+
+type itemClassification struct {
+	RefID            string   `json:"ref_file_id"`
+	Conflict         bool     `json:"archive_signal_conflict"`
+	Model            string   `json:"model"`
+	SenderCategories []string `json:"sender_categories"`
+}
+
+func loadItemReading(db *sql.DB, it reviewItem) (itemReading, error) {
+	var r itemReading
 	var ex struct {
 		Pages int   `json:"page_count"`
 		OCR   *bool `json:"ocr_used"`
 	}
-	type classification struct {
-		Method   string `json:"method"`
-		RefID    string `json:"ref_file_id"`
-		Conflict bool   `json:"archive_signal_conflict"`
-		Model    string `json:"model"`
-		// SenderCategories: the sender sends documents of several kinds.
-		SenderCategories []string `json:"sender_categories"`
-	}
-	var cls classification
-	if err := each(db, `SELECT event, data FROM events WHERE file_id = ? AND event IN ('extraction_done', 'classification') AND seq < ? ORDER BY seq`,
+	err := each(db, `SELECT event, data FROM events WHERE file_id = ? AND event IN ('extraction_done', 'classification') AND seq < ? ORDER BY seq`,
 		func(rows *sql.Rows) error {
 			var event, data string
 			if err := rows.Scan(&event, &data); err != nil {
 				return err
 			}
-			if event == "classification" {
-				cls = classification{}
-				err := json.Unmarshal([]byte(data), &cls)
-				b.SeveralKinds = b.SeveralKinds || cls.Conflict || len(cls.SenderCategories) > 0
-				return err
+			if event == "extraction_done" {
+				return json.Unmarshal([]byte(data), &ex) // a rekey has no page count and keeps the old one (§15.5)
 			}
-			return json.Unmarshal([]byte(data), &ex) // a rekey has no page count and keeps the old one (§15.5)
-		}, it.FileID, it.CreatedSeq); err != nil {
-		return err
-	}
+			r.class = itemClassification{}
+			err := json.Unmarshal([]byte(data), &r.class)
+			r.severalKinds = r.severalKinds || r.class.Conflict || len(r.class.SenderCategories) > 0
+			return err
+		}, it.FileID, it.CreatedSeq)
+	r.pages, r.ocr = ex.Pages, ex.OCR
+	return r, err
+}
 
-	b.CanRule = text != ""
-	b.Facts = []fact{{"Type", orDash(it.Type)}}
-	if ex.Pages > 0 {
-		b.Facts = append(b.Facts, fact{"Pages", strconv.Itoa(ex.Pages)})
-	}
-	if ex.OCR != nil {
-		b.Facts = append(b.Facts, fact{"Text", map[bool]string{true: "read by OCR", false: "from the file"}[*ex.OCR]})
-	}
-	var ibans []string
-	for _, iban := range extract.IBANs(text) {
-		t := show(iban)
-		b.Masked = b.Masked || t != iban
-		if label := p.Accounts[iban]; label != "" {
-			t += " (" + label + ")"
-		}
-		ibans = append(ibans, t)
-	}
-	if len(ibans) > 0 {
-		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
-	}
-
-	if (ex.Pages > 0 || it.Type != "") && it.Reason != decide.ReasonTooLarge && it.FileStatus != "gone" {
-		b.Preview = previewOf(ex.Pages)
-	}
-
+// source says where the proposal comes from.
+func (b *itemBody) source(db *sql.DB, show func(string) string, it reviewItem, read itemReading) (err error) {
 	switch pr := it.Proposal; {
-	case pr == nil && cls.Conflict:
+	case pr == nil && read.class.Conflict:
 		b.Source = "None. There is an earlier document of this sender, but this one looks like another category."
 	case pr == nil:
 		b.Source = "None. Please enter the values."
@@ -263,30 +305,19 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		b.Source = "The values it was filed with"
 	case pr.Method == "rule":
 		b.Source, b.RuleID = "Rule "+pr.RuleID, pr.RuleID
-	case pr.Method == "archive":
-		b.Source = "Like an earlier document of this sender"
-		ref, err := refName(db, show, cls.RefID)
-		if err != nil {
-			return err
-		}
-		if ref != "" {
-			b.RefID, b.RefName = cls.RefID, ref
-		}
-	case pr.Method == "precedent":
-		b.Source = "Like a similar document in your archive"
-		ref, err := refName(db, show, cls.RefID)
-		if err != nil {
-			return err
-		}
-		if ref != "" {
-			b.RefID, b.RefName = cls.RefID, ref
-		}
+	case pr.Method == "archive", pr.Method == "precedent":
+		b.Source = learnedFrom[pr.Method]
+		b.RefID, b.RefName, err = reference(db, show, read.class.RefID)
 	case pr.Method == "llm":
-		b.Source = strings.TrimSpace("Language model " + cls.Model) // its confidence says nothing (C54)
+		b.Source = strings.TrimSpace("Language model " + read.class.Model) // its confidence says nothing (C54)
 	default:
 		b.Source = orDash(methodNames[pr.Method])
 	}
+	return err
+}
 
+// suggestions fills the folders and senders of the archive the form suggests.
+func (b *itemBody) suggestions(db *sql.DB, show func(string) string) error {
 	seen := map[string]bool{}
 	if err := each(db, `SELECT rel_path FROM files WHERE status = 'archived' AND root = 'archive_root'`, func(rows *sql.Rows) error {
 		var rel string
@@ -305,7 +336,9 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 	}); err != nil {
 		return err
 	}
-	if err := each(db, `SELECT DISTINCT issuer FROM files WHERE status = 'archived' AND issuer IS NOT NULL ORDER BY issuer COLLATE NOCASE LIMIT 500`,
+	sort.Strings(b.Folders)
+	b.Folders = b.Folders[:min(len(b.Folders), maxFolders)]
+	return each(db, `SELECT DISTINCT issuer FROM files WHERE status = 'archived' AND issuer IS NOT NULL ORDER BY issuer COLLATE NOCASE LIMIT 500`,
 		func(rows *sql.Rows) error {
 			var issuer string
 			err := rows.Scan(&issuer)
@@ -313,12 +346,7 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 				b.Known = append(b.Known, t)
 			}
 			return err
-		}); err != nil {
-		return err
-	}
-	sort.Strings(b.Folders)
-	b.Folders = b.Folders[:min(len(b.Folders), maxFolders)]
-	return nil
+		})
 }
 
 // categoryChoices are the categories by precedence.

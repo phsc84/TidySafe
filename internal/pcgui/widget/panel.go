@@ -213,22 +213,7 @@ func (p *Panel) message(hwnd win32.HWND, msg uint32, wparam, lparam uintptr) (ui
 		}
 		return 0, true
 	case win32.WM_NOTIFY:
-		hdr := win32.NMHdrParam(lparam)
-		if hdr.Code == win32.TTN_GETDISPINFOW && p.tip != 0 && hdr.HwndFrom == p.tip {
-			p.tipText, _ = windows.UTF16FromString(p.tipOf(win32.HWND(hdr.IDFrom)))
-			win32.TooltipTextOf(hdr).Text = &p.tipText[0]
-			return 0, true
-		}
-		if c := p.find(hdr.HwndFrom); c != nil && c.link && (hdr.Code == win32.NM_CLICK || hdr.Code == win32.NM_RETURN) {
-			if p.OnCommand != nil {
-				p.OnCommand(uint16(hdr.IDFrom), 0)
-			}
-			return 0, true
-		}
-		if p.OnNotify != nil {
-			return p.OnNotify(hdr), true
-		}
-		return 0, true
+		return p.notify(win32.NMHdrParam(lparam)), true
 	case win32.WM_SIZE:
 		// A card's border follows its size: without a full repaint, a card
 		// that grows keeps its old bottom edge, one that shrinks loses it.
@@ -255,6 +240,26 @@ func (p *Panel) message(hwnd win32.HWND, msg uint32, wparam, lparam uintptr) (ui
 		}
 	}
 	return 0, false
+}
+
+// notify handles WM_NOTIFY: the text of a tooltip, a click on a link, and
+// what the owner of the panel wants to know.
+func (p *Panel) notify(hdr *win32.NMHdr) uintptr {
+	if hdr.Code == win32.TTN_GETDISPINFOW && p.tip != 0 && hdr.HwndFrom == p.tip {
+		p.tipText, _ = windows.UTF16FromString(p.tipOf(win32.HWND(hdr.IDFrom)))
+		win32.TooltipTextOf(hdr).Text = &p.tipText[0]
+		return 0
+	}
+	if c := p.find(hdr.HwndFrom); c != nil && c.link && (hdr.Code == win32.NM_CLICK || hdr.Code == win32.NM_RETURN) {
+		if p.OnCommand != nil {
+			p.OnCommand(uint16(hdr.IDFrom), 0)
+		}
+		return 0
+	}
+	if p.OnNotify != nil {
+		return p.OnNotify(hdr)
+	}
+	return 0
 }
 
 // SetText changes the text of a control.

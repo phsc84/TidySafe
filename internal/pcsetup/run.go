@@ -47,6 +47,9 @@ type installRun struct {
 	todo     []string // what the user can do
 	parser   *Parser
 	mu       sync.Mutex // parser, which the window reads for Details
+
+	plan      []Event // the lines for the overview
+	cancelled bool    // the user said no there
 }
 
 // installFailed is a run that did not end with "done".
@@ -88,116 +91,24 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 		}
 	}
 	p.p = nil // the page gets Stop and Details
-	p.Begin(stepCopy)
-	copied := make(chan error, 1)
-	go func() { copied <- r.copy(ctx, m) }()
-	select {
-	case err := <-copied:
-		if err != nil {
-			p.Fail()
-			return r.fail(err)
-		}
-	case <-stop:
-		cancel()
-		<-copied
-		p.Fail()
-		r.reason = "You stopped it before it began."
-		return installFailed{r}
+	if err := r.copyFiles(ctx, cancel, m, stop); err != nil {
+		return err
 	}
 
-	events := make(chan Event, 256)
 	in := make(chan string, 1)
-	ended := make(chan error, 1)
-	go func() {
-		out := writerFunc(func(b []byte) (int, error) {
-			r.mu.Lock()
-			evs := r.parser.Write(b)
-			r.mu.Unlock()
-			for _, ev := range evs {
-				select {
-				case events <- ev:
-				case <-ctx.Done(): // nobody reads any more
-					return 0, ctx.Err()
-				}
-			}
-			return len(b), nil
-		})
-		err := m.Run(ctx, r.command(nonce), password, Terminal{Out: out, In: in, Interrupt: stop})
-		r.mu.Lock()
-		evs := r.parser.Close()
-		r.mu.Unlock()
-		for _, ev := range evs {
-			select {
-			case events <- ev:
-			case <-ctx.Done():
-			}
+	err := r.follow(r.start(ctx, m, r.command(nonce), password, Terminal{In: in, Interrupt: stop}), func(ev Event) {
+		switch {
+		case ev.Kind == EventAsk:
+			in <- r.answer(ctx, ev.Fields[0])
+		case ev.Kind == EventHello && ev.Fields[0] != ProtocolVersion:
+			r.reason = "The script on the Mac speaks another version than this app. Use the newest tidysafe-pc.exe."
+			cancel()
+		default:
+			r.note(ev)
 		}
-		ended <- err
-	}()
-
-	var plan []Event
-	var cancelled bool
-	handle := func(ev Event) {
-		switch ev.Kind {
-		case EventHello:
-			if ev.Fields[0] != ProtocolVersion {
-				r.reason = "The script on the Mac speaks another version than this app. Use the newest tidysafe-pc.exe."
-				cancel()
-			}
-		case EventPlan:
-			plan = append(plan, ev)
-		case EventAsk:
-			answer := "stop"
-			switch ev.Fields[0] {
-			case "confirm":
-				err := r.e.UI.Overview(ctx, r.overview(plan))
-				if cancelled = err != nil; !cancelled {
-					answer = "yes"
-				}
-				p.open()
-			case "disk-access":
-				if r.askDisk(ctx) {
-					answer = "yes"
-				}
-				p.open()
-			}
-			in <- answer
-		case EventStep:
-			r.stepped = true
-			p.Begin(ev.Fields[0])
-		case EventOK:
-			p.OK(ev.Fields[0])
-		case EventWarn:
-			r.warnings = append(r.warnings, ev.Fields[0])
-			p.Warn(ev.Fields[0])
-		case EventKept:
-			r.kept = append(r.kept, ev.Fields[0])
-		case EventTodo:
-			r.todo = append(r.todo, ev.Fields[0])
-		case EventInfo:
-			p.Info(ev.Fields[0])
-		case EventStop:
-			if r.reason == "" { // the first one counts
-				r.reason, r.began = ev.Fields[1], ev.Fields[0] == "yes"
-			}
-		case EventDone:
-			r.done, r.mode, r.signed = true, ev.Fields[0], ev.Fields[1] == "yes"
-		}
-	}
-	var err error
-	for running := true; running; {
-		select {
-		case ev := <-events:
-			handle(ev)
-		case err = <-ended:
-			running = false
-		}
-	}
-	for len(events) > 0 { // what the script wrote last
-		handle(<-events)
-	}
+	})
 	switch {
-	case cancelled:
+	case r.cancelled:
 		p.page.Stop, p.page.Details, p.p = nil, nil, nil // setup may go on
 		return ErrCancelled
 	case r.done:
@@ -209,6 +120,131 @@ func (r *installRun) run(ctx context.Context, m Mac, password []byte) error {
 	}
 	r.began = r.stepped
 	return r.fail(err)
+}
+
+// copyFiles copies what the script needs; the user can stop it.
+func (r *installRun) copyFiles(ctx context.Context, cancel func(), m Mac, stop <-chan struct{}) error {
+	p := r.e.track
+	p.Begin(stepCopy)
+	copied := make(chan error, 1)
+	go func() { copied <- r.copy(ctx, m) }()
+	select {
+	case err := <-copied:
+		if err != nil {
+			p.Fail()
+			return r.fail(err)
+		}
+		return nil
+	case <-stop:
+		cancel()
+		<-copied
+		p.Fail()
+		r.reason = "You stopped it before it began."
+		return installFailed{r}
+	}
+}
+
+// scriptRun is the script while it runs: what it says, and how it ended.
+type scriptRun struct {
+	events chan Event
+	ended  chan error
+}
+
+// start runs the script on the Mac; t.Out is set here.
+func (r *installRun) start(ctx context.Context, m Mac, command string, password []byte, t Terminal) scriptRun {
+	s := scriptRun{events: make(chan Event, 256), ended: make(chan error, 1)}
+	send := func(evs []Event) error {
+		for _, ev := range evs {
+			select {
+			case s.events <- ev:
+			case <-ctx.Done(): // nobody reads any more
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	t.Out = writerFunc(func(b []byte) (int, error) {
+		r.mu.Lock()
+		evs := r.parser.Write(b)
+		r.mu.Unlock()
+		if err := send(evs); err != nil {
+			return 0, err
+		}
+		return len(b), nil
+	})
+	go func() {
+		err := m.Run(ctx, command, password, t)
+		r.mu.Lock()
+		evs := r.parser.Close()
+		r.mu.Unlock()
+		send(evs)
+		s.ended <- err
+	}()
+	return s
+}
+
+// follow hands every event to handle until the script has ended, and returns how it ended.
+func (r *installRun) follow(s scriptRun, handle func(Event)) (err error) {
+	for running := true; running; {
+		select {
+		case ev := <-s.events:
+			handle(ev)
+		case err = <-s.ended:
+			running = false
+		}
+	}
+	for len(s.events) > 0 { // what the script wrote last
+		handle(<-s.events)
+	}
+	return err
+}
+
+// answer asks the user what the script asks.
+func (r *installRun) answer(ctx context.Context, question string) string {
+	answer := "stop"
+	switch question {
+	case "confirm":
+		err := r.e.UI.Overview(ctx, r.overview(r.plan))
+		if r.cancelled = err != nil; !r.cancelled {
+			answer = "yes"
+		}
+		r.e.track.open()
+	case "disk-access":
+		if r.askDisk(ctx) {
+			answer = "yes"
+		}
+		r.e.track.open()
+	}
+	return answer
+}
+
+// note shows and keeps what the script says.
+func (r *installRun) note(ev Event) {
+	p := r.e.track
+	switch ev.Kind {
+	case EventPlan:
+		r.plan = append(r.plan, ev)
+	case EventStep:
+		r.stepped = true
+		p.Begin(ev.Fields[0])
+	case EventOK:
+		p.OK(ev.Fields[0])
+	case EventWarn:
+		r.warnings = append(r.warnings, ev.Fields[0])
+		p.Warn(ev.Fields[0])
+	case EventKept:
+		r.kept = append(r.kept, ev.Fields[0])
+	case EventTodo:
+		r.todo = append(r.todo, ev.Fields[0])
+	case EventInfo:
+		p.Info(ev.Fields[0])
+	case EventStop:
+		if r.reason == "" { // the first one counts
+			r.reason, r.began = ev.Fields[1], ev.Fields[0] == "yes"
+		}
+	case EventDone:
+		r.done, r.mode, r.signed = true, ev.Fields[0], ev.Fields[1] == "yes"
+	}
 }
 
 // fail puts an error of the connection or the kit into words.

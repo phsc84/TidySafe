@@ -182,63 +182,19 @@ func Parse(data []byte, categories map[string]bool) (*Compiled, error) {
 		return nil, &ValidationError{Problems: []string{"the rules file must be a single YAML document"}}
 	}
 	var p []string
-	add := func(format string, a ...any) { p = append(p, fmt.Sprintf(format, a...)) }
 	if f.Version != 1 {
-		add("version must be 1, got %d", f.Version)
+		p = append(p, fmt.Sprintf("version must be 1, got %d", f.Version))
 	}
 	if len(f.Rules) > MaxRules {
-		add("%d rules, at most %d", len(f.Rules), MaxRules)
+		p = append(p, fmt.Sprintf("%d rules, at most %d", len(f.Rules), MaxRules))
 	}
 	seen := map[string]bool{}
 	c := &Compiled{File: f}
 	for i := range f.Rules {
 		r := &c.File.Rules[i]
-		key := fmt.Sprintf("rules[%d] (%s)", i, r.ID)
-		if !ruleIDRE.MatchString(r.ID) {
-			add("%s: id must match %s", key, ruleIDRE)
-		}
-		if seen[r.ID] {
-			add("%s: duplicate id", key)
-		}
-		seen[r.ID] = true
-		if r.Enabled == nil {
-			add("%s: enabled is required (true or false)", key)
-		}
-		if r.Priority == nil || *r.Priority < 0 || *r.Priority > MaxPriority {
-			add("%s: priority is required, 0–%d", key, MaxPriority)
-		}
-		if !categories[r.Set.Category] {
-			add("%s: set.category %q is not a category of the policy", key, r.Set.Category)
-		}
-		if !issuerRE.MatchString(r.Set.Issuer) {
-			add("%s: set.issuer %q must match %s", key, r.Set.Issuer, issuerRE)
-		}
-		if r.Match == nil {
-			add("%s: match is required", key)
-		} else {
-			nodes := 0
-			for _, e := range compileNode(r.Match, 1, &nodes) {
-				add("%s: match: %s", key, e)
-			}
-			if nodes > MaxNodes {
-				add("%s: match has %d nodes, at most %d", key, nodes, MaxNodes)
-			}
-		}
-		if r.Date != nil {
-			if err := compileDate(r.Date); err != nil {
-				add("%s: date: %v", key, err)
-			}
-		}
-		if r.Meta.CreatedAt != "" {
-			if _, err := time.Parse(time.RFC3339, r.Meta.CreatedAt); err != nil {
-				add("%s: meta.created_at must be RFC 3339", key)
-			}
-		}
-		if cb := r.Meta.CreatedBy; cb != "" && cb != "review" && cb != "manual" {
-			add("%s: meta.created_by must be review or manual", key)
-		}
-		if utf8.RuneCountInString(r.Meta.Note) > MaxNoteChars {
-			add("%s: meta.note longer than %d", key, MaxNoteChars)
+		key := fmt.Sprintf("rules[%d] (%s): ", i, r.ID)
+		for _, e := range compileRule(r, categories, seen) {
+			p = append(p, key+e)
 		}
 	}
 	if len(p) > 0 {
@@ -259,6 +215,59 @@ func Parse(data []byte, categories map[string]bool) (*Compiled, error) {
 	return c, nil
 }
 
+// compileRule prepares one rule for evaluation and returns what is wrong with it; seen
+// holds the IDs of the rules before it.
+func compileRule(r *Rule, categories, seen map[string]bool) (p []string) {
+	add := func(format string, a ...any) { p = append(p, fmt.Sprintf(format, a...)) }
+	if !ruleIDRE.MatchString(r.ID) {
+		add("id must match %s", ruleIDRE)
+	}
+	if seen[r.ID] {
+		add("duplicate id")
+	}
+	seen[r.ID] = true
+	if r.Enabled == nil {
+		add("enabled is required (true or false)")
+	}
+	if r.Priority == nil || *r.Priority < 0 || *r.Priority > MaxPriority {
+		add("priority is required, 0–%d", MaxPriority)
+	}
+	if !categories[r.Set.Category] {
+		add("set.category %q is not a category of the policy", r.Set.Category)
+	}
+	if !issuerRE.MatchString(r.Set.Issuer) {
+		add("set.issuer %q must match %s", r.Set.Issuer, issuerRE)
+	}
+	if r.Match == nil {
+		add("match is required")
+	} else {
+		nodes := 0
+		for _, e := range compileNode(r.Match, 1, &nodes) {
+			add("match: %s", e)
+		}
+		if nodes > MaxNodes {
+			add("match has %d nodes, at most %d", nodes, MaxNodes)
+		}
+	}
+	if r.Date != nil {
+		if err := compileDate(r.Date); err != nil {
+			add("date: %v", err)
+		}
+	}
+	if r.Meta.CreatedAt != "" {
+		if _, err := time.Parse(time.RFC3339, r.Meta.CreatedAt); err != nil {
+			add("meta.created_at must be RFC 3339")
+		}
+	}
+	if cb := r.Meta.CreatedBy; cb != "" && cb != "review" && cb != "manual" {
+		add("meta.created_by must be review or manual")
+	}
+	if utf8.RuneCountInString(r.Meta.Note) > MaxNoteChars {
+		add("meta.note longer than %d", MaxNoteChars)
+	}
+	return p
+}
+
 func normFold(s string) string { return fold.String(norm.NFC.String(collapse(s))) }
 
 // collapse applies the whitespace part of N(s) (§9.4) to rule values.
@@ -266,12 +275,13 @@ func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func normIBAN(s string) string { return strings.ToUpper(strings.ReplaceAll(s, " ", "")) }
 
+// compileNode prepares a node of a match and those below it, counts them, and returns what is
+// wrong with them.
 func compileNode(n *Node, depth int, count *int) []string {
 	if n == nil {
 		return []string{"empty match node"} // e.g. "all: [ - ]" (found by FuzzParse)
 	}
 	*count++
-	var errs []string
 	if depth > MaxDepth {
 		return []string{fmt.Sprintf("deeper than %d levels", MaxDepth)}
 	}
@@ -281,49 +291,53 @@ func compileNode(n *Node, depth int, count *int) []string {
 		if n.Any != nil {
 			kids = n.Any
 		}
+		var errs []string
 		if len(kids) == 0 {
 			errs = append(errs, "all/any needs at least one node")
 		}
 		for _, k := range kids {
 			errs = append(errs, compileNode(k, depth+1, count)...)
 		}
+		return errs
 	case n.Not != nil:
-		errs = append(errs, compileNode(n.Not, depth+1, count)...)
-	default:
-		if n.Field != "ibans" && !stringFields[n.Field] {
-			return append(errs, fmt.Sprintf("unknown field %q", n.Field))
+		return compileNode(n.Not, depth+1, count)
+	}
+	return compileCondition(n)
+}
+
+// compileCondition prepares a node that compares a field with values.
+func compileCondition(n *Node) (errs []string) {
+	if n.Field != "ibans" && !stringFields[n.Field] {
+		return append(errs, fmt.Sprintf("unknown field %q", n.Field))
+	}
+	if len(n.Value) == 0 {
+		return append(errs, fmt.Sprintf("%s: empty value", n.Op))
+	}
+	if n.Op == "contains_any" && len(n.Value) > MaxAnyItems {
+		errs = append(errs, fmt.Sprintf("contains_any has %d items, at most %d", len(n.Value), MaxAnyItems))
+	}
+	for _, v := range n.Value {
+		if utf8.RuneCountInString(v) > MaxItemChars || strings.TrimSpace(v) == "" {
+			errs = append(errs, fmt.Sprintf("value %q must have 1–%d characters", v, MaxItemChars))
 		}
-		if len(n.Value) == 0 {
-			return append(errs, fmt.Sprintf("%s: empty value", n.Op))
-		}
-		if n.Op == "contains_any" && len(n.Value) > MaxAnyItems {
-			errs = append(errs, fmt.Sprintf("contains_any has %d items, at most %d", len(n.Value), MaxAnyItems))
-		}
+	}
+	switch {
+	case n.Field == "ibans" && (n.Op == "equals" || n.Op == "regex"):
+		errs = append(errs, fmt.Sprintf("%s is not allowed on ibans", n.Op))
+	case n.Field == "ibans":
 		for _, v := range n.Value {
-			if utf8.RuneCountInString(v) > MaxItemChars || strings.TrimSpace(v) == "" {
-				errs = append(errs, fmt.Sprintf("value %q must have 1–%d characters", v, MaxItemChars))
-			}
+			n.ibans = append(n.ibans, normIBAN(v))
 		}
-		if n.Field == "ibans" {
-			if n.Op == "equals" || n.Op == "regex" {
-				return append(errs, fmt.Sprintf("%s is not allowed on ibans", n.Op))
-			}
-			for _, v := range n.Value {
-				n.ibans = append(n.ibans, normIBAN(v))
-			}
-			return errs
+	case n.Op == "regex":
+		if len(n.Value[0]) > MaxRegexBytes {
+			return append(errs, fmt.Sprintf("regex longer than %d bytes", MaxRegexBytes))
 		}
-		if n.Op == "regex" {
-			if len(n.Value[0]) > MaxRegexBytes {
-				return append(errs, fmt.Sprintf("regex longer than %d bytes", MaxRegexBytes))
-			}
-			re, err := regexp.Compile(n.Value[0])
-			if err != nil {
-				return append(errs, fmt.Sprintf("regex: %v", err))
-			}
-			n.re = re
-			return errs
+		re, err := regexp.Compile(n.Value[0])
+		if err != nil {
+			return append(errs, fmt.Sprintf("regex: %v", err))
 		}
+		n.re = re
+	default:
 		for _, v := range n.Value {
 			n.folded = append(n.folded, normFold(v))
 		}

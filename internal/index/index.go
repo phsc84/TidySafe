@@ -44,7 +44,10 @@ type Index struct {
 // Option adjusts Open; only tests use them.
 type Option func(*options)
 
-type options struct{ synchronous string }
+type options struct{ driver, synchronous string }
+
+// WithDriver opens the index with another SQL driver: SQLite with steps that fail (internal/testutil/faultdb).
+func WithDriver(name string) Option { return func(o *options) { o.driver = name } }
 
 // withSynchronousOff speeds up tests that apply thousands of records. Never used in production:
 // the daemon always runs with synchronous=FULL (§16.1).
@@ -72,11 +75,11 @@ func uriPath(p string) string {
 
 // Open opens (and creates or migrates) the index at path with the settings of §16.1.
 func Open(path string, opts ...Option) (*Index, error) {
-	o := options{synchronous: "FULL"}
+	o := options{driver: "sqlite", synchronous: "FULL"}
 	for _, f := range opts {
 		f(&o)
 	}
-	db, err := sql.Open("sqlite", dsn(path, false, o.synchronous))
+	db, err := sql.Open(o.driver, dsn(path, false, o.synchronous))
 	if err != nil {
 		return nil, fmt.Errorf("index: %w", err)
 	}

@@ -251,7 +251,7 @@ func TestUndoAndCorrect(t *testing.T) {
 	refs := d.refsVersion(t)
 	u, err := d.undo(t, strconv.FormatInt(resultSeq, 10))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v; items %+v; extraction %v", err, d.items(t), last(e.events(), "extraction_done"))
 	}
 	if got := e.files("review"); len(got) != 1 || len(e.files("archive")) != 0 {
 		t.Fatalf("undo: review %v archive %v", got, e.files("archive"))

@@ -94,29 +94,47 @@ func (n *native) find() {
 }
 
 func (n *native) key(m *win32.Msg) bool {
-	ctrl, alt, shift := win32.KeyDown(win32.VK_CONTROL), m.Message == win32.WM_SYSKEYDOWN, win32.KeyDown(win32.VK_SHIFT)
-	h := win32.Focus()
-	if n.overlay != nil && n.overlay.key(m) {
-		return true
-	}
-	switch k := m.WParam; {
-	case alt && !ctrl && k >= '1' && k < '1'+uintptr(len(view.Nav)):
-		n.s.goTo(wire.Target{Page: view.Nav[k-'1'].Page})
-	case alt && !ctrl && k == win32.VK_LEFT:
-		n.s.goBack()
-	case alt:
-		return false
+	ctrl, shift, k := win32.KeyDown(win32.VK_CONTROL), win32.KeyDown(win32.VK_SHIFT), m.WParam
+	switch {
+	case n.overlay != nil && n.overlay.key(m):
+	case m.Message == win32.WM_SYSKEYDOWN:
+		return !ctrl && n.altKey(k)
 	case k == win32.VK_F5:
 		n.s.act(view.Act{Name: view.ActReload})
 		if n.pics != nil {
 			n.retryPics()
 		}
-	case ctrl && n.zoom(k):
-	case k == win32.VK_DOWN && n.fieldOf(h) != nil && n.fieldOf(h).v.Kind == view.Suggest:
-		n.allSuggestions(n.fieldOf(h))
-	case ctrl && k == 'F':
+	case ctrl && n.ctrlKey(k):
+	case k == win32.VK_ESCAPE:
+		// Esc never leaves a page; the dialog manager must not see it.
+	default:
+		return n.controlKey(k, ctrl, shift)
+	}
+	return true
+}
+
+// altKey handles the keys with Alt: the pages of the navigation, and back.
+func (n *native) altKey(k uintptr) bool {
+	switch {
+	case k >= '1' && k < '1'+uintptr(len(view.Nav)):
+		n.s.goTo(wire.Target{Page: view.Nav[k-'1'].Page})
+	case k == win32.VK_LEFT:
+		n.s.goBack()
+	default:
+		return false
+	}
+	return true
+}
+
+// ctrlKey handles the keys with Ctrl: zoom, search, the previous and next document, the main button.
+func (n *native) ctrlKey(k uintptr) bool {
+	if n.zoom(k) {
+		return true
+	}
+	switch k {
+	case 'F':
 		n.find()
-	case ctrl && (k == win32.VK_PRIOR || k == win32.VK_NEXT):
+	case win32.VK_PRIOR, win32.VK_NEXT:
 		w := n.cur.page.Walk
 		if w == nil {
 			return false
@@ -128,26 +146,33 @@ func (n *native) key(m *win32.Msg) bool {
 		if to != nil && n.cur.online {
 			n.s.goTo(*to)
 		}
-	case ctrl && k == win32.VK_RETURN:
+	case win32.VK_RETURN:
 		n.primary()
-	case k == win32.VK_ESCAPE:
-		// Esc never leaves a page; the dialog manager must not see it.
-	case k == win32.VK_RETURN && !ctrl && !shift:
-		if g := n.gridOf(h); g != nil {
-			g.open(win32.ListSelected(h))
-			return true
-		}
-		if f := n.fieldOf(h); f != nil {
-			f.changed(true)
-			return true
-		}
+	default:
 		return false
-	case (k == win32.VK_PRIOR || k == win32.VK_NEXT) && n.gridOf(h) == nil && n.fieldOf(h) == nil && win32.Style(h)&win32.WS_VSCROLL == 0:
-		view := win32.ClientRect(n.body.HWND()).Height() * 9 / 10
+	}
+	return true
+}
+
+// controlKey handles the keys whose meaning depends on the control with the focus.
+func (n *native) controlKey(k uintptr, ctrl, shift bool) bool {
+	h := win32.Focus()
+	g, f := n.gridOf(h), n.fieldOf(h)
+	switch {
+	case k == win32.VK_DOWN && f != nil && f.v.Kind == view.Suggest:
+		n.allSuggestions(f)
+	case ctrl:
+		return false
+	case k == win32.VK_RETURN && !shift && g != nil:
+		g.open(win32.ListSelected(h))
+	case k == win32.VK_RETURN && !shift && f != nil:
+		f.changed(true)
+	case (k == win32.VK_PRIOR || k == win32.VK_NEXT) && g == nil && f == nil && win32.Style(h)&win32.WS_VSCROLL == 0:
+		page := win32.ClientRect(n.body.HWND()).Height() * 9 / 10
 		if k == win32.VK_PRIOR {
-			view = -view
+			page = -page
 		}
-		n.body.ScrollTo(n.body.ScrollOffset() + view)
+		n.body.ScrollTo(n.body.ScrollOffset() + page)
 	default:
 		return false
 	}

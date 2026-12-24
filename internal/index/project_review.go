@@ -70,6 +70,29 @@ func (p *projector) reviewResolved() error {
 	if status == "" {
 		return fmt.Errorf("unknown review action %q", d.Action)
 	}
+	if err := p.itemResolved(d, status); err != nil {
+		return err
+	}
+	switch status {
+	case "vanished": // §8.4: the file left review/ without an action → gone
+		return p.exec(`UPDATE files SET status = 'gone', root = NULL, rel_path = NULL, last_seq = ? WHERE file_id = ? AND root = 'review'`, p.rec.Seq, fileID)
+	case "resolved":
+		var v event.Filed
+		if d.Values.Filed != nil {
+			v = *d.Values.Filed
+		}
+		if err := p.filedByUser(fileID, v, d.Kept); err != nil {
+			return err
+		}
+		if !d.Corrected && proposalJSON.Valid {
+			return p.countApproval(v, proposalJSON.String)
+		}
+	}
+	return nil
+}
+
+// itemResolved records in the review item what the user did with it.
+func (p *projector) itemResolved(d event.ReviewResolved, status string) error {
 	version := any(d.Version)
 	if d.Version == 0 {
 		version = nil
@@ -82,46 +105,39 @@ func (p *projector) reviewResolved() error {
 	if err != nil {
 		return err
 	}
-	if err := p.exec(`UPDATE review_items SET status = ?, version = COALESCE(?, version + 1), resolved_at = ?, resolved_by = ?, resolution_json = ?
-		WHERE id = ?`, status, version, p.rec.TS, actorID, string(resolution), d.ReviewID); err != nil {
-		return err
-	}
-	if status == "vanished" { // §8.4: the file left review/ without an action → gone
-		return p.exec(`UPDATE files SET status = 'gone', root = NULL, rel_path = NULL, last_seq = ? WHERE file_id = ? AND root = 'review'`, p.rec.Seq, fileID)
-	}
-	if status != "resolved" {
-		return nil
-	}
-	var v event.Filed
-	if d.Values.Filed != nil {
-		v = *d.Values.Filed
-	}
+	return p.exec(`UPDATE review_items SET status = ?, version = COALESCE(?, version + 1), resolved_at = ?, resolved_by = ?, resolution_json = ?
+		WHERE id = ?`, status, version, p.rec.TS, actorID, string(resolution), d.ReviewID)
+}
+
+// filedByUser gives the file the values of the user. If it is archived already, it is a reference
+// from now on, and the reference set changed (§10.8).
+func (p *projector) filedByUser(fileID string, v event.Filed, k *event.Kept) error {
 	var kept event.Kept
-	if d.Kept != nil {
-		kept = *d.Kept
+	if k != nil {
+		kept = *k
 	}
 	if err := p.exec(`UPDATE files SET category = ?, issuer = ?, issuer_text = ?, doc_date = COALESCE(?, doc_date), dir_pattern = ?, name_pattern = ?,
 		payment = ?, method = 'user', last_seq = ? WHERE file_id = ?`, nullIf(v.Category), nullIf(v.Issuer), nullIf(kept.IssuerText),
 		nullIf(v.Date), nullIf(kept.DirPattern), nullIf(kept.NamePattern), nullIf(v.Payment), p.rec.Seq, fileID); err != nil {
 		return err
 	}
-	// A resolved archived file is now a user reference: the reference set changed (§10.8).
-	if _, st, _, err := p.fileMethodStatus(fileID); err != nil {
+	_, status, _, err := p.fileMethodStatus(fileID)
+	if err != nil {
 		return err
-	} else if st == "archived" {
-		if err := p.bumpRefs(); err != nil {
-			return err
-		}
 	}
-	// Approvals (§14.1): +1 when the resolution equals an LLM proposal, or a rule or archive
-	// proposal while in supervised mode.
-	if d.Corrected || !proposalJSON.Valid {
-		return nil
+	if status == "archived" {
+		return p.bumpRefs()
 	}
+	return nil
+}
+
+// countApproval counts a resolution that equals an LLM proposal, or a rule or archive proposal
+// while in supervised mode (§14.1).
+func (p *projector) countApproval(v event.Filed, proposal string) error {
 	var prop struct {
 		Method string `json:"method"`
 	}
-	if err := json.Unmarshal([]byte(proposalJSON.String), &prop); err != nil {
+	if err := json.Unmarshal([]byte(proposal), &prop); err != nil {
 		return err
 	}
 	mode, err := p.meta("mode")

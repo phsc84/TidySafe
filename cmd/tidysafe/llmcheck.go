@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -11,9 +13,10 @@ import (
 	"github.com/phsc84/tidysafe/configs"
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/llm"
+	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
-// / cmdLLMCheck tests a model server before the pipeline uses it (development helper, §17.2): it
+// cmdLLMCheck tests a model server before the pipeline uses it (development helper, §17.2): it
 // checks that the model is served, then classifies a text file or a built-in synthetic sample.
 // Categories and LLM settings come from --policy if given, else from the embedded example policy
 // (App. C); explicit flags override the policy.
@@ -32,82 +35,61 @@ func cmdLLMCheck(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: tidysafe llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]")
 		return exitUsage
 	}
-	var loaded *config.Loaded
-	var err error
-	if *policyPath != "" {
-		loaded, err = config.Load(*policyPath)
-	} else {
-		loaded, err = config.Parse(configs.PolicyExample)
-	}
-	if err != nil {
+	fail := func(code int, err error) int {
 		fmt.Fprintf(stderr, "tidysafe llm-check: %v\n", err)
-		return exitError
+		return code
 	}
-	p := loaded.Policy
+	p, err := checkPolicy(*policyPath)
+	if err != nil {
+		return fail(exitError, err)
+	}
 	l := p.Classification.LLM
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	if set["provider"] {
-		l.Provider = *provider
-	}
-	if set["endpoint"] {
-		l.Endpoint = *endpoint
-	}
-	if set["model"] {
-		l.Model = *model
-	}
-	if set["disable-thinking"] {
-		l.DisableThinking = *think
-	}
-	if set["num-ctx"] {
-		l.NumCtx = *numCtx
-	}
-	if set["timeout"] {
-		l.Timeout = config.Duration(*timeout)
-	}
-	if *policyPath == "" && !set["model"] {
-		fmt.Fprintln(stderr, "tidysafe llm-check: --model is required without --policy (the example policy names no real model)")
-		return exitUsage
+	named := false
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "provider":
+			l.Provider = *provider
+		case "endpoint":
+			l.Endpoint = *endpoint
+		case "model":
+			l.Model, named = *model, true
+		case "disable-thinking":
+			l.DisableThinking = *think
+		case "num-ctx":
+			l.NumCtx = *numCtx
+		case "timeout":
+			l.Timeout = config.Duration(*timeout)
+		}
+	})
+	if *policyPath == "" && !named {
+		return fail(exitUsage, errors.New("--model is required without --policy (the example policy names no real model)"))
 	}
 
 	prov, err := llm.New(llm.Config{Provider: l.Provider, Endpoint: l.Endpoint, Model: l.Model,
 		ModelDigest: l.ModelDigest, DisableThinking: l.DisableThinking, Timeout: l.Timeout.D()})
 	if err != nil {
-		fmt.Fprintf(stderr, "tidysafe llm-check: %v\n", err)
-		return exitUsage
+		return fail(exitUsage, err)
 	}
 	ctx := context.Background()
 	info, err := prov.Info(ctx)
 	if err != nil {
-		fmt.Fprintf(stderr, "tidysafe llm-check: %v\n", err)
-		return exitError
+		return fail(exitError, err)
 	}
-	digest := info.Digest
-	if digest == "" {
-		digest = "unknown"
-	}
-	fmt.Fprintf(stdout, "model: %s via %s (digest %s)\n", info.Model, info.Provider, digest)
+	fmt.Fprintf(stdout, "model: %s via %s (digest %s)\n", info.Model, info.Provider, cmp.Or(info.Digest, "unknown"))
 
 	text := sampleText
 	if *file != "" {
 		b, err := os.ReadFile(*file)
 		if err != nil {
-			fmt.Fprintf(stderr, "tidysafe llm-check: %v\n", err)
-			return exitError
+			return fail(exitError, err)
 		}
 		text = string(b)
 	}
-	var cats []llm.Category
-	for _, id := range p.CategoriesByPrecedence() { // §7.5: sorted by precedence
-		c := p.Categories[id]
-		cats = append(cats, llm.Category{ID: id, Label: c.Label, Precedence: c.Precedence, Description: c.Description})
-	}
 	today := time.Now().In(p.Location).Format("2006-01-02") // ui.timezone (§7.1)
 	c := &llm.Classifier{Provider: prov, Model: info, Seed: l.Seed, NumCtx: l.NumCtx, MaxTokens: l.MaxTokens, MaxInputChars: l.MaxInputChars}
-	res, err := c.Propose(ctx, llm.Input{Categories: cats, Today: today, Text: text})
+	res, err := c.Propose(ctx, llm.Input{Categories: pipeline.LLMCategories(p), Today: today, Text: text})
 	if err != nil {
-		fmt.Fprintf(stderr, "tidysafe llm-check: %v (attempts %d)\n", err, res.Attempts)
-		return exitError
+		return fail(exitError, fmt.Errorf("%w (attempts %d)", err, res.Attempts))
 	}
 	o := res.Output
 	amount := "null"
@@ -118,6 +100,21 @@ func cmdLLMCheck(args []string, stdout, stderr io.Writer) int {
 		o.Category, o.Issuer, o.DocumentDate, o.DocType, amount, float64(o.ConfidencePM)/1000,
 		res.PromptTokens, res.Attempts, res.Duration.Round(time.Millisecond))
 	return exitOK
+}
+
+// checkPolicy is the policy at path, or the example policy.
+func checkPolicy(path string) (*config.Policy, error) {
+	var loaded *config.Loaded
+	var err error
+	if path != "" {
+		loaded, err = config.Load(path)
+	} else {
+		loaded, err = config.Parse(configs.PolicyExample)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return loaded.Policy, nil
 }
 
 const sampleText = `Musterwerk Energie AG

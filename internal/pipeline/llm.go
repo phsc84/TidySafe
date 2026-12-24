@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -194,15 +193,12 @@ func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide
 	return out
 }
 
-// LLMCategories are the categories as the model gets them, by precedence (§10.2).
 func LLMCategories(p *config.Policy) []llm.Category {
 	var out []llm.Category
-	for id, c := range p.Categories {
+	for _, id := range p.CategoriesByPrecedence() {
+		c := p.Categories[id]
 		out = append(out, llm.Category{ID: id, Label: c.Label, Description: c.Description, Precedence: c.Precedence})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Precedence < out[j].Precedence || out[i].Precedence == out[j].Precedence && out[i].ID < out[j].ID
-	})
 	return out
 }
 

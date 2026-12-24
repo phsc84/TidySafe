@@ -71,6 +71,24 @@ func (g *grid) set(v view.Table) {
 	}
 	g.filling = true
 	defer func() { g.filling = false }()
+	g.setTitles(v)
+	old := g.v
+	g.v = v
+	var keys strings.Builder
+	for _, r := range v.Rows {
+		keys.WriteString(r.Key + "\x00")
+	}
+	if keys.String() != g.rows || len(old.Rows) != len(v.Rows) || win32.ListItemCount(g.hwnd) != len(v.Rows) {
+		g.fillRows(keys.String())
+	} else {
+		g.changeCells(old.Rows)
+	}
+	g.setMarks()
+	g.fit()
+}
+
+// setTitles writes the titles of the columns, with an arrow at the one that sorts.
+func (g *grid) setTitles(v view.Table) {
 	header := win32.ListHeader(g.hwnd)
 	for i, c := range v.Columns {
 		title := c.Title
@@ -81,40 +99,44 @@ func (g *grid) set(v view.Table) {
 			win32.HeaderSetText(header, i, title)
 		}
 	}
-	old := g.v
-	g.v = v
-	var keys strings.Builder
-	for _, r := range v.Rows {
-		keys.WriteString(r.Key + "\x00")
+}
+
+// fillRows makes all items anew and stays at the place scrolled to; keys are those of the rows.
+func (g *grid) fillRows(keys string) {
+	top, page := win32.ListTop(g.hwnd)
+	win32.SendMessage(g.hwnd, win32.WM_SETREDRAW, 0, 0)
+	win32.ListClear(g.hwnd)
+	for i, r := range g.v.Rows {
+		win32.ListAddItem(g.hwnd, cellText(r, 0), uintptr(i+1))
+		for c := 1; c < len(g.v.Columns); c++ {
+			win32.ListSetText(g.hwnd, i, c, cellText(r, c))
+		}
 	}
-	if keys.String() != g.rows || len(old.Rows) != len(v.Rows) || win32.ListItemCount(g.hwnd) != len(v.Rows) {
-		top, page := win32.ListTop(g.hwnd)
-		win32.SendMessage(g.hwnd, win32.WM_SETREDRAW, 0, 0)
-		win32.ListClear(g.hwnd)
-		for i, r := range v.Rows {
-			win32.ListAddItem(g.hwnd, cellText(r, 0), uintptr(i+1))
-			for c := 1; c < len(v.Columns); c++ {
+	g.rows = keys
+	g.scrollTo(top, page)
+	win32.SendMessage(g.hwnd, win32.WM_SETREDRAW, 1, 0)
+	win32.Invalidate(g.hwnd)
+}
+
+// changeCells writes the cells that differ from old, which has the same rows.
+func (g *grid) changeCells(old []view.Line) {
+	changed := false
+	for i, r := range g.v.Rows {
+		for c := range g.v.Columns {
+			if cellText(r, c) != cellText(old[i], c) {
 				win32.ListSetText(g.hwnd, i, c, cellText(r, c))
 			}
-		}
-		g.rows = keys.String()
-		g.scrollTo(top, page)
-		win32.SendMessage(g.hwnd, win32.WM_SETREDRAW, 1, 0)
-		win32.Invalidate(g.hwnd)
-	} else {
-		changed := false
-		for i, r := range v.Rows {
-			for c := range v.Columns {
-				if cellText(r, c) != cellText(old.Rows[i], c) {
-					win32.ListSetText(g.hwnd, i, c, cellText(r, c))
-				}
-				changed = changed || c < len(r.Cells) && c < len(old.Rows[i].Cells) && r.Cells[c] != old.Rows[i].Cells[c]
-			}
-		}
-		if changed {
-			win32.Invalidate(g.hwnd)
+			changed = changed || c < len(r.Cells) && c < len(old[i].Cells) && r.Cells[c] != old[i].Cells[c]
 		}
 	}
+	if changed {
+		win32.Invalidate(g.hwnd)
+	}
+}
+
+// setMarks selects the chosen row and sets the check marks, that of the header, too.
+func (g *grid) setMarks() {
+	v := g.v
 	can, checked := 0, 0
 	for i, r := range v.Rows {
 		if r.Key == v.Selected && win32.ListSelected(g.hwnd) != i {
@@ -138,9 +160,8 @@ func (g *grid) set(v view.Table) {
 	}
 	if v.Checks {
 		g.allOn = can > 0 && checked == can
-		win32.HeaderSetCheck(header, can > 0, g.allOn)
+		win32.HeaderSetCheck(win32.ListHeader(g.hwnd), can > 0, g.allOn)
 	}
-	g.fit()
 }
 
 func (g *grid) scrollTo(top, page int) {

@@ -6,14 +6,16 @@ import (
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/pcgui/widget"
 	"github.com/phsc84/tidysafe/internal/pcgui/win32"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // input is a field of a form with its control.
 type input struct {
-	n    *native
-	hwnd win32.HWND
-	v    view.Field
-	set  func(view.Field)
+	n       *native
+	panel   *widget.Panel
+	hwnd    win32.HWND
+	buttons []win32.HWND // next to it
+	v       view.Field
 }
 
 // changed sends what the control holds to the session. done: the field was left, or Enter pressed.
@@ -41,121 +43,140 @@ func isText(k view.Kind) bool { return k == view.Edit || k == view.Date || k == 
 
 // field makes the control of v and returns the cells that hold it.
 func (b *builder) field(p *widget.Panel, v view.Field) ([]cell, *input) {
-	f := &input{n: b.n, v: v}
-	var id uint16
-	var more []cell
-	var also []win32.HWND
+	f := &input{n: b.n, panel: p, v: v}
+	var buttons []cell
 	size := cell{fill: v.Width == 0, dip: int32(v.Width), weight: int32(v.Weight), height: widget.EditHeight}
 	switch v.Kind {
 	case view.Choice:
-		id = b.id(func(code uint16) {
-			switch code {
-			case win32.CBN_SELCHANGE:
-				f.changed(true)
-			case win32.CBN_DROPDOWN:
-				b.n.s.open = true
-			case win32.CBN_CLOSEUP:
-				b.n.s.open = false
-			}
-		})
-		f.hwnd = p.Combo(uintptr(id))
+		b.choice(f)
 	case view.Check:
-		id = b.id(func(code uint16) {
-			if code == win32.BN_CLICKED {
-				f.changed(true)
-			}
-		})
-		f.hwnd = p.Checkbox(strings.ReplaceAll(v.Label, "&", "&&"), uintptr(id))
-		win32.SetStyle(f.hwnd, win32.Style(f.hwnd)|win32.BS_MULTILINE)
-		t := b.n.w.theme
-		size.height = 0
-		size.size = func(w int32) int32 {
-			return max(t.Fonts.MeasureWrapped(v.Label, widget.TextBody, max(w-t.Scale.Px(22), t.Scale.Px(40)))+t.Scale.Px(4), t.Scale.Px(lineHeight+4))
-		}
+		size.height, size.size = 0, b.check(f)
 	default:
-		id = b.id(func(code uint16) {
-			switch code {
-			case win32.EN_CHANGE:
-				f.changed(false)
-				b.n.suggest(f)
-			case win32.EN_KILLFOCUS:
-				f.changed(true)
-			}
-		})
-		f.hwnd = p.Edit(win32.ES_AUTOHSCROLL, widget.TextBody, uintptr(id))
-		win32.SendMessage(f.hwnd, win32.EM_SETLIMITTEXT, uintptr(max(v.Max, 1)), 0)
-		if v.Max == 0 {
-			win32.SendMessage(f.hwnd, win32.EM_SETLIMITTEXT, 500, 0)
-		}
-		if v.Kind == view.Date {
-			cal := p.GlyphButton(widget.GlyphCalendar, "Choose a date", uintptr(b.id(func(code uint16) {
-				if code == win32.BN_CLICKED {
-					b.n.calendar(f)
-				}
-			})))
-			also = append(also, cal)
-			more = append(more, cell{hwnd: cal, dip: widget.EditHeight + 2, height: widget.EditHeight})
-			if v.Width > 0 {
-				size.dip -= widget.EditHeight + 2 + cellGap
-			}
-		}
-		if v.Kind == view.Suggest && len(v.Suggest) > 0 {
-			all := p.GlyphButton(widget.GlyphChevronDown, "Suggestions for "+v.Label, uintptr(b.id(func(code uint16) {
-				if code == win32.BN_CLICKED {
-					b.n.allSuggestions(f)
-				}
-			})))
-			also = append(also, all)
-			more = append(more, cell{hwnd: all, dip: widget.EditHeight + 2, height: widget.EditHeight})
+		buttons = b.edit(f)
+		if v.Kind == view.Date && v.Width > 0 {
+			size.dip -= widget.EditHeight + 2 + cellGap
 		}
 	}
 	size.hwnd = f.hwnd
 	b.fields[f.hwnd] = f
 	b.named(v.ID, f.hwnd)
-	f.set = func(v view.Field) {
-		old := f.v
-		f.v = v
-		was := b.n.filling
-		b.n.filling = true
-		defer func() { b.n.filling = was }()
-		switch v.Kind {
-		case view.Choice:
-			index, same := -1, len(old.Options) == len(v.Options)
-			names := make([]string, len(v.Options))
-			for i, o := range v.Options {
-				names[i] = o.Label
-				same = same && old.Options[i] == o
-				if o.ID == v.Value {
-					index = i
-				}
-			}
-			if !same || int(win32.SendMessage(f.hwnd, cbGetCount, 0, 0)) != len(names) {
-				win32.ComboSet(f.hwnd, names, index)
-			} else if win32.ComboSelected(f.hwnd) != index {
-				win32.SendMessage(f.hwnd, win32.CB_SETCURSEL, uintptr(index), 0)
-			}
-		case view.Check:
-			if on := v.Value != ""; win32.IsChecked(f.hwnd) != on {
-				win32.SetChecked(f.hwnd, on)
-			}
-		default:
-			setText(f.hwnd, v.Value)
-			if old.Cue != v.Cue || v.Cue != "" && old.Value == v.Value {
-				win32.SetCue(f.hwnd, v.Cue)
-			}
-		}
-		for _, h := range append([]win32.HWND{f.hwnd}, also...) {
-			if win32.IsEnabled(h) == v.Disabled {
-				win32.Enable(h, !v.Disabled)
-			}
-		}
-		if v.Error != old.Error {
-			win32.SetAccessibleDescription(f.hwnd, v.Error)
-		}
-		p.Tip(f.hwnd, v.Tip)
-	}
 	f.set(v)
-	return append([]cell{size}, more...), f
+	return append([]cell{size}, buttons...), f
+}
+
+// choice makes the drop-down list of f.
+func (b *builder) choice(f *input) {
+	f.hwnd = f.panel.Combo(uintptr(b.id(func(code uint16) {
+		switch code {
+		case win32.CBN_SELCHANGE:
+			f.changed(true)
+		case win32.CBN_DROPDOWN:
+			b.n.s.open = true
+		case win32.CBN_CLOSEUP:
+			b.n.s.open = false
+		}
+	})))
+}
+
+// check makes the check box of f, whose label breaks into lines, and returns the height it needs.
+func (b *builder) check(f *input) (height func(w int32) int32) {
+	label := f.v.Label
+	f.hwnd = f.panel.Checkbox(strings.ReplaceAll(label, "&", "&&"), uintptr(b.id(func(code uint16) {
+		if code == win32.BN_CLICKED {
+			f.changed(true)
+		}
+	})))
+	win32.SetStyle(f.hwnd, win32.Style(f.hwnd)|win32.BS_MULTILINE)
+	t := b.n.w.theme
+	return func(w int32) int32 {
+		return max(t.Fonts.MeasureWrapped(label, widget.TextBody, max(w-t.Scale.Px(22), t.Scale.Px(40)))+t.Scale.Px(4), t.Scale.Px(lineHeight+4))
+	}
+}
+
+// edit makes the text field of f and returns the cells of the buttons next to it.
+func (b *builder) edit(f *input) (buttons []cell) {
+	v := f.v
+	f.hwnd = f.panel.Edit(win32.ES_AUTOHSCROLL, widget.TextBody, uintptr(b.id(func(code uint16) {
+		switch code {
+		case win32.EN_CHANGE:
+			f.changed(false)
+			b.n.suggest(f)
+		case win32.EN_KILLFOCUS:
+			f.changed(true)
+		}
+	})))
+	limit := v.Max
+	if limit == 0 {
+		limit = 500
+	}
+	win32.SendMessage(f.hwnd, win32.EM_SETLIMITTEXT, uintptr(max(limit, 1)), 0)
+	if v.Kind == view.Date {
+		buttons = append(buttons, b.fieldButton(f, widget.GlyphCalendar, "Choose a date", b.n.calendar))
+	}
+	if v.Kind == view.Suggest && len(v.Suggest) > 0 {
+		buttons = append(buttons, b.fieldButton(f, widget.GlyphChevronDown, "Suggestions for "+v.Label, b.n.allSuggestions))
+	}
+	return buttons
+}
+
+// fieldButton makes a button that belongs to f.
+func (b *builder) fieldButton(f *input, g widget.Glyph, name string, do func(*input)) cell {
+	h := f.panel.GlyphButton(g, name, uintptr(b.id(func(code uint16) {
+		if code == win32.BN_CLICKED {
+			do(f)
+		}
+	})))
+	f.buttons = append(f.buttons, h)
+	return cell{hwnd: h, dip: widget.EditHeight + 2, height: widget.EditHeight}
+}
+
+// set shows v in the control; nothing of it goes back to the session.
+func (f *input) set(v view.Field) {
+	old := f.v
+	f.v = v
+	was := f.n.filling
+	f.n.filling = true
+	defer func() { f.n.filling = was }()
+	switch v.Kind {
+	case view.Choice:
+		f.setOptions(old.Options)
+	case view.Check:
+		if on := v.Value != ""; win32.IsChecked(f.hwnd) != on {
+			win32.SetChecked(f.hwnd, on)
+		}
+	default:
+		setText(f.hwnd, v.Value)
+		if old.Cue != v.Cue || v.Cue != "" && old.Value == v.Value {
+			win32.SetCue(f.hwnd, v.Cue)
+		}
+	}
+	for _, h := range append([]win32.HWND{f.hwnd}, f.buttons...) {
+		if win32.IsEnabled(h) == v.Disabled {
+			win32.Enable(h, !v.Disabled)
+		}
+	}
+	if v.Error != old.Error {
+		win32.SetAccessibleDescription(f.hwnd, v.Error)
+	}
+	f.panel.Tip(f.hwnd, v.Tip)
+}
+
+// setOptions fills the drop-down list if its options are others than old, and selects the value.
+func (f *input) setOptions(old []wire.Option) {
+	index, same := -1, len(old) == len(f.v.Options)
+	names := make([]string, len(f.v.Options))
+	for i, o := range f.v.Options {
+		names[i] = o.Label
+		same = same && old[i] == o
+		if o.ID == f.v.Value {
+			index = i
+		}
+	}
+	if !same || int(win32.SendMessage(f.hwnd, cbGetCount, 0, 0)) != len(names) {
+		win32.ComboSet(f.hwnd, names, index)
+	} else if win32.ComboSelected(f.hwnd) != index {
+		win32.SendMessage(f.hwnd, win32.CB_SETCURSEL, uintptr(index), 0)
+	}
 }
 
 const cbGetCount = 0x0146

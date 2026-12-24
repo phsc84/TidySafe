@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -53,122 +55,145 @@ func yearlyDir(pattern, docDate string) string {
 // classification for a match or a signal-term conflict. If only the category is open, the hint
 // says what is known about the sender.
 func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
-	fileID, name, f := s.fileID, s.name, s.facts
-	p := d.cfg.Policy
-	am := p.Classification.ArchiveMatch
+	am := d.cfg.Policy.Classification.ArchiveMatch
 	if !am.Enabled {
 		return nil, nil
 	}
-	head := foldCase.String(f.TextHead)
+	m := archiveMatcher{d: d, s: s, head: foldCase.String(s.facts.TextHead), features: []string{}}
+	if !m.findGroup() {
+		return nil, nil
+	}
+	m.keepRecent(am.AmbiguityLookbackDays)
+	if issuers := issuersOf(m.group); len(issuers) > 1 { // several senders share the IBAN (C44)
+		one := m.byText(m.group)
+		if one == nil {
+			one = latestSender(m.group)
+		}
+		if one == nil {
+			return d.severalSenders(s, m.kind, m.group, issuers), nil
+		}
+		m.group = one
+	}
+	return m.propose()
+}
 
-	// Steps 1–2: the strongest key kind with a matching reference.
-	var group []reference
-	kind := ""
-	for _, k := range d.senderKeys(f.IBANs) {
+// archiveMatcher looks for the sender of a document among the references of the archive.
+type archiveMatcher struct {
+	d        *Daemon
+	s        *study
+	head     string // of the text, folded
+	kind     string // of the key that led to the group
+	group    []reference
+	all      []reference // loaded when the text has to decide
+	features []string    // of the text, that led to the group
+}
+
+// findGroup runs steps 1–2: the strongest key kind with a matching reference, else the text.
+func (m *archiveMatcher) findGroup() bool {
+	d, fileID := m.d, m.s.fileID
+	for _, k := range d.senderKeys(m.s.facts.IBANs) {
 		refs, err := d.queryRefs(`FROM sender_keys s JOIN files f ON f.file_id = s.file_id
 			WHERE s.kind = ? AND s.hash = ? AND f.file_id != ? AND `+refWhere, k.Kind, k.Hash, fileID)
 		if err == nil && len(refs) > 0 {
-			group, kind = refs, k.Kind
+			m.group, m.kind = refs, k.Kind
 			break
 		}
 	}
-	var all []reference // loaded when the text has to decide
-	features := []string{}
-	byText := func(among []reference) []reference {
-		issuers, k, found := d.sendersByText(all, f.Text, head)
-		if among != nil { // only between the senders that share an IBAN
-			var in []string
-			for _, i := range issuers {
-				if len(ofIssuer(among, i)) > 0 {
-					in = append(in, i)
-				}
-			}
-			issuers = in
-		}
-		if len(issuers) != 1 {
-			return nil
-		}
-		features = append(features, found...)
-		if among != nil {
-			return ofIssuer(among, issuers[0])
-		}
-		if d.contradicts(all, issuers[0], f.Text, head) {
-			return nil
-		}
-		kind = k
-		return ofIssuer(all, issuers[0])
-	}
-	if kind == "" || len(issuersOf(group)) > 1 {
+	if m.kind == "" || len(issuersOf(m.group)) > 1 {
 		var err error
-		if all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
-			return nil, nil
+		if m.all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
+			return false
 		}
 	}
-	if kind == "" {
-		if group = byText(nil); len(group) == 0 {
-			return nil, nil
-		}
+	if m.kind == "" {
+		m.group = m.byText(nil)
 	}
+	return len(m.group) > 0
+}
 
-	// Step 3: references dated within the lookback of the newest one.
+// byText returns the references of the one sender the text points to: of all of them, or only
+// between those of among, which share an IBAN; nil if it is not one.
+func (m *archiveMatcher) byText(among []reference) []reference {
+	text := m.s.facts.Text
+	issuers, kind, found := m.d.sendersByText(m.all, text, m.head)
+	if among != nil {
+		var in []string
+		for _, i := range issuers {
+			if len(ofIssuer(among, i)) > 0 {
+				in = append(in, i)
+			}
+		}
+		issuers = in
+	}
+	if len(issuers) != 1 {
+		return nil
+	}
+	m.features = append(m.features, found...)
+	if among != nil {
+		return ofIssuer(among, issuers[0])
+	}
+	if m.d.contradicts(m.all, issuers[0], text, m.head) {
+		return nil
+	}
+	m.kind = kind
+	return ofIssuer(m.all, issuers[0])
+}
+
+// keepRecent runs step 3: only the references dated within the lookback of the newest one, the
+// newest first.
+func (m *archiveMatcher) keepRecent(lookbackDays int) {
+	group := m.group
 	sort.Slice(group, func(i, j int) bool {
 		if group[i].docDate != group[j].docDate {
 			return group[i].docDate > group[j].docDate
 		}
 		return group[i].archivedSeq > group[j].archivedSeq
 	})
-	if newest, err := dates.Parse(group[0].docDate); err == nil {
-		cut := newest.First().AddDays(-am.AmbiguityLookbackDays).String()
-		kept := group[:0]
-		for _, r := range group {
-			if r.docDate == "" || r.docDate >= cut {
-				kept = append(kept, r)
-			}
-		}
-		group = kept
+	newest, err := dates.Parse(group[0].docDate)
+	if err != nil {
+		return
 	}
-	if issuers := issuersOf(group); len(issuers) > 1 { // several senders share the IBAN (C44)
-		one := byText(group)
-		if one == nil {
-			one = latestSender(group)
-		}
-		if one == nil {
-			return d.severalSenders(s, kind, group, issuers), nil
-		}
-		group = one
-	}
-	cats := map[string]bool{}
+	cut := newest.First().AddDays(-lookbackDays).String()
+	kept := group[:0]
 	for _, r := range group {
+		if r.docDate == "" || r.docDate >= cut {
+			kept = append(kept, r)
+		}
+	}
+	m.group = kept
+}
+
+// propose runs steps 4–6 for the references of one sender.
+func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
+	d, p := m.d, m.d.cfg.Policy
+	cats := map[string]bool{}
+	for _, r := range m.group {
 		cats[r.category] = true
 	}
-	catList := make([]string, 0, len(cats))
-	for c := range cats {
-		catList = append(catList, c)
-	}
-	sort.Strings(catList)
-	schemeRef := group[0].fileID
-	ref := group[0] // step 6: the latest document of the group
-	hint := &senderHint{issuer: ref.issuer, issuerText: ref.issuerText, categories: catList, refs: group}
+	catList := slices.Sorted(maps.Keys(cats))
+	ref := m.group[0] // step 6: the latest document of the group
+	schemeRef := ref.fileID
+	hint := &senderHint{issuer: ref.issuer, issuerText: ref.issuerText, categories: catList, refs: m.group}
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
-		own := d.ownScheme(ref.category, fileID)
+		own := d.ownScheme(ref.category, m.s.fileID)
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
 	}
-	found := d.classification(name, "archive", ref.category, ref.issuer)
+	found := d.classification(m.s.name, "archive", ref.category, ref.issuer)
 	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)
-	found.ByArchive = &event.ByArchive{RefSeq: ref.archivedSeq, KeyKind: kind, GroupSize: len(group), GroupCategories: catList, Features: features}
+	found.ByArchive = &event.ByArchive{RefSeq: ref.archivedSeq, KeyKind: m.kind, GroupSize: len(m.group), GroupCategories: catList, Features: m.features}
 
 	// Step 4: an ambiguous sender is not matched; the LLM gets the categories as a hint.
 	if len(cats) > 1 {
 		return nil, hint
 	}
 	// Step 5: a signal term of another category and none of the reference's category.
-	if signalConflict(head, ref.category, p.Categories) {
+	if signalConflict(m.head, ref.category, p.Categories) {
 		found.SignalConflict = true
-		s.note(found)
+		m.s.note(found)
 		return nil, hint
 	}
-	s.note(found)
+	m.s.note(found)
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
 		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,6 +78,7 @@ type env struct {
 	src    string // policy text
 	clk    *clock.Fake
 	prober *fakeProber
+	last   *running // started last
 }
 
 func newEnv(t *testing.T) *env {
@@ -179,6 +181,14 @@ func (e *env) writePolicy(src string) {
 	os.Chtimes(e.policy, future, future)
 }
 
+// testLog shows the warnings and errors of the daemon with a test that fails.
+type testLog struct{ t *testing.T }
+
+func (l testLog) Write(b []byte) (int, error) {
+	l.t.Log(strings.TrimSpace(string(b)))
+	return len(b), nil
+}
+
 // running is a started daemon whose Run loop is active.
 type running struct {
 	*Daemon
@@ -193,6 +203,7 @@ func (e *env) start(opts ...func(*Options)) *running {
 		e.t.Fatal(err)
 	}
 	o := Options{PolicyPath: e.policy, Loaded: loaded, Version: "v-test", Clock: e.clk, Prober: e.prober,
+		Logger:         slog.New(slog.NewTextHandler(testLog{e.t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		HealthInterval: time.Hour, NoSocket: true, NoHealthLoop: true}
 	for _, f := range opts {
 		f(&o)
@@ -203,6 +214,7 @@ func (e *env) start(opts ...func(*Options)) *running {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{Daemon: d, cancel: cancel, done: make(chan struct{})}
+	e.last = r
 	go func() { d.Run(ctx, func() string { return "SIGTERM" }); close(r.done) }()
 	e.t.Cleanup(r.stop)
 	r.probe() // the first health round, as the health goroutine does at start

@@ -47,23 +47,7 @@ func decideLLM(in Input) Decision {
 	}
 	p := l.Proposal
 	p.Method = "llm"
-	var open []string
-	if p.Issuer == "" {
-		open = append(open, "issuer")
-	}
-	switch {
-	case in.Payment != nil: // the document date is the payment date (C44)
-		if d := payment(in.Payment, &p); d != nil {
-			open = append(open, d.Fields...)
-		}
-	case in.Generic.Found:
-		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
-	case l.Date != nil && !in.Generic.Ambiguous:
-		p.Date, p.DateSource = l.Date.String(), DateFromLLM
-	default:
-		hintDate(in, &p)
-		open = append(open, "date")
-	}
+	open := openValues(in, &p)
 	review := func(reason string, fields []string) Decision {
 		return Decision{Kind: Review, Reason: reason, Proposal: &p, Fields: fields}
 	}
@@ -82,6 +66,27 @@ func decideLLM(in Input) Decision {
 		return Decision{Kind: File, Reason: ReasonLLMAuto, Proposal: &p}
 	}
 	return review(ReasonLLMProposal, open) // 27
+}
+
+// openValues dates the model's proposal and returns the values the user has to fill in or check.
+func openValues(in Input, p *Proposal) (open []string) {
+	if p.Issuer == "" {
+		open = append(open, "issuer")
+	}
+	switch {
+	case in.Payment != nil: // the document date is the payment date (C44)
+		if d := payment(in.Payment, p); d != nil {
+			open = append(open, d.Fields...)
+		}
+	case in.Generic.Found:
+		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+	case in.LLM.Date != nil && !in.Generic.Ambiguous:
+		p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM
+	default:
+		hintDate(in, p)
+		open = append(open, "date")
+	}
+	return open
 }
 
 // Complete adds what the model read to a precedent that does not know the category or the sender.

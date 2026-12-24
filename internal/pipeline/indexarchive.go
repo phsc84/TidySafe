@@ -87,13 +87,13 @@ type archiveIndex struct {
 // indexArchive handles one slice: the files after a.After in path order, until the time is up,
 // a.Limit new files were hashed or the end is reached.
 func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (any, error) {
-	var res IndexArchiveResult
 	if ctx.Err() != nil {
 		return nil, ctx.Err() // the caller gave up while the command was queued
 	}
 	if err := d.importGate(); err != nil {
 		return nil, err
 	}
+	var res IndexArchiveResult
 	if a.After == "" {
 		if err := d.syncForImport(&res); err != nil {
 			return nil, err
@@ -102,10 +102,6 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 	ix, err := d.loadArchive()
 	if err != nil {
 		return nil, err
-	}
-	tracked := map[string]knownFile{}
-	for _, e := range ix.entries {
-		tracked[e.path] = e
 	}
 	schemes, err := d.learnedSchemes()
 	if err != nil {
@@ -118,6 +114,7 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 	if a.After == "" { // counted once per import, not once per call
 		res.Skipped, res.Errors = w.skipped, w.failed
 	}
+	tracked := ix.byPath()
 	start := d.clk.Now()
 	worked := false
 	last := a.After
@@ -125,42 +122,79 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 		if f.rel <= a.After {
 			continue
 		}
-		k, isKnown := tracked[f.rel]
-		if !isKnown {
-			if c := ix.copies[f.rel]; c.same(f) { // else another file took the place of the copy
-				k, isKnown = c, true
-			}
-		}
-		target := d.importTarget(f.rel, schemes)
-		retry := isKnown && !k.copy && k.method == "" && (target != nil || d.byRules(f.rel) || d.unread(k.fileID, f.rel)) // tracked, but not imported or read yet
-		rekey := isKnown && !k.copy && k.method != "" && a.Rekey
-		if isKnown && !retry && !rekey {
+		job := d.importJobOf(f, ix, tracked, schemes, a.Rekey)
+		if job.nothing {
 			last = f.rel
 			continue
 		}
 		if (worked && (ctx.Err() != nil || d.clk.Now().Sub(start) >= d.opts.IndexSlice)) ||
-			(!isKnown && a.Limit > 0 && res.Hashed >= a.Limit) {
+			(job.knownID == "" && a.Limit > 0 && res.Hashed >= a.Limit) {
 			res.Next = last
 			break
 		}
-		if err := d.importGate(); err != nil { // kill switch, halt or a lost volume during the import
+		if err := d.runImport(f, job, &res); err != nil {
 			return nil, err
-		}
-		if rekey {
-			err = d.rekeyFile(f, k.fileID, &res)
-		} else {
-			err = d.importFile(context.Background(), f, k.fileID, target, TriggerIndexArchive, &res)
-		}
-		if d.halted != nil { // the journal or the index failed (I7)
-			return nil, d.gateErr()
-		}
-		if err != nil {
-			res.Errors++
-			d.log.Warn("archive file not indexed", "error", errorCode(err))
 		}
 		worked, last = true, f.rel
 	}
 	return res, nil
+}
+
+// byPath are the tracked files by their path.
+func (ix archiveIndex) byPath() map[string]knownFile {
+	out := map[string]knownFile{}
+	for _, e := range ix.entries {
+		out[e.path] = e
+	}
+	return out
+}
+
+// importJob is what the import does with one file.
+type importJob struct {
+	nothing bool          // it is known, and read as far as it can be
+	knownID string        // "" if it is not tracked
+	rekey   bool          // only the sender keys are computed again
+	target  *importTarget // what its folder and name say
+}
+
+func (d *Daemon) importJobOf(f archiveFile, ix archiveIndex, tracked map[string]knownFile, schemes []scheme, rekey bool) importJob {
+	k, isKnown := tracked[f.rel]
+	if !isKnown {
+		if c := ix.copies[f.rel]; c.same(f) { // else another file took the place of the copy
+			k, isKnown = c, true
+		}
+	}
+	job := importJob{knownID: k.fileID, target: d.importTarget(f.rel, schemes)}
+	switch {
+	case !isKnown:
+	case k.copy:
+		job.nothing = true
+	case k.method != "":
+		job.rekey, job.nothing = rekey, !rekey
+	default: // tracked, but not imported or read yet
+		job.nothing = job.target == nil && !d.byRules(f.rel) && !d.unread(k.fileID, f.rel)
+	}
+	return job
+}
+
+// runImport does job for one file. A file that cannot be read is counted; an error ends the import.
+func (d *Daemon) runImport(f archiveFile, job importJob, res *IndexArchiveResult) (err error) {
+	if err := d.importGate(); err != nil { // kill switch, halt or a lost volume during the import
+		return err
+	}
+	if job.rekey {
+		err = d.rekeyFile(f, job.knownID, res)
+	} else {
+		err = d.importFile(context.Background(), f, job.knownID, job.target, TriggerIndexArchive, res)
+	}
+	if d.halted != nil { // the journal or the index failed (I7)
+		return d.gateErr()
+	}
+	if err != nil {
+		res.Errors++
+		d.log.Warn("archive file not indexed", "error", errorCode(err))
+	}
+	return nil
 }
 
 // errorCode describes an import error without names or content (§22.2).
@@ -255,33 +289,36 @@ func (d *Daemon) walkArchive() (archiveWalk, error) {
 			}
 			return nil
 		}
-		if e.IsDir() {
-			return nil
+		if !e.IsDir() {
+			w.add(root, abs, now, p.Runtime.StableAfter.D())
 		}
-		rel, rerr := filepath.Rel(root, abs)
-		info, lerr := fsx.Lstat(abs)
-		if errors.Is(lerr, fs.ErrNotExist) {
-			return nil // moved away since the folder was read
-		}
-		if rerr != nil || lerr != nil {
-			w.failed++
-			return nil
-		}
-		rel = norm.NFC.String(filepath.ToSlash(rel))
-		age := now.Sub(time.Unix(0, info.Identity.MTimeNs)).Abs()
-		unusable := !info.Regular() || fsx.CheckRel(rel) != nil
-		if unusable || age < p.Runtime.StableAfter.D() {
-			w.skipped++
-			if !unusable {
-				w.unstable[rel] = true
-			}
-			return nil
-		}
-		w.files = append(w.files, archiveFile{abs: abs, rel: rel, info: info})
 		return nil
 	})
 	sort.Slice(w.files, func(i, j int) bool { return w.files[i].rel < w.files[j].rel })
 	return w, err
+}
+
+// add looks at one file of the archive.
+func (w *archiveWalk) add(root, abs string, now time.Time, stableAfter time.Duration) {
+	rel, rerr := filepath.Rel(root, abs)
+	info, lerr := fsx.Lstat(abs)
+	if errors.Is(lerr, fs.ErrNotExist) {
+		return // moved away since the folder was read
+	}
+	if rerr != nil || lerr != nil {
+		w.failed++
+		return
+	}
+	rel = norm.NFC.String(filepath.ToSlash(rel))
+	unusable := !info.Regular() || fsx.CheckRel(rel) != nil
+	if unusable || now.Sub(time.Unix(0, info.Identity.MTimeNs)).Abs() < stableAfter {
+		w.skipped++
+		if !unusable {
+			w.unstable[rel] = true
+		}
+		return
+	}
+	w.files = append(w.files, archiveFile{abs: abs, rel: rel, info: info})
 }
 
 func (d *Daemon) ignoredInArchive(name string) bool {

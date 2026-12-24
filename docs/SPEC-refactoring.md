@@ -149,6 +149,7 @@ A dropped item keeps its ID with "Dropped: reason".
 - **Compare what the program writes, not only what the tests expect.** For a change to the journal, the tests of the pipeline run with the old and the new code, and every record is compared (round 1: 4,369 records). Records written by older versions must be readable: build the tests of older commits, let them write, and read the result.
 - **Fault tests find neighbors.** The tests for RF-10 showed two more ways to lose sight of an unfinished move.
 - **Stop between two events, too.** The crash points of round 1 lay inside the move; round 2 found the lost document between the move and the event after it. A journal that fails at one chosen event shows this without a crash build (`noReviewCreated` in the tests of the pipeline).
+- **Let each step fail once, not each error.** One test that breaks the n-th step for every n reaches the code that a test per error forgets, and it checks what counts: every document is there once, and the work can go on (round 3, `testutil/faultdb`).
 - **Run a new test against the old code.** Only a test that fails there shows that there was a defect.
 - **An empty folder of an earlier package** stays in a checkout, because git does not track folders, and fails `TestPackagesOfSpec`. Delete it.
 - **The Mac has no source.** A test that reads the repository belongs in `archtest`, which runs on the PC only.

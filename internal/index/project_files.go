@@ -181,17 +181,21 @@ func (p *projector) actionResult() error {
 	switch d.Status {
 	case "ok", "recovered_ok":
 		p.notable = true
+		return p.moved(id, d)
 	case "failed":
 		if d.Error != nil && d.Error.Code == "blocked" {
 			return p.exec(`UPDATE files SET status = 'blocked', last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
 		}
-		return nil
 	default:
 		if len(d.Status) > 10 && d.Status[:10] == "recovered_" {
 			p.notable = true
 		}
-		return nil
 	}
+	return nil
+}
+
+// moved projects a move that took place.
+func (p *projector) moved(id string, d event.ActionResult) error {
 	if d.Op == "purge" {
 		if d.Src == nil || d.Src.Path == "" {
 			return errors.New("purge without src")
@@ -217,24 +221,31 @@ func (p *projector) actionResult() error {
 		return p.trashed(id, d.Op, *d.Dst)
 	case "restore":
 		return p.restored(id, *d.Dst)
+	case "to_duplicates":
+		// The duplicate is another file with the same content: the archived or reviewed file keeps
+		// its row, and with it its place in the reference set (§16.3).
+		if oldStatus == "archived" || oldStatus == "review" {
+			return p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
+		}
+	case "file":
+		if method == "llm" {
+			method = "llm_auto" // auto-filed by the LLM: not a reference until confirmed (§10.8)
+		}
 	}
-	// The duplicate is another file with the same content: the archived or reviewed file keeps
-	// its row, and with it its place in the reference set (§16.3).
-	if d.Op == "to_duplicates" && (oldStatus == "archived" || oldStatus == "review") {
-		return p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
-	}
-	if err := p.claimLoc(id, *d.Dst); err != nil {
+	return p.placed(id, *d.Dst, method, oldStatus, newStatus)
+}
+
+// placed records the new place and status of a file.
+func (p *projector) placed(id string, dst event.Loc, method, oldStatus, newStatus string) error {
+	if err := p.claimLoc(id, dst); err != nil {
 		return err
-	}
-	if d.Op == "file" && method == "llm" {
-		method = "llm_auto" // auto-filed by the LLM: not a reference until confirmed (§10.8)
 	}
 	archivedSeq := any(nil)
 	if newStatus == "archived" {
 		archivedSeq = p.rec.Seq
 	}
 	if err := p.exec(`UPDATE files SET status = ?, root = ?, rel_path = ?, method = ?, archived_seq = COALESCE(?, archived_seq), last_seq = ?
-		WHERE file_id = ?`, newStatus, d.Dst.Root, d.Dst.Path, nullIf(method), archivedSeq, p.rec.Seq, id); err != nil {
+		WHERE file_id = ?`, newStatus, dst.Root, dst.Path, nullIf(method), archivedSeq, p.rec.Seq, id); err != nil {
 		return err
 	}
 	// The reference set changes when a reference is archived or an archived reference leaves.

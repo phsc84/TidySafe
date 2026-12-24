@@ -8,11 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,7 +21,6 @@ import (
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/llm"
-	"github.com/phsc84/tidysafe/internal/secrets"
 )
 
 // Options configure a daemon. Loaded is the policy already loaded from PolicyPath (S1).
@@ -131,138 +127,6 @@ func statStamp(path string) stamp {
 		return stamp{}
 	}
 	return stamp{size: fi.Size(), mtime: fi.ModTime()}
-}
-
-// Start opens journal and index, verifies them against each other, prepares state_dir and
-// logs daemon_started and config_loaded. It does not run the worker; call Run.
-func Start(opts Options) (*Daemon, error) {
-	if opts.Loaded == nil {
-		return nil, errors.New("pipeline: no policy")
-	}
-	if opts.Clock == nil {
-		opts.Clock = clock.System{}
-	}
-	if opts.Logger == nil {
-		opts.Logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
-	}
-	if opts.HealthInterval == 0 {
-		opts.HealthInterval = time.Minute
-	}
-	if opts.IndexSlice == 0 {
-		opts.IndexSlice = indexSlice
-	}
-	if opts.StopTimeout == 0 {
-		opts.StopTimeout = 30 * time.Second
-	}
-	p := opts.Loaded.Policy
-	if opts.Prober == nil {
-		opts.Prober = NewProber(p)
-	}
-	d := &Daemon{
-		opts: opts, cfg: opts.Loaded, clk: opts.Clock, log: opts.Logger, prober: opts.Prober,
-		stateDir: p.Paths.StateDir, auditDir: filepath.Join(p.Paths.StateDir, "audit"),
-		dbPath: filepath.Join(p.Paths.StateDir, "tidysafe.db"),
-		health: map[string]componentState{}, queue: make(chan job, 64), quick: make(chan job, 64), stopped: make(chan struct{}),
-		again: make(chan struct{}, 1), ctx: context.Background(), attentionCounts: map[string]int{},
-	}
-	// state_dir itself is never created (S2, App. J.1 step 3); its subdirectories are.
-	if fi, err := os.Stat(d.stateDir); err == nil && fi.IsDir() {
-		for _, sub := range []string{"audit", "log", "tmp"} {
-			if err := os.MkdirAll(filepath.Join(d.stateDir, sub), 0o700); err != nil {
-				return nil, fmt.Errorf("pipeline: %w", err)
-			}
-		}
-	}
-	if !opts.SkipChecks {
-		results := RunChecks(CheckEnv{PolicyPath: opts.PolicyPath, Loaded: opts.Loaded, UID: os.Getuid()})
-		if failed := Refusing(results); len(failed) > 0 {
-			return nil, &CheckError{Failed: failed} // §6.7: refuse start
-		}
-	}
-	if err := cleanTmp(d.stateDir); err != nil {
-		return nil, err
-	}
-	key, _, err := secrets.EnsureSenderKey(d.stateDir, os.Getuid(), nil)
-	if err != nil {
-		return nil, err // §10.8: created at first start, checked afterwards
-	}
-	d.senderKey = key
-	j, repair, err := journal.Open(d.auditDir, d.clk)
-	if err != nil {
-		return nil, fmt.Errorf("pipeline: journal: %w", err) // S7: without a journal nothing starts
-	}
-	d.j = j
-	if repair != nil {
-		d.log.Warn("journal tail repaired", "bytes", repair.Bytes, "saved_as", repair.SavedAs)
-	}
-	ix, err := index.Open(d.dbPath)
-	if err != nil {
-		j.Close()
-		return nil, fmt.Errorf("pipeline: index: %w", err)
-	}
-	d.ix, d.apply = ix, ix.Apply
-
-	if d.halted, err = readHalt(d.stateDir); err != nil {
-		d.closeStores()
-		return nil, err
-	}
-	jseq, jhash := j.Tail()
-	res, syncErr := ix.SyncWithJournal(d.auditDir, jseq, jhash)
-	if syncErr != nil {
-		d.indexBroken = true // never project into a mismatched index
-		d.log.Error("journal and index disagree", "error", syncErr.Error())
-	} else if res.Replayed > 0 {
-		d.log.Info("index caught up with the journal", "records", res.Replayed)
-	}
-
-	d.started = d.clk.Now()
-	d.ingest = ingestState{lastSign: d.started, deferred: map[string]bool{}}
-
-	d.modelDigest = p.Classification.LLM.ModelDigest
-	if info, err := d.prober.LLM(context.Background()); err == nil && d.modelDigest == "" {
-		d.modelDigest = info.Digest // S11 at start; the health goroutine keeps probing
-	}
-	d.policyStamp = statStamp(opts.PolicyPath)
-	d.appendEvent("", event.DaemonStarted{Version: opts.Version, GoVersion: runtime.Version(), PID: os.Getpid()})
-	if err := d.initRun(); err != nil {
-		d.closeStores()
-		return nil, err
-	}
-	if err := d.logConfigLoaded("start"); err != nil {
-		d.closeStores()
-		return nil, err
-	}
-	if syncErr != nil {
-		var me *index.MismatchError
-		detail := "chain_mismatch"
-		if errors.As(syncErr, &me) {
-			detail = me.Detail
-		}
-		d.setAttention("chain_mismatch", true, "critical", detail)
-		d.halt(HaltChainMismatch, detail)
-	}
-	if d.halted == nil && !d.indexBroken {
-		d.halted = d.haltOfJournal()
-	}
-	if d.halted != nil {
-		d.log.Warn("daemon is halted", "reason", d.halted.Reason)
-	}
-	d.checkKillSwitch()
-	if d.halted == nil {
-		d.startRecovery() // §8.1, §12.5: open intents before the first scan
-	}
-	d.openRead()
-	d.publish()
-
-	if !opts.NoSocket {
-		srv, err := control.Listen(p.Control.Socket, p.Control.AllowedUIDs, d.Handle)
-		if err != nil {
-			d.closeStores()
-			return nil, err
-		}
-		d.srv = srv
-	}
-	return d, nil
 }
 
 func (d *Daemon) closeStores() {

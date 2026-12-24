@@ -53,126 +53,6 @@ type hashedFile struct {
 	fileID   string
 }
 
-type syncMove struct {
-	entry knownFile
-	to    archiveFile
-	how   string
-}
-
-// syncPlan is the outcome of comparing the archive with the index.
-type syncPlan struct {
-	needHash []archiveFile // content needed before anything can be said; the rest is then empty
-	moves    []syncMove
-	removed  []knownFile   // deleted or replaced
-	missing  int           // removed entries without any file at their path
-	added    []archiveFile // not in the index yet (new files, copies, replacements)
-}
-
-// planSync is the matching table of §12.7. hashes has the content of the files read so far, by
-// path. Only files that can decide a question are asked for: a file at a known path that is not
-// the recorded one, and a new file with the size of a missing one.
-func planSync(ix archiveIndex, w archiveWalk, hashes map[string]string) syncPlan {
-	entryAt := map[string]int{}
-	for i, e := range ix.entries {
-		if e.path != "" {
-			entryAt[e.path] = i
-		}
-	}
-	found := make([]bool, len(ix.entries))
-	for rel := range w.unstable {
-		if i, ok := entryAt[rel]; ok {
-			found[i] = true // still being written: looked at in a later pass
-		}
-	}
-	copies := map[string]archiveFile{} // file_id → a recorded copy that is still there
-	var open []archiveFile
-	for _, f := range w.files {
-		if i, ok := entryAt[f.rel]; ok {
-			if ix.entries[i].same(f) || hashes[f.rel] == ix.entries[i].fileID {
-				found[i] = true
-				continue
-			}
-		} else if c, ok := ix.copies[f.rel]; ok && c.same(f) {
-			if _, seen := copies[c.fileID]; !seen {
-				copies[c.fileID] = f
-			}
-			continue
-		}
-		open = append(open, f)
-	}
-
-	var p syncPlan
-	// take turns open files into moves of the entries that match finds for them.
-	take := func(how string, match func(archiveFile) (int, bool)) {
-		var rest []archiveFile
-		for _, f := range open {
-			if i, ok := match(f); ok && !found[i] {
-				found[i] = true
-				p.moves = append(p.moves, syncMove{entry: ix.entries[i], to: f, how: how})
-				continue
-			}
-			rest = append(rest, f)
-		}
-		open = rest
-	}
-	byIno, byID := map[uint64]int{}, map[string]int{}
-	for i, e := range ix.entries {
-		byID[e.fileID] = i
-		if e.ino != 0 && !found[i] {
-			byIno[e.ino] = i
-		}
-	}
-	take(howRename, func(f archiveFile) (int, bool) {
-		i, ok := byIno[f.info.Identity.Ino]
-		return i, ok && ix.entries[i].same(f)
-	})
-
-	sizes, anySize := map[int64]bool{}, false
-	for i, e := range ix.entries {
-		if !found[i] {
-			sizes[e.size] = true
-			anySize = anySize || e.ino == 0 // identity not recorded
-		}
-	}
-	var needHash []archiveFile
-	for _, f := range open {
-		if _, ok := hashes[f.rel]; ok {
-			continue
-		}
-		i, known := entryAt[f.rel]
-		if (known && !found[i]) || anySize || sizes[f.info.Identity.Size] {
-			needHash = append(needHash, f)
-		}
-	}
-	if len(needHash) > 0 {
-		return syncPlan{needHash: needHash}
-	}
-	take(howCopyDelete, func(f archiveFile) (int, bool) {
-		i, ok := byID[hashes[f.rel]]
-		return i, ok
-	})
-
-	present := map[string]bool{}
-	for _, f := range w.files {
-		present[f.rel] = true
-	}
-	for i, e := range ix.entries {
-		if found[i] {
-			continue
-		}
-		if f, ok := copies[e.fileID]; ok { // the original was deleted, the copy stays
-			p.moves = append(p.moves, syncMove{entry: e, to: f, how: howCopyDelete})
-			continue
-		}
-		p.removed = append(p.removed, e)
-		if !present[e.path] {
-			p.missing++
-		}
-	}
-	p.added = open
-	return p
-}
-
 // syncTick runs the reconciliation when it is due: at the first scan interval after the start,
 // every archive_sync.interval, and again at the next scan interval while work is left. It runs
 // after the inbox scan, so new documents come first.
@@ -257,28 +137,9 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 		return 0, nil, false, err
 	}
 	scanned = len(w.files)
-	hashes := d.cachedHashes(w)
-	start, read := d.clk.Now(), 0
-	plan := planSync(ix, w, hashes)
-	for len(plan.needHash) > 0 {
-		for _, f := range plan.needHash {
-			if budget != 0 && read > 0 && (d.userWaits() || d.clk.Now().Sub(start) >= budget) {
-				return scanned, nil, true, nil // the hashes are kept for the next pass
-			}
-			id, _, herr := copyAndHash(f.abs, f.info, "", false)
-			read++
-			switch {
-			case errors.Is(herr, errChangedSinceScan) || errors.Is(herr, fs.ErrNotExist):
-				return scanned, nil, true, nil
-			case herr != nil:
-				w.failed++ // it could be any of the missing files: no deletion is recorded
-				hashes[f.rel] = "unreadable"
-			default:
-				hashes[f.rel] = id
-				d.run.sync.hashes[f.rel] = hashedFile{f.info.Identity, id}
-			}
-		}
-		plan = planSync(ix, w, hashes)
+	plan, ok := d.syncPlanOf(ix, &w, budget)
+	if !ok {
+		return scanned, nil, true, nil
 	}
 
 	// Safety (§12.7): an emptied or wrong share must not look like mass deletion.
@@ -306,26 +167,8 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 	if d.attentionDetail("archive_unavailable") == detailManyMissing {
 		d.setAttention("archive_unavailable", false, "warning", "")
 	}
-
-	// Deletions first: a move to the path of a deleted file then finds it free.
-	for _, e := range plan.removed {
-		_, err := d.appendEvent(e.fileID, event.ArchiveRemoved{From: archiveLoc(e.path), WasReference: isReference(e.method)})
-		if err := d.recorded(err); err != nil {
-			return scanned, nil, false, err
-		}
-		res.Removed++
-	}
-	for _, m := range plan.moves {
-		learned, err := d.learnFromMove(m)
-		if err != nil {
-			return scanned, nil, false, err
-		}
-		_, err = d.appendEvent(m.entry.fileID, event.ArchiveMoved{From: archiveLoc(m.entry.path), To: archiveLoc(m.to.rel),
-			How: m.how, Ino: m.to.info.Identity.Ino, Size: m.to.info.Identity.Size, Learned: learned})
-		if err := d.recorded(err); err != nil {
-			return scanned, nil, false, err
-		}
-		res.Moved++
+	if err := d.recordSync(plan, res); err != nil {
+		return scanned, nil, false, err
 	}
 
 	schemes, err := d.learnedSchemes()
@@ -339,6 +182,60 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 	}
 	more, all, err := d.notImported(w, schemes)
 	return scanned, append(queue, more...), pending || !all, err
+}
+
+// syncPlanOf compares the archive with the index and reads the files that decide a question; one
+// it cannot read counts in w. ok is false if the time was up or a file changed meanwhile.
+func (d *Daemon) syncPlanOf(ix archiveIndex, w *archiveWalk, budget time.Duration) (plan syncPlan, ok bool) {
+	hashes := d.cachedHashes(*w)
+	start, read := d.clk.Now(), 0
+	plan = planSync(ix, *w, hashes)
+	for len(plan.needHash) > 0 {
+		for _, f := range plan.needHash {
+			if budget != 0 && read > 0 && (d.userWaits() || d.clk.Now().Sub(start) >= budget) {
+				return plan, false // the hashes are kept for the next pass
+			}
+			id, _, err := copyAndHash(f.abs, f.info, "", false)
+			read++
+			switch {
+			case errors.Is(err, errChangedSinceScan) || errors.Is(err, fs.ErrNotExist):
+				return plan, false
+			case err != nil:
+				w.failed++ // it could be any of the missing files: no deletion is recorded
+				hashes[f.rel] = "unreadable"
+			default:
+				hashes[f.rel] = id
+				d.run.sync.hashes[f.rel] = hashedFile{f.info.Identity, id}
+			}
+		}
+		plan = planSync(ix, *w, hashes)
+	}
+	return plan, true
+}
+
+// recordSync journals the deletions and moves of a plan. Deletions first: a move to the path of a
+// deleted file then finds it free.
+func (d *Daemon) recordSync(plan syncPlan, res *IndexArchiveResult) error {
+	for _, e := range plan.removed {
+		_, err := d.appendEvent(e.fileID, event.ArchiveRemoved{From: archiveLoc(e.path), WasReference: isReference(e.method)})
+		if err := d.recorded(err); err != nil {
+			return err
+		}
+		res.Removed++
+	}
+	for _, m := range plan.moves {
+		learned, err := d.learnFromMove(m)
+		if err != nil {
+			return err
+		}
+		_, err = d.appendEvent(m.entry.fileID, event.ArchiveMoved{From: archiveLoc(m.entry.path), To: archiveLoc(m.to.rel),
+			How: m.how, Ino: m.to.info.Identity.Ino, Size: m.to.info.Identity.Size, Learned: learned})
+		if err := d.recorded(err); err != nil {
+			return err
+		}
+		res.Moved++
+	}
+	return nil
 }
 
 // userWaits: a command is in the queue. The reconciliation then stops and goes on at the next scan

@@ -93,24 +93,17 @@ func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 // makes it a reference (extraction_done, classification "imported"). knownID is set for a file
 // that is already tracked but was not imported yet. When ctx is over, the extraction is broken off.
 func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, target *importTarget, trigger string, res *IndexArchiveResult) error {
-	p := d.cfg.Policy
 	work, done, err := d.indexWork()
 	if err != nil {
 		return err
 	}
 	defer done()
 	small := d.sizeOK(f)
-	byRules := target == nil && d.byRules(f.rel)
 	cached := ""
 	if knownID != "" {
 		cached = d.cachedText(knownID) // read before: nothing to extract
 	}
-	fileID, ftype, err := copyAndHash(f.abs, f.info, work, small && cached == "")
-	if err == nil {
-		if now, lerr := fsx.Lstat(f.abs); lerr != nil || now.Identity != f.info.Identity {
-			err = errChangedSinceScan // still being written
-		}
-	}
+	fileID, ftype, err := copyUnchanged(f, work, small && cached == "")
 	if errors.Is(err, errChangedSinceScan) || errors.Is(err, fs.ErrNotExist) {
 		res.Skipped++
 		return nil
@@ -118,51 +111,76 @@ func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, 
 	if err != nil {
 		return err
 	}
-	readable := small && extract.ExtensionMatches(f.rel, ftype) && typeAllowed(p, ftype)
-	if knownID != "" {
-		if fileID != knownID { // replaced by the user: reconciliation records it (§12.7)
-			res.Skipped++
-			return nil
-		}
-	} else {
-		res.Hashed++
-		copyOf, elsewhere, err := d.trackedElsewhere(fileID)
-		if err != nil {
+	readable := small && extract.ExtensionMatches(f.rel, ftype) && typeAllowed(d.cfg.Policy, ftype)
+	if knownID == "" {
+		if original, err := d.recordAdded(f, fileID, ftype, readable, trigger, res); err != nil || !original {
 			return err
 		}
-		if elsewhere && copyOf == nil { // moved by the user: reconciliation records it (§12.7)
-			res.Skipped++
-			return nil
-		}
-		if _, err := d.appendEvent(fileID, event.ArchiveAdded{To: event.Loc{Root: executor.RootArchive, Path: f.rel}, Ino: f.info.Identity.Ino, Size: f.info.Identity.Size,
-			Type: string(ftype), CopyOf: copyOf, Queued: readable && copyOf == nil, Trigger: trigger}); err != nil {
-			return err
-		}
-		res.Added++
-		if copyOf != nil {
-			res.DuplicatesFound++
-			return nil
-		}
+	} else if fileID != knownID { // replaced by the user: reconciliation records it (§12.7)
+		res.Skipped++
+		return nil
 	}
 	if !readable || d.halted != nil {
 		return nil
 	}
-	text := cached
-	if text == "" {
-		if text, err = d.extractArchived(ctx, work, fileID, ftype); err != nil {
-			return err
-		}
-	} else if err := d.rekeyFile(f, fileID, &IndexArchiveResult{}); err != nil { // accounts or clients may have changed
+	text, err := d.archivedText(ctx, f, work, fileID, ftype, cached)
+	if err != nil {
 		return err
 	}
-	if target == nil {
-		if !byRules {
-			return nil // only tracked: a precedent (§10.9)
-		}
-		if target = d.ruleTarget(f.rel, fileID, text); target == nil {
-			return nil // only tracked
-		}
+	if target == nil && d.byRules(f.rel) {
+		target = d.ruleTarget(f.rel, fileID, text)
 	}
+	if target == nil {
+		return nil // only tracked: a precedent (§10.9)
+	}
+	return d.makeReference(f, fileID, text, target, res)
+}
+
+// copyUnchanged is copyAndHash for a file of the archive that the user may be writing just now.
+func copyUnchanged(f archiveFile, work string, keep bool) (fileID string, ftype extract.FileType, err error) {
+	if fileID, ftype, err = copyAndHash(f.abs, f.info, work, keep); err != nil {
+		return "", "", err
+	}
+	if now, err := fsx.Lstat(f.abs); err != nil || now.Identity != f.info.Identity {
+		return "", "", errChangedSinceScan
+	}
+	return fileID, ftype, nil
+}
+
+// archivedText is the text of an archived document: cached, or extracted from its copy in work.
+func (d *Daemon) archivedText(ctx context.Context, f archiveFile, work, fileID string, ftype extract.FileType, cached string) (string, error) {
+	if cached == "" {
+		return d.extractArchived(ctx, work, fileID, ftype)
+	}
+	return cached, d.rekeyFile(f, fileID, &IndexArchiveResult{}) // accounts or clients may have changed
+}
+
+// recordAdded records a file that is not tracked yet. original is false if there is nothing more
+// to do with it: it is a copy of a tracked file, or a tracked file the user moved.
+func (d *Daemon) recordAdded(f archiveFile, fileID string, ftype extract.FileType, readable bool, trigger string, res *IndexArchiveResult) (original bool, err error) {
+	res.Hashed++
+	copyOf, elsewhere, err := d.trackedElsewhere(fileID)
+	if err != nil {
+		return false, err
+	}
+	if elsewhere && copyOf == nil { // moved by the user: reconciliation records it (§12.7)
+		res.Skipped++
+		return false, nil
+	}
+	if _, err := d.appendEvent(fileID, event.ArchiveAdded{To: event.Loc{Root: executor.RootArchive, Path: f.rel}, Ino: f.info.Identity.Ino, Size: f.info.Identity.Size,
+		Type: string(ftype), CopyOf: copyOf, Queued: readable && copyOf == nil, Trigger: trigger}); err != nil {
+		return false, err
+	}
+	res.Added++
+	if copyOf != nil {
+		res.DuplicatesFound++
+		return false, nil
+	}
+	return true, nil
+}
+
+// makeReference records what the folder and the name of a file say about it.
+func (d *Daemon) makeReference(f archiveFile, fileID, text string, target *importTarget, res *IndexArchiveResult) error {
 	issuerText := target.issuerText
 	if issuerText == "" {
 		issuerText = d.importedIssuerText(target.parsed.Issuer, text)

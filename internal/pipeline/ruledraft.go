@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -114,49 +115,15 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 		return dr, nil, control.Errorf(control.CodeConflict, "this document has no text, so a rule cannot recognize it")
 	}
 	p := d.cfg.Policy
-	if in.Proposed { // the first look: what the item says
-		d.row(`SELECT COALESCE(category, ''), COALESCE(issuer, '') FROM files WHERE file_id = ? AND status = 'archived'`, []any{it.fileID}, &dr.Category, &dr.Issuer)
-		if pr := it.proposal; pr != nil && dr.Category == "" {
-			dr.Category, dr.Issuer = pr.Category, pr.Issuer
-		}
-		if in.Category != "" {
-			dr.Category = in.Category
-		}
-		if in.Issuer != "" {
-			dr.Issuer = in.Issuer
-		}
-		dr.Priority = defaultRulePriority
+	if in.Proposed {
+		d.proposeRule(&dr, it)
 	}
 	dr.Suggested = d.severalKinds(it.fileID)
 	doc := rules.Doc{Text: text, TextHead: extract.TextHead(text, p.Extraction.TextHeadChars), Filename: it.originalName, IBANs: extract.IBANs(text)}
 	dr.Conditions = d.ruleConditions(dr, doc, it.proposal)
 
-	// The conditions in use, then the checks of the fields.
-	use := map[string]bool{}
-	for _, k := range in.Use {
-		use[k] = true
-	}
 	r := rulesrepo.NewRule{Category: dr.Category, Issuer: strings.TrimSpace(dr.Issuer), Origin: reviewID, Priority: dr.Priority,
-		CreatedAt: d.clk.Now().UTC().Format(time.RFC3339)}
-	for i := range dr.Conditions {
-		c := &dr.Conditions[i]
-		if !in.Proposed {
-			c.Used = use[c.Key]
-		}
-		if c.Used {
-			r.All = append(r.All, c.leaf)
-		}
-	}
-	for i, ph := range in.Phrases {
-		ph = extract.Normalize(ph)
-		switch n := utf8.RuneCountInString(ph); {
-		case ph == "":
-			continue
-		case n < minRulePhrase || n > rules.MaxItemChars:
-			dr.Errors[fmt.Sprintf("phrase%d", i)] = fmt.Sprintf("%d–%d characters", minRulePhrase, rules.MaxItemChars)
-		}
-		r.All = append(r.All, rulesrepo.Leaf{Field: "text_head", Op: "contains", Value: ph})
-	}
+		CreatedAt: d.clk.Now().UTC().Format(time.RFC3339), All: dr.conditionsInUse()}
 	if _, ok := p.Categories[dr.Category]; !ok {
 		dr.Errors["category"] = "choose a category"
 	}
@@ -180,6 +147,46 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 		return dr, nil, err
 	}
 	return dr, nr, nil
+}
+
+// proposeRule fills in what the item says, for the first look; what the user entered stays.
+func (d *Daemon) proposeRule(dr *RuleDraft, it *reviewItem) {
+	in := dr.RuleInput
+	d.row(`SELECT COALESCE(category, ''), COALESCE(issuer, '') FROM files WHERE file_id = ? AND status = 'archived'`, []any{it.fileID}, &dr.Category, &dr.Issuer)
+	if pr := it.proposal; pr != nil && dr.Category == "" {
+		dr.Category, dr.Issuer = pr.Category, pr.Issuer
+	}
+	if in.Category != "" {
+		dr.Category = in.Category
+	}
+	if in.Issuer != "" {
+		dr.Issuer = in.Issuer
+	}
+	dr.Priority = defaultRulePriority
+}
+
+// conditionsInUse are the conditions the rule gets: those chosen, and the phrases the user entered.
+func (dr *RuleDraft) conditionsInUse() (all []rulesrepo.Leaf) {
+	for i := range dr.Conditions {
+		c := &dr.Conditions[i]
+		if !dr.Proposed {
+			c.Used = slices.Contains(dr.Use, c.Key)
+		}
+		if c.Used {
+			all = append(all, c.leaf)
+		}
+	}
+	for i, ph := range dr.Phrases {
+		ph = extract.Normalize(ph)
+		switch n := utf8.RuneCountInString(ph); {
+		case ph == "":
+			continue
+		case n < minRulePhrase || n > rules.MaxItemChars:
+			dr.Errors[fmt.Sprintf("phrase%d", i)] = fmt.Sprintf("%d–%d characters", minRulePhrase, rules.MaxItemChars)
+		}
+		all = append(all, rulesrepo.Leaf{Field: "text_head", Op: "contains", Value: ph})
+	}
+	return all
 }
 
 // severalKinds: the archive knows the sender with documents of several kinds, or this one is of
