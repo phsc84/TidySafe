@@ -411,6 +411,13 @@ func TestNames(t *testing.T) {
 	if r.Allow(t0) {
 		t.Error("limit reached")
 	}
+	if r = NewRateLimiter(1); !r.Allow(t0) {
+		t.Error("none so far")
+	}
+	r.Record(t0)
+	if back := t0.Add(-24 * time.Hour); r.Allow(back) || r.Allow(back.Add(59*time.Minute)) || !r.Allow(back.Add(time.Hour)) {
+		t.Error("the clock was set back: the move has to count for an hour from then on (C166)")
+	}
 }
 
 func TestDestinationOutsideArchiveFolders(t *testing.T) {

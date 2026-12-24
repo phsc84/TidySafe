@@ -283,6 +283,12 @@ func TestRecentMoves(t *testing.T) {
 			t.Errorf("an hour later: %v %v", got, err)
 		}
 	})
+	s.e.clk.Advance(-24 * time.Hour) // the clock was ahead when they moved (C166)
+	s.do(func() {
+		if got, err := s.recentMoves(); err != nil || len(got) != 0 {
+			t.Errorf("moves of tomorrow: %v %v", got, err)
+		}
+	})
 }
 
 func TestImportedIssuerText(t *testing.T) {

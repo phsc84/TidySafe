@@ -32,10 +32,10 @@ func (d *Daemon) appendForExecutor(ev journal.Event) (journal.Record, error) {
 
 // recentMoves seeds the rate limiter: ok results of rate-limited ops within the last hour (§12.4).
 func (d *Daemon) recentMoves() ([]time.Time, error) {
-	since := d.clk.Now().Add(-time.Hour).UTC().Format(journal.TimeLayout)
+	now := d.clk.Now().UTC()
 	var out []time.Time
-	err := d.rows(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ?
-		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, []any{since}, func(scan func(...any) error) error {
+	err := d.rows(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ? AND ts <= ?
+		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, []any{now.Add(-time.Hour).Format(journal.TimeLayout), now.Format(journal.TimeLayout)}, func(scan func(...any) error) error {
 		var ts string
 		if err := scan(&ts); err != nil {
 			return err

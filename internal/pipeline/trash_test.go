@@ -210,6 +210,35 @@ func TestPurgeWaitsForTheClock(t *testing.T) {
 	}
 }
 
+// Deleted while the clock was behind, a document stays 30 days from then on, not from what the clock said
+// (C165).
+func TestPurgeAfterAClockBehind(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	e.inbox("scan.pdf", docgen.TextPDF(invoiceText))
+	d.settle(t, e)
+	const behind = 90 * 24 * time.Hour
+	e.clk.Advance(-behind)
+	if err := d.trash(executor.OpDelete, d.items(t)[0].id, 1); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Advance(behind)
+	look := func(after time.Duration) int {
+		e.clk.Advance(after)
+		d.do(d.purgeTick)
+		e.clk.Advance(purgePatience)
+		d.do(d.purgeTick)
+		return len(e.files("review"))
+	}
+	if look(0) != 1 || look((TrashDays-1)*24*time.Hour) != 1 {
+		t.Error("removed although its time is not over")
+	}
+	if look(24*time.Hour) != 0 {
+		t.Error("not removed after its time")
+	}
+}
+
 // A file that is not the document any more is never removed.
 func TestPurgeKeepsOtherContent(t *testing.T) {
 	e := newEnv(t)

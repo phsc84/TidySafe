@@ -116,8 +116,11 @@ func (d *Daemon) purgeTick() {
 	}
 	var due []trashEntry
 	now, dueSince := d.clk.Now(), map[string]time.Time{}
-	before := now.Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
-	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, []any{before}, func(scan func(...any) error) error {
+	before, until := now.Add(-TrashDays*24*time.Hour).UTC().Format(journal.TimeLayout), now.UTC().Format(journal.TimeLayout)
+	// What was deleted after a record of the last days was deleted in them, too, even if the clock said
+	// something else then (C165).
+	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ?1 AND seq < COALESCE((SELECT MIN(seq) FROM events WHERE ts > ?1 AND ts <= ?2), seq + 1)
+		ORDER BY at`, []any{before, until}, func(scan func(...any) error) error {
 		var e trashEntry
 		err := scan(&e.rel, &e.fileID)
 		since, known := d.run.dueSince[e.rel]

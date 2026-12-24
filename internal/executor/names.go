@@ -81,6 +81,9 @@ func (r *RateLimiter) prune(now time.Time) {
 		cut++
 	}
 	r.times = r.times[cut:]
+	for i := len(r.times) - 1; i >= 0 && r.times[i].After(now); i-- { // the clock was set back: they count from now on (C166)
+		r.times[i] = now
+	}
 }
 
 // Allow reports whether another move fits into the last hour.
