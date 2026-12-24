@@ -132,6 +132,7 @@ Acceptance: `trial` is gone; the acceptance tests and `eval --archive` give the 
 **RF-41 (P2) Files under 500 lines.** Evidence: 18 files (section 2). Order by use: `pipeline/run.go` (scan, decision, recovery, moves), `pcgui/maintenance_windows.go` (window, pages, progress), `pcgui/native_windows.go` (window, keys and focus, drawing), `index/project.go` (by group of events), `pcsetup/setup.go`. Of the others, only those with more than one topic; `wire.go` is one list of types and may stay.
 Change: moves only, one commit per file.
 Acceptance: the same lines before and after; the remaining files are named here with a reason.
+**Done:** 12 files split, compared line by line. Seven stay between 500 and 660 lines, because each has one topic and a cut would separate what is read together: `wire.go` (one list of types), `pcapp/win/tray_windows.go` and `system_windows.go` (one part of Windows each), `pcgui/build_windows.go`, `pcgui/session.go`, `pipeline/daemon.go`, `pipeline/reconcile.go`.
 
 **RF-42 (P2) Names of journal fields in one place.** Evidence: `pipeline` and `executor` build their data with about 80 `map[string]any` literals; `index/project.go` and `api` read the same names again, partly in about 35 SQL expressions. A typing error shows only as an empty value.
 Change: one type per event in `internal/journal/event`, used for writing and reading; the SQL names are checked against these types by a test. In steps: `action_intent` and `action_result` first, then `decision` and `classification`, then the rest. Old records stay readable (constraint 2).
