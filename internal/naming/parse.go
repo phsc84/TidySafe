@@ -3,6 +3,7 @@ package naming
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -98,6 +99,32 @@ func templateRE(tpl string, patterns map[string]string, flags, tail string) (*re
 		last = loc[1]
 	}
 	b.WriteString(regexp.QuoteMeta(tpl[last:]) + tail + "$")
-	re, err := regexp.Compile(b.String())
-	return re, err == nil
+	return compiled(b.String())
+}
+
+// maxCompiled bounds the kept expressions; a policy and its learned schemes need some hundreds.
+const maxCompiled = 4096
+
+var (
+	compiledMu sync.Mutex
+	compiledRE = map[string]*regexp.Regexp{}
+)
+
+// compiled keeps the expressions: the archive check compares every document with every learned scheme,
+// and compiling takes nearly all of the time (C153).
+func compiled(expr string) (*regexp.Regexp, bool) {
+	compiledMu.Lock()
+	defer compiledMu.Unlock()
+	if re, ok := compiledRE[expr]; ok {
+		return re, true
+	}
+	re, err := regexp.Compile(expr)
+	if err != nil {
+		return nil, false
+	}
+	if len(compiledRE) >= maxCompiled {
+		clear(compiledRE)
+	}
+	compiledRE[expr] = re
+	return re, true
 }

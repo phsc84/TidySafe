@@ -442,6 +442,61 @@ func TestSyncSmallArchive(t *testing.T) {
 
 // When the pass runs: at the first tick, then every interval, and again at the next tick while
 // new files are left.
+// A command does not wait for the whole pass (C153): it stops after one file and goes on later.
+func TestSyncGivesWay(t *testing.T) {
+	e := newEnv(t)
+	d := e.startProcessing(t, func(o *Options) { o.IndexSlice = time.Hour })
+	e.fill(3)
+	d.do(func() {
+		d.queue <- job{fn: func() (any, error) { return nil, nil }, reply: make(chan jobResult, 1)}
+		d.syncTick()
+		if n := e.count("archive_added", nil); n != 1 {
+			t.Errorf("%d files added while the user waits, want 1", n)
+		}
+		if !d.run.sync.pending {
+			t.Error("the rest is forgotten")
+		}
+	})
+	d.do(d.tick)
+	if n := e.count("archive_added", nil); n != 3 {
+		t.Errorf("%d files added in the end, want 3", n)
+	}
+}
+
+// Reading one long document is broken off for a command, and the document is read later (C153).
+func TestSyncBreaksOffReading(t *testing.T) {
+	e := newEnv(t)
+	d := e.startProcessing(t)
+	e.fill(3)
+	d.do(d.tick)
+	e.archive("Ablage/lang.pdf", letterOn("03.11.2026"))
+	read := func() int { return len(eventsNamed(e.events(), "extraction_done")) }
+	before := read()
+	var tool string
+	d.do(func() {
+		tool, d.run.extractor.Opts.Tools.Pdfinfo = d.run.extractor.Opts.Tools.Pdfinfo, "/usr/bin/yes" // never ends
+		d.run.sync.next = time.Time{}
+		time.AfterFunc(500*time.Millisecond, func() {
+			d.queue <- job{fn: func() (any, error) { return nil, nil }, reply: make(chan jobResult, 1)}
+		})
+		start := time.Now()
+		d.syncTick()
+		if took := time.Since(start); took < 400*time.Millisecond || took > 10*time.Second {
+			t.Errorf("the pass took %s", took)
+		}
+		if !d.run.sync.pending {
+			t.Error("the document is forgotten")
+		}
+	})
+	if n := read(); n != before {
+		t.Errorf("%d documents read, want %d", n, before)
+	}
+	d.do(func() { d.run.extractor.Opts.Tools.Pdfinfo = tool; d.syncTick() })
+	if n := read(); n != before+1 {
+		t.Errorf("%d documents read in the end, want %d", n, before+1)
+	}
+}
+
 func TestSyncSchedule(t *testing.T) {
 	e := newEnv(t)
 	d := e.startProcessing(t, func(o *Options) { o.IndexSlice = -1 }) // one file per pass
