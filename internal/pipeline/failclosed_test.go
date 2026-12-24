@@ -40,9 +40,13 @@ func TestErrorAfterRename(t *testing.T) {
 	for name, failing := range map[string]int{"source folder": 1, "target folder": 2} {
 		t.Run(name, func(t *testing.T) {
 			volume := error(nil)
-			e, d := liveInvoice(t, func(o *Options) { o.CheckVolume = func() error { return volume } })
-			e.inbox("b.pdf", docgen.TextPDF(invoiceText+" zweite"))
-			d.runOnce(t) // b.pdf is not stable before a.pdf fails
+			e := newEnv(t)
+			e.setPolicy("mode: dry_run", "mode: live")
+			d := e.startProcessing(t, func(o *Options) { o.CheckVolume = func() error { return volume } })
+			e.inbox("a.pdf", docgen.TextPDF(invoiceText))
+			e.inbox("b.pdf", docgen.TextPDF(invoiceText+" zweite")) // ready, too, but must not move any more
+			d.runOnce(t)
+			e.clk.Advance(31 * time.Second)
 			d.do(func() {
 				n, sync := 0, d.run.exec.SyncDir
 				d.run.exec.SyncDir = func(dir string) error {
@@ -52,7 +56,7 @@ func TestErrorAfterRename(t *testing.T) {
 					return sync(dir)
 				}
 			})
-			d.do(func() { d.forgetOthers("a.pdf"); d.runScan("timer", false) })
+			d.do(func() { d.runScan("timer", false) })
 			if got := d.haltReason(); got != HaltMoveUnfinished {
 				t.Fatalf("halted: %q", got)
 			}
@@ -79,17 +83,6 @@ func TestErrorAfterRename(t *testing.T) {
 				t.Errorf("%d archived in the index", n)
 			}
 		})
-	}
-}
-
-// forgetOthers forgets what the tracker knows of all files but name, so that name comes first and alone.
-func (d *Daemon) forgetOthers(name string) {
-	inbox := d.cfg.Policy.Paths.Inbox
-	entries, _ := os.ReadDir(inbox)
-	for _, e := range entries {
-		if e.Name() != name {
-			d.run.tracker.Forget(e.Name())
-		}
 	}
 }
 
