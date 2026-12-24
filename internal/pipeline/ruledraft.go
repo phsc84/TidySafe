@@ -176,7 +176,9 @@ func (d *Daemon) draftRule(reviewID string, in RuleInput) (RuleDraft, *newRules,
 		return dr, nil, err
 	}
 	dr.Checked, dr.ID = true, nr.rule.ID
-	d.checkRule(&dr, nr.compiled, doc)
+	if err := d.checkRule(&dr, nr.compiled, doc); err != nil {
+		return dr, nil, err
+	}
 	return dr, nr, nil
 }
 
@@ -263,7 +265,7 @@ func (d *Daemon) extendRules(r rulesrepo.NewRule) (*newRules, error) {
 }
 
 // checkRule tries the rules with the draft on the document and on the archive (§14.3).
-func (d *Daemon) checkRule(dr *RuleDraft, next *rules.Compiled, origin rules.Doc) {
+func (d *Daemon) checkRule(dr *RuleDraft, next *rules.Compiled, origin rules.Doc) error {
 	p := d.cfg.Policy
 	res := next.Evaluate(origin)
 	switch {
@@ -278,21 +280,16 @@ func (d *Daemon) checkRule(dr *RuleDraft, next *rules.Compiled, origin rules.Doc
 		_, src, ambiguous := decide.ResolveDate(nil, dates.Generic(origin.Text, w, p.Categories[dr.Category].Template == "statement"))
 		dr.DateOpen = !p.HasPayment(dr.Category) && (src == "" || ambiguous)
 	}
-	rows, err := d.ix.DB().Query(`SELECT file_id, COALESCE(rel_path, original_name), original_name, COALESCE(category, ''), COALESCE(issuer, '') FROM files
-		WHERE status = 'archived' ORDER BY COALESCE(doc_date, '') DESC, file_id`)
-	if err != nil {
-		return
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := d.rows(`SELECT file_id, COALESCE(rel_path, original_name), original_name, COALESCE(category, ''), COALESCE(issuer, '') FROM files
+		WHERE status = 'archived' ORDER BY COALESCE(doc_date, '') DESC, file_id`, nil, func(scan func(...any) error) error {
 		var c RuleChange
 		var original string
-		if rows.Scan(&c.FileID, &c.Name, &original, &c.Category, &c.Issuer) != nil {
-			return
+		if err := scan(&c.FileID, &c.Name, &original, &c.Category, &c.Issuer); err != nil {
+			return err
 		}
 		text := d.cachedText(c.FileID)
 		if text == "" {
-			continue
+			return nil
 		}
 		doc := rules.Doc{Text: text, TextHead: extract.TextHead(text, p.Extraction.TextHeadChars), Filename: original, IBANs: extract.IBANs(text)}
 		now := next.Evaluate(doc)
@@ -303,15 +300,17 @@ func (d *Daemon) checkRule(dr *RuleDraft, next *rules.Compiled, origin rules.Doc
 		before := d.run.rules.Evaluate(doc)
 		other := ours && c.Category != "" && (c.Category != dr.Category || foldCase.String(c.Issuer) != foldCase.String(dr.Issuer))
 		if !other && !(ours && before.Winner != nil) && !(now.Conflict && !before.Conflict) {
-			continue
+			return nil
 		}
 		dr.Changed++
 		if len(dr.Changes) < maxRuleChanges {
 			c.Name = baseName(c.Name) + filepath.Ext(c.Name)
 			dr.Changes = append(dr.Changes, c)
 		}
-	}
+		return nil
+	})
 	sort.SliceStable(dr.Changes, func(i, j int) bool { return dr.Changes[i].Category < dr.Changes[j].Category })
+	return err
 }
 
 func (d *Daemon) createRule(reviewID string, in RuleInput, accept bool, actorID string) (RuleDraft, error) {

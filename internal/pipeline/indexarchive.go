@@ -193,45 +193,34 @@ func (d *Daemon) importGate() error {
 func (d *Daemon) loadArchive() (archiveIndex, error) {
 	ix := archiveIndex{copies: map[string]knownFile{}}
 	identity := map[string]knownFile{}
-	rows, err := d.ix.DB().Query(`SELECT file_id, COALESCE(json_extract(data, '$.to.path'), ''), json_extract(data, '$.copy_of') IS NOT NULL,
+	err := d.rows(`SELECT file_id, COALESCE(json_extract(data, '$.to.path'), ''), json_extract(data, '$.copy_of') IS NOT NULL,
 			COALESCE(json_extract(data, '$.ino'), json_extract(data, '$.expect.ino'), 0),
 			COALESCE(json_extract(data, '$.size'), json_extract(data, '$.expect.size'), 0)
 		FROM events WHERE event IN ('archive_added', 'archive_moved')
-			OR (event = 'action_intent' AND json_extract(data, '$.op') IN ('file', 'resolve')) ORDER BY seq`)
-	if err != nil {
-		return ix, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+			OR (event = 'action_intent' AND json_extract(data, '$.op') IN ('file', 'resolve')) ORDER BY seq`, nil, func(scan func(...any) error) error {
 		var k knownFile
-		if err := rows.Scan(&k.fileID, &k.path, &k.copy, &k.ino, &k.size); err != nil {
-			return ix, err
+		if err := scan(&k.fileID, &k.path, &k.copy, &k.ino, &k.size); err != nil {
+			return err
 		}
 		if k.copy {
 			ix.copies[k.path] = k
 		} else {
 			identity[k.fileID] = k
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return ix, err
-	}
-	rows.Close()
-	files, err := d.ix.DB().Query(`SELECT file_id, COALESCE(rel_path, ''), COALESCE(method, '') FROM files
-		WHERE status = 'archived' ORDER BY file_id`)
+		return nil
+	})
 	if err != nil {
 		return ix, err
 	}
-	defer files.Close()
-	for files.Next() {
+	err = d.rows(`SELECT file_id, COALESCE(rel_path, ''), COALESCE(method, '') FROM files
+		WHERE status = 'archived' ORDER BY file_id`, nil, func(scan func(...any) error) error {
 		var k knownFile
-		if err := files.Scan(&k.fileID, &k.path, &k.method); err != nil {
-			return ix, err
-		}
+		err := scan(&k.fileID, &k.path, &k.method)
 		k.ino, k.size = identity[k.fileID].ino, identity[k.fileID].size
 		ix.entries = append(ix.entries, k)
-	}
-	return ix, files.Err()
+		return err
+	})
+	return ix, err
 }
 
 // walkArchive lists the regular files below archive_root in path order (§12.7 Scan). Ignored

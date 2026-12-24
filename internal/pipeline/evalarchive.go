@@ -54,22 +54,15 @@ func (d *Daemon) evalArchive(ctx context.Context, a control.EvalArchiveArgs) (an
 	if err := d.importGate(); err != nil {
 		return nil, err
 	}
-	rows, err := d.ix.DB().Query(`SELECT file_id, original_name, rel_path, COALESCE(type, ''), COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(doc_date, '')
-		FROM files WHERE status = 'archived' AND rel_path IS NOT NULL AND file_id > ? ORDER BY file_id`, a.After)
-	if err != nil {
-		return nil, err
-	}
 	var docs []evalDoc
-	for rows.Next() {
+	err := d.rows(`SELECT file_id, original_name, rel_path, COALESCE(type, ''), COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(doc_date, '')
+		FROM files WHERE status = 'archived' AND rel_path IS NOT NULL AND file_id > ? ORDER BY file_id`, []any{a.After}, func(scan func(...any) error) error {
 		var e evalDoc
-		if err := rows.Scan(&e.id, &e.name, &e.rel, &e.ftype, &e.category, &e.issuer, &e.date); err != nil {
-			rows.Close()
-			return nil, err
-		}
+		err := scan(&e.id, &e.name, &e.rel, &e.ftype, &e.category, &e.issuer, &e.date)
 		docs = append(docs, e)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	start := d.clk.Now()

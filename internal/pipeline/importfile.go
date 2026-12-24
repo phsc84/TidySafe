@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -201,12 +200,9 @@ func (d *Daemon) sizeOK(f archiveFile) bool {
 // to the archived file.
 func (d *Daemon) trackedElsewhere(fileID string) (copyOf *executor.Loc, elsewhere bool, err error) {
 	var l executor.Loc
-	err = d.ix.DB().QueryRow(`SELECT COALESCE(root, ''), COALESCE(rel_path, '') FROM files
-		WHERE file_id = ? AND status IN ('archived', 'review')`, fileID).Scan(&l.Root, &l.Path)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
+	found, err := d.find(`SELECT COALESCE(root, ''), COALESCE(rel_path, '') FROM files
+		WHERE file_id = ? AND status IN ('archived', 'review')`, []any{fileID}, &l.Root, &l.Path)
+	if err != nil || !found {
 		return nil, false, err
 	}
 	abs, err := fsx.Join(d.run.exec.Roots[l.Root], l.Path)
@@ -287,20 +283,14 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 
 // storedKeys returns the IBAN sender keys of a file in the form of keysText.
 func (d *Daemon) storedKeys(fileID string) (string, error) {
-	rows, err := d.ix.DB().Query(`SELECT kind, hash FROM sender_keys WHERE file_id = ? ORDER BY kind`, fileID)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
 	keys := []event.SenderKey{}
-	for rows.Next() {
+	err := d.rows(`SELECT kind, hash FROM sender_keys WHERE file_id = ? ORDER BY kind`, []any{fileID}, func(scan func(...any) error) error {
 		var k event.SenderKey
-		if err := rows.Scan(&k.Kind, &k.Hash); err != nil {
-			return "", err
-		}
+		err := scan(&k.Kind, &k.Hash)
 		keys = append(keys, k)
-	}
-	return keysText(keys), rows.Err()
+		return err
+	})
+	return keysText(keys), err
 }
 
 func keysText(keys []event.SenderKey) string {

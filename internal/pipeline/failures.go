@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -108,11 +109,8 @@ func (d *Daemon) block(e scan.Entry, f *failure) {
 // (the error may have happened before detection).
 func (d *Daemon) ensureDetected(e scan.Entry, fileID string) error {
 	var root, rel sql.NullString
-	err := d.ix.DB().QueryRow(`SELECT root, rel_path FROM files WHERE file_id = ?`, fileID).Scan(&root, &rel)
-	if err == nil && root.String == executor.RootInbox && rel.String == e.Name {
-		return nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	found, err := d.find(`SELECT root, rel_path FROM files WHERE file_id = ?`, []any{fileID}, &root, &rel)
+	if err != nil || found && root.String == executor.RootInbox && rel.String == e.Name {
 		return err
 	}
 	_, err = d.runEvent(fileID, event.FileDetected{OriginalName: e.Name, Size: e.Info.Identity.Size})
@@ -138,12 +136,12 @@ type RetryResult struct {
 func (d *Daemon) retry(fileID string, peer control.Peer) (any, error) {
 	var status string
 	var rel sql.NullString
-	err := d.ix.DB().QueryRow(`SELECT status, rel_path FROM files WHERE file_id = ?`, fileID).Scan(&status, &rel)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, control.Errorf(control.CodeNotFound, "unknown file_id")
-	}
+	found, err := d.find(`SELECT status, rel_path FROM files WHERE file_id = ?`, []any{fileID}, &status, &rel)
 	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return nil, control.Errorf(control.CodeNotFound, "unknown file_id")
 	}
 	if status != "blocked" {
 		return nil, control.Errorf(control.CodeConflict, "the file is %s, not blocked", status)
@@ -160,6 +158,85 @@ func (d *Daemon) retry(fileID string, peer control.Peer) (any, error) {
 		}
 	}
 	return RetryResult{FileID: fileID, Name: rel.String}, nil
+}
+
+// checkReview compares review/ with the review items at each scan. If the folder or its volume cannot be
+// reached, every file would look removed: then nothing is said about any of them (C151).
+func (d *Daemon) checkReview() {
+	if d.run.exec.CheckVolume() != nil {
+		return
+	}
+	if fi, err := os.Lstat(d.cfg.Policy.Paths.Review); err != nil || !fi.IsDir() {
+		return
+	}
+	d.closeVanished()
+	d.addMissingItems()
+}
+
+// addMissingItems opens the review item of a document that lies in review/ without one, because TidySafe
+// was stopped between the move and its review_created (§14.1, C151). Nobody would see it otherwise.
+func (d *Daemon) addMissingItems() {
+	type doc struct{ fileID, rel string }
+	var list []doc
+	err := d.rows(`SELECT file_id, rel_path FROM files  WHERE status = 'review' AND root = 'review' AND file_id NOT IN (
+		SELECT file_id FROM review_items WHERE virtual = 0 AND status IN ('open', 'unfiled') AND file_id IS NOT NULL) ORDER BY last_seq`, nil, func(scan func(...any) error) error {
+		var f doc
+		err := scan(&f.fileID, &f.rel)
+		list = append(list, f)
+		return err
+	})
+	if err != nil {
+		return
+	}
+	for _, f := range list {
+		p, err := fsx.Join(d.cfg.Policy.Paths.Review, f.rel)
+		if err != nil {
+			continue
+		}
+		if info, err := fsx.Lstat(p); err != nil || !info.Regular() {
+			continue
+		}
+		dec, err := d.lostDecision(f.fileID, f.rel)
+		if err != nil {
+			return
+		}
+		if err := d.reviewCreated(f.fileID, dec, false); err != nil {
+			d.log.Error("review item not created", "file_id", f.fileID, "error", errorCode(err))
+			return
+		}
+		d.log.Warn("review item was missing", "file_id", f.fileID)
+	}
+}
+
+// lostDecision is why a document came to review, from the journal, with what the index knows about it.
+func (d *Daemon) lostDecision(fileID, rel string) (decide.Decision, error) {
+	dec := decide.Decision{Kind: decide.Review, Reason: executor.ReasonActionFailed}
+	var from sql.NullString // where an undo took it from
+	if _, err := d.find(`SELECT CASE WHEN data->>'$.op' = 'undo' THEN data->>'$.src.path' END FROM events
+		WHERE file_id = ? AND event = 'action_intent' ORDER BY seq DESC LIMIT 1`, []any{fileID}, &from); err != nil {
+		return dec, err
+	}
+	if from.Valid {
+		dec.Reason, rel = ReasonUndone, from.String
+	} else {
+		var kind, reason, fields string
+		found, err := d.find(`SELECT data->>'$.decision', data->>'$.reason', COALESCE(data->>'$.fields', '[]') FROM events
+			WHERE file_id = ? AND event = 'decision' ORDER BY seq DESC LIMIT 1`, []any{fileID}, &kind, &reason, &fields)
+		if err != nil {
+			return dec, err
+		}
+		if found && kind == decide.Review {
+			dec.Reason = reason
+			if err := json.Unmarshal([]byte(fields), &dec.Fields); err != nil {
+				return dec, fmt.Errorf("pipeline: %w", err)
+			}
+		}
+	}
+	prop, err := d.currentValues(fileID, baseName(rel))
+	if err == nil && (prop.Method != "" || prop.Category != "") { // else it was never classified
+		dec.Proposal = prop
+	}
+	return dec, err
 }
 
 // closeVanished closes open review items whose file is no longer in review/ (§14.1, §8.4:

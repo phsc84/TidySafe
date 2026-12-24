@@ -4,7 +4,6 @@ import (
 	"compress/gzip"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -62,16 +61,16 @@ func (d *Daemon) loadItem(id string) (*reviewItem, error) {
 	var it reviewItem
 	var prop sql.NullString
 	var fRoot, fRel sql.NullString
-	err := d.ix.DB().QueryRow(`SELECT r.id, r.file_id, r.status, r.reason, r.rel_path, r.virtual, r.version, r.proposal_json,
+	found, err := d.find(`SELECT r.id, r.file_id, r.status, r.reason, r.rel_path, r.virtual, r.version, r.proposal_json,
 		f.status, f.root, f.rel_path, f.original_name
-		FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.id = ?`, id).
-		Scan(&it.id, &it.fileID, &it.status, &it.reason, &it.relPath, &it.virtual, &it.version, &prop,
-			&it.fileStatus, &fRoot, &fRel, &it.originalName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, control.Errorf(control.CodeNotFound, "unknown review item")
-	}
+		FROM review_items r JOIN files f ON f.file_id = r.file_id WHERE r.id = ?`, []any{id},
+		&it.id, &it.fileID, &it.status, &it.reason, &it.relPath, &it.virtual, &it.version, &prop,
+		&it.fileStatus, &fRoot, &fRel, &it.originalName)
 	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return nil, control.Errorf(control.CodeNotFound, "unknown review item")
 	}
 	it.fileRoot, it.fileRel = fRoot.String, fRel.String
 	if prop.Valid {
@@ -332,23 +331,25 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 	var targetSeq int64
 	if seq, err := strconv.ParseInt(target, 10, 64); err == nil && len(target) < 17 {
 		var fid sql.NullString
-		err := d.ix.DB().QueryRow(`SELECT file_id FROM events WHERE seq = ?`, seq).Scan(&fid)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && !fid.Valid) {
-			return UndoResult{}, control.Errorf(control.CodeNotFound, "no file event with that seq")
-		}
-		if err != nil {
+		if _, err := d.find(`SELECT file_id FROM events WHERE seq = ?`, []any{seq}, &fid); err != nil {
 			return UndoResult{}, err
+		}
+		if !fid.Valid {
+			return UndoResult{}, control.Errorf(control.CodeNotFound, "no file event with that seq")
 		}
 		fileID, targetSeq = fid.String, seq
 	}
-	var status, method, cat, issuer, issuerText, docDate, root, rel, original, dirPattern, namePattern, payment sql.NullString
+	var status, root, rel, original sql.NullString
 	var archivedSeq sql.NullInt64
-	err := d.ix.DB().QueryRow(`SELECT status, method, category, issuer, issuer_text, doc_date, root, rel_path, original_name, archived_seq,
-		dir_pattern, name_pattern, payment FROM files WHERE file_id = ?`, fileID).Scan(&status, &method, &cat, &issuer, &issuerText, &docDate, &root, &rel, &original, &archivedSeq,
-		&dirPattern, &namePattern, &payment)
-	if errors.Is(err, sql.ErrNoRows) {
+	found, err := d.find(`SELECT status, root, rel_path, original_name, archived_seq FROM files WHERE file_id = ?`, []any{fileID},
+		&status, &root, &rel, &original, &archivedSeq)
+	if err != nil {
+		return UndoResult{}, err
+	}
+	if !found {
 		return UndoResult{}, control.Errorf(control.CodeNotFound, "unknown file")
 	}
+	prop, err := d.currentValues(fileID, baseName(rel.String))
 	if err != nil {
 		return UndoResult{}, err
 	}
@@ -387,14 +388,23 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 	if err != nil {
 		return UndoResult{}, err
 	}
-	prop := &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String,
-		DirPattern: dirPattern.String, NamePattern: namePattern.String, Payment: payment.String,
-		Suffix: d.noteOf(fileID, cat.String, baseName(rel.String))}
 	if _, err := d.appendEvent(fileID, event.ReviewCreated{ReviewID: reviewID, Reason: ReasonUndone,
 		Fields: []string{}, Proposal: event.Raw(prop)}); err != nil {
 		return UndoResult{}, err
 	}
 	return UndoResult{ReviewID: reviewID, Seq: rec.Seq}, nil
+}
+
+// currentValues are what the index knows about a document, as the proposal of its next review item. base is
+// its name in the archive.
+func (d *Daemon) currentValues(fileID, base string) (*decide.Proposal, error) {
+	var method, cat, issuer, issuerText, docDate, dirPattern, namePattern, payment sql.NullString
+	if _, err := d.find(`SELECT method, category, issuer, issuer_text, doc_date, dir_pattern, name_pattern, payment FROM files WHERE file_id = ?`, []any{fileID},
+		&method, &cat, &issuer, &issuerText, &docDate, &dirPattern, &namePattern, &payment); err != nil {
+		return nil, err
+	}
+	return &decide.Proposal{Method: method.String, Category: cat.String, Issuer: issuer.String, Date: docDate.String, IssuerText: issuerText.String,
+		DirPattern: dirPattern.String, NamePattern: namePattern.String, Payment: payment.String, Suffix: d.noteOf(fileID, cat.String, base)}, nil
 }
 
 // noteOf is the free suffix in the name of a filed document, so that undo and Correct keep it:
@@ -410,13 +420,16 @@ func (d *Daemon) noteOf(fileID, category, base string) string {
 
 // nextReviewID continues after the highest review ID in the index (M1.10).
 func (d *Daemon) nextReviewID() (string, error) {
-	var max sql.NullString
-	if err := d.ix.DB().QueryRow(`SELECT MAX(id) FROM review_items`).Scan(&max); err != nil {
+	var last sql.NullString
+	if _, err := d.find(`SELECT MAX(id) FROM review_items`, nil, &last); err != nil {
 		return "", err
 	}
 	n := 0
-	if max.Valid {
-		n, _ = strconv.Atoi(strings.TrimPrefix(max.String, "rv-"))
+	if last.Valid {
+		var err error
+		if n, err = strconv.Atoi(strings.TrimPrefix(last.String, "rv-")); err != nil {
+			return "", fmt.Errorf("pipeline: review id: %w", err)
+		}
 	}
 	return fmt.Sprintf("rv-%06d", n+1), nil
 }

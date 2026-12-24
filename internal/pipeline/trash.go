@@ -2,9 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
-	"errors"
-	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
@@ -64,14 +61,14 @@ func (d *Daemon) Trash(reviewID, op string, version int64, actorID string) error
 func (d *Daemon) Restore(fileID string, version int64, actorID string) (UndoResult, error) {
 	var status, root, rel, original, reviewID string
 	var seq int64
-	err := d.ix.DB().QueryRow(`SELECT f.status, COALESCE(f.root, ''), COALESCE(f.rel_path, ''), f.original_name, f.last_seq,
-		COALESCE((SELECT review_id FROM trash WHERE rel_path = f.rel_path AND f.root = 'trash'), '') FROM files f WHERE f.file_id = ?`, fileID).
-		Scan(&status, &root, &rel, &original, &seq, &reviewID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return UndoResult{}, control.Errorf(control.CodeNotFound, "unknown file")
-	}
+	found, err := d.find(`SELECT f.status, COALESCE(f.root, ''), COALESCE(f.rel_path, ''), f.original_name, f.last_seq,
+		COALESCE((SELECT review_id FROM trash WHERE rel_path = f.rel_path AND f.root = 'trash'), '') FROM files f WHERE f.file_id = ?`, []any{fileID},
+		&status, &root, &rel, &original, &seq, &reviewID)
 	if err != nil {
 		return UndoResult{}, err
+	}
+	if !found {
+		return UndoResult{}, control.Errorf(control.CodeNotFound, "unknown file")
 	}
 	if root != executor.RootTrash || reviewID == "" {
 		return UndoResult{}, control.Errorf(control.CodeConflict, "the document is not in the trash")
@@ -176,20 +173,14 @@ func (d *Daemon) emptyStep(after, upTo int64, res *EmptyResult, actorID string) 
 	if d.cfg.Policy.Runtime.Mode == config.ModeDryRun {
 		return 0, control.Errorf(control.CodeConflict, "dry run: nothing is removed")
 	}
-	rows, err := d.ix.DB().Query(`SELECT rel_path, file_id, seq FROM trash WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, after, upTo, maxPurge)
-	if err != nil {
-		return 0, err
-	}
 	var list []trashEntry
-	for rows.Next() {
+	err = d.rows(`SELECT rel_path, file_id, seq FROM trash WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, []any{after, upTo, maxPurge}, func(scan func(...any) error) error {
 		var e trashEntry
-		if err := rows.Scan(&e.rel, &e.fileID, &e.seq); err != nil {
-			rows.Close()
-			return 0, err
-		}
+		err := scan(&e.rel, &e.fileID, &e.seq)
 		list = append(list, e)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	})
+	if err != nil {
 		return 0, err
 	}
 	for _, e := range list {
@@ -270,15 +261,15 @@ func (d *Daemon) ingestDiscarded(a *control.IngestDiscardedArgs, peer control.Pe
 		return control.Errorf(control.CodeHalted, "the index is not available")
 	}
 	var fileID string
-	err := d.ix.DB().QueryRow(`SELECT file_id FROM upload_discard WHERE done_path = ?`, a.DonePath).Scan(&fileID)
-	if errors.Is(err, sql.ErrNoRows) { // restored meanwhile: say what happened to the original all the same
-		err = d.ix.DB().QueryRow(`SELECT file_id FROM events WHERE event = 'ingest_result' AND data->>'$.done_path' = ? ORDER BY seq DESC LIMIT 1`, a.DonePath).Scan(&fileID)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return control.Errorf(control.CodeNotFound, "no such upload")
+	found, err := d.find(`SELECT file_id FROM upload_discard WHERE done_path = ?`, []any{a.DonePath}, &fileID)
+	if err == nil && !found { // restored meanwhile: say what happened to the original all the same
+		found, err = d.find(`SELECT file_id FROM events WHERE event = 'ingest_result' AND data->>'$.done_path' = ? ORDER BY seq DESC LIMIT 1`, []any{a.DonePath}, &fileID)
 	}
 	if err != nil {
-		return fmt.Errorf("pipeline: %w", err)
+		return err
+	}
+	if !found {
+		return control.Errorf(control.CodeNotFound, "no such upload")
 	}
 	_, err = d.appendIngest(fileID, peer, event.IngestDiscarded{DonePath: a.DonePath, Status: a.Status})
 	return err

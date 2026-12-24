@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
+	"syscall"
 
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/journal"
@@ -87,45 +90,18 @@ type RecoveryResult struct {
 //
 // A purge has no destination: without its source it was carried out (recovered_ok).
 //
-// It returns ErrRecoveryHalt with the first halting status.
+// It returns ErrRecoveryHalt with the first halting status. An intent whose places cannot be read, or whose
+// move cannot be made durable, stays without a result, and the recovery ends with that error (C151).
 func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 	var out []RecoveryResult
 	var haltErr error
 	for _, in := range pending {
-		srcSame := false
-		if p, err := x.abs(in.Src); err == nil {
-			if info, err := fsx.Lstat(p); err == nil && info.Regular() && info.Identity.Ino == in.Expect.Ino && info.Identity.Size == in.Expect.Size {
-				srcSame = info.Identity.Dev == in.Expect.Dev
-				if !srcSame { // the disk has another device number since it was mounted again (§12.7): the content decides
-					sum, err := FileSHA256(p)
-					srcSame = err == nil && sum == in.FileID
-				}
+		status, err := x.examine(in)
+		if err != nil {
+			if haltErr != nil { // the user has to look into that one first
+				return out, haltErr
 			}
-		}
-		dstHas := false
-		var dst Loc // empty: a purge has none
-		if in.Dst != nil {
-			dst = *in.Dst
-		}
-		if p, err := x.abs(dst); err == nil {
-			if info, err := fsx.Lstat(p); err == nil && info.Regular() {
-				if info.Identity.Ino == in.Expect.Ino {
-					dstHas = true
-				} else if sum, err := FileSHA256(p); err == nil && sum == in.FileID {
-					dstHas = true
-				}
-			}
-		}
-		status := StatusRecoveredMissing
-		switch {
-		case !srcSame && dstHas:
-			status = StatusRecoveredOK
-		case srcSame && !dstHas:
-			status = StatusRecoveredNotMoved
-		case srcSame && dstHas:
-			status = StatusRecoveredConflict
-		case in.Op == OpPurge:
-			status = StatusRecoveredOK
+			return out, fmt.Errorf("executor: intent seq %d: %w", in.Seq, err)
 		}
 		data := event.ActionResult{IntentSeq: in.Seq, Op: in.Op, Status: status, Dst: in.Dst}
 		if in.Op == OpPurge {
@@ -140,4 +116,78 @@ func (x *Executor) Recover(pending []Intent) ([]RecoveryResult, error) {
 		}
 	}
 	return out, haltErr
+}
+
+// examine finds out what became of an intent (§12.5). What is recorded as moved lasts: the folders are synced.
+func (x *Executor) examine(in Intent) (status string, err error) {
+	src, srcThere, err := x.at(in.Src)
+	if err != nil {
+		return "", err
+	}
+	srcSame := srcThere && src.Regular() && src.Identity.Ino == in.Expect.Ino && src.Identity.Size == in.Expect.Size
+	if srcSame && src.Identity.Dev != in.Expect.Dev { // the disk was mounted again (§12.7): the content decides
+		if srcSame, err = x.holds(in.Src, in.FileID); err != nil {
+			return "", err
+		}
+	}
+	dstHas := false
+	if in.Dst != nil {
+		dst, there, err := x.at(*in.Dst)
+		if err != nil {
+			return "", err
+		}
+		if there && dst.Regular() {
+			if dstHas = dst.Identity.Ino == in.Expect.Ino; !dstHas {
+				if dstHas, err = x.holds(*in.Dst, in.FileID); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
+	switch {
+	case srcSame && dstHas:
+		return StatusRecoveredConflict, nil
+	case srcSame:
+		return StatusRecoveredNotMoved, nil
+	case dstHas:
+		return StatusRecoveredOK, errors.Join(x.syncDirOf(in.Src), x.syncDirOf(*in.Dst))
+	case in.Op == OpPurge:
+		return StatusRecoveredOK, x.syncDirOf(in.Src)
+	}
+	return StatusRecoveredMissing, nil
+}
+
+// at looks at a location. "Not there" is an answer, any other error is none.
+func (x *Executor) at(l Loc) (info fsx.Info, there bool, err error) {
+	p, err := x.abs(l)
+	if err != nil {
+		return info, false, nil // no such place: nothing can be there
+	}
+	info, err = fsx.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return info, false, nil
+	}
+	return info, err == nil, err
+}
+
+// holds reports whether the file at l has the content fileID.
+func (x *Executor) holds(l Loc, fileID string) (bool, error) {
+	p, err := x.abs(l)
+	if err != nil {
+		return false, err
+	}
+	sum, err := FileSHA256(p)
+	return err == nil && sum == fileID, err
+}
+
+// syncDirOf makes a rename or removal at l durable. A folder that is gone needs nothing.
+func (x *Executor) syncDirOf(l Loc) error {
+	p, err := x.abs(l)
+	if err != nil {
+		return err
+	}
+	if err := x.SyncDir(filepath.Dir(p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

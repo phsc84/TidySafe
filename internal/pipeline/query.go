@@ -15,11 +15,20 @@ import (
 
 // row reads one row; found is false if there is none.
 func (d *Daemon) row(q string, args []any, dest ...any) (found bool) {
-	err := d.ix.DB().QueryRow(q, args...).Scan(dest...)
+	found, _ = d.find(q, args, dest...)
+	return found
+}
+
+// find is row for a caller that has to answer someone: err says that the index could not be read.
+func (d *Daemon) find(q string, args []any, dest ...any) (found bool, err error) {
+	err = d.ix.DB().QueryRow(q, args...).Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false
+		return false, nil
 	}
-	return d.readOK(err)
+	if !d.readOK(err) {
+		return false, fmt.Errorf("pipeline: index: %w", err)
+	}
+	return true, nil
 }
 
 // one reads one value; without a row, or with NULL, it is the zero value.

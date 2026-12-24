@@ -552,3 +552,78 @@ func TestRecoverPurge(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
+
+// "Cannot be read" is not "not there": the intent stays open until its places can be read (C151).
+func TestRecoverCannotRead(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootInbox, "a.pdf", "doc")
+	dst := Loc{Root: RootArchive, Path: "R/a.pdf"}
+	e.j.Append(journal.Event{Event: "action_intent", Actor: "daemon", FileID: fid,
+		Data: map[string]any{"op": OpFile, "src": src, "dst": dst, "mode": "live", "expect": identityData(id)}})
+	from, _ := e.x.abs(src)
+	to, _ := e.x.abs(dst)
+	os.Mkdir(filepath.Dir(to), 0o750)
+	os.Rename(from, to)
+	pending, _ := PendingIntents(e.events())
+	n := len(e.events())
+
+	os.Chmod(filepath.Dir(to), 0)
+	t.Cleanup(func() { os.Chmod(filepath.Dir(to), 0o750) })
+	if res, err := e.x.Recover(pending); err == nil || errors.Is(err, ErrRecoveryHalt) || len(res) != 0 {
+		t.Errorf("unreadable: %+v %v", res, err)
+	}
+	os.Chmod(filepath.Dir(to), 0o750)
+
+	sync := e.x.SyncDir
+	e.x.SyncDir = func(string) error { return errors.New("I/O error") }
+	if res, err := e.x.Recover(pending); err == nil || len(res) != 0 {
+		t.Errorf("not durable: %+v %v", res, err)
+	}
+	if len(e.events()) != n {
+		t.Error("a result was journaled")
+	}
+	var synced []string
+	e.x.SyncDir = func(dir string) error { synced = append(synced, filepath.Base(dir)); return sync(dir) }
+	if res, err := e.x.Recover(pending); err != nil || len(res) != 1 || res[0].Status != StatusRecoveredOK {
+		t.Errorf("readable again: %+v %v", res, err)
+	}
+	if strings.Join(synced, ",") != "inbox,R" {
+		t.Errorf("synced %v", synced)
+	}
+}
+
+// A removal that may not last has no result (§12.8, C151).
+func TestPurgeNotDurable(t *testing.T) {
+	e := newEnv(t)
+	os.Mkdir(e.roots[RootTrash], 0o750)
+	_, _, fid := e.put(RootTrash, "a.pdf", "doc")
+	sync := e.x.SyncDir
+	e.x.SyncDir = func(string) error { return errors.New("I/O error") }
+	if res, err := e.x.Purge(fid, "a.pdf", journal.ActorDaemon, ""); err == nil || e.x.Unfinished() == 0 {
+		t.Errorf("%+v %v, unfinished %d", res, err, e.x.Unfinished())
+	}
+	e.x.SyncDir = sync
+	pending, _ := PendingIntents(e.events())
+	res, err := e.x.Recover(pending)
+	if err != nil || len(res) != 1 || res[0].Status != StatusRecoveredOK || e.x.Unfinished() != 0 {
+		t.Errorf("recovery: %+v %v", res, err)
+	}
+}
+
+// A target folder that cannot be listed is not an empty one.
+func TestTargetCannotBeListed(t *testing.T) {
+	e := newEnv(t)
+	src, id, fid := e.put(RootInbox, "a.pdf", "doc")
+	dir := filepath.Join(e.roots[RootArchive], "Rechnungen", "2026")
+	os.MkdirAll(dir, 0o750)
+	os.Chmod(dir, 0o300)
+	t.Cleanup(func() { os.Chmod(dir, 0o750) })
+	n := len(e.events())
+	res, err := e.x.Move(fileReq(src, id, fid, "live"))
+	if err != nil || res.Status != StatusRejected || res.Reason != ReasonActionFailed || len(e.events()) != n {
+		t.Errorf("%+v %v", res, err)
+	}
+	if !exists(filepath.Join(e.roots[RootInbox], "a.pdf")) {
+		t.Error("the file moved")
+	}
+}

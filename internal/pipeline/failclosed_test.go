@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/executor"
+	"github.com/phsc84/tidysafe/internal/journal"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
@@ -180,8 +182,10 @@ func TestPanicInDocument(t *testing.T) {
 // A panic in the middle of a move halts, and resuming finds the document.
 func TestPanicInMove(t *testing.T) {
 	e, d := liveInvoice(t)
+	sync := d.run.exec.SyncDir
 	d.do(func() { d.run.exec.SyncDir = func(string) error { panic("in the middle") } })
 	d.do(func() { d.guarded("scan", d.tick) })
+	d.do(func() { d.run.exec.SyncDir = sync }) // the recovery syncs, too
 	if got := d.haltReason(); got != HaltMoveUnfinished {
 		t.Fatalf("halted: %q", got)
 	}
@@ -208,5 +212,109 @@ func TestPanicOutsideDocument(t *testing.T) {
 	}
 	if _, err := d.cmd(t, "resume"); err != nil {
 		t.Error(err)
+	}
+}
+
+// noReviewCreated is a journal that fails when a review item is to be written, as if TidySafe had been
+// stopped right after the move.
+type noReviewCreated struct{ journalWriter }
+
+func (j noReviewCreated) Append(ev journal.Event) (journal.Record, error) {
+	if _, ok := ev.Data.(event.ReviewCreated); ok {
+		return journal.Record{}, errors.New("stopped")
+	}
+	return j.journalWriter.Append(ev)
+}
+
+// A document that came to review without its item gets it at the next scan (§14.1, C151).
+func TestMissingReviewItem(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	again := func() {
+		t.Helper()
+		if got := d.haltReason(); got != HaltJournalFailure {
+			t.Fatalf("halted: %q", got)
+		}
+		d.stop()
+		d = e.startProcessing(t)
+		if n := len(d.items(t)); n != 0 {
+			t.Fatalf("%d items before the scan", n)
+		}
+		if _, err := d.cmd(t, "resume"); err != nil {
+			t.Fatal(err)
+		}
+		d.runOnce(t)
+		d.runOnce(t) // only once
+	}
+
+	// stopped after to_review
+	e.inbox("brief.pdf", docgen.TextPDF("Liebe Grüsse\nDatum: 01.11.2026"))
+	d.runOnce(t)
+	e.clk.Advance(31 * time.Second)
+	d.do(func() { d.j = noReviewCreated{d.j}; d.runScan("timer", false) })
+	again()
+	if it := d.items(t); len(it) != 1 || it[0].reason != "no_rule" {
+		t.Fatalf("items: %+v", it)
+	}
+	if n := e.count("review_created", dataIs("virtual", false)); n != 1 {
+		t.Errorf("%d items journaled", n)
+	}
+	if _, err := d.resolve(t, d.items(t)[0].id, ActionFile, &ResolveValues{Category: "rechnung", Issuer: "Muster", Date: "2026-11-01"}, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	// stopped after undo
+	fileID := fileIDOf(eventsNamed(e.events(), "file_detected")[0])
+	d.do(func() { d.j = noReviewCreated{d.j}; d.Undo(fileID, "cli", "uid:501") })
+	d.do(func() { d.ix.DB().Exec(`DELETE FROM review_items`) }) // the resolved one, so that items counts from 0
+	again()
+	it := d.items(t)
+	if len(it) != 1 || it[0].reason != ReasonUndone {
+		t.Fatalf("items after undo: %+v", it)
+	}
+	if got := d.queryStr(t, `SELECT data->>'$.proposal.issuer' FROM events WHERE event = 'review_created' ORDER BY seq DESC LIMIT 1`); got != "Muster" {
+		t.Errorf("proposal of %q", got)
+	}
+}
+
+// Without the review folder nobody can say that a document was removed from it (C151).
+func TestReviewFolderAway(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	e.inbox("brief.pdf", docgen.TextPDF("Liebe Grüsse\nDatum: 01.11.2026"))
+	d.settle(t, e)
+	review, away := filepath.Join(e.root, "review"), filepath.Join(e.root, "away")
+	os.Rename(review, away)
+	d.runOnce(t)
+	os.Rename(away, review)
+	d.runOnce(t)
+	if n := e.count("review_resolved", nil); n != 0 || len(d.items(t)) != 1 {
+		t.Errorf("%d closed, items %+v", n, d.items(t))
+	}
+}
+
+// A halt that is in the journal stays one without halt.json (I9, C151).
+func TestHaltWithoutFile(t *testing.T) {
+	e := newEnv(t)
+	d := e.start()
+	d.do(func() { d.halt(HaltCircuitBreaker, "5 errors") })
+	d.stop()
+	file := filepath.Join(e.root, "state", HaltFile)
+	os.Remove(file)
+	d = e.start()
+	if got := d.haltReason(); got != HaltCircuitBreaker {
+		t.Fatalf("halted: %q", got)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Error(err)
+	}
+	if _, err := d.cmd(t, "resume"); err != nil {
+		t.Fatal(err)
+	}
+	d.stop()
+	if d = e.start(); d.haltReason() != "" {
+		t.Errorf("halted after resume: %q", d.haltReason())
 	}
 }

@@ -6,7 +6,7 @@ Working plan for the coding agent and the developer. The specification (`docs/SP
 
 | # | Task | Spec | Status |
 |---|---|---|---|
-| T | The user tests everything since M5b once: checklist §23.9 (M5b, M5c, M6, C138–C150), with *Update the Mac…* first and removing TidySafe last. Then the counts of `eval --archive` are compared with those before the refactoring | §23.9 | waits for the user |
+| T | The user tests everything since M5b once: checklist §23.9 (M5b, M5c, M6, C138–C151), with *Update the Mac…* first and removing TidySafe last. Then the counts of `eval --archive` are compared with those before the refactoring | §23.9 | waits for the user |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` | §23.7 | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | §23.7 | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | — | open: each needs a spec change first |
@@ -27,7 +27,7 @@ Working plan for the coding agent and the developer. The specification (`docs/SP
 | M5b | Usability: Dashboard first, Documents, Log, settings and updates from the PC (C103–C113) | coded 2026-12-20 |
 | M5c, except 5c.6 | Review of 2026-12-22: C115–C134, among them the model server as its own user and the sandbox for the reading tools | coded 2026-12-22 |
 | M6 | Native interface instead of web pages (C136, C137); removing TidySafe completely (C146) | coded 2026-12-24 |
-| Refactoring | [PLAN-refactoring.md](PLAN-refactoring.md): safety of unfinished moves, privacy, speed, structure (C147–C150) | 2026-12-24 |
+| Refactoring | [PLAN-refactoring.md](PLAN-refactoring.md): two rounds: safety of unfinished moves, privacy, speed, structure (C147–C151) | 2026-12-24 |
 
 ## Open inputs from the user
 
