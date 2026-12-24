@@ -87,8 +87,8 @@ The changes: a limit moved by one (`<` for `<=`), a condition turned around, `&&
 
 - All mutants of a package are compiled into one test program and switched on one at a time. No file of the project is changed.
 - Up to 60 mutants per package are tried. Which ones depends only on the code, so the choice stays the same while the code does. A package counts by its number of mutants.
-- A mutant no test reaches counts as not noticed.
-- The tests must pass without a mutant before and after the run, also several at once. Otherwise the package has no result.
+- Each mutant runs only the tests that reach it. One that no test reaches counts as not noticed.
+- Each test must pass alone without a mutant, before and after the run, also several at once. Otherwise the package has no result.
 - A result belongs to one state of a package. If a Go file in it changes, tests included, the result is out of date.
 
 Some mutants change nothing that matters, so no test can notice them. That is why the target is 80 % and not 100 %.

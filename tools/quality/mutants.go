@@ -239,47 +239,38 @@ type trial struct {
 	dir     string // "" for an empty folder each time
 }
 
-// all tries the mutants of p. Before and after them the tests must pass with
-// no mutant switched on, as often at the same time as mutants will run;
-// otherwise the result would count failures that have other reasons.
+// all tries the mutants of p. First and last, each test runs alone without a
+// mutant, as many at a time as mutants will. All must pass, or the result
+// would count failures that have other reasons. The first time also shows
+// which tests get to which mutant: only those run on it.
 func (t trial) all(p *plan, jobs int) *measure.Mutation {
 	m := &measure.Mutation{Source: p.Source, Total: p.Total, Tried: len(p.Mutants), Survived: []string{}}
-	hits, err := os.CreateTemp("", "hits")
-	if err != nil {
-		m.Error = err.Error()
-		return m
+	tests, err := t.tests()
+	if err == nil {
+		err = t.unchanged(tests, jobs)
 	}
-	hits.Close()
-	defer os.Remove(hits.Name())
-	if _, err := t.once(0, hits.Name(), 10*time.Minute); err != nil {
+	if err != nil {
 		m.Error = "the tests fail without a mutant: " + err.Error()
 		return m
 	}
-	data, err := os.ReadFile(hits.Name())
-	if err != nil {
-		m.Error = err.Error()
-		return m
-	}
-	reached := strings.Fields(string(data))
-	slowest, err := t.unchanged(jobs)
-	if err != nil {
-		m.Error = "the tests fail without a mutant when several run at once: " + err.Error()
-		return m
-	}
-	limit := 3*slowest + 5*time.Second
-
 	survived := make([]string, len(p.Mutants))
 	each(len(p.Mutants), jobs, func(i int) {
 		mutant := p.Mutants[i]
-		if !slices.Contains(reached, strconv.Itoa(mutant.ID)) {
-			survived[i] = mutant.String() + " (no test gets there)"
-			return
+		var names []string
+		limit := 5 * time.Second
+		for _, test := range tests {
+			if test.reaches[mutant.ID] {
+				names = append(names, test.name)
+				limit += 3 * test.took
+			}
 		}
-		if _, err := t.once(mutant.ID, "", limit); err == nil {
+		if len(names) == 0 {
+			survived[i] = mutant.String() + " (no test gets there)"
+		} else if _, err := t.once(names, mutant.ID, "", limit); err == nil {
 			survived[i] = mutant.String()
 		}
 	})
-	if _, err := t.unchanged(1); err != nil {
+	if err := t.unchanged(tests, jobs); err != nil {
 		m.Error = "the tests fail without a mutant afterwards: " + err.Error()
 		return m
 	}
@@ -293,12 +284,54 @@ func (t trial) all(p *plan, jobs int) *measure.Mutation {
 	return m
 }
 
-// unchanged runs the tests n times at once without a mutant and returns the
-// longest time.
-func (t trial) unchanged(n int) (time.Duration, error) {
-	times, errs := make([]time.Duration, n), make([]error, n)
-	each(n, n, func(i int) { times[i], errs[i] = t.once(0, "", 10*time.Minute) })
-	return slices.Max(times), errors.Join(errs...)
+// test is a test of a package, with how long it takes and the mutants it
+// gets to.
+type test struct {
+	name    string
+	took    time.Duration
+	reaches map[int]bool
+}
+
+func (t trial) tests() ([]*test, error) {
+	out, err := output(t.dir, nil, t.program, "-test.list=.")
+	if err != nil {
+		return nil, err
+	}
+	var tests []*test
+	for name := range strings.FieldsSeq(out) {
+		if !strings.HasPrefix(name, "Benchmark") {
+			tests = append(tests, &test{name: name})
+		}
+	}
+	return tests, nil
+}
+
+// unchanged runs each test alone without a mutant and notes what it reaches.
+func (t trial) unchanged(tests []*test, jobs int) error {
+	dir, err := os.MkdirTemp("", "hits")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	errs := make([]error, len(tests))
+	each(len(tests), jobs, func(i int) {
+		test := tests[i]
+		hits := filepath.Join(dir, strconv.Itoa(i))
+		if test.took, errs[i] = t.once([]string{test.name}, 0, hits, 10*time.Minute); errs[i] != nil {
+			return
+		}
+		data, err := os.ReadFile(hits)
+		if err != nil && !os.IsNotExist(err) { // no file: it reaches none
+			errs[i] = err
+			return
+		}
+		test.reaches = map[int]bool{}
+		for id := range strings.FieldsSeq(string(data)) {
+			n, _ := strconv.Atoi(id)
+			test.reaches[n] = true
+		}
+	})
+	return errors.Join(errs...)
 }
 
 // each calls f for 0 to n-1, jobs at a time.
@@ -315,9 +348,9 @@ func each(n, jobs int, f func(int)) {
 	wg.Wait()
 }
 
-// once runs the tests with one mutant, 0 for none, and with a temporary
+// once runs the tests named with one mutant, 0 for none, and with a temporary
 // folder of their own.
-func (t trial) once(mutant int, hits string, limit time.Duration) (time.Duration, error) {
+func (t trial) once(names []string, mutant int, hits string, limit time.Duration) (time.Duration, error) {
 	tmp, err := os.MkdirTemp("", "q")
 	if err != nil {
 		return 0, err
@@ -325,7 +358,7 @@ func (t trial) once(mutant int, hits string, limit time.Duration) (time.Duration
 	defer os.RemoveAll(tmp) // what a mutant still holds open stays in the sandbox
 	ctx, cancel := context.WithTimeout(context.Background(), limit+5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, t.program, "-test.failfast", "-test.count=1", "-test.timeout="+limit.String())
+	cmd := exec.CommandContext(ctx, t.program, "-test.run=^("+strings.Join(names, "|")+")$", "-test.failfast", "-test.count=1", "-test.timeout="+limit.String())
 	cmd.Dir = t.dir
 	if cmd.Dir == "" {
 		cmd.Dir = tmp
