@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"path"
@@ -206,16 +207,24 @@ func (d *Daemon) syncArchive() (pending bool, err error) {
 		return false, err
 	}
 	for i, q := range queue {
-		if (i > 0 && d.clk.Now().Sub(start) >= d.opts.IndexSlice) || d.importGate() != nil {
+		if (i > 0 && (d.userWaits() || d.clk.Now().Sub(start) >= d.opts.IndexSlice)) || d.importGate() != nil {
 			pending = true
 			break
 		}
 		if q.knownID != "" {
 			d.run.sync.tried[q.knownID] = true
 		}
-		err := d.importFile(q.file, q.knownID, q.target, TriggerSync, &res)
+		ctx, stop := d.untilUserWaits()
+		err := d.importFile(ctx, q.file, q.knownID, q.target, TriggerSync, &res)
+		gaveWay := err != nil && ctx.Err() != nil
+		stop()
 		if d.halted != nil { // the journal or the index failed (I7)
 			return false, d.gateErr()
+		}
+		if gaveWay { // nothing was found out about this document: it is read in a later pass
+			delete(d.run.sync.tried, q.knownID)
+			pending = true
+			break
 		}
 		if err != nil {
 			d.log.Warn("archive file not indexed", "error", errorCode(err))
@@ -253,7 +262,7 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 	plan := planSync(ix, w, hashes)
 	for len(plan.needHash) > 0 {
 		for _, f := range plan.needHash {
-			if budget != 0 && read > 0 && d.clk.Now().Sub(start) >= budget {
+			if budget != 0 && read > 0 && (d.userWaits() || d.clk.Now().Sub(start) >= budget) {
 				return scanned, nil, true, nil // the hashes are kept for the next pass
 			}
 			id, _, herr := copyAndHash(f.abs, f.info, "", false)
@@ -328,8 +337,33 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 			queue = append(queue, queuedFile{file: f, target: d.importTarget(f.rel, schemes)})
 		}
 	}
-	more, err := d.notImported(w, schemes)
-	return scanned, append(queue, more...), pending, err
+	more, all, err := d.notImported(w, schemes)
+	return scanned, append(queue, more...), pending || !all, err
+}
+
+// userWaits: a command is in the queue. The reconciliation then stops and goes on at the next scan
+// interval (§5.2, C153).
+func (d *Daemon) userWaits() bool { return len(d.queue) > 0 }
+
+// untilUserWaits is over as soon as a command is in the queue: text recognition of one long scan can
+// take minutes. stop has to be called.
+func (d *Daemon) untilUserWaits() (ctx context.Context, stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if d.userWaits() {
+					cancel()
+				}
+			}
+		}
+	}()
+	return ctx, cancel
 }
 
 // recorded is the result of appending an event: the append error, or the halt if only the
@@ -343,21 +377,23 @@ func (d *Daemon) recorded(err error) error {
 
 // notImported lists tracked files that are not references although their folder and name say
 // what they are: moved there by the user, or not extracted yet. Each is tried once per start;
-// `tidysafe index-archive` tries again.
-func (d *Daemon) notImported(w archiveWalk, schemes []scheme) ([]queuedFile, error) {
+// `tidysafe index-archive` tries again. all is false if it stopped for the user.
+func (d *Daemon) notImported(w archiveWalk, schemes []scheme) (out []queuedFile, all bool, err error) {
 	open, err := d.withoutMethod() // with the moves just recorded
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var out []queuedFile
 	for _, f := range w.files {
+		if d.userWaits() {
+			return out, false, nil
+		}
 		if id, ok := open[f.rel]; ok && !d.run.sync.tried[id] {
 			if t := d.importTarget(f.rel, schemes); t != nil || d.byRules(f.rel) || d.unread(id, f.rel) {
 				out = append(out, queuedFile{file: f, knownID: id, target: t})
 			}
 		}
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // withoutMethod are the archived files that nobody has filed or imported yet: path → file ID.

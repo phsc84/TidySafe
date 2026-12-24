@@ -91,8 +91,8 @@ func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 
 // importFile hashes one file, records it (archive_added) and, with a target, extracts it and
 // makes it a reference (extraction_done, classification "imported"). knownID is set for a file
-// that is already tracked but was not imported yet.
-func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget, trigger string, res *IndexArchiveResult) error {
+// that is already tracked but was not imported yet. When ctx is over, the extraction is broken off.
+func (d *Daemon) importFile(ctx context.Context, f archiveFile, knownID string, target *importTarget, trigger string, res *IndexArchiveResult) error {
 	p := d.cfg.Policy
 	work, done, err := d.indexWork()
 	if err != nil {
@@ -149,7 +149,7 @@ func (d *Daemon) importFile(f archiveFile, knownID string, target *importTarget,
 	}
 	text := cached
 	if text == "" {
-		if text, err = d.extractArchived(work, fileID, ftype); err != nil {
+		if text, err = d.extractArchived(ctx, work, fileID, ftype); err != nil {
 			return err
 		}
 	} else if err := d.rekeyFile(f, fileID, &IndexArchiveResult{}); err != nil { // accounts or clients may have changed
@@ -226,9 +226,9 @@ func (d *Daemon) indexWork() (string, func(), error) {
 }
 
 // extractArchived extracts the working copy, caches the text and journals extraction_done.
-func (d *Daemon) extractArchived(work, fileID string, ftype extract.FileType) (string, error) {
+func (d *Daemon) extractArchived(ctx context.Context, work, fileID string, ftype extract.FileType) (string, error) {
 	start := d.clk.Now()
-	facts, err := d.run.extractor.Extract(context.Background(), work, "src."+ftype.Ext(), ftype)
+	facts, err := d.run.extractor.Extract(ctx, work, "src."+ftype.Ext(), ftype)
 	if err != nil {
 		return "", err
 	}
@@ -270,7 +270,7 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 			res.Skipped++
 			return nil
 		}
-		if _, err := d.extractArchived(work, fileID, ftype); err != nil {
+		if _, err := d.extractArchived(context.Background(), work, fileID, ftype); err != nil {
 			return err
 		}
 	}

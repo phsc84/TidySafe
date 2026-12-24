@@ -149,7 +149,7 @@ func (d *Daemon) indexArchive(ctx context.Context, a control.IndexArchiveArgs) (
 		if rekey {
 			err = d.rekeyFile(f, k.fileID, &res)
 		} else {
-			err = d.importFile(f, k.fileID, target, TriggerIndexArchive, &res)
+			err = d.importFile(context.Background(), f, k.fileID, target, TriggerIndexArchive, &res)
 		}
 		if d.halted != nil { // the journal or the index failed (I7)
 			return nil, d.gateErr()

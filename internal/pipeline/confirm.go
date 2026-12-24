@@ -160,7 +160,7 @@ func (d *Daemon) readTracked(fileID, rel string) (string, error) {
 	if ftype == "" || !extract.ExtensionMatches(rel, ftype) || !typeAllowed(d.cfg.Policy, ftype) {
 		return "", unreadable
 	}
-	text, err := d.extractArchived(work, fileID, ftype)
+	text, err := d.extractArchived(context.Background(), work, fileID, ftype)
 	if d.halted != nil { // the journal or the index failed (I7)
 		return "", d.gateErr()
 	}
