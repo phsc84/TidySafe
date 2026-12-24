@@ -54,7 +54,7 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 | Page | Content | Step |
 |---|---|---|
 | Start setup without administrator rights | the reason, if it was started elevated: DPAPI and the per-user settings belong to the normal user | – |
-| Install / Update TidySafe on this PC | where program and settings go, the version; only if this program is not the installed one or nothing is set up | 1 |
+| Install / Update TidySafe on this PC | where program and settings go, the version; *Update* shows the current version, read from the installed program file without starting it, and the new one (C152); only if this program is not the installed one or nothing is set up | 1 |
 | Your Mac | address and short name of the admin user, checked while typing | 2 |
 | Is this your Mac? | the fingerprint in groups of four, the command for the Mac with *Copy*, *They differ* / *Both are the same*. Enter does nothing until the user has moved to a button (C82). A changed key shows both fingerprints and the warning of C81 | 3 |
 | Mac password | §20.3.1 | 6 |

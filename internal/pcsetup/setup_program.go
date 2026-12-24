@@ -37,7 +37,12 @@ func (r *setupRun) program(ctx context.Context) error {
 		{Text: "Install copies the program there; Windows asks for the permission of an administrator for that. Then setup connects this PC with your Mac and installs TidySafe on the Mac."}}}
 	if !fresh {
 		page.Title, page.Buttons[1] = "Update TidySafe on this PC", "Update"
-		page.Blocks = append(page.Blocks[1:4:4], Block{Text: "Update replaces the program; Windows asks for the permission of an administrator for that. TidySafe is closed meanwhile and starts again afterwards. Your settings stay as they are."})
+		page.Blocks = page.Blocks[1:3:3] // Program and Settings
+		if v := e.installedVersion(); v != "" {
+			page.Blocks = append(page.Blocks, Block{Kind: BlockFact, Name: "Current version", Text: v})
+		}
+		page.Blocks = append(page.Blocks, Block{Kind: BlockFact, Name: "New version", Text: e.versionText(e.Version)},
+			Block{Text: "Update replaces the program; Windows asks for the permission of an administrator for that. TidySafe is closed meanwhile and starts again afterwards. Your settings stay as they are."})
 	}
 	if i, err := e.UI.Choose(ctx, page); err != nil || i != 1 {
 		return errors.Join(ErrCancelled, err)
