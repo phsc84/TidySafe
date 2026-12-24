@@ -217,6 +217,10 @@ func (p *projector) moved(id string, d event.ActionResult) error {
 		return fmt.Errorf("action_result for unknown file %s", id)
 	}
 	switch d.Op {
+	case "resolve":
+		if method, err = p.filed(id, method); err != nil {
+			return err
+		}
 	case "delete", "return":
 		return p.trashed(id, d.Op, *d.Dst)
 	case "restore":
@@ -233,6 +237,20 @@ func (p *projector) moved(id string, d event.ActionResult) error {
 		}
 	}
 	return p.placed(id, *d.Dst, method, oldStatus, newStatus)
+}
+
+// filed is for a file the user moves from review into the archive. While its review item is open, only the
+// review_resolved after the move names the user's values. If a crash loses that, the file must not teach the
+// proposal, which the user may have corrected (C161): it is cleared, and the file is then read like one the
+// user has put there. It returns the method.
+func (p *projector) filed(id, method string) (string, error) {
+	var open int
+	err := p.tx.QueryRowContext(p.ctx, `SELECT COUNT(*) FROM review_items WHERE file_id = ? AND status = 'open' AND virtual = 0`, id).Scan(&open)
+	if err != nil || open == 0 {
+		return method, err
+	}
+	return "", p.exec(`UPDATE files SET category = NULL, issuer = NULL, issuer_text = NULL, doc_date = NULL, dir_pattern = NULL, name_pattern = NULL,
+		payment = NULL WHERE file_id = ?`, id)
 }
 
 // placed records the new place and status of a file.

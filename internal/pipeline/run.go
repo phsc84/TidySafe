@@ -49,6 +49,8 @@ type runner struct {
 	asOf         *dates.Date          // self-test (C127): decide as on this day, knowing only older documents
 	noPreview    map[string]bool      // documents the tools cannot render (§18.6.3)
 	keepTrash    map[string]bool      // files in the trash that are not the document any more (§12.8)
+	dueSince     map[string]time.Time // files in the trash whose time is over → since when (§12.8)
+	notThere     map[string]int       // archived documents not at their place → sync.passes when that was seen (§12.7)
 	cacheChecked time.Time            // last look for texts without a document (§12.7)
 	waitSince    map[string]time.Time // inbox name → deferred since
 	sync         syncState
@@ -105,8 +107,8 @@ func (d *Daemon) initRun() error {
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
-		waitSince: map[string]time.Time{},
-		sync:      syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		waitSince: map[string]time.Time{}, notThere: map[string]int{},
+		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
@@ -339,6 +341,9 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	if r := d.run.exec.Precheck(executor.OpFile, mode); r != "" {
 		return d.deferOnce(e.Name, r), nil
 	}
+	if d.archiveChanged(&in, fileID, e.Info.Identity.Size) {
+		return d.deferOnce(e.Name, decide.ReasonArchiveChanged), nil
+	}
 
 	if _, err := d.runEvent(fileID, event.FileDetected{OriginalName: e.Name, Size: e.Info.Identity.Size, Type: string(ftype)}); err != nil {
 		return "", err
@@ -380,6 +385,30 @@ func (d *Daemon) nothingNew(in *decide.Input, e scan.Entry, fileID string, ftype
 	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
 	return in.Blocked || in.Memoized || // rows 3 and 4
 		mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, *in, mode) // the archive has learned, but nothing changes
+}
+
+// archiveChanged: the index has this content in the archive, but it is not there. The user has moved or
+// deleted the file, and the reconciliation, which is due at once, finds out which. The document waits for
+// that: called a duplicate, it would be put away although no other one exists (C158). If a whole pass
+// does not explain it, or if there is no reconciliation, it is a new document. So is one whose copy in
+// duplicates/ is gone, a folder nobody reconciles.
+func (d *Daemon) archiveChanged(in *decide.Input, fileID string, size int64) (wait bool) {
+	if in.KnownIn == "" || in.KnownIn == decide.InReview { // review/ was compared at the beginning of the scan
+		return false
+	}
+	if d.ingestKnown(fileID, size) {
+		delete(d.run.notThere, fileID)
+		return false
+	}
+	if in.KnownIn == decide.InArchive && d.cfg.Policy.ArchiveSync.Enabled {
+		if since, seen := d.run.notThere[fileID]; !seen || since == d.run.sync.passes {
+			d.run.notThere[fileID], d.run.sync.next = d.run.sync.passes, time.Time{}
+			return true
+		}
+	}
+	delete(d.run.notThere, fileID)
+	in.KnownIn = ""
+	return false
 }
 
 // read extracts the text of the copy in work and records that. A document that cannot be read is

@@ -301,6 +301,38 @@ func TestFileLifecycle(t *testing.T) {
 	}
 }
 
+// A crash between the move and its review_resolved loses the values of the user. What was proposed must
+// not be taken for them (C161).
+func TestResolveWithoutItsValuesTeachesNothing(t *testing.T) {
+	ix := openT(t)
+	c := &chain{t: t}
+	f := fid(7)
+	review := map[string]any{"root": "review", "path": "abc_scan.pdf"}
+	c.d("file_detected", f, map[string]any{"original_name": "scan.pdf", "type": "pdf"})
+	c.d("classification", f, map[string]any{"method": "rule", "category": "rechnung", "issuer": "Falsch", "rule_id": "r-0001", "dir_pattern": "A", "name_pattern": "B"})
+	c.d("decision", f, map[string]any{"decision": "review", "reason": "supervised", "mode": "supervised", "date": "2026-11-20", "issuer_text": "falsch", "payment": "Bank"})
+	c.d("action_result", f, map[string]any{"op": "to_review", "status": "ok", "dst": review})
+	c.d("review_created", f, map[string]any{"review_id": "rv-000001", "reason": "supervised", "fields": []any{}, "virtual": false})
+	c.add("action_result", journal.ActorUser, f, map[string]any{"op": "resolve", "status": "ok", "dst": map[string]any{"root": "archive_root", "path": "Vertraege/x.pdf"}})
+	applyAll(t, ix, c.recs)
+	const row = `SELECT status||'|'||rel_path||'|'||COALESCE(method,'-')||COALESCE(category,'-')||COALESCE(issuer,'-')||COALESCE(issuer_text,'-')||COALESCE(doc_date,'-')||
+		COALESCE(dir_pattern,'-')||COALESCE(name_pattern,'-')||COALESCE(payment,'-') FROM files WHERE file_id=?`
+	if got := q1(t, ix, row, f); got != "archived|Vertraege/x.pdf|--------" {
+		t.Errorf("after the move: %s", got)
+	}
+	if got := q1(t, ix, `SELECT value FROM meta WHERE key='refs_version'`); got != "<none>" {
+		t.Errorf("refs_version = %s", got)
+	}
+
+	n := len(c.recs)
+	c.add("review_resolved", journal.ActorUser, f, map[string]any{"review_id": "rv-000001", "action": "file", "corrected": true, "version": 2,
+		"values": map[string]any{"category": "vertrag", "issuer": "Richtig", "date": "2026-10-01"}})
+	applyAll(t, ix, c.recs[n:])
+	if got := q1(t, ix, row, f); got != "archived|Vertraege/x.pdf|uservertragRichtig-2026-10-01---" {
+		t.Errorf("after the values: %s", got)
+	}
+}
+
 func TestLLMAutoFileIsNoReference(t *testing.T) {
 	ix := openT(t)
 	c := &chain{t: t}

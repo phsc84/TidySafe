@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -105,6 +106,13 @@ func TestTrashAndPurge(t *testing.T) {
 	}
 	e.setKillSwitch(false)
 	d.do(d.purgeTick)
+	e.clk.Advance(purgePatience - time.Second)
+	d.do(d.purgeTick)
+	if len(e.files("review")) != 1 {
+		t.Fatal("at the first look")
+	}
+	e.clk.Advance(time.Second)
+	d.do(d.purgeTick)
 	if got := e.files("review"); len(got) != 0 {
 		t.Fatalf("not purged: %v", got)
 	}
@@ -130,6 +138,78 @@ func TestTrashAndPurge(t *testing.T) {
 	d.stop()
 }
 
+// Without the archive's drive every file of the bin seems to be gone. Nothing is counted as removed, and
+// the bin is as it was when the drive is back.
+func TestPurgeDriveMissing(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	e.inbox("scan.pdf", docgen.TextPDF(invoiceText))
+	d.settle(t, e)
+	it := d.items(t)[0]
+	if err := d.trash(executor.OpDelete, it.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	seen := int64(d.queryInt(t, `SELECT MAX(seq) FROM trash`))
+	review := filepath.Join(e.root, "review")
+	drive := func(there bool) {
+		t.Helper()
+		from, to, err := review, review+" away", errors.New("the drive is missing")
+		if there {
+			from, to, err = to, from, nil
+		}
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+		d.do(func() { d.run.exec.CheckVolume = func() error { return err } })
+	}
+	drive(false)
+	if res, err := d.EmptyTrash(context.Background(), seen, "pc:TEST"); code(err) != control.CodeConflict || res.Removed != 0 {
+		t.Errorf("emptied by the user: %+v %v", res, err)
+	}
+	e.clk.Advance((TrashDays + 1) * 24 * time.Hour)
+	d.do(d.purgeTick)
+	e.clk.Advance(purgePatience)
+	d.do(d.purgeTick)
+	if n := e.count("action_intent", dataIs("op", "purge")); n != 0 {
+		t.Errorf("%d documents were to be removed", n)
+	}
+	drive(true)
+	if n := d.queryInt(t, `SELECT COUNT(*) FROM trash`); n != 1 || len(e.files("review")) != 1 {
+		t.Fatalf("%d documents in the bin, files %v", n, e.files("review"))
+	}
+	if h := d.haltReason(); h != "" {
+		t.Errorf("halted: %s", h)
+	}
+	if res, err := d.EmptyTrash(context.Background(), seen, "pc:TEST"); err != nil || res.Removed != 1 || len(e.files("review")) != 0 {
+		t.Errorf("with the drive: %+v %v", res, err)
+	}
+}
+
+// A clock that is years ahead after the start must not empty the bin before it is set right (C160).
+func TestPurgeWaitsForTheClock(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	e.inbox("scan.pdf", docgen.TextPDF(invoiceText))
+	d.settle(t, e)
+	if err := d.trash(executor.OpDelete, d.items(t)[0].id, 1); err != nil {
+		t.Fatal(err)
+	}
+	const ahead = 10 * 365 * 24 * time.Hour
+	for range 2 { // the second time the first look is forgotten
+		e.clk.Advance(ahead)
+		d.do(d.purgeTick)
+		e.clk.Advance(purgePatience / 2)
+		d.do(d.purgeTick)
+		e.clk.Advance(-ahead)
+		d.do(d.purgeTick)
+	}
+	if len(e.files("review")) != 1 {
+		t.Error("removed although its time is not over")
+	}
+}
+
 // A file that is not the document any more is never removed.
 func TestPurgeKeepsOtherContent(t *testing.T) {
 	e := newEnv(t)
@@ -144,7 +224,15 @@ func TestPurgeKeepsOtherContent(t *testing.T) {
 	os.WriteFile(p, []byte("another document"), 0o640)
 	e.clk.Advance((TrashDays + 1) * 24 * time.Hour)
 	d.do(d.purgeTick)
-	d.do(d.purgeTick)
+	for range 2 {
+		e.clk.Advance(purgePatience)
+		d.do(d.purgeTick)
+	}
+	d.do(func() {
+		if !d.run.keepTrash[filepath.Base(p)] {
+			t.Error("not looked at")
+		}
+	})
 	if _, err := os.Stat(p); err != nil {
 		t.Error("removed")
 	}

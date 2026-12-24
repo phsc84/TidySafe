@@ -22,6 +22,10 @@ import (
 // TrashDays is how long a document stays in the trash.
 const TrashDays = 30
 
+// purgePatience is how long a file has to be due before the worker removes it. A clock that is wrong after
+// the start is set within minutes; until then every date may seem to have passed (C160).
+const purgePatience = time.Hour
+
 // maxPurge is how many files one step removes, so that commands do not wait.
 const maxPurge = 20
 
@@ -111,11 +115,17 @@ func (d *Daemon) purgeTick() {
 		return
 	}
 	var due []trashEntry
-	before := d.clk.Now().Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
+	now, dueSince := d.clk.Now(), map[string]time.Time{}
+	before := now.Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
 	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, []any{before}, func(scan func(...any) error) error {
 		var e trashEntry
 		err := scan(&e.rel, &e.fileID)
-		if !d.run.keepTrash[e.rel] && len(due) < maxPurge {
+		since, known := d.run.dueSince[e.rel]
+		if !known {
+			since = now
+		}
+		dueSince[e.rel] = since
+		if now.Sub(since) >= purgePatience && !d.run.keepTrash[e.rel] && len(due) < maxPurge {
 			due = append(due, e)
 		}
 		return err
@@ -123,6 +133,7 @@ func (d *Daemon) purgeTick() {
 	if err != nil {
 		return
 	}
+	d.run.dueSince = dueSince
 	for _, e := range due {
 		gone, err := d.purge(e, journal.ActorDaemon, "")
 		if err != nil {

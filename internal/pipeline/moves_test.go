@@ -69,6 +69,7 @@ func TestRunLive(t *testing.T) {
 	d := e.startProcessing(t)
 	dup := docgen.TextPDF(invoiceText + "\nKopie")
 	sum, _ := executor.FileSHA256(writeTemp(t, dup))
+	e.archive("Alt/x.pdf", dup)
 	d.do(func() {
 		d.put("archive_added", sum, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Alt/x.pdf"}, "size": len(dup)})
 	})
@@ -85,7 +86,7 @@ func TestRunLive(t *testing.T) {
 	if got := e.files("inbox"); len(got) != 0 {
 		t.Errorf("inbox not empty: %v", got)
 	}
-	if got := e.files("archive"); len(got) != 1 || got[0] != "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf" {
+	if got := e.files("archive"); len(got) != 2 || got[0] != "Alt/x.pdf" || got[1] != "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf" {
 		t.Errorf("archive: %v", got)
 	}
 	if got := e.files("review"); len(got) != 2 || !strings.HasSuffix(got[0], "_brief.pdf") || !strings.HasSuffix(got[1], "_fake.jpg") {

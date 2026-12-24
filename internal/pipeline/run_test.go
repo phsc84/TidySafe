@@ -173,6 +173,7 @@ func TestRunDuplicateOfArchive(t *testing.T) {
 	d := e.startProcessing(t)
 	pdf := docgen.TextPDF(invoiceText)
 	sum, _ := executor.FileSHA256(writeTemp(t, pdf))
+	e.archive("Rechnungen/2026/x.pdf", pdf)
 	d.do(func() {
 		d.put("archive_added", sum, map[string]any{"to": map[string]any{"root": "archive_root", "path": "Rechnungen/2026/x.pdf"}, "size": len(pdf)})
 	})
@@ -188,6 +189,88 @@ func TestRunDuplicateOfArchive(t *testing.T) {
 	}
 	if n := len(eventsNamed(e.events(), "extraction_done")); n != 0 {
 		t.Errorf("a known file was extracted again (%d)", n)
+	}
+}
+
+// A document is a duplicate only if the other one is really there. The user may have deleted or moved it,
+// or changed the file, and the reconciliation has not seen that yet (C158).
+func TestDuplicateOnlyIfTheOtherIsThere(t *testing.T) {
+	const at = "Rechnungen/2026/x.pdf"
+	pdf := docgen.TextPDF(invoiceText)
+	changed := append([]byte(nil), pdf...)
+	changed[len(changed)-1] ^= 1 // the same size, and the file keeps its inode
+	for _, c := range []struct {
+		name          string
+		noSync        bool
+		change        func(e *env)
+		waits         bool
+		duplicate     bool
+		archivedAfter int
+	}{
+		{"there", false, func(*env) {}, false, true, 1},
+		{"deleted", false, func(e *env) { e.userDelete(at) }, true, false, 0},
+		{"moved", false, func(e *env) { e.userMove(at, "Rechnungen/2026/y.pdf") }, true, true, 1},
+		{"changed", false, func(e *env) { e.archive(at, changed) }, true, false, 1},
+		{"deleted, no reconciliation", true, func(e *env) { e.userDelete(at) }, false, false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.setPolicy("mode: dry_run", "mode: supervised")
+			d := e.startProcessing(t)
+			e.archive(at, pdf)
+			d.sync(t, e)
+			if n := d.queryInt(t, `SELECT COUNT(*) FROM files WHERE status = 'archived'`); n != 1 {
+				t.Fatalf("%d documents in the archive", n)
+			}
+			d.do(func() {
+				d.cfg.Policy.ArchiveSync.Enabled = !c.noSync
+				d.run.sync.next = e.clk.Now().Add(time.Hour)
+			})
+			c.change(e)
+			e.inbox("again.pdf", pdf)
+			d.settle(t, e)
+			waiting := e.count("file_deferred", dataIs("reason", "archive_changed")) == 1
+			if waiting != c.waits {
+				t.Errorf("waits for the reconciliation: %v", waiting)
+			}
+			for range 3 {
+				d.do(d.syncTick)
+				d.runOnce(t)
+			}
+			if n := len(e.files("duplicates")); (n == 1) != c.duplicate {
+				t.Errorf("%d files in duplicates", n)
+			}
+			if n := len(e.files("review")); (n == 1) == c.duplicate {
+				t.Errorf("%d files in review", n)
+			}
+			if n := len(e.files("archive")); n != c.archivedAfter {
+				t.Errorf("%d files in the archive", n)
+			}
+			if len(e.files("inbox")) != 0 {
+				t.Error("still in the inbox")
+			}
+			if h := d.haltReason(); h != "" {
+				t.Errorf("halted: %s", h)
+			}
+		})
+	}
+}
+
+// The copy in duplicates/ was deleted by hand: the same document again is not one of two.
+func TestDuplicateOfDeletedDuplicate(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	pdf := docgen.TextPDF(invoiceText)
+	sum, _ := executor.FileSHA256(writeTemp(t, pdf))
+	d.do(func() {
+		d.put("file_detected", sum, map[string]any{"original_name": "a.pdf", "type": "pdf"})
+		d.put("action_result", sum, map[string]any{"op": "to_duplicates", "status": "ok", "dst": map[string]any{"root": "duplicates", "path": "a.pdf"}})
+	})
+	e.inbox("again.pdf", pdf)
+	d.settle(t, e)
+	if len(e.files("duplicates")) != 0 || len(e.files("review")) != 1 {
+		t.Errorf("duplicates %v, review %v", e.files("duplicates"), e.files("review"))
 	}
 }
 

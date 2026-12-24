@@ -119,6 +119,8 @@ func TestIndexFailsWhilePurging(t *testing.T) {
 	c := inReview(func(t *testing.T, e *env, d *running, it itemRow) {
 		deleted(t, e, d, it)
 		e.clk.Advance((TrashDays + 1) * 24 * time.Hour)
+		d.do(d.purgeTick)
+		e.clk.Advance(purgePatience)
 	}, func(d *running, _ itemRow) { d.do(d.purgeTick) })
 	c.removes = true
 	c.everyStep(t)

@@ -23,6 +23,7 @@ const (
 // Reasons of §10.6.
 const (
 	ReasonNotStable        = "not_stable"
+	ReasonArchiveChanged   = "archive_changed" // known in the archive, but not there: the reconciliation comes first (§12.7)
 	ReasonBlocked          = "blocked"
 	ReasonMemoized         = "memoized"
 	ReasonTooLarge         = "too_large"

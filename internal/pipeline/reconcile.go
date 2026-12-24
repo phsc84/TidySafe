@@ -44,6 +44,7 @@ var errManyMissing = errors.New("pipeline: too many archived files are missing a
 type syncState struct {
 	next    time.Time             // next pass; zero: at the first scan interval after the start
 	pending bool                  // the last pass stopped early: continue at the next scan interval
+	passes  int                   // complete passes since the start
 	hashes  map[string]hashedFile // by path: content already read, valid for that identity only
 	tried   map[string]bool       // tracked files whose import was tried since the start
 }
@@ -68,6 +69,9 @@ func (d *Daemon) syncTick() {
 	d.run.sync.next = now.Add(as.Interval.D())
 	pending, err := d.syncArchive()
 	d.run.sync.pending = pending && err == nil
+	if !pending && err == nil {
+		d.run.sync.passes++
+	}
 	if err != nil && d.halted == nil {
 		code := errorCode(err) // no paths in the log (§22.2)
 		if errors.Is(err, errManyMissing) {
