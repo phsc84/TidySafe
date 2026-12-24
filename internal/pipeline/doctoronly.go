@@ -259,7 +259,7 @@ func checkIngest(env DoctorEnv) (string, error) {
 		return fmt.Sprintf("not checked as uid %d: run doctor as the admin user", env.UID), errSkip
 	}
 	if err != nil || !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s is missing; run the installer (docs/INSTALL-MAC.md, B2)", plist)
+		return "", fmt.Errorf("%s is missing; run the installer (docs/GUIDE-install.md, B2)", plist)
 	}
 	if err := readableDir(in.Source); err != nil {
 		return "", fmt.Errorf("ingest.source is not readable (iCloud Drive access, §22.4.4): %w", err)

@@ -124,5 +124,5 @@ Some tests cannot pass inside a sandbox. For them, `sandbox` in `project.json` n
 - **The sandbox on the Mac** (`scripts/mac/quality.sh`, `sandbox-exec`): a mutant can write only to `~/tidysafe-quality`, its own temporary folder and the short socket folders of the tests (`/tmp/tsi*`, `/tmp/tsp*`), reach only the Mac itself but neither the daemon nor the model server, and end only processes of the same sandbox. The archive cannot be changed from there. Nothing is installed.
 - **The daemon in the sandbox:** it reads documents with tools that each run in a sandbox of their own, and macOS starts none inside another. The test programs with mutants therefore start these tools directly (`internal/extract/testdata/nosandbox.go.txt`); the outer sandbox holds them.
 - **Dead code:** the toolkit copied from RestoreSafe is exempt (SPEC-refactoring section 6).
-- **Manual checklist:** §23.9.
+- **Manual checklist:** [GUIDE-test.md](GUIDE-test.md) (§23.9).
 - **Exceptions** come from SPEC-refactoring section 6 and from RF-41 (files with one topic).

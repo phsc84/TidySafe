@@ -180,7 +180,7 @@ func TestAllowedModulesInUse(t *testing.T) {
 func TestPackagesOfSpec(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(file), "..", "..")
-	spec, err := os.ReadFile(filepath.Join(root, "docs", "SPEC.md"))
+	spec, err := os.ReadFile(filepath.Join(root, "docs", "SPEC-core.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

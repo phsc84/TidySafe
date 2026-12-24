@@ -1,5 +1,5 @@
 # TidySafe: build the release programs on the PC (scripts\build.ps1, into dist\) and copy the Mac one with the installer to the Mac
-# (docs/INSTALL-MAC.md, part B). Installs nothing: that is done by "sudo bash install.sh" there.
+# (docs/GUIDE-install.md, part B). Installs nothing: that is done by "sudo bash install.sh" there.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\mac-kit.ps1 [-MacHost tidysafe-admin]
 #
@@ -58,7 +58,7 @@ foreach ($f in @($missing)) {
 if ($new.Count -gt 0) {
     Invoke-Native $ssh @('-o', 'BatchMode=yes', $MacHost, ('cd tidysafe-install && chmod 600 ' + ($new -join ' ')))
     Write-Host ''
-    Write-Host ('Copied the examples as ' + ($new -join ' and ') + '. Enter your settings first (INSTALL-MAC.md, A8):')
+    Write-Host ('Copied the examples as ' + ($new -join ' and ') + '. Enter your settings first (GUIDE-install.md, A8):')
     Write-Host "  ssh -t $MacHost `"LANG=en_US.UTF-8 vim ~/tidysafe-install/policy.yaml`""
 }
 Write-Host ''

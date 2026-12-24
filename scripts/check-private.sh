@@ -18,7 +18,7 @@ while IFS= read -r f; do
 done < <(git ls-files | grep -E "$forbidden" || true)
 
 # 2. Private key material
-if git grep -nI -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ":(exclude)$self" ":(exclude)docs/SPEC.md" >/dev/null; then
+if git grep -nI -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ":(exclude)$self" ":(exclude)docs/SPEC-core.md" >/dev/null; then
   report "private key material found (git grep 'PRIVATE KEY')"
 fi
 

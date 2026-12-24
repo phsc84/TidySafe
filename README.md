@@ -3,41 +3,11 @@
 A deliberately limited, fully local agent that files personal documents (invoices, bank statements,
 insurance and tax documents): it classifies files from an inbox with rules first and a local LLM
 second, renames and moves them, and records every step in a hash-chained audit journal.
-The specification is in [`docs/SPEC.md`](docs/SPEC.md) (overview and document map) and the `docs/SPEC-*.md` files by area.
+All documents are listed in [docs/README.md](docs/README.md); the specification starts with [docs/SPEC-core.md](docs/SPEC-core.md).
 
 ## Status
 
-| Area | State |
-|---|---|
-| Audit journal (`internal/journal`): JCS encoding, hash chain, fsync, lock, torn-tail repair, `verify-log` with anchors | done, tested |
-| LLM layer (`internal/llm`): provider interface, `ollama` and `openai_compat` backends, classifier, strict output validation | done, tested |
-| Config (`internal/config`): strict `policy.yaml` loader, all constraints of §7.1, fingerprint (§8.5) | done, tested |
-| Secrets (`internal/secrets`): `secrets.yaml` with one token per PC (SHA-256), `sender.key` | done, tested on the Mac |
-| Filesystem (`internal/fsx`, `fsx/mutate`): identity, root confinement, no-replace rename, mkdir, volume and marker checks, S5 probe | done, tested on the Mac |
-| Index (`internal/index`): SQLite projection of the journal, catch-up, `reindex`, tail check | done, tested (replay == live on 10k events) |
-| Control socket (`internal/control`): NDJSON, peer UID check, client | done, tested on the Mac |
-| Daemon (`internal/pipeline`): worker, halted state, kill switch, reload, health, startup checks S1–S13 | done for M0 (no scanning yet), tested on the Mac |
-| CLI: `daemon`, `doctor`, `status`, `stop`, `resume`, `reindex`, `verify-log`, `secrets`, `llm-check`, `run`, `retry`, `undo`, `index-archive`, `ingest`, `version`; `eval` | done |
-| Architecture rules (`internal/archtest`) | done, tested |
-| Test fixtures (`internal/testutil/docgen`): text and scanned PDFs, PNG/JPEG/TIFF/HEIC, adversarial corpus | done, tested on the Mac |
-| Dev tooling: PC quality gate (`scripts/check.ps1`), build on the PC and test on the Mac (`scripts/mac-test.ps1`, `scripts/setup-ssh.ps1`) | done, in use |
-| API (`internal/api`, `internal/wire`): token per PC, request guard, the data of every page, live result while typing (C137) | done, tested on the Mac |
-| Native window (`internal/pcgui`): Dashboard, waiting documents, documents, rules, settings, log; maintenance window with editor, setup and uninstall (C136, C137) | done, tested on the PC with example data |
-| Bin: delete a waiting document or move it back to Downloads, restore it for 30 days, empty the bin; its original leaves iCloud (C143, C144) | done, tested on the Mac; the original in the Mac's Trash still to be checked on the target |
-| Remove TidySafe from the PC, or from the Mac and the PC, without deleting a document (C146) | done, tested with stand-ins; not yet run on a real Mac |
-| PC app `tidysafe-pc` (`cmd/tidysafe-pc`, `internal/pcapp`, `pcsetup`): tray app with its own SSH tunnel, notifications, setup and uninstall; `scripts\build.ps1` | done, checklist passed on your PC (4b.8); findings of 4b.9 done |
-| **M0 foundations** | **done (2026-12-08)** |
-| **M1 scan, extraction, rules, dry run** (scan, tool runner, extraction incl. OCR and HEIC, rules, dates, decisions, naming, executor, run loop) | **done (2026-12-11)**, acceptance on the Mac |
-| Executor live, review actions, archive match, `index-archive`, archive reconciliation (M2.1–2.6) | done, tested on the Mac |
-| Ingest agent (`internal/ingest`): iCloud upload folder to inbox, reconciliation after a crash | done, tested on the Mac with a local folder; real iCloud in M2.11 |
-| **M2 filing, archive learning, review UI, ingest** | **done (2026-12-14)**, installed on the target in `dry_run` |
-| **M3 language model, rules from review** | **done (2026-12-14)** |
-| M4 since, summary, eval, model selection (`gemma4:12b`), doctor S14/S15 | done; QR-bill dropped for v1 (C95) |
-| **M4b PC app** | **done (2026-12-19)**: checklist passed, findings fixed (4b.9) |
-| M5 hardening and go-live | in progress: pf, egress check S16, own certificate, shorter "once per Mac" done (C93–C97); go-live checks (5.4, C100, C101) passed on the target; then M5b, then release 1.0 and `supervised` (5.6) |
-| M5b UI usability | coded (C103–C113, PRs #64–#70): Dashboard as the start page, Documents, Log, rules editor (replaced by C132), Settings with the mode steps; the PC app installs and updates the Mac and edits its settings (no shell commands for users); waits for the user's test |
-| M5c review of 2026-12-22 | coded (C115–C134): fixes for learned folders, unknown senders, model pin, recovery and dates; tables with adjustable columns, one look; C123–C127: model server as its own user, reading tools in a sandbox, precedents from the archive, measured confidence, self-test on the archive; rules and settings edited the same way (C132); waits for the user's test |
-| M6 native interface | coded (C136, C137): windows instead of web pages, console and Notepad; a token per PC instead of the password; no port on the PC; waits for the user's test together with M5b and M5c |
+In use on the target Mac in the mode `supervised`; release 1.0 waits for the last test. What is open and what is done: [docs/PLAN.md](docs/PLAN.md). How good the code is: [docs/quality/REPORT.md](docs/quality/REPORT.md).
 
 ## Getting started
 
@@ -46,12 +16,12 @@ Development happens on the Windows PC; the Mac has no source checkout (SPEC D28)
 1. Clone, open the folder in VS Code and install the recommended extensions.
 2. `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -InstallHook` (pre-commit privacy guard).
 3. PC tools: Go 1.27+, Git for Windows, `go install honnef.co/go/tools/cmd/staticcheck@latest` and `go install golang.org/x/vuln/cmd/govulncheck@latest`.
-4. The Mac: [`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) A1–A4 (Remote Login, Homebrew, Ollama), and for development the SSH key with `scripts\setup-ssh.ps1 -AdminUser NAME` (mac-test.ps1 and mac-kit.ps1 use it; users do not need it, C111). Then `scripts\check.ps1` must end with `CHECK OK` and `scripts\mac-test.ps1` with `RESULT: OK` (SPEC §23.6; a skipped test on the Mac counts as a failure).
-5. Continue with `docs/IMPLEMENTATION-PLAN.md`. Working rules for the coding agent: `CLAUDE.md`.
+4. The Mac: [`docs/GUIDE-install.md`](docs/GUIDE-install.md) A1–A4 (Remote Login, Homebrew, Ollama), and for development the SSH key with `scripts\setup-ssh.ps1 -AdminUser NAME` (mac-test.ps1 and mac-kit.ps1 use it; users do not need it, C111). Then `scripts\check.ps1` must end with `CHECK OK` and `scripts\mac-test.ps1` with `RESULT: OK` (SPEC §23.6; a skipped test on the Mac counts as a failure).
+5. The rules of the project: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). What comes next: [docs/PLAN.md](docs/PLAN.md).
 
 ## Installing on the Mac
 
-[`docs/INSTALL-MAC.md`](docs/INSTALL-MAC.md) describes every step on the Mac: preparation, installation,
+[`docs/GUIDE-install.md`](docs/GUIDE-install.md) describes every step on the Mac: preparation, installation,
 updates, backup and removal. Installing and updating are done by the PC app `tidysafe-pc.exe`, which carries
 the Mac program (double-click it; then *Update the Mac…* and *Edit settings…* in its tray menu).
 

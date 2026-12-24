@@ -336,7 +336,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 	}
 }
 
-// modeRow is one mode as INSTALL-MAC B5 explains it (C108).
+// modeRow is one mode as GUIDE-install B5 explains it (C108).
 type modeRow struct {
 	Name, What, Access string
 	Current            bool

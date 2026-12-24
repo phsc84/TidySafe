@@ -1,6 +1,6 @@
 #!/bin/bash
 # Go-live checks on the target (SPEC §23.7, C100): crash, kill switch, halted, unmounted volume,
-# pf, model server and tunnel, then doctor as both users. Guide: docs/INSTALL-MAC.md, B7.
+# pf, model server and tunnel, then doctor as both users. Guide: docs/GUIDE-install.md, B7.
 #   sudo bash golive-check.sh
 # It interrupts TidySafe for a few minutes and puts everything back, also when it is stopped
 # half-way (Ctrl+C). It changes no document and no setting.

@@ -283,7 +283,7 @@ func (r *setupRun) handOver(ctx context.Context, other string) (done bool, err e
 }
 
 // firstSettings copies TidySafe to the Mac and lets the user fill in the settings of the example, before
-// the installer runs (§20.3 step 6, INSTALL-MAC A8).
+// the installer runs (§20.3 step 6, GUIDE-install A8).
 func (s *macSession) firstSettings(ctx context.Context) error {
 	e := s.e
 	if err := e.copyKitQuiet(ctx, s.m); err != nil {

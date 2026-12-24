@@ -1,6 +1,6 @@
 # TidySafe — Specification: PC side: the `tidysafe-pc` app
 
-Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; overview, decisions and invariants: [SPEC-core.md](SPEC-core.md); which file holds which section: [README.md](README.md). Section and appendix numbers are global across all files.
 
 v0.12 replaces the PowerShell scripts of the PC side (`tidysafe-start.ps1`, `tidysafe-notify.ps1`, `install-pc.ps1`, `setup-pc.ps1`), the scheduled task and the use of `ssh.exe` and the Windows ssh-agent **at run time** with one Go program, `tidysafe-pc.exe` (D29–D32, C62–C66, C68). The Mac side (§20.2, App. H, the hand-over through `~/tidysafe-install`) is unchanged. Section numbers are kept, so references from other files stay valid.
 
@@ -38,7 +38,7 @@ The SSH key authenticates the tunnel, and the token of this PC authenticates eve
 Unchanged (C59). The installer does all of this if the PC's key is there (`pc-tunnel.pub`, C59), after TidySafe has started again, so that a problem here does not stop it. It checks with `sshd -T` that the restrictions of App. H apply to the user, and otherwise removes the access again. It adds the user to `com.apple.access_ssh` if Remote Login is limited to selected users. The home folder of the user belongs to root.
 
 1. Create `tidysafe-tunnel` (non-admin, shell `/sbin/nologin`, hidden; not in group `tidysafe`). Not `/usr/bin/false`: the PAM account check of macOS (`pam_opendirectory`) refuses every SSH login of a user with that shell, key-only port forwarding included (C74). The shell never runs: the PC opens no session, and `ForceCommand` and the key's `command=` stay `/usr/bin/false` (App. H). The installer sets the shell on every run, so an older install is repaired, and checks it.
-2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` and the admin user. The admin login is used to install and update TidySafe from the PC (`INSTALL-MAC.md` B1, B2), during development to run test binaries (D28, §23.6), and once per PC for the pairing (§20.3).
+2. Enable *System Settings → General → Sharing → Remote Login*, restricted to `tidysafe-tunnel` and the admin user. The admin login is used to install and update TidySafe from the PC (`GUIDE-install.md` B1, B2), during development to run test binaries (D28, §23.6), and once per PC for the pairing (§20.3).
 3. Install `/etc/ssh/sshd_config.d/tidysafe.conf` (App. H) and run `sudo sshd -t` to validate it. macOS includes `sshd_config.d/*` by default; verify that `/etc/ssh/sshd_config` contains the `Include` line.
 4. Install `/Users/tidysafe-tunnel/.ssh/authorized_keys` (root:wheel 0644) with exactly one line per PC key, each starting with the restriction prefix from App. H. The installer adds the key from `~/tidysafe-install/pc-tunnel.pub`; a key already in the file is not added twice. A line whose comment names the same PC (`tidysafe-pc@<COMPUTERNAME>`, §20.3 step 4) is replaced, not kept beside the new one: a new key (`--new-key`, or setup after an uninstall) leaves exactly one line per PC (C87).
 5. Create a token for the PC if it asks for one: `~/tidysafe-install/pc-wants-token` holds the name of the PC (if it is empty, the name in the comment of `pc-tunnel.pub` counts; other characters than `[A-Za-z0-9_-]` become `-`, at most 32). The installer runs `tidysafe secrets set pc-token NAME` (§6.5), leaves the token in `~/tidysafe-install/api-token` (0600, admin) for the PC to fetch (§20.3 step 7) and deletes `pc-wants-token`. A new token replaces only the one with the same name.
@@ -47,7 +47,7 @@ The Mac has the fixed IP `10.10.10.10` (D16). Its host key is pinned on the PC b
 
 ### 20.3 PC side: setup and what it leaves
 
-**Prerequisites** (C111, C112): Remote Login is on for the admin user on the Mac (`INSTALL-MAC.md` A2). Nothing else: no browser (C137), no extra Windows feature, module or service; not the Windows OpenSSH client either (C111, C112; development still uses it, D28).
+**Prerequisites** (C111, C112): Remote Login is on for the admin user on the Mac (`GUIDE-install.md` A2). Nothing else: no browser (C137), no extra Windows feature, module or service; not the Windows OpenSSH client either (C111, C112; development still uses it, D28).
 
 **Run:** double-click `tidysafe-pc.exe` from any folder other than the install folder (normally `dist\`), or `tidysafe-pc.exe setup`. The same action **installs, repairs and updates** (I.3). Setup runs in the maintenance window (§20.3.1, C136; before, in a console). It is idempotent, and pages that have nothing to ask are not shown: a second run on a working PC changes nothing and is one page with the result. All steps are in **one list** (C140): *This PC* (Copy the program) · *Connection* (Find the Mac, Check the connection, Sign in to the Mac) · *The Mac* (Copy TidySafe to the Mac and the steps of §20.3.2) · *Finish* (Test the connection, Set up Windows). Hand edits in `config.json` are kept. `setup --plan` writes the steps it would take to the caller's console and changes nothing.
 
@@ -73,7 +73,7 @@ Steps, each skipped when already done:
 5. **Probe:** tunnel login through the embedded client. Then the hand-over (step 6) runs only if the key is not accepted or no token is stored; otherwise setup goes on with step 8.
 6. **Hand-over to the Mac** (a maintenance run, §20.3.1; before C111 with `scp.exe`/`ssh.exe`):
    - copy `pc-tunnel.pub` to `~/tidysafe-install/pc-tunnel.pub` (if the key was not accepted) and create `~/tidysafe-install/pc-wants-token` (if no token is stored);
-   - copy the kit (§20.3.1); if no settings are in force there, the page *Settings for TidySafe* shows `~/tidysafe-install/policy.yaml` (from the example) before the first installation (INSTALL-MAC A8), checked with the program of the kit; then the installer runs as in §20.3.1 (`INSTALL-MAC.md` B2). Setup also offers this when key and token are fine but the versions differ, unless the Mac has the newer one: then the result only says so (C134). There, *Cancel* leaves the Mac as it is and setup goes on. The installer adds the key and creates a token because of `pc-wants-token` (§20.2). After a cancelled or failed run, the next one continues here.
+   - copy the kit (§20.3.1); if no settings are in force there, the page *Settings for TidySafe* shows `~/tidysafe-install/policy.yaml` (from the example) before the first installation (GUIDE-install A8), checked with the program of the kit; then the installer runs as in §20.3.1 (`GUIDE-install.md` B2). Setup also offers this when key and token are fine but the versions differ, unless the Mac has the newer one: then the result only says so (C134). There, *Cancel* leaves the Mac as it is and setup goes on. The installer adds the key and creates a token because of `pc-wants-token` (§20.2). After a cancelled or failed run, the next one continues here.
 7. **Token:** the token is of this PC only. If `~/tidysafe-install/api-token` exists on the Mac, read it, check its form (`ts_` and at least 20 characters of `[A-Za-z0-9_-]`), store it with DPAPI in `token.dpapi` and delete it on the Mac. *Update the Mac…* and *Edit settings…* with the installer do the same when the token of this PC does not work before the run (also after an update from before C137, when all PCs had one token): they write `pc-wants-token`, fetch the token at the end, and the running app takes it over by itself (§20.4.3).
 8. **Connection test** through the embedded client: tunnel, `GET /v1/anchor`, `GET /v1/summary` with the token. "Connection OK (seq N)" or the exact cause and its fix: Mac not reachable; host key differs; key not authorized (installer not run yet); token rejected or the Mac from before C137 (setup then fetches a new one, as with `--new-token`); API port refused (daemon not running, or `ui_port` ≠ `ui.bind`). Setup stops on a failure; nothing after this step runs.
 9. **Integration** (`HKCU` only): Run entry, protocol `tidysafe:`, shortcuts (the Start menu one with the app ID and the toast activator ID, §20.7.4), a test notification.
@@ -86,7 +86,7 @@ Steps 6 and 7 log in as the admin user (§20.3.1); step 2 reads OpenSSH's config
 - `--new-key`: generate a new key, then steps 5–8. The installer replaces the PC's old line in `authorized_keys` (same comment, §20.2 step 4).
 - `--plan`: see above.
 
-**Several PCs:** each PC has its own key (one line each in `authorized_keys`) and its own token (one entry each in `secrets.yaml`). Every paired PC has window and notifications. One PC is shut out alone with `uninstall.sh --scope pc --pc NAME` (§20.3.3, `INSTALL-MAC.md` Part E).
+**Several PCs:** each PC has its own key (one line each in `authorized_keys`) and its own token (one entry each in `secrets.yaml`). Every paired PC has window and notifications. One PC is shut out alone with `uninstall.sh --scope pc --pc NAME` (§20.3.3, `GUIDE-install.md` Part E).
 
 **What is on the PC afterwards**
 
@@ -254,7 +254,7 @@ Tray click, menu, shortcut, `open`, protocol, notification click:
 
 - The app keeps `%LOCALAPPDATA%\TidySafe\anchors.log` (lines `<ISO time> <seq> <hash>`), outside any git repo.
 - After the first connect of a run and at every *Open*, it reads the last line of `anchors.log` `(s, h)` and requests `GET /v1/anchor` (the tail, `{"seq","hash","ts"}`) and, if `s ≤ tail`, `GET /v1/anchor?seq=s`.
-  - **Mismatch** if the hash for `s` ≠ `h` (record rewritten) or `tail < s` (truncation; `/anchor?seq=s` answers 404): message box "journal anchor mismatch at seq s — run `tidysafe verify-log` on the Mac", state *Critical*, `app.log`. Restoring the Mac from a backup causes this too (`INSTALL-MAC.md` Part D).
+  - **Mismatch** if the hash for `s` ≠ `h` (record rewritten) or `tail < s` (truncation; `/anchor?seq=s` answers 404): message box "journal anchor mismatch at seq s — run `tidysafe verify-log` on the Mac", state *Critical*, `app.log`. Restoring the Mac from a backup causes this too (`GUIDE-install.md` Part D).
   - Then it appends the tail anchor, so each mismatch is reported once; *Critical* ends at the next check without a mismatch.
   - A network error, 429 (the daemon allows 10 anchor requests per minute) or 503 is **no** mismatch: the check is skipped and nothing is appended. An empty or missing `anchors.log` only gets the tail appended.
   - Line format, unchanged from C59 (`verify-log --anchors-file` reads it): `<RFC 3339 time> <seq> <hash>`; unreadable lines are skipped and logged.
@@ -415,7 +415,7 @@ DPAPI `CryptProtectData`/`CryptUnprotectData`; `Shell_NotifyIconW` (icon identif
 Only the admin login is needed; the app makes its own tunnel connection (§20.4).
 
 ```sshconfig
-# Admin login: installs and updates TidySafe from the PC (INSTALL-MAC.md B1, B2), pairs the PC
+# Admin login: installs and updates TidySafe from the PC (GUIDE-install.md B1, B2), pairs the PC
 # app once (SPEC 20.3) and, during development, runs test binaries (SPEC D28). Replace ADMIN.
 Host tidysafe-admin
     HostName 10.10.10.10

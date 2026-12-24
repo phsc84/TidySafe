@@ -260,7 +260,7 @@ func Settings(d wire.Settings) Page {
 		}
 		modes.Rows = append(modes.Rows, f)
 	}
-	p.Blocks = editCard("edit", "Mode", "To change the mode or another setting: a window asks for the Mac password, shows the settings and checks your changes. It also gives TidySafe write access to the archive, or takes it away again. Within about a minute this page shows the new settings. Before supervised: INSTALL-MAC, B5.",
+	p.Blocks = editCard("edit", "Mode", "To change the mode or another setting: a window asks for the Mac password, shows the settings and checks your changes. It also gives TidySafe write access to the archive, or takes it away again. Within about a minute this page shows the new settings. Before supervised: GUIDE-install, B5.",
 		d.Refused, "The changed settings were refused; the ones below stay in force.", d.Path, Button{ID: "edit", Text: "Edit settings…", Act: Act{Name: ActEditSettings}, Tip: "Opens another window. The Mac asks for your password there."})
 	card := p.Blocks[len(p.Blocks)-1].(Card)
 	card.Blocks = append([]Block{modes}, card.Blocks[:len(card.Blocks)-1]...)

@@ -135,7 +135,7 @@ func RunChecks(env CheckEnv) []CheckResult {
 		}
 		archiveProbe := filepath.Join(p.Paths.ArchiveRoot, ProbeDir)
 		if _, err := os.Stat(archiveProbe); err != nil {
-			return "", fmt.Errorf("%s missing: run the installer again (docs/INSTALL-MAC.md, B2)", archiveProbe)
+			return "", fmt.Errorf("%s missing: run the installer again (docs/GUIDE-install.md, B2)", archiveProbe)
 		}
 		for _, dir := range []string{tmp, archiveProbe} {
 			if err := executor.Probe(dir); err != nil {
@@ -235,7 +235,7 @@ func RunChecks(env CheckEnv) []CheckResult {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := env.Prober.Egress(ctx); err != nil {
-			return "", fmt.Errorf("%w (fix: run the installer, INSTALL-MAC B2)", err)
+			return "", fmt.Errorf("%w (fix: run the installer, GUIDE-install B2)", err)
 		}
 		return "a connection to " + egressProbeAddr + " was dropped", nil
 	})
@@ -244,7 +244,7 @@ func RunChecks(env CheckEnv) []CheckResult {
 			return "checked by the health probe", nil
 		}
 		if err := env.Prober.LLMUser(); err != nil {
-			return "", fmt.Errorf("%w (fix: run the installer, INSTALL-MAC B2)", err)
+			return "", fmt.Errorf("%w (fix: run the installer, GUIDE-install B2)", err)
 		}
 		return "", nil
 	})
@@ -266,7 +266,7 @@ func archiveWritable(p *config.Policy) error {
 	}
 	for _, f := range folders {
 		if err := writable(f); err != nil {
-			return fmt.Errorf("mode %s needs write access to the archive; run the installer (docs/INSTALL-MAC.md, B2): %w", p.Runtime.Mode, err)
+			return fmt.Errorf("mode %s needs write access to the archive; run the installer (docs/GUIDE-install.md, B2): %w", p.Runtime.Mode, err)
 		}
 	}
 	return nil

@@ -1,4 +1,4 @@
-// Command tidysafe is the TidySafe daemon and its command-line interface (docs/SPEC.md, §17.2).
+// Command tidysafe is the TidySafe daemon and its command-line interface (docs/SPEC-core.md, §17.2).
 package main
 
 import (

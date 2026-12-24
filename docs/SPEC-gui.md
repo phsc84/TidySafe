@@ -1,6 +1,6 @@
 # TidySafe — Specification: User interface and "Since your last visit"
 
-Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; overview, decisions and invariants: [SPEC-core.md](SPEC-core.md); which file holds which section: [README.md](README.md). Section and appendix numbers are global across all files.
 
 This file replaces `SPEC-webui.md` (C137). The user interface is a native Windows window in the PC app (`tidysafe-pc`, §20). The Mac has no web page any more; it answers the app through the API of §18.3.
 

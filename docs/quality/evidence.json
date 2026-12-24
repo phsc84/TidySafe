@@ -5,7 +5,7 @@
   ],
   "realUseSince": "2026-12-23",
   "defects": [],
-  "checklist": {"file": "docs/SPEC-testing.md, section 23.9", "passed": ""},
+  "checklist": {"file": "docs/GUIDE-test.md", "passed": ""},
   "operations": [
     {"name": "File a document", "tests": {
       "crash": "internal/executor TestCrashPoints",

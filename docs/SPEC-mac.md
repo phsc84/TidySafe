@@ -3,7 +3,7 @@
 | `eval_archive` | `from?` (year), `after?` (file_id) | documents, not_readable, no_date, outcomes, by_known, by_category, `next` (§23.7, C127) |
 # TidySafe — Specification: Deployment, configuration, operations and CLI on the Mac
 
-Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; overview, decisions and invariants: [SPEC-core.md](SPEC-core.md); which file holds which section: [README.md](README.md). Section and appendix numbers are global across all files.
 
 ---
 
@@ -411,8 +411,8 @@ TidySafe makes no backups itself (D33). Two independent copies:
 
 | Copy | Tool | Covers | Where it is described |
 |---|---|---|---|
-| 1 | **Time Machine** on the Mac | everything: settings, rules repo, `state/` (journal, `sender.key`, `secrets.yaml`), TidySafe's own folder, the archive | `INSTALL-MAC.md` Part D (check that nothing is excluded) |
-| 2 | **RestoreSafe** on the PC | the archive, through the archive drive (§22.5); encrypted, on a disk or NAS other than the Mac's | `INSTALL-MAC.md` Part D |
+| 1 | **Time Machine** on the Mac | everything: settings, rules repo, `state/` (journal, `sender.key`, `secrets.yaml`), TidySafe's own folder, the archive | `GUIDE-install.md` Part D (check that nothing is excluded) |
+| 2 | **RestoreSafe** on the PC | the archive, through the archive drive (§22.5); encrypted, on a disk or NAS other than the Mac's | `GUIDE-install.md` Part D |
 
 - What must survive: the archive (irreplaceable), the journal and the rules repo (history; not rebuildable), `sender.key` (without it, IBAN sender keys must be rebuilt with `index-archive --rekey`), the settings. Rebuildable: `tidysafe.db`, `cache/`.
 - The Time Machine target MUST NOT be the archive volume itself. The journal, rules and settings are never on the archive drive, so copy 2 alone restores the documents and their folder structure; TidySafe then learns again from the archive (`index-archive`).
@@ -550,7 +550,7 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
 
   The other folders keep their owner and mode (0700: not readable for `tidysafe`). `archive_root` and the archive folders keep their owner (the admin user) in this case; §6.2 describes an archive of TidySafe's own.
 
-  Verified on the target (2026-12-14): files and folders created from Windows inherit the ACL. That the user `tidysafe` can rename them is checked with the switch to `supervised` (`INSTALL-MAC.md`, B5).
+  Verified on the target (2026-12-14): files and folders created from Windows inherit the ACL. That the user `tidysafe` can rename them is checked with the switch to `supervised` (`GUIDE-install.md`, B5).
 - **What the user can do from the PC:** move, rename, create and delete files and folders anywhere in the archive. TidySafe shows each change on the Dashboard and learns from moves and renames (§12.7). Moving the newest document of a sender to another folder or giving it another name scheme changes where the next one goes.
 - **What to avoid:** renaming or deleting `archive_root` itself or the hidden `.tidysafe-root` (the daemon then stops moving files, `archive_unavailable`); editing documents in place (an edited file has a new hash and is treated as replaced).
 - Windows adds `Thumbs.db` and `desktop.ini`, Office creates `~$…` lock files; these are ignored (`archive_sync.ignore_patterns`). Windows sends NFC names; comparisons are NFC and case-insensitive like APFS.
@@ -928,7 +928,7 @@ The server can read its model and not change it: `/api/pull`, `/api/create` and 
 
 ## Appendix J.1 — Installation checklist (Mac, then PC)
 
-1. **Everything on the Mac:** [`INSTALL-MAC.md`](INSTALL-MAC.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and the four launchd entries (daemon, ingest agent, pf, App. G, model server, App. K), sets up what Part A no longer asks for (tools, Ollama and the model, file ownership, iCloud folder, energy settings; C96), signs the program with a certificate of its own in a keychain only root can open (so that Full Disk Access for an external disk survives updates; C96), and checks the result as the user `tidysafe`.
+1. **Everything on the Mac:** [`GUIDE-install.md`](GUIDE-install.md), parts A and B. The installer is `deploy/mac/install.sh`, copied by `scripts/mac-kit.ps1`. It creates the user `tidysafe`, the folders of §6.2, the marker, the rights on the archive (read access while `dry_run`, §22.5) and the four launchd entries (daemon, ingest agent, pf, App. G, model server, App. K), sets up what Part A no longer asks for (tools, Ollama and the model, file ownership, iCloud folder, energy settings; C96), signs the program with a certificate of its own in a keychain only root can open (so that Full Disk Access for an external disk survives updates; C96), and checks the result as the user `tidysafe`.
 2. The tunnel user, App. H and the API token are set up by the installer when the PC app has handed over its key (§20.2, §20.3).
 3. PC: run `tidysafe-pc.exe` (§20.3). Install iCloud for Windows with iCloud Drive and check that `tidysafe-upload` appears.
 4. Mac: `sudo -u tidysafe tidysafe doctor` must show no failure (S1–S14, S16 and S17 are checked for the daemon user; `tidysafe doctor` as the admin user checks S15). PC: a reboot must start the tray app and open the TidySafe window without any prompt, and a test event on the Mac must produce a balloon within 3 minutes.

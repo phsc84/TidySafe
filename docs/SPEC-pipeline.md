@@ -1,6 +1,6 @@
 # TidySafe — Specification: Processing pipeline, classification, executor, journal and index
 
-Part of the TidySafe specification; version and changes: [SPEC.md](SPEC.md), [CHANGES.md](CHANGES.md). Overview, decisions, invariants and the document map: [SPEC.md](SPEC.md). Section and appendix numbers are global across all files.
+Part of the TidySafe specification; overview, decisions and invariants: [SPEC-core.md](SPEC-core.md); which file holds which section: [README.md](README.md). Section and appendix numbers are global across all files.
 
 ---
 
@@ -707,7 +707,7 @@ For documents that should never have been taken in (C143). The window calls it t
 | `supervised` | `file` decisions go `to_review` with reason `supervised` and the full proposal. A resolution that changes any field counts as a **correction**. |
 | `live` | As decided. |
 
-Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). The user stays in `dry_run` until the first stable release and switches to `supervised` then (decided 2026-12-14); the steps are in `INSTALL-MAC.md`, B5. The default stays `dry_run`, and no update changes the mode.
+Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). The user stays in `dry_run` until the first stable release and switches to `supervised` then (decided 2026-12-14); the steps are in `GUIDE-install.md`, B5. The default stays `dry_run`, and no update changes the mode.
 
 `supervised` and `live` need write access to the archive folders (§22.5). Without it the daemon does not start in these modes (S4), and a reload that switches to one is rejected (§7.4).
 
