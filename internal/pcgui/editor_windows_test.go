@@ -37,7 +37,7 @@ func TestEditorPages(t *testing.T) {
 	m := testWindow(t)
 	for _, dpi := range []widget.Scale{96, 144, 192} {
 		m.w.setScale(dpi)
-		win32.SetWindowPos(m.w.hwnd, win32.WindowRectForClient(win32.Rect{Right: dpi.Px(760), Bottom: dpi.Px(560)}, frameStyle, frameEx, 96))
+		resize(t, m.w, dpi, 760, 560)
 		c := openEditor(t, m, testEdit)
 		win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
 		checkPage(t, m)
