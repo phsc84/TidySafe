@@ -323,9 +323,9 @@ The first matching row wins.
 | 2 | not stable | defer | `not_stable` |
 | 3 | blocked | skip | `blocked` |
 | 4 | dry-run memo for the current fingerprint and `refs_version` (§10.8) | skip | `memoized` |
-| 5 | too large | review | `too_large` |
-| 6 | type unsupported or mismatching | review | `unsupported_type` |
-| 7 | known `file_id` | duplicate | `duplicate_of_archive` / `_of_review` / `_of_duplicates` |
+| 5 | known `file_id` | duplicate | `duplicate_of_archive` / `_of_review` / `_of_duplicates` |
+| 6 | too large | review | `too_large` |
+| 7 | type unsupported or mismatching | review | `unsupported_type` |
 | 8 | extraction failed | review | `extraction_failed` |
 | 9 | rule conflict | review | `rule_conflict` |
 | 10 | rule + ambiguous date | review | `date_ambiguous` |
@@ -359,7 +359,8 @@ The first matching row wins.
 - Details (M1.7): review decisions of rows 10–12 keep the rule's proposal (the review form is pre-filled) and name the missing field in `fields` (`date` or `issuer`); a rule match decides `file` in `dry_run` as in `live` (the executor records `status: dry_run`, §13); `supervised` applies only after rows 10–12 have passed.
 - **Model server away** (row 19, M3.1): the document is deferred (`file_deferred`, once) without a decision. It is tried again after 1, 2, 4 … 30 minutes, and only while the health probe finds the server or if rules or references have changed. Documents that a rule or the archive decides are not affected. In `dry_run` the last decision stays.
 - **Answers are kept in memory** for the current fingerprint: while the archive teaches, a waiting document is decided again and again, but the model is asked once.
-- **Known in the archive, but not there** (row 7, C158): a document is a duplicate only if the other file is really at its place, with the same content. If the index has it in the archive and it is not there, the user has moved, changed or deleted it. The document is then deferred (`archive_changed`, once), and the reconciliation (§12.7) runs at the next scan interval. After a complete pass that does not explain it, or without reconciliation, the document is treated as new. So is one whose copy in `duplicates/` is gone.
+- **A second copy comes first** (row 5 before rows 6 and 7, C174): the copy may have another extension than the document that is filed. In review it would take the place of that document in the index.
+- **Known in the archive, but not there** (row 5, C158): a document is a duplicate only if the other file is really at its place, with the same content. If the index has it in the archive and it is not there, the user has moved, changed or deleted it. The document is then deferred (`archive_changed`, once), and the reconciliation (§12.7) runs at the next scan interval. After a complete pass that does not explain it, or without reconciliation, the document is treated as new. So is one whose copy in `duplicates/` is gone.
 - Executor reasons: `rate_limited`, `archive_unavailable`, `disk_low`, `halted` (defer); `name_exhausted`, `content_changed`, `action_failed` (review).
 - Mode and user reasons: `supervised`, `undone` (review); `user_resolved` (file).
 
@@ -612,6 +613,8 @@ A `purge` has no destination: without its source it was carried out (`recovered_
 
 The recovery runs at the start and, since C148, at every `resume` before the daemon goes on. It fails closed: if the intents cannot be read or examined, or if the archive volume is not there (then every file would be missing), nothing is recorded and the daemon halts with `recovery_failed`; `resume` tries again. The same goes for a single intent whose source or destination exists or may exist but cannot be read: only "no such file" counts as "no" in the table (C151).
 
+A file that is found nowhere says something only while the archive volume is there. It is therefore checked again before `recovered_missing`, or `recovered_ok` of a `purge`, is recorded; if the volume went away in between, the intent stays open (C175).
+
 Before `recovered_ok` is recorded, the source and destination folders are synced as in §12.3 step 8 (for a `purge` the trash): the result says that the move lasts. If that fails, the intent stays open (C151).
 
 ### 12.6 Errors and the halted state
@@ -621,6 +624,7 @@ Before `recovered_ok` is recorded, the source and destination folders are synced
 - **Circuit breaker:** consecutive per-file errors ≥ threshold → halted.
 - **Panics** (C148): a panic while a document is read or decided is a per-file error of that document. In the middle of a move, i.e. with an intent and no result, it halts (`move_unfinished`). One in another step of the worker halts, too (`internal_error`): what the worker knows is no longer certain, and a restart by launchd would run into it again. The log names the place in the program, never a text of the document (§22.2).
 - **The index cannot be read** (C148): the daemon halts with `index_failure`, as after a failed write. "Cannot be read" is never taken for "not there": no document is decided, no attention item ends and no review item is closed because of it. The API answers 503 instead of a count of 0.
+- **An attention item ends with its cause, also after a restart** (C176): an item that was raised before the start ends when the first probe finds its component well, when the settings are loaded (`config_rejected`), or when journal and index agree again (`chain_mismatch`, at the start or at `resume`).
 - **Halted:**
   - The daemon writes `halt.json` (`reason`, `since`, `detail`, `seq`) atomically, logs `halted`, and raises a critical attention item.
   - The window shows a bar and disables its actions.

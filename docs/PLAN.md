@@ -16,15 +16,15 @@
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 | RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-| RF-66 | Fourth full review of the critical packages (3.3) | developer | open |
+| RF-67 | Fifth full review of the critical packages (3.3) | developer | open |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C174, RF-67.
+Next free IDs: C177, RF-68.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found; all are done (2026-12-24), each with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found; all are done (2026-12-24), each with a test that fails on the old code.
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -90,6 +90,18 @@ Acceptance: `TestPurgeDiskGoesAway`.
 Change: such a file is added at the next pass. SPEC-pipeline §12.7.
 Acceptance: `TestCopyOutlivesTheDocumentInReview`.
 
+**C174 (serious) A second copy with another extension leaves the filed document alone.** Evidence: when a document that is in the archive arrived again as, for example, `x.txt`, or was larger than the limit by then, the copy went to review. The index has one row for each content, so the document in the archive lost its place, date, sender and way of paying there, and *Documents* no longer showed it. If the first one was waiting in review, there were two items for it.
+Change: the decision looks for a known document before it looks at size and type. SPEC-pipeline §10.6.
+Acceptance: `TestCopyThatIsNotWanted`, `TestFirstRowWins`.
+
+**C175 (low) If the disk goes away during the recovery, nothing is recorded.** Evidence: the volume was checked once, before the unfinished moves were examined. If it went away right after that, an unfinished removal from the bin counted as carried out, and a move as missing.
+Change: the volume is checked again when a file is found nowhere. SPEC-pipeline §12.5.
+Acceptance: `TestRecoverPurge`.
+
+**C176 (low) A notice ends when its cause has gone while TidySafe was not running.** Evidence: a notice such as "The language model is not available" or "The settings were not accepted" that was raised before a restart stayed on the dashboard for good, although everything was right again.
+Change: the first check after the start ends such a notice, too. SPEC-pipeline §12.6.
+Acceptance: `TestAttentionEndsAfterARestart`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -109,7 +121,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 2 (RF-65, fixed; RF-63 had 3, RF-64 had 1) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-66, fixed; RF-63 had 3, RF-64 had 1, RF-65 had 2) |
 | Level | 2 | |
 
 ### 3.3 Items
@@ -134,8 +146,12 @@ Acceptance: as for RF-63, with no serious defect; otherwise another one follows.
 Change: all 13 packages read again with the checklist; first the corrections C158 to C168 themselves, and every other place that compares a time from the journal or a file with the clock.
 Acceptance: as for RF-64.
 
-**RF-66 (P1) Fourth full review.** Evidence: RF-65 found two serious defects.
+**RF-66 (P1) Fourth full review.** Done 2026-12-24: all 13 packages read; one serious defect (C174) and two smaller ones (C175, C176), all fixed. Evidence: RF-65 found two serious defects.
 Change: all 13 packages read again with the checklist; first the corrections C169 to C173 themselves, then for every event: what does it change about a document that has a second copy, or whose file is not where the index has it?
+Acceptance: as for RF-64.
+
+**RF-67 (P1) Fifth full review.** Evidence: RF-66 found one serious defect.
+Change: all 13 packages read again with the checklist; first the corrections C174 to C176 themselves, then every place where the first match in a list of cases decides (is the order right for a document that is already known?), and everything that is kept in memory only (what is different after a restart?).
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over
