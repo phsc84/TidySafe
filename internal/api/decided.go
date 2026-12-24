@@ -25,7 +25,7 @@ type decidedRow struct {
 
 // decided lists who decided each value of the document as it stands now.
 func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
-	r, p := t.run, t.p
+	r := t.run
 	if r.class == nil && r.decision == nil && r.user == nil {
 		return nil, nil
 	}
@@ -37,62 +37,91 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	category, issuer, date, payment := t.f.category, t.f.issuer, t.f.date, r.decision.str("payment")
-	if pr := r.proposal; pr != nil {
-		category, issuer, date, payment = pr.Category, pr.Issuer, pr.Date, pr.Payment
+	v := t.values()
+	v.text, v.ref, v.scheme = text, ref, scheme
+
+	rows := []decidedRow{v.recognized("Category", t.label(v.now.Category), t.label(v.proposed.Category)), v.recognized("Sender", v.now.Issuer, v.proposed.Issuer)}
+	if r.method == "llm" || r.method == "llm_auto" {
+		t.modelReasons(&rows[0], &rows[1], v.now.Issuer)
+	}
+	rows = append(rows, v.day())
+	if t.p.HasPayment(v.now.Category) {
+		rows = append(rows, v.payment())
+	}
+	return append(rows, v.folderAndName()...), nil
+}
+
+// docValues are the values of a document as it stands now, for telling who decided each.
+type docValues struct {
+	*trail
+	now         decide.Proposal
+	proposed    decide.Proposal // what TidySafe had proposed, to see what the user changed
+	text        string          // of the document
+	ref, scheme string          // the documents it was learned from, as links show them
+}
+
+// values collects the values: the file's own, those of the proposal, and over them those of the
+// user.
+func (t *trail) values() docValues {
+	r := t.run
+	v := docValues{trail: t, now: decide.Proposal{Category: t.f.category, Issuer: t.f.issuer, Date: t.f.date, Payment: r.decision.str("payment")}}
+	v.proposed = decide.Proposal{Category: r.class.str("category"), Issuer: r.class.str("issuer"), Date: r.decision.str("date"), Payment: r.decision.str("payment")}
+	if r.proposal != nil {
+		v.now, v.proposed = *r.proposal, *r.proposal
 	}
 	if r.method == "imported" {
-		payment = r.class.str("payment")
+		v.now.Payment = r.class.str("payment")
 	}
-	if r.user != nil && r.user.str("category") != "" {
-		category, issuer, date, payment = r.user.str("category"), r.user.str("issuer"), r.user.str("date"), r.user.str("payment")
+	if r.user.str("category") != "" {
+		v.now = decide.Proposal{Category: r.user.str("category"), Issuer: r.user.str("issuer"), Date: r.user.str("date"), Payment: r.user.str("payment")}
 	}
-	proposed := func() *decide.Proposal { // what TidySafe had proposed, to see what the user changed
-		if r.proposal != nil {
-			return r.proposal
-		}
-		return &decide.Proposal{Category: r.class.str("category"), Issuer: r.class.str("issuer"), Date: r.decision.str("date"), Payment: r.decision.str("payment")}
-	}()
-	byUser := func(value, before string) bool { return r.user.str("category") != "" && value != before }
+	return v
+}
 
-	base := func(what, value, before string) decidedRow {
-		row := decidedRow{What: what, Value: orDash(t.show(value)), By: byNobody}
-		switch {
-		case value == "":
-		case byUser(value, before):
-			row.By = byYou
-		case r.method == "rule":
-			row.By, row.RuleID = "Rule "+r.class.str("rule_id"), r.class.str("rule_id")
-		case r.method == "archive":
-			features, _ := r.class["features"].([]any)
-			row.By, row.Why, row.RefID, row.Ref = byLearned, keyWords(r.class.str("key_kind"), features), r.class.str("ref_file_id"), ref
-		case r.method == "precedent":
-			from, _ := r.class["from_model"].([]any)
-			if row.By = byLearned; slices.Contains(from, any(strings.ToLower(what))) {
-				row.By = byModel
-			} else {
-				row.Why, row.RefID, row.Ref = "from a similar document in your archive", r.class.str("ref_file_id"), ref
-			}
-		case r.method == "imported":
-			row.By, row.Why = byYou, "from the folder and name you gave it"
-		case r.method == "llm" || r.method == "llm_auto":
+// byUser reports whether the user changed a value TidySafe had proposed as before.
+func (v docValues) byUser(value, before string) bool {
+	return v.run.user.str("category") != "" && value != before
+}
+
+// recognized is the row of the category or the sender.
+func (v docValues) recognized(what, value, before string) decidedRow {
+	r := v.run
+	row := decidedRow{What: what, Value: orDash(v.show(value)), By: byNobody}
+	switch {
+	case value == "":
+	case v.byUser(value, before):
+		row.By = byYou
+	case r.method == "rule":
+		row.By, row.RuleID = "Rule "+r.class.str("rule_id"), r.class.str("rule_id")
+	case r.method == "archive":
+		features, _ := r.class["features"].([]any)
+		row.By, row.Why, row.RefID, row.Ref = byLearned, keyWords(r.class.str("key_kind"), features), r.class.str("ref_file_id"), v.ref
+	case r.method == "precedent":
+		from, _ := r.class["from_model"].([]any)
+		if row.By = byLearned; slices.Contains(from, any(strings.ToLower(what))) {
 			row.By = byModel
-		default:
-			row.By = byYou
+		} else {
+			row.Why, row.RefID, row.Ref = "from a similar document in your archive", r.class.str("ref_file_id"), v.ref
 		}
-		return row
+	case r.method == "imported":
+		row.By, row.Why = byYou, "from the folder and name you gave it"
+	case r.method == "llm" || r.method == "llm_auto":
+		row.By = byModel
+	default:
+		row.By = byYou
 	}
-	rows := []decidedRow{base("Category", t.label(category), t.label(proposed.Category)), base("Sender", issuer, proposed.Issuer)}
-	if r.method == "llm" || r.method == "llm_auto" {
-		t.modelReasons(&rows[0], &rows[1], issuer)
-	}
+	return row
+}
 
-	paid := p.HasPayment(category)
+// day is the row of the date.
+func (v docValues) day() decidedRow {
+	r, date := v.run, v.now.Date
+	paid := v.p.HasPayment(v.now.Category)
 	day := decidedRow{What: either(paid, "Paid on", "Date"), Value: orDash(date), By: byNobody}
 	switch source := proposedSource(r); {
 	case date == "":
 		day.Why = either(paid, "the document cannot tell when it was paid", "no clear date in the document")
-	case byUser(date, proposed.Date):
+	case v.byUser(date, v.proposed.Date):
 		day.By = byYou
 	case r.method == "imported":
 		day.By, day.Why = byYou, "from the name you gave it"
@@ -107,56 +136,66 @@ func (t *trail) decided(db *sql.DB, text string) ([]decidedRow, error) {
 	default:
 		day.By = byRead
 	}
-	rows = append(rows, day)
-	if paid {
-		pay := decidedRow{What: "Paid with", Value: orDash(t.show(payment)), By: byLearned, Why: "the sender's latest three invoices were paid this way"}
-		switch {
-		case payment == "":
-			pay.By, pay.Why = byNobody, "the sender's latest three invoices were not all paid the same way"
-		case byUser(payment, proposed.Payment):
-			pay.By, pay.Why = byYou, ""
-		case r.method == "imported":
-			pay.By, pay.Why = byYou, "from the name you gave it"
-		}
-		rows = append(rows, pay)
-	}
+	return day
+}
 
-	// Folder and name.
-	rel := r.target
-	if t.f.root == "archive_root" {
-		rel = t.f.rel
+// payment is the row of the payment method, for a category that is named by it.
+func (v docValues) payment() decidedRow {
+	pay := decidedRow{What: "Paid with", Value: orDash(v.show(v.now.Payment)), By: byLearned, Why: "the sender's latest three invoices were paid this way"}
+	switch {
+	case v.now.Payment == "":
+		pay.By, pay.Why = byNobody, "the sender's latest three invoices were not all paid the same way"
+	case v.byUser(v.now.Payment, v.proposed.Payment):
+		pay.By, pay.Why = byYou, ""
+	case v.run.method == "imported":
+		pay.By, pay.Why = byYou, "from the name you gave it"
 	}
-	c := p.Categories[category]
-	place := func(what, value, pattern, userValue, setting string) decidedRow {
-		row := decidedRow{What: what, Value: orDash(t.show(value)), By: bySettings, Why: setting}
-		switch {
-		case userValue != "" || r.method == "imported":
-			row.By, row.Why = byYou, ""
-		case pattern != "" && c.SeparateBy != "":
-			row.By, row.Why, row.RefID, row.Ref = byLearned, "as for the other documents of this "+c.SeparateBy+prefixed(", ", ownLabel(p, c.SeparateBy, text)), r.class.str("scheme_ref"), scheme
-		case pattern != "" && r.method == "precedent":
-			row.By, row.Why, row.RefID, row.Ref = byLearned, "as for similar documents in your archive", r.class.str("ref_file_id"), ref
-		case pattern != "":
-			row.By, row.Why, row.RefID, row.Ref = byLearned, "as for the sender's latest document", r.class.str("scheme_ref"), scheme
-		case c.SeparateBy != "" && category != "":
-			row.By, row.Why = byNobody, "no folder is known for this "+c.SeparateBy+" yet"
-		case category == "":
-			row.By, row.Why = byNobody, ""
-		}
-		return row
+	return pay
+}
+
+// folderAndName are the rows of the folder and the file name.
+func (v docValues) folderAndName() []decidedRow {
+	r := v.run
+	rel := r.target
+	if v.f.root == "archive_root" {
+		rel = v.f.rel
 	}
 	dir, name := "", ""
 	if rel != "" {
-		dir, name = shownDir(p, path.Dir(rel)), path.Base(rel)
+		dir, name = shownDir(v.p, path.Dir(rel)), path.Base(rel)
 	}
-	if r.user != nil && r.user.str("suffix") != "" {
-		defer func() {
-			rows[len(rows)-1].Why = strings.TrimPrefix(rows[len(rows)-1].Why+"; suffix added by you", "; ")
-		}()
+	category := v.label(v.now.Category)
+	rows := []decidedRow{
+		v.filedAs("Folder", dir, r.class.str("dir_pattern"), r.user.str("dir"), "folder of the category "+category),
+		v.filedAs("File name", name, r.class.str("name_pattern"), r.user.str("name"), "name template of the category "+category),
 	}
-	rows = append(rows, place("Folder", dir, r.class.str("dir_pattern"), r.user.str("dir"), "folder of the category "+t.label(category)),
-		place("File name", name, r.class.str("name_pattern"), r.user.str("name"), "name template of the category "+t.label(category)))
-	return rows, nil
+	if r.user.str("suffix") != "" {
+		rows[1].Why = strings.TrimPrefix(rows[1].Why+"; suffix added by you", "; ")
+	}
+	return rows
+}
+
+// filedAs is the row of the folder or the file name. pattern is the scheme learned for it, "" if the
+// setting of the category decided.
+func (v docValues) filedAs(what, value, pattern, userValue, setting string) decidedRow {
+	r := v.run
+	by := v.p.Categories[v.now.Category].SeparateBy
+	row := decidedRow{What: what, Value: orDash(v.show(value)), By: bySettings, Why: setting}
+	switch {
+	case userValue != "" || r.method == "imported":
+		row.By, row.Why = byYou, ""
+	case pattern != "" && by != "":
+		row.By, row.Why, row.RefID, row.Ref = byLearned, "as for the other documents of this "+by+prefixed(", ", ownLabel(v.p, by, v.text)), r.class.str("scheme_ref"), v.scheme
+	case pattern != "" && r.method == "precedent":
+		row.By, row.Why, row.RefID, row.Ref = byLearned, "as for similar documents in your archive", r.class.str("ref_file_id"), v.ref
+	case pattern != "":
+		row.By, row.Why, row.RefID, row.Ref = byLearned, "as for the sender's latest document", r.class.str("scheme_ref"), v.scheme
+	case by != "" && v.now.Category != "":
+		row.By, row.Why = byNobody, "no folder is known for this "+by+" yet"
+	case v.now.Category == "":
+		row.By, row.Why = byNobody, ""
+	}
+	return row
 }
 
 // modelReasons says what the language model's proposal of category and sender is worth.

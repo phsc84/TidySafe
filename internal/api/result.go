@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,15 +31,6 @@ func (r result) complete() bool { return len(r.Open) == 0 }
 // result computes folder and name for the values v as far as they are known.
 func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text string) result {
 	var r result
-	open := func(what string) string {
-		for _, o := range r.Open {
-			if o == what {
-				return "‹" + what + "›"
-			}
-		}
-		r.Open = append(r.Open, what)
-		return "‹" + what + "›"
-	}
 	ext := "." + it.ext()
 	if note := strings.Trim(v.Suffix, "_ "); note != "" {
 		ext = "_" + note + ext
@@ -46,7 +38,7 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 	c, ok := p.Categories[v.Category]
 	if !ok {
 		r.Dir, r.File = v.Dir, v.Name+ext
-		marker := open("category")
+		marker := r.open("category")
 		if r.Dir == "" {
 			r.Dir = marker
 		}
@@ -56,12 +48,9 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 		return r
 	}
 	paid := p.HasPayment(v.Category)
-	day := "date"
-	if paid {
-		day = "paid on"
-	}
 	date, err := dates.Parse(v.Date)
-	if hasDate := err == nil; hasDate && v.Issuer != "" && (v.Payment != "" || !paid) {
+	hasDate := err == nil
+	if hasDate && v.Issuer != "" && (v.Payment != "" || !paid) {
 		if dir, name, ok := it.computed(p, v, text); ok { // everything is known: the real thing
 			r.Dir, r.File = dir, name
 			if v.Dir != "" {
@@ -76,62 +65,74 @@ func (it reviewItem) result(p *config.Policy, v pipeline.ResolveValues, text str
 	// The templates, with values that let learned patterns be checked.
 	params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: v.Category, Issuer: "X", Payment: "X"},
 		dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
-	fill := func(tpl string) string {
-		values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.IBANs, p.Accounts)}
-		if err == nil {
-			values["{date}"], values["{year}"], values["{month}"] = v.Date, fmt.Sprintf("%04d", date.Y), fmt.Sprintf("%02d", date.M)
-		}
-		if v.Issuer != "" {
-			values["{sender}"] = v.Issuer
-			if s, err := naming.Sanitize(v.Issuer); err == nil {
-				values["{issuer}"] = s
-			}
-		}
-		if v.Payment != "" {
-			values["{payment}"] = v.Payment
-		}
-		words := map[string]string{"{date}": day, "{year}": day, "{month}": day, "{sender}": "sender", "{issuer}": "sender", "{payment}": "paid with"}
-		for _, ph := range []string{"{label}", "{category}", "{account?}", "{date}", "{year}", "{month}", "{sender}", "{issuer}", "{payment}"} {
-			if !strings.Contains(tpl, ph) {
-				continue
-			}
-			value, ok := values[ph]
-			if !ok {
-				value = open(words[ph])
-				if ph == "{year}" || ph == "{month}" {
-					value = "‹" + strings.Trim(ph, "{}") + "›" // comes with the date
-				}
-			}
-			tpl = strings.ReplaceAll(tpl, ph, value)
-		}
-		return tpl
+	values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.IBANs, p.Accounts)}
+	if hasDate {
+		values["{date}"], values["{year}"], values["{month}"] = v.Date, fmt.Sprintf("%04d", date.Y), fmt.Sprintf("%02d", date.M)
 	}
+	if v.Issuer != "" {
+		values["{sender}"] = v.Issuer
+		if s, err := naming.Sanitize(v.Issuer); err == nil {
+			values["{issuer}"] = s
+		}
+	}
+	if v.Payment != "" {
+		values["{payment}"] = v.Payment
+	}
+	day := either(paid, "paid on", "date")
 	switch {
 	case v.Dir != "":
 		r.Dir = v.Dir
 	case !known:
-		r.Dir = open("folder of this " + c.SeparateBy)
+		r.Dir = r.open("folder of this " + c.SeparateBy)
 	default:
-		r.Dir = fill(statedYear(c, params.DirTemplate, text))
+		r.Dir = r.fill(statedYear(c, params.DirTemplate, text), values, day)
 	}
 	r.File = v.Name + ext
 	if v.Name == "" {
-		r.File = fill(params.NameTemplate) + ext
+		r.File = r.fill(params.NameTemplate, values, day) + ext
 	}
 	// Required whether or not folder and name show them.
-	if err != nil {
-		open(day)
+	if !hasDate {
+		r.open(day)
 	}
 	if v.Issuer == "" {
-		open("sender")
+		r.open("sender")
 	}
 	if paid && v.Payment == "" {
-		open("paid with")
+		r.open("paid with")
 	}
 	if r.complete() { // every value is there, but the target is not valid
-		open("valid name")
+		r.open("valid name")
 	}
 	return r
+}
+
+// open notes that what is still missing, and returns the mark that stands for it.
+func (r *result) open(what string) string {
+	if !slices.Contains(r.Open, what) {
+		r.Open = append(r.Open, what)
+	}
+	return "‹" + what + "›"
+}
+
+// fill puts the known values into a template and marks the others as open; day is what the date is
+// called.
+func (r *result) fill(tpl string, values map[string]string, day string) string {
+	words := map[string]string{"{date}": day, "{year}": day, "{month}": day, "{sender}": "sender", "{issuer}": "sender", "{payment}": "paid with"}
+	for _, ph := range []string{"{label}", "{category}", "{account?}", "{date}", "{year}", "{month}", "{sender}", "{issuer}", "{payment}"} {
+		if !strings.Contains(tpl, ph) {
+			continue
+		}
+		value, ok := values[ph]
+		if !ok {
+			value = r.open(words[ph])
+			if ph == "{year}" || ph == "{month}" {
+				value = "‹" + strings.Trim(ph, "{}") + "›" // comes with the date
+			}
+		}
+		tpl = strings.ReplaceAll(tpl, ph, value)
+	}
+	return tpl
 }
 
 // statedYear fills {year} of a folder by tax year if the document says which year it is about (C58).

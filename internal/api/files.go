@@ -81,14 +81,12 @@ func (s *Server) loadFile(id string) (fileRow, error) {
 	return f, err
 }
 
-// loadFileBody builds the page of a document; sql.ErrNoRows if there is none.
 func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 	f, err := s.loadFile(id)
 	if err != nil {
 		return fileBody{}, err
 	}
-	v := s.b.View()
-	p := v.Policy
+	p := s.b.View().Policy
 	mask := masker(p, q)
 	archived := f.status == "archived" && f.root == "archive_root"
 	b := fileBody{ID: f.id, Status: fileStatuses[f.status], Version: f.version, DryRun: p.Runtime.Mode == config.ModeDryRun,
@@ -98,42 +96,16 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 		b.Masked = b.Masked || out != t
 		return out
 	}
-	where, title := f.rel, path.Base(f.rel)
-	if f.root != "archive_root" {
-		title = f.name
-		if f.root != "" {
-			where = f.root + "/" + f.rel
+	text := s.b.Text(f.id)
+	b.facts(p, show, f, archived, text)
+	if err := s.b.Read(func(db *sql.DB) error {
+		if f.root == "trash" {
+			if err := b.loadTrash(db, p, f); err != nil {
+				return err
+			}
 		}
-	}
-	if f.root == "trash" {
-		where = "Bin"
-	}
-	category := f.category
-	if c, ok := p.Categories[f.category]; ok {
-		category = c.Label
-	}
-	b.Facts = []fact{{"Original name", show(f.name)}}
-	if !archived { // else the path stands above
-		b.Facts = append(b.Facts, fact{"Location", orDash(show(where))})
-	}
-	b.Facts = append(b.Facts, fact{"Category", orDash(category)}, fact{"Sender", orDash(show(f.issuer))}, fact{"Date", orDash(f.date)}, fact{"Type", orDash(f.ftype)})
-	var ibans []string
-	for _, iban := range extract.IBANs(s.b.Text(f.id)) {
-		t := show(iban)
-		if label := p.Accounts[iban]; label != "" {
-			t += " (" + label + ")"
-		}
-		ibans = append(ibans, t)
-	}
-	if len(ibans) > 0 {
-		b.Facts = append(b.Facts, fact{"IBAN", strings.Join(ibans, ", ")})
-	}
-	if f.root == "trash" {
-		if err := s.b.Read(func(db *sql.DB) error { return b.loadTrash(db, p, f) }); err != nil {
-			return b, err
-		}
-	}
-	if err := s.b.Read(func(db *sql.DB) error { return b.load(db, p, show, f) }); err != nil {
+		return b.load(db, p, show, f)
+	}); err != nil {
 		return b, err
 	}
 
@@ -141,7 +113,7 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 		return b, err
 	}
 	if err := s.b.Read(func(db *sql.DB) (err error) {
-		b.Decided, b.Steps, err = loadTrail(db, p, show, f, b.Outcome, s.b.Text(f.id))
+		b.Decided, b.Steps, err = loadTrail(db, p, show, f, b.Outcome, text)
 		return err
 	}); err != nil {
 		return b, err
@@ -155,8 +127,35 @@ func (s *Server) loadFileBody(id string, q url.Values) (fileBody, error) {
 		values := proposedConfirm(p, f.rel)
 		b.Confirm = &values
 	}
-	b.Title = show(title)
+	b.Title = show(f.name)
+	if f.root == "archive_root" {
+		b.Title = show(path.Base(f.rel))
+	}
 	return b, nil
+}
+
+// facts fills what is known about the document.
+func (b *fileBody) facts(p *config.Policy, show func(string) string, f fileRow, archived bool, text string) {
+	b.Facts = []fact{{"Original name", show(f.name)}}
+	if !archived { // else the path stands above
+		where := f.rel
+		switch f.root {
+		case "archive_root", "":
+		case "trash":
+			where = "Bin"
+		default:
+			where = f.root + "/" + f.rel
+		}
+		b.Facts = append(b.Facts, fact{"Location", orDash(show(where))})
+	}
+	category := f.category
+	if c, ok := p.Categories[f.category]; ok {
+		category = c.Label
+	}
+	b.Facts = append(b.Facts, fact{"Category", orDash(category)}, fact{"Sender", orDash(show(f.issuer))}, fact{"Date", orDash(f.date)}, fact{"Type", orDash(f.ftype)})
+	if ibans := ibanTexts(p, text, show); ibans != "" {
+		b.Facts = append(b.Facts, fact{"IBAN", ibans})
+	}
 }
 
 // loadTrash says why the document is in the trash, and until when.
@@ -192,21 +191,42 @@ func (b *fileBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 		}, f.id); err != nil {
 		return err
 	}
-
-	type classification struct {
-		Method   string `json:"method"`
-		Conflict bool   `json:"archive_signal_conflict"`
-		RuleID   string `json:"rule_id"`
-		RefID    string `json:"ref_file_id"`
-		Model    string `json:"model"`
-		actor    string
+	pages, cls, err := loadFileReading(db, f)
+	if err != nil {
+		return err
 	}
-	var cls classification // the one the document has now
-	pages := 0
-	if err := each(db, `SELECT event, actor, data FROM events WHERE file_id = ? AND event IN ('extraction_done', 'classification') ORDER BY seq`,
+	if b.Available {
+		b.Preview = previewOf(pages)
+	}
+	if err := b.classified(db, show, f, cls); err != nil {
+		return err
+	}
+	if f.status != "review" {
+		return nil
+	}
+	err = db.QueryRow(`SELECT id FROM review_items WHERE file_id = ? AND status IN ('open', 'unfiled') AND virtual = 0
+		ORDER BY created_seq DESC LIMIT 1`, f.id).Scan(&b.ReviewID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
+type fileClassification struct {
+	Method   string `json:"method"`
+	Conflict bool   `json:"archive_signal_conflict"`
+	RuleID   string `json:"rule_id"`
+	RefID    string `json:"ref_file_id"`
+	Model    string `json:"model"`
+	actor    string
+}
+
+// loadFileReading reads the number of pages and the classification the document has now.
+func loadFileReading(db *sql.DB, f fileRow) (pages int, cls fileClassification, err error) {
+	err = each(db, `SELECT event, actor, data FROM events WHERE file_id = ? AND event IN ('extraction_done', 'classification') ORDER BY seq`,
 		func(rows *sql.Rows) error {
 			var event, data string
-			var c classification
+			var c fileClassification
 			if err := rows.Scan(&event, &c.actor, &data); err != nil {
 				return err
 			}
@@ -229,61 +249,43 @@ func (b *fileBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 				cls = c
 			}
 			return nil
-		}, f.id); err != nil {
-		return err
-	}
-	if b.Available {
-		b.Preview = previewOf(pages)
-	}
+		}, f.id)
+	return pages, cls, err
+}
 
+// learnedFrom words a classification by another document.
+var learnedFrom = map[string]string{
+	"archive":   "Like an earlier document of this sender",
+	"precedent": "Like a similar document in your archive",
+}
+
+// classified says how the document was classified.
+func (b *fileBody) classified(db *sql.DB, show func(string) string, f fileRow, cls fileClassification) (err error) {
 	switch f.method {
 	case "rule":
 		b.How, b.RuleID = "By a rule", cls.RuleID
-	case "archive":
-		b.How = "Like an earlier document of this sender"
-		ref, err := refName(db, show, cls.RefID)
-		if err != nil {
-			return err
-		}
-		if ref != "" {
-			b.RefID, b.Ref = cls.RefID, ref
-		}
-	case "precedent":
-		b.How = "Like a similar document in your archive"
-		ref, err := refName(db, show, cls.RefID)
-		if err != nil {
-			return err
-		}
-		if ref != "" {
-			b.RefID, b.Ref = cls.RefID, ref
-		}
+	case "archive", "precedent":
+		b.How = learnedFrom[f.method]
+		b.RefID, b.Ref, err = reference(db, show, cls.RefID)
 	case "user":
 		b.How = "By you"
 	case "imported":
-		b.How = "Recognized by its folder and name in the archive"
-		if cls.actor == "user" {
-			b.How = "Confirmed by you"
-		}
+		b.How = either(cls.actor == "user", "Confirmed by you", "Recognized by its folder and name in the archive")
 	case "llm", "llm_auto":
-		b.How = "By the language model"
-		if cls.Model != "" {
-			b.How += " " + cls.Model
-		}
+		b.How = "By the language model" + prefixed(" ", cls.Model)
 	default:
-		b.How = "Not yet"
-		if f.status == "archived" {
-			b.How = "Not at all. TidySafe only knows that the file is there."
-		}
-	}
-	if f.status != "review" {
-		return nil
-	}
-	err := db.QueryRow(`SELECT id FROM review_items WHERE file_id = ? AND status IN ('open', 'unfiled') AND virtual = 0
-		ORDER BY created_seq DESC LIMIT 1`, f.id).Scan(&b.ReviewID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		b.How = either(f.status == "archived", "Not at all. TidySafe only knows that the file is there.", "Not yet")
 	}
 	return err
+}
+
+// reference returns the id of a reference and its name; both "" if it is unknown.
+func reference(db *sql.DB, show func(string) string, fileID string) (id, name string, err error) {
+	name, err = refName(db, show, fileID)
+	if err != nil || name == "" {
+		return "", "", err
+	}
+	return fileID, name, nil
 }
 
 // refName names the reference of an archive match: its file name and date; "" if it is unknown.
