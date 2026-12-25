@@ -20,16 +20,16 @@ import (
 // count: without the directive, the garbage collector may free the object
 // or stack growth may move it before Windows uses it.
 //
-// This test finds every call in pcgui (tests excluded) that passes uintptr(unsafe.Pointer(...)) as an argument,
+// This test finds every call in the module (tests excluded) that passes uintptr(unsafe.Pointer(...)) as an argument,
 // and requires its callee to be a system call or a function of the module
 // declared with the directive. A pointer stored in a struct as an integer
 // is not a call argument: its code keeps it alive with runtime.KeepAlive
 // (TaskDialog.Show).
 func TestPointerArgumentsReachOnlyCalleesThatKeepThemAlive(t *testing.T) {
-	root := ".."
+	root := filepath.Join("..", "..", "..")
 	fset := token.NewFileSet()
-	var files []*ast.File
-	for _, dir := range []string{"."} {
+	files := map[*ast.File]string{} // with the folder of its package
+	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
@@ -38,7 +38,7 @@ func TestPointerArgumentsReachOnlyCalleesThatKeepThemAlive(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			files = append(files, f)
+			files[f] = filepath.Dir(path)
 			return nil
 		})
 		if err != nil {
@@ -46,42 +46,40 @@ func TestPointerArgumentsReachOnlyCalleesThatKeepThemAlive(t *testing.T) {
 		}
 	}
 
-	// The functions and methods of the module, by name, and whether each
-	// declaration of that name carries the directive.
+	// The functions and methods by package folder and name, and under the name
+	// alone for all packages: whether every declaration carries the directive.
 	escapes := map[string]bool{}
 	declared := map[string]bool{}
-	for _, f := range files {
+	for f, dir := range files {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
 			if !ok {
 				continue
 			}
-			name := fn.Name.Name
-			has := fn.Doc != nil && strings.Contains(fn.Doc.Text()+directiveLines(fn.Doc), "//go:uintptrescapes")
-			if declared[name] {
-				escapes[name] = escapes[name] && has
-			} else {
-				escapes[name] = has
+			has := fn.Doc != nil && strings.Contains(directiveLines(fn.Doc), "//go:uintptrescapes")
+			for _, name := range []string{fn.Name.Name, dir + "." + fn.Name.Name} {
+				escapes[name] = has && (escapes[name] || !declared[name])
+				declared[name] = true
 			}
-			declared[name] = true
 		}
 	}
-
+	here := filepath.Join(root, "internal", "pcgui", "win32")
 	for _, must := range []string{"SendMessage", "PostMessage", "call"} {
-		if !escapes[must] {
+		if !escapes[here+"."+must] {
 			t.Errorf("%s must be declared with //go:uintptrescapes", must)
 		}
 	}
 
 	var bad []string
-	for _, f := range files {
+	for f, dir := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok || !hasPointerArgument(call) {
 				return true
 			}
 			name, system := callee(call)
-			if system || escapes[name] {
+			own := dir + "." + name
+			if system || declared[own] && escapes[own] || !declared[own] && escapes[name] {
 				return true
 			}
 			if name != "" {
@@ -148,7 +146,7 @@ func callee(call *ast.CallExpr) (name string, system bool) {
 		if name == "Call" {
 			return name, true
 		}
-		if pkg, ok := fn.X.(*ast.Ident); ok && (pkg.Name == "syscall" || pkg.Name == "windows") && strings.HasPrefix(name, "Syscall") {
+		if pkg, ok := fn.X.(*ast.Ident); ok && (pkg.Name == "syscall" || pkg.Name == "windows") && strings.HasPrefix(strings.TrimPrefix(name, "Raw"), "Syscall") {
 			return name, true
 		}
 		return name, false

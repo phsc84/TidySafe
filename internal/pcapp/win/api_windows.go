@@ -158,12 +158,19 @@ func ptr(s string) *uint16 {
 	return p
 }
 
+// call and comCall take pointers as integers. With the directive, Go keeps what they point to alive and
+// in place until Windows is done; without it, a stack that grows meanwhile moves the variable, and
+// Windows writes to its old place (C186).
+//
+//go:uintptrescapes
 func call(p *windows.LazyProc, args ...uintptr) uintptr {
 	r, _, _ := p.Call(args...)
 	return r
 }
 
 // comCall calls method i of a COM object's vtable.
+//
+//go:uintptrescapes
 func comCall(obj unsafe.Pointer, i int, args ...uintptr) uintptr {
 	vt := *(*unsafe.Pointer)(obj)
 	fn := *(*uintptr)(unsafe.Add(vt, uintptr(i)*unsafe.Sizeof(uintptr(0))))

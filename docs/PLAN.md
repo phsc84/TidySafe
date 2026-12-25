@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C186, RF-71.
+Next free IDs: C187, RF-71.
 
 ## 2. Changes
 
@@ -137,6 +137,10 @@ Acceptance: `TestCategoryOfTheArchiveGoes`.
 **C185 (low) One document has one review item.** Evidence: whoever edited a waiting document in `review/` and scanned the original again (C177) got a second item for it. After one of them was filed, the other could never be closed.
 Change: the first item is closed as `vanished`. The edited file stays in `review/`. SPEC-pipeline §14.1.
 Acceptance: `TestTwinInReviewGoesDuringAScan`.
+
+**C186 (serious, rare) Windows writes only where a variable still is.** Evidence: found by the race detector on GitHub (RF-69), which the PC cannot run. The two functions that call Windows in `internal/pcapp/win` took pointers as integers without telling Go. If the stack grew during the call, Go moved the variable and Windows wrote to its old place: the shortcut or a notification failed, or other memory was overwritten.
+Change: both functions carry `//go:uintptrescapes`; the test of this rule, which looked only at the window, looks at the whole module.
+Acceptance: the test finds 31 calls before and none after; the race detector passes on Windows. Done 2026-12-25.
 
 ## 3. Refactoring: round 4, towards level 3
 
