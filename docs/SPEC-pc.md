@@ -331,7 +331,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 | Part | Both programs | DeskSafe | TidySafe |
 |---|---|---|---|
-| Look | the reduced look: colors, cards, spacing, Segoe UI Variable | `internal/gui/widget`, copied from `pcgui/widget` | §18.4, `pcgui/widget` |
+| Look | the reduced look: colors, cards, spacing, Segoe UI Variable | `widget` of safekit | §18.4, `widget` of safekit |
 | Data folder | `%LOCALAPPDATA%\<Name>` (local, not roaming); JSON files written atomically (temp file in the same folder, then rename) | AR-7, `settings.json` | App. I, `config.json`, `state.json` |
 | Process | GUI subsystem (`-H=windowsgui`), no console; start errors in a native message box | AR-6 | §20.4.1 |
 | Windows resources | `go-winres` from a `winres.json` with icon, manifest and version information; the `.syso` is committed, so a build needs no tool | `winres/`, README *Build* | App. I.4 |

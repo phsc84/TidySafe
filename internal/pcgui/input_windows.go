@@ -4,9 +4,10 @@ import (
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/wire"
+
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // input is a field of a form with its control.

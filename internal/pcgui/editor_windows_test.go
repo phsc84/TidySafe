@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/phsc84/tidysafe/internal/pcgui/guitest"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
+
+	"github.com/phsc84/safekit/guitest"
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // openEditor shows p and returns the result of the call later.

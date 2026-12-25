@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/version"
 	"github.com/phsc84/tidysafe/internal/wire"
+
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // What the window shows and where: sidebar, header, bars and page (§18.4).
@@ -33,7 +34,7 @@ func (n *native) panels() error {
 	for i, v := range view.Nav {
 		items = append(items, widget.SidebarItem{Glyph: navGlyphs[i], Text: v.Text})
 	}
-	nav, err := widget.NewSidebar(n.w.theme, n.side.HWND(), 0, items)
+	nav, err := widget.NewSidebar(n.w.theme, n.side.HWND(), 0, widget.SidebarLayout{Row: 34, Glyph: 8, Text: 4}, items)
 	if err != nil {
 		return err
 	}

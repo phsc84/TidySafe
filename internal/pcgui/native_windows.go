@@ -5,11 +5,11 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 	"golang.org/x/sys/windows"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/wire"
 )
 

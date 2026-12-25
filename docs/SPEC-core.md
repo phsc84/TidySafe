@@ -209,7 +209,6 @@ tidysafe/
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
 ├── scripts/quality.ps1            # SPEC-quality, complete measurement on PC and Mac
-├── scripts/compare-copies.ps1      # §20.8, the window toolkit compared with RestoreSafe
 ├── scripts/build.ps1               # §4.4: dist\tidysafe and dist\tidysafe-pc.exe (C66)
 ├── scripts/mac-kit.ps1             # copies dist\tidysafe with the installer to the Mac
 ├── scripts/setup-ssh.ps1           # §23.6, one-time admin SSH setup on the PC (D28)
@@ -249,7 +248,7 @@ tidysafe/
 | `ingest` | iCloud upload folder → inbox agent (§22.4) |
 | `pcapp` | PC app: supervisor, client of the API, poller, notification rules, state machine, anchor check; `pcapp/win`: tray, notifications, DPAPI, registry, shortcuts |
 | `pcsetup` | PC app setup, uninstall and maintenance runs (§20.3); it talks to an interface `UI`, not to a window |
-| `pcgui` | the windows of the PC app: the maintenance window (§20.3.1, D35) and the user interface (SPEC-gui); `pcgui/view`: its pages as data, without Windows, I/O or clock; `pcgui/win32` and `pcgui/widget`: the toolkit, copied from RestoreSafe (commit `c1e81bf`) |
+| `pcgui` | the windows of the PC app: the maintenance window (§20.3.1, D35) and the user interface (SPEC-gui); `pcgui/view`: its pages as data, without Windows, I/O or clock. The controls come from `win32` and `widget` of safekit |
 | `pipeline` | the worker: scan, decision, moves, halted state and kill switch; review items and rule drafts (§14); attention conditions (§19.3); archive reconciliation (§12.7); the bin (§12.8); the self-test with the archive (§23.7) |
 | `archtest` | tests of the dependency rules, the permitted modules and this table |
 | `testutil` | fictitious documents and archives for tests |
@@ -295,8 +294,9 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `go.yaml.in/yaml/v3` | strict YAML | MIT/Apache-2.0 |
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
+| `github.com/phsc84/safekit` | PC app: `win32`, `widget`, the window toolkit shared with RestoreSafe and DeskSafe; tests: `guitest` | GPL-3.0 |
 
-Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci` and `quality` of `github.com/phsc84/safekit` are tools for development (`tool` in `go.mod`), not part of the programs.
+Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci` and `quality` of safekit are tools for development (`tool` in `go.mod`), not part of the programs.
 
 `modernc.org/libc` (indirect) has exactly the version in the `go.mod` of the `modernc.org/sqlite` in use, as its documentation demands; both change together. Dependabot leaves it alone, and `internal/archtest` compares the two.
 
@@ -314,7 +314,7 @@ Adding a module requires updating this table, and a module nothing uses any more
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - `tools/` holds programs for development, which are never installed. They may import `os/exec`; they import no package of the two programs, and these import none of theirs.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
-- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `view`, `win32` and `widget`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `widget` imports only `win32`, `view` only `wire`. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
+- PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `view`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `view` imports only `wire`. Only `pcgui` itself imports the toolkit (`win32`, `widget` of safekit), whose own tests make sure that it touches no files, network or other programs. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
 - No PC package imports `os/exec` or calls `net.Listen` (or any other listener): the app opens no port (I17). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). Opening `app.log` and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
 - Windows-only code is in `pcapp/win` (build tag `windows`); the rest of `pcapp` is platform-neutral behind interfaces (SSH dialer, clock, Windows layer).
 

@@ -4,8 +4,9 @@ import (
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/wire"
+
+	"github.com/phsc84/safekit/win32"
 )
 
 // Keys, focus and the mouse wheel in the window (§18.4).

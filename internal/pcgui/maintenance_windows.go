@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 	"golang.org/x/sys/windows"
 
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
 )
 

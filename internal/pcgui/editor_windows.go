@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
+
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // The editor for rules and settings in the maintenance window (§20.3.1, C136). Its controls stay while

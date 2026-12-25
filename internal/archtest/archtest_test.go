@@ -46,6 +46,7 @@ func src(pkg string, imports ...string) string {
 
 func TestRules(t *testing.T) {
 	in := testModule + "/internal/"
+	const kit = "github.com/phsc84/safekit/"
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -99,10 +100,12 @@ func TestRules(t *testing.T) {
 		{"daemon must not import the pc app or ssh", map[string]string{"internal/api/u.go": src("api", in+"pcapp"), "internal/secrets/s.go": src("secrets", "golang.org/x/crypto/ssh"), "cmd/tidysafe/m.go": src("main", in+"pcsetup")}, "", []string{"daemon-imports-pc", "daemon-imports-pc", "daemon-imports-pc"}},
 		{"pcapp may be an http client", map[string]string{"internal/pcapp/c.go": "package pcapp\n\nimport \"net/http\"\n\nvar _ = http.Client{}\n"}, "", nil},
 		{"pcapp must not run programs", map[string]string{"internal/pcapp/x.go": src("pcapp", "os/exec"), "internal/pcapp/win/tray_windows.go": src("win", "os/exec")}, "", []string{"exec-importer", "exec-importer"}},
-		{"windows of the pc app", map[string]string{"internal/pcgui/g.go": src("pcgui", in+"pcsetup", in+"pcgui/widget", in+"pcgui/win32"), "internal/pcgui/widget/w.go": src("widget", in+"pcgui/win32"),
-			"internal/pcgui/widget/w_test.go": src("widget", in+"pcgui/guitest")}, "", nil},
-		{"the flows know no window, the toolkit no flow", map[string]string{"internal/pcsetup/s.go": src("pcsetup", in+"pcgui"), "internal/pcgui/widget/w.go": src("widget", in+"pcsetup"),
-			"internal/pcgui/win32/w.go": src("win32", in+"pcapp"), "internal/pcgui/g.go": src("pcgui", in+"pcgui/guitest")}, "", []string{"pc-imports", "pc-layers", "pc-layers", "pc-layers"}},
+		{"windows of the pc app", map[string]string{"internal/pcgui/g.go": src("pcgui", in+"pcsetup", in+"pcgui/view", kit+"widget", kit+"win32"),
+			"internal/pcgui/g_test.go": src("pcgui", kit+"guitest")}, "", nil},
+		{"the flows know no window, the pages no flow", map[string]string{"internal/pcsetup/s.go": src("pcsetup", in+"pcgui"), "internal/pcgui/view/v.go": src("view", in+"pcsetup")},
+			"", []string{"pc-layers", "pc-layers"}},
+		{"only the windows use the toolkit", map[string]string{"internal/api/a.go": src("api", kit+"win32"), "internal/pcgui/view/v.go": src("view", kit+"widget"), "internal/pcgui/g.go": src("pcgui", kit+"guitest")},
+			"", []string{"toolkit", "pc-imports", "toolkit", "toolkit"}},
 		{"the pc app runs no program and opens no port", map[string]string{"internal/pcapp/win/launch_windows.go": src("win", "os/exec"),
 			"internal/pcapp/p.go": "package pcapp\n\nimport \"net\"\n\nvar _ = net.Listen\nvar _ net.ListenConfig\nvar _ = net.Dial\n"}, "", []string{"pc-listen", "pc-listen", "exec-importer"}},
 		{"no templates on the Mac", map[string]string{"internal/api/p.go": src("api", "html/template")}, "", []string{"no-templates"}},

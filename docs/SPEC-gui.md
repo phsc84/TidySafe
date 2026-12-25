@@ -37,10 +37,10 @@ This file replaces `SPEC-webui.md` (C137). The user interface is a native Window
 | `internal/api` | Mac | HTTP handlers, token check, limits. Was `internal/ui`: the functions that build the page data stay, templates, static files, forms, cookies and CSRF go |
 | `internal/pcapp/client.go` | PC | Requests through the live tunnel; errors as Go errors |
 | `internal/pcgui/view` | PC | Pure functions from wire types and input to what each page shows; every fixed text of the window (`strings.go`). No Windows import |
-| `internal/pcgui/widget`, `win32` | PC | Controls and thin Windows layer, copied from RestoreSafe with an origin note (C136) |
+| `widget`, `win32` of [safekit](https://github.com/phsc84/safekit) | PC | Controls and thin Windows layer, shared with RestoreSafe and DeskSafe (`docs/SPEC-toolkit.md` there) |
 | `internal/pcgui` | PC | Window, shell, one file per page. Renders view models, forwards input, decides nothing |
 
-Import rules (§5.1, enforced by `archtest`): `view` imports `wire` and the standard library only; `widget` only `win32`; no daemon package imports `pcapp`, `pcgui` or `pcsetup`, and the other way round.
+Import rules (§5.1, enforced by `archtest`): `view` imports `wire` and the standard library only; only `pcgui` imports the toolkit; no daemon package imports `pcapp`, `pcgui` or `pcsetup`, and the other way round.
 
 ### 18.3 The API
 
