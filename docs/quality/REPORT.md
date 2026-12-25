@@ -2,7 +2,7 @@
 
 Written by `go tool quality` from the files beside it; do not edit it. [SPEC-quality.md](../SPEC-quality.md) says what the measures and levels mean.
 
-**Level 3 (Proven).** The goal is level 3. Measured 2026-12-25 at `671f48d`.
+**Level 3 (Proven).** The goal is level 3. Measured 2026-12-25 at `0f8af6c`.
 
 ## Conditions
 
@@ -18,7 +18,7 @@ Written by `go tool quality` from the files beside it; do not edit it. [SPEC-qua
 | 2 | Functions with a complexity over 20 | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Functions over 100 lines | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Files over 500 lines | 0 without a reason | 0, and 5 with a reason | met |
-| 2 | Test coverage of the program | 75 % | 78.5 % | met |
+| 2 | Test coverage of the program | 75 % | 82.9 % | met |
 | 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
 | 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 80.4 % | met |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |
@@ -49,7 +49,7 @@ Only a package's own tests count. A mutant is a deliberate bug.
 
 ## Above a size limit, without a reason
 
-Measured: 300 files, 2561 functions.
+Measured: 246 files, 2101 functions.
 
 None.
 
