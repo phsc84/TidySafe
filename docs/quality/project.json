@@ -7,7 +7,7 @@
     "deadcode": "golang.org/x/tools/cmd/deadcode@v0.54.0"
   },
   "skip": [],
-  "support": ["internal/archtest", "internal/testutil"],
+  "support": ["internal/archtest", "internal/testutil", "tools/licences"],
   "critical": [
     "internal/decide",
     "internal/executor",

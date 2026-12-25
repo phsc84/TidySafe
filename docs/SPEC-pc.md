@@ -340,6 +340,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 | Build | `go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=…"`, version with the time of the commit (§4.4, C134) | `build.ps1` | §4.4 |
 | Platform | Windows 10/11, amd64 only (no arm64 build) | `build.ps1` | D7, App. I (TidySafe needs 1809+ for its OpenSSH client) |
 | Go version, licence | Go 1.27, GPL-3.0 | | D25 |
+| Licences of others | the list `THIRD_PARTY_LICENSES`; a build writes `dist\licenses` with the texts of the Go modules as built | `cmd/licences` | `tools/licences` (both programs), §4.5 |
 
 Deliberately different:
 
