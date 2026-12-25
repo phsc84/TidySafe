@@ -391,6 +391,7 @@ func TestWindowSuggestions(t *testing.T) {
 // Zoom and place of the page images stay while the page is built anew; they are released when it is left.
 func TestWindowImages(t *testing.T) {
 	n, m, _ := newTestNative(t)
+	resize(t, n.w, n.w.theme.Scale, windowW, windowH) // on a small screen, End would leave out images
 	m.set(func() { m.answer["/v1/waiting/rv-000001"] = "waiting" })
 	n.s.goTo(waitingAt("rv-000001"))
 	n.shown(t)
