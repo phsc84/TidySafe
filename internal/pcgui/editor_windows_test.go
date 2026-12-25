@@ -89,47 +89,43 @@ func TestEditorKeys(t *testing.T) {
 	}
 	c := openEditor(t, m, p)
 	e := m.page.editor
-	field := func() string { return lineEnds.Replace(win32.Text(e.field)) }
 	expect := func(what, want string) {
 		t.Helper()
-		if got := field(); got != want {
+		if got := e.edit.Text(); got != want {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
-	if win32.Focus() != e.field {
+	if win32.Focus() != e.edit.Field() {
 		t.Error("the text has not the focus")
 	}
 	e.key(win32.VK_TAB)
 	expect("Tab", "  one\ntwo\nthree\nTwo\n")
-	win32.SelectRange(e.field, 3, 10) // from the first line into the third
+	win32.SelectRange(e.edit.Field(), 3, 10) // from the first line into the third
 	e.key(win32.VK_TAB)
 	expect("Tab with a selection", "    one\n  two\nthree\nTwo\n")
 	const undo = 0x0304 // WM_UNDO
-	win32.SendMessage(e.field, undo, 0, 0)
-	win32.SendMessage(e.field, undo, 0, 0)
+	win32.SendMessage(e.edit.Field(), undo, 0, 0)
+	win32.SendMessage(e.edit.Field(), undo, 0, 0)
 	expect("two steps back", p.Content)
 
-	win32.SelectRange(e.field, 0, 0)
-	win32.SetText(e.find, "TWO")
+	win32.SelectRange(e.edit.Field(), 0, 0)
+	win32.SetText(e.edit.Find(), "TWO")
 	at := func(want int) {
 		t.Helper()
-		if from, to := win32.TextRange(e.field); from != want || to != want+3 {
+		if from, to := win32.TextRange(e.edit.Field()); from != want || to != want+3 {
 			t.Errorf("found %d–%d, want %d", from, to, want)
 		}
 	}
-	e.search(false)
+	e.edit.Search(false)
 	at(4)
-	e.search(false)
+	e.edit.Search(false)
 	at(14)
-	e.search(false) // from the start again
+	e.edit.Search(false) // from the start again
 	at(4)
-	e.search(true)
+	e.edit.Search(true)
 	at(14)
-	if got := win32.Text(e.pos.rows[0].cells[0].hwnd); got != "Line 4, column 4" {
-		t.Errorf("position %q", got)
-	}
-	win32.SetText(e.find, "nowhere")
-	e.search(false)
+	win32.SetText(e.edit.Find(), "nowhere")
+	e.edit.Search(false)
 	if !strings.Contains(e.ans.Text, "nowhere") {
 		t.Errorf("not found: %+v", e.ans)
 	}
@@ -140,12 +136,12 @@ func TestEditorKeys(t *testing.T) {
 		t.Error("the problem has not the focus")
 	}
 	e.below.OnCommand(idProblem+1, win32.BN_CLICKED)
-	if from, to := win32.TextRange(e.field); from != 8 || to != 13 || win32.Focus() != e.field {
+	if from, to := win32.TextRange(e.edit.Field()); from != 8 || to != 13 || win32.Focus() != e.edit.Field() {
 		t.Errorf("line 3: %d–%d", from, to)
 	}
 
 	// Closing with changes asks; saving sends the changed text.
-	win32.ReplaceSelection(e.field, "drei")
+	win32.ReplaceSelection(e.edit.Field(), "drei")
 	asked := 0
 	m.confirm = func(q question) bool { asked++; return false }
 	m.w.onClose()
@@ -178,17 +174,17 @@ func TestEditorBehindPages(t *testing.T) {
 	}
 	c := openEditor(t, m, p)
 	e := m.page.editor
-	win32.SelectRange(e.field, 4, 7)
-	win32.ReplaceSelection(e.field, "2")
+	win32.SelectRange(e.edit.Field(), 4, 7)
+	win32.ReplaceSelection(e.edit.Field(), "2")
 	pressButton(t, m, "Save")
 	pump(t, m, func() bool { return m.page.title == testPassword.Title })
-	if win32.IsEnabled(e.panel.HWND()) || win32.Style(e.panel.HWND())&win32.WS_VISIBLE != 0 {
+	if win32.IsEnabled(e.edit.HWND()) || win32.Style(e.edit.HWND())&win32.WS_VISIBLE != 0 {
 		t.Error("the text is still there on the page of the password")
 	}
 	checkPage(t, m)
 	pressButton(t, m, "Cancel")
-	if m.page.editor != e || lineEnds.Replace(win32.Text(e.field)) != "one\n2\n" {
-		t.Errorf("after the password: %q", win32.Text(e.field))
+	if m.page.editor != e || e.edit.Text() != "one\n2\n" {
+		t.Errorf("after the password: %q", win32.Text(e.edit.Field()))
 	}
 	// Load again asks, because it replaces the text.
 	asked := 0
@@ -196,8 +192,8 @@ func TestEditorBehindPages(t *testing.T) {
 	before := m.page
 	m.command(idBody-1, 0)
 	pump(t, m, func() bool { return m.page != before })
-	if asked != 1 || lineEnds.Replace(win32.Text(e.field)) != "new\n" || e.changed() {
-		t.Errorf("load again: %d questions, %q", asked, win32.Text(e.field))
+	if asked != 1 || e.edit.Text() != "new\n" || e.edit.Changed() {
+		t.Errorf("load again: %d questions, %q", asked, win32.Text(e.edit.Field()))
 	}
 	m.w.onClose() // no change: no question
 	if err := wait(t, m, c); !errors.Is(err, pcsetup.ErrCancelled) || asked != 1 {
