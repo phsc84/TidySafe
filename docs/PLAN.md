@@ -15,8 +15,6 @@
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
-| RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
@@ -155,14 +153,14 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 
 | Measure | Start | Result |
 |---|---|---|
-| Deliberate bugs the tests of the critical packages notice | 71.5 % | |
+| Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 3 (RF-67, all fixed; RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1) |
-| Level | 2 | |
+| Serious defects in the last full review | 2 (both fixed) | 0 (RF-68; before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
 
-**RF-61 (P2) The tests notice when the code is wrong.** Evidence: 71.5 % of the deliberate bugs; the lowest are `pipeline` (63 %), `ingest` (70 %) and `grounding` (79 %).
+**RF-61 (P2) The tests notice when the code is wrong.** Done 2026-12-25: 80.4 %, with 150 deliberate bugs per package. Evidence: 71.5 % of the deliberate bugs; the lowest are `pipeline` (63 %), `ingest` (70 %) and `grounding` (79 %).
 Change: tests that check the result of each decision, first where the report shows bugs that no test reaches.
 Acceptance: at least 80 % over all critical packages.
 
@@ -214,3 +212,4 @@ Acceptance: as for RF-64.
 | M5c, except 5c.6 | Review of 2026-12-22: C115–C134, among them the model server as its own user and the sandbox for the reading tools | coded 2026-12-22 |
 | M6 | Native interface instead of web pages (C136, C137); removing TidySafe completely (C146) | coded 2026-12-24 |
 | Refactoring | Rounds 1 to 3: safety of unfinished moves, privacy, speed, structure, tests of the failures; level 2 (C147–C151, C156) | 2026-12-24 |
+| Level 3 | Six full reviews and tests that notice deliberate bugs (C158–C185, RF-61 to RF-68; section 3) | 2026-12-25 |

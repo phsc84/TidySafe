@@ -2,7 +2,7 @@
 
 Written by `go run ./tools/quality` from the files beside it; do not edit it. [SPEC-quality.md](../SPEC-quality.md) says what the measures and levels mean.
 
-**Level 1 (Clean).** The goal is level 3. Measured 2026-12-25 at `37697df`.
+**Level 3 (Proven).** The goal is level 3. Measured 2026-12-25 at `671f48d`.
 
 ## Conditions
 
@@ -18,14 +18,14 @@ Written by `go run ./tools/quality` from the files beside it; do not edit it. [S
 | 2 | Functions with a complexity over 20 | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Functions over 100 lines | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Files over 500 lines | 0 without a reason | 0, and 5 with a reason | met |
-| 2 | Test coverage of the program | 75 % | 56.0 %, without darwin/arm64 | **unknown** |
-| 2 | Critical packages with 90 % coverage | all | 4 of 13, without darwin/arm64 | **unknown** |
-| 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 78.9 % | **open** |
+| 2 | Test coverage of the program | 75 % | 79.4 % | met |
+| 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
+| 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 80.4 % | met |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |
 | 3 | Serious defects in the last full review | 0 | 0 (2026-12-24) | met |
 | 4 | Full reviews in a row without a serious defect | 2 | 1 | **open** |
 | 4 | Manual checklist passed | yes | no | **open** |
-| 4 | Days of real use without a serious defect | 90 | 1 | **open** |
+| 4 | Days of real use without a serious defect | 90 | 2 | **open** |
 
 ## Critical packages
 
@@ -34,18 +34,18 @@ Only a package's own tests count. A mutant is a deliberate bug.
 | Package | Coverage | Mutants noticed | Tried |
 |---|---|---|---|
 | `internal/decide` | 100.0 % | 93 % | 115 of 115 |
-| `internal/executor` | 15.2 % | 88 % | 150 of 261 |
-| `internal/fsx` | 14.3 % | 82 % | 67 of 67 |
-| `internal/fsx/mutate` | 67.3 % | 87 % | 45 of 45 |
+| `internal/executor` | 97.7 % | 88 % | 150 of 261 |
+| `internal/fsx` | 90.1 % | 82 % | 67 of 67 |
+| `internal/fsx/mutate` | 94.1 % | 87 % | 45 of 45 |
 | `internal/grounding` | 95.7 % | 79 % | 33 of 33 |
-| `internal/index` | 82.4 % | 83 % | 150 of 516 |
-| `internal/ingest` | 2.8 % | 83 % | 150 of 345 |
-| `internal/journal` | 62.8 % | 87 % | 150 of 403 |
+| `internal/index` | 95.1 % | 83 % | 150 of 516 |
+| `internal/ingest` | 94.1 % | 83 % | 150 of 345 |
+| `internal/journal` | 95.3 % | 87 % | 150 of 403 |
 | `internal/naming` | 95.8 % | 85 % | 150 of 232 |
-| `internal/pipeline` | 8.9 % | 74 % | 150 of 3244 |
+| `internal/pipeline` | 94.3 % | 77 % | 150 of 3244 |
 | `internal/rules` | 99.7 % | 87 % | 150 of 245 |
-| `internal/rulesrepo` | 79.4 % | 84 % | 86 of 86 |
-| `internal/secrets` | 81.1 % | 88 % | 101 of 101 |
+| `internal/rulesrepo` | 99.2 % | 84 % | 86 of 86 |
+| `internal/secrets` | 90.1 % | 88 % | 101 of 101 |
 
 ## Above a size limit, without a reason
 
@@ -269,47 +269,43 @@ After each of these changes all tests of the package still passed. Some change n
 
 </details>
 
-<details><summary>internal/pipeline: 39</summary>
+<details><summary>internal/pipeline: 35</summary>
 
-- `archive.go:108 archiveMatcher.findGroup: not (len(issuersOf(m.group)) > 1)`
-- `archive.go:75 Daemon.archiveMatch: not (one == nil)`
-- `archive.go:76 Daemon.archiveMatch: without one = latestSender(m.group)`
-- `attention.go:205 Daemon.AnchorAt: without time.Sleep(100 * time.Millisecond)`
-- `attention.go:40 Daemon.attentionTick: in.Enabled && d.ingest.notDownloaded > 0 with ||`
-- `cache.go:45 Daemon.cacheTick: d.halted != nil || d.indexBroken || !d.run.cacheChecked.IsZero() &&... with &&`
-- `commands.go:312 Daemon.reload: return nil for the error err (no test gets there)`
-- `commands.go:318 Daemon.reload: without d.configBad = false`
-- `confirm.go:176 Daemon.readTracked: ftype == "" || !extract.ExtensionMatches(rel, ftype) || !typeAllowe... with &&`
-- `daemon.go:187 Daemon.Run: without interval = d.scanInterval(tick, interval)`
-- `documents.go:156 Daemon.renderPreview: return nil for the error err (no test gets there)`
-- `failures.go:264 Daemon.lostDecision: return nil for the error err`
-- `filing.go:96 Daemon.execute: without reason = executor.ReasonActionFailed (no test gets there)`
-- `health.go:137 defaultProber.LLMUser: return nil for the error err (no test gets there)`
-- `health.go:87 defaultProber.DiskFreeMB: not (i == 0)`
-- `importfile.go:117 Daemon.importFile: return nil for the error err`
-- `importfile.go:155 Daemon.archivedText: return nil for the error d.rekeyFile(f, fileID, &IndexArchiveResult{})`
-- `importfile.go:299 Daemon.rekeyFile: return nil for the error err`
-- `ingest.go:244 Daemon.ingestTick: d.journalBroken || d.indexBroken with &&`
-- `learn.go:32 Daemon.byRules: ok && *r.Enabled && strings.EqualFold(topFolder(c.Dir), topFolder(r... with ||`
-- `learn.go:98 Daemon.payment: return nil for the error err`
-- `llm.go:182 Daemon.classifyLLM: without senderCategories = []string{}`
-- `ownfolder.go:51 Daemon.docKeys: not (containsNumber(text, number))`
-- `precedent.go:132 Daemon.similarDocs: return nil for the error err`
-- `reconcile.go:103 Daemon.syncArchive: err != nil && ctx.Err() != nil with ||`
-- `reconcile.go:72 Daemon.syncTick: !pending && err == nil with ||`
-- `review.go:192 Daemon.fileFromReview: return nil for the error err (no test gets there)`
-- `review.go:343 Daemon.Undo: return nil for the error err (no test gets there)`
-- `review.go:412 Daemon.currentValues: return nil for the error err`
-- `ruledraft.go:225 Daemon.ruleConditions: name != "" && i >= 0 && grounding.Issuer(doc.TextHead, name, words...) with ||`
-- `ruledraft.go:320 Daemon.checkRule: return nil for the error err`
-- `rulesedit.go:113 CheckRulesText: without yaml.Unmarshal(text, &loose)`
-- `rulesedit.go:253 Daemon.saveRules: not (err != nil)`
-- `run.go:358 Daemon.handleStable: return nil for the error err (no test gets there)`
+- `attention.go:26 Daemon.attentionTick: d.journalBroken || d.indexBroken with &&`
+- `attention.go:40 Daemon.attentionTick: d.ingest.notDownloaded > 0 with >=`
+- `commands.go:254 Daemon.reindex: without d.indexBroken = true (no test gets there)`
+- `commands.go:304 Daemon.reload: without d.ingest.hello = false (no test gets there)`
+- `confirm.go:112 Daemon.Confirm: return nil for the error err (no test gets there)`
+- `doctoronly.go:140 checkTunnel: return nil for the error err (no test gets there)`
+- `documents.go:95 Daemon.Preview: !fileIDRE.MatchString(fileID) || n < 1 with &&`
+- `documents.go:95 Daemon.Preview: !fileIDRE.MatchString(fileID) || n < 1 || n > extract.MaxPreviewPages with &&`
+- `failures.go:136 Daemon.heldBack: without delete(d.run.failures, e.Name)`
+- `features.go:60 Daemon.profile: not (text != "")`
+- `filing.go:34 Daemon.logDecision: return nil for the error err`
+- `health.go:102 defaultProber.Egress: without c.Close() (no test gets there)`
+- `health.go:136 defaultProber.LLMUser: not (err != nil) (no test gets there)`
+- `importfile.go:164 Daemon.recordAdded: return nil for the error err`
+- `importfile.go:171 Daemon.recordAdded: readable && copyOf == nil with ||`
+- `importfile.go:195 Daemon.makeReference: return nil for the error err`
+- `importfile.go:292 Daemon.rekeyFile: return nil for the error err (no test gets there)`
+- `indexarchive.go:131 Daemon.indexArchive: d.clk.Now().Sub(start) >= d.opts.IndexSlice with >`
+- `indexarchive.go:260 Daemon.loadArchive: return nil for the error err`
+- `ingest.go:184 Daemon.ingestResult: return nil for the error control.Errorf(control.CodeHalted, "the index is not available; the... (no test gets there)`
+- `ingest.go:250 Daemon.ingestTick: without d.ingest.lastSign, d.ingest.hello = now, false`
+- `learn.go:51 Daemon.ruleTarget: !ok || !strings.EqualFold(topFolder(c.Dir), topFolder(rel)) || p.Ha... with &&`
+- `listener_darwin.go:40 parseListener: n == 24 && kind != kindSocket with ||`
+- `listener_darwin.go:48 parseListener: not (order.Uint32(rec[20:])&acceptConn != 0) (no test gets there)`
+- `llm.go:226 GroundLLM: err == nil && w.Contains(date) with ||`
+- `reconcile.go:233 Daemon.recordSync: return nil for the error err (no test gets there)`
+- `reconcile.go:331 Daemon.sameFiles: return nil for the error err (no test gets there)`
+- `review.go:177 Daemon.fileFromReview: return nil for the error errs (no test gets there)`
+- `reviewvalues.go:88 CheckValues: without v.Dir = dir`
+- `rulesedit.go:253 Daemon.saveRules: without s.CommitFailed = err != nil`
+- `rulesedit.go:260 Daemon.saveRules: return nil for the error err (no test gets there)`
 - `run.go:438 Daemon.read: return nil for the error err (no test gets there)`
-- `start.go:161 Daemon.begin: d.halted == nil && !d.indexBroken with ||`
-- `state.go:90 writeAtomic: without werr = f.Sync()`
-- `trash.go:108 Daemon.userMove: return nil for the error moveErr(res)`
-- `trash.go:134 Daemon.purgeTick: return nil for the error err`
+- `run.go:89 Daemon.initRun: not (err == nil)`
+- `start.go:173 Daemon.begin: without d.publish()`
+- `trash.go:160 Daemon.purge: without d.checkMove()`
 
 </details>
 

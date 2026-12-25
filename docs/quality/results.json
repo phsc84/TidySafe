@@ -1,5 +1,5 @@
 {
-  "commit": "37697df",
+  "commit": "671f48d",
   "date": "2026-12-25",
   "checks": {
     "deadcode": [],
@@ -72,8 +72,8 @@
   },
   "coverage": {
     "cmd/tidysafe": {
-      "statements": 1189,
-      "reached": 556
+      "statements": 1198,
+      "reached": 821
     },
     "cmd/tidysafe-pc": {
       "statements": 259,
@@ -96,8 +96,8 @@
       "reached": 406
     },
     "internal/control": {
-      "statements": 236,
-      "reached": 138
+      "statements": 250,
+      "reached": 214
     },
     "internal/dates": {
       "statements": 167,
@@ -109,19 +109,19 @@
     },
     "internal/executor": {
       "statements": 309,
-      "reached": 47
+      "reached": 302
     },
     "internal/extract": {
-      "statements": 245,
-      "reached": 117
+      "statements": 287,
+      "reached": 248
     },
     "internal/fsx": {
-      "statements": 77,
-      "reached": 11
+      "statements": 91,
+      "reached": 82
     },
     "internal/fsx/mutate": {
-      "statements": 55,
-      "reached": 37
+      "statements": 68,
+      "reached": 64
     },
     "internal/grounding": {
       "statements": 46,
@@ -129,15 +129,15 @@
     },
     "internal/index": {
       "statements": 638,
-      "reached": 526
+      "reached": 607
     },
     "internal/ingest": {
-      "statements": 459,
-      "reached": 13
+      "statements": 471,
+      "reached": 443
     },
     "internal/journal": {
-      "statements": 468,
-      "reached": 294
+      "statements": 473,
+      "reached": 451
     },
     "internal/journal/event": {
       "statements": 46,
@@ -153,7 +153,7 @@
     },
     "internal/pcapp": {
       "statements": 1075,
-      "reached": 934
+      "reached": 935
     },
     "internal/pcapp/win": {
       "statements": 669,
@@ -161,7 +161,7 @@
     },
     "internal/pcgui": {
       "statements": 3388,
-      "reached": 2714
+      "reached": 2715
     },
     "internal/pcgui/guitest": {
       "statements": 70,
@@ -184,8 +184,8 @@
       "reached": 1386
     },
     "internal/pipeline": {
-      "statements": 4316,
-      "reached": 384
+      "statements": 4358,
+      "reached": 4111
     },
     "internal/rules": {
       "statements": 317,
@@ -193,15 +193,15 @@
     },
     "internal/rulesrepo": {
       "statements": 126,
-      "reached": 100
+      "reached": 125
     },
     "internal/scan": {
       "statements": 66,
-      "reached": 36
+      "reached": 59
     },
     "internal/secrets": {
-      "statements": 127,
-      "reached": 103
+      "statements": 142,
+      "reached": 128
     },
     "internal/testutil/corpus": {
       "statements": 52,
@@ -232,7 +232,9 @@
       "reached": 403
     }
   },
-  "profiles": null,
+  "profiles": [
+    "darwin/arm64"
+  ],
   "mutation": {
     "internal/decide": {
       "source": "84b1eee6291beb74",
@@ -452,50 +454,46 @@
       ]
     },
     "internal/pipeline": {
-      "source": "5433808c9aed0fc2",
+      "source": "4f9cce5f4a1812f7",
       "total": 3244,
       "tried": 150,
-      "killed": 111,
+      "killed": 115,
       "survived": [
-        "archive.go:108 archiveMatcher.findGroup: not (len(issuersOf(m.group)) > 1)",
-        "archive.go:75 Daemon.archiveMatch: not (one == nil)",
-        "archive.go:76 Daemon.archiveMatch: without one = latestSender(m.group)",
-        "attention.go:205 Daemon.AnchorAt: without time.Sleep(100 * time.Millisecond)",
-        "attention.go:40 Daemon.attentionTick: in.Enabled && d.ingest.notDownloaded > 0 with ||",
-        "cache.go:45 Daemon.cacheTick: d.halted != nil || d.indexBroken || !d.run.cacheChecked.IsZero() &&... with &&",
-        "commands.go:312 Daemon.reload: return nil for the error err (no test gets there)",
-        "commands.go:318 Daemon.reload: without d.configBad = false",
-        "confirm.go:176 Daemon.readTracked: ftype == \"\" || !extract.ExtensionMatches(rel, ftype) || !typeAllowe... with &&",
-        "daemon.go:187 Daemon.Run: without interval = d.scanInterval(tick, interval)",
-        "documents.go:156 Daemon.renderPreview: return nil for the error err (no test gets there)",
-        "failures.go:264 Daemon.lostDecision: return nil for the error err",
-        "filing.go:96 Daemon.execute: without reason = executor.ReasonActionFailed (no test gets there)",
-        "health.go:137 defaultProber.LLMUser: return nil for the error err (no test gets there)",
-        "health.go:87 defaultProber.DiskFreeMB: not (i == 0)",
-        "importfile.go:117 Daemon.importFile: return nil for the error err",
-        "importfile.go:155 Daemon.archivedText: return nil for the error d.rekeyFile(f, fileID, &IndexArchiveResult{})",
-        "importfile.go:299 Daemon.rekeyFile: return nil for the error err",
-        "ingest.go:244 Daemon.ingestTick: d.journalBroken || d.indexBroken with &&",
-        "learn.go:32 Daemon.byRules: ok && *r.Enabled && strings.EqualFold(topFolder(c.Dir), topFolder(r... with ||",
-        "learn.go:98 Daemon.payment: return nil for the error err",
-        "llm.go:182 Daemon.classifyLLM: without senderCategories = []string{}",
-        "ownfolder.go:51 Daemon.docKeys: not (containsNumber(text, number))",
-        "precedent.go:132 Daemon.similarDocs: return nil for the error err",
-        "reconcile.go:103 Daemon.syncArchive: err != nil && ctx.Err() != nil with ||",
-        "reconcile.go:72 Daemon.syncTick: !pending && err == nil with ||",
-        "review.go:192 Daemon.fileFromReview: return nil for the error err (no test gets there)",
-        "review.go:343 Daemon.Undo: return nil for the error err (no test gets there)",
-        "review.go:412 Daemon.currentValues: return nil for the error err",
-        "ruledraft.go:225 Daemon.ruleConditions: name != \"\" && i >= 0 && grounding.Issuer(doc.TextHead, name, words...) with ||",
-        "ruledraft.go:320 Daemon.checkRule: return nil for the error err",
-        "rulesedit.go:113 CheckRulesText: without yaml.Unmarshal(text, &loose)",
-        "rulesedit.go:253 Daemon.saveRules: not (err != nil)",
-        "run.go:358 Daemon.handleStable: return nil for the error err (no test gets there)",
+        "attention.go:26 Daemon.attentionTick: d.journalBroken || d.indexBroken with &&",
+        "attention.go:40 Daemon.attentionTick: d.ingest.notDownloaded > 0 with >=",
+        "commands.go:254 Daemon.reindex: without d.indexBroken = true (no test gets there)",
+        "commands.go:304 Daemon.reload: without d.ingest.hello = false (no test gets there)",
+        "confirm.go:112 Daemon.Confirm: return nil for the error err (no test gets there)",
+        "doctoronly.go:140 checkTunnel: return nil for the error err (no test gets there)",
+        "documents.go:95 Daemon.Preview: !fileIDRE.MatchString(fileID) || n < 1 with &&",
+        "documents.go:95 Daemon.Preview: !fileIDRE.MatchString(fileID) || n < 1 || n > extract.MaxPreviewPages with &&",
+        "failures.go:136 Daemon.heldBack: without delete(d.run.failures, e.Name)",
+        "features.go:60 Daemon.profile: not (text != \"\")",
+        "filing.go:34 Daemon.logDecision: return nil for the error err",
+        "health.go:102 defaultProber.Egress: without c.Close() (no test gets there)",
+        "health.go:136 defaultProber.LLMUser: not (err != nil) (no test gets there)",
+        "importfile.go:164 Daemon.recordAdded: return nil for the error err",
+        "importfile.go:171 Daemon.recordAdded: readable && copyOf == nil with ||",
+        "importfile.go:195 Daemon.makeReference: return nil for the error err",
+        "importfile.go:292 Daemon.rekeyFile: return nil for the error err (no test gets there)",
+        "indexarchive.go:131 Daemon.indexArchive: d.clk.Now().Sub(start) >= d.opts.IndexSlice with >",
+        "indexarchive.go:260 Daemon.loadArchive: return nil for the error err",
+        "ingest.go:184 Daemon.ingestResult: return nil for the error control.Errorf(control.CodeHalted, \"the index is not available; the... (no test gets there)",
+        "ingest.go:250 Daemon.ingestTick: without d.ingest.lastSign, d.ingest.hello = now, false",
+        "learn.go:51 Daemon.ruleTarget: !ok || !strings.EqualFold(topFolder(c.Dir), topFolder(rel)) || p.Ha... with &&",
+        "listener_darwin.go:40 parseListener: n == 24 && kind != kindSocket with ||",
+        "listener_darwin.go:48 parseListener: not (order.Uint32(rec[20:])&acceptConn != 0) (no test gets there)",
+        "llm.go:226 GroundLLM: err == nil && w.Contains(date) with ||",
+        "reconcile.go:233 Daemon.recordSync: return nil for the error err (no test gets there)",
+        "reconcile.go:331 Daemon.sameFiles: return nil for the error err (no test gets there)",
+        "review.go:177 Daemon.fileFromReview: return nil for the error errs (no test gets there)",
+        "reviewvalues.go:88 CheckValues: without v.Dir = dir",
+        "rulesedit.go:253 Daemon.saveRules: without s.CommitFailed = err != nil",
+        "rulesedit.go:260 Daemon.saveRules: return nil for the error err (no test gets there)",
         "run.go:438 Daemon.read: return nil for the error err (no test gets there)",
-        "start.go:161 Daemon.begin: d.halted == nil && !d.indexBroken with ||",
-        "state.go:90 writeAtomic: without werr = f.Sync()",
-        "trash.go:108 Daemon.userMove: return nil for the error moveErr(res)",
-        "trash.go:134 Daemon.purgeTick: return nil for the error err"
+        "run.go:89 Daemon.initRun: not (err == nil)",
+        "start.go:173 Daemon.begin: without d.publish()",
+        "trash.go:160 Daemon.purge: without d.checkMove()"
       ]
     },
     "internal/rules": {
@@ -579,7 +577,7 @@
     "internal/ingest": "2d7972365c59fd42",
     "internal/journal": "48b6d1b0c8c9cbc1",
     "internal/naming": "70349bbef94edbd1",
-    "internal/pipeline": "5433808c9aed0fc2",
+    "internal/pipeline": "4f9cce5f4a1812f7",
     "internal/rules": "ae4e989ba948a1b4",
     "internal/rulesrepo": "012c1c253f8772aa",
     "internal/secrets": "e9c77cbc26e4d941"
