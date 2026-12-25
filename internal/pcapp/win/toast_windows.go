@@ -101,13 +101,23 @@ func (w *winrt) query(o unsafe.Pointer, iid *windows.GUID, what string) (unsafe.
 	return w.keep(q), nil
 }
 
-// methodOut calls a method whose last argument receives an interface pointer.
-func (w *winrt) methodOut(o unsafe.Pointer, i int, what string, args ...uintptr) (unsafe.Pointer, error) {
+// get calls a method whose only argument receives an interface pointer.
+func (w *winrt) get(o unsafe.Pointer, i int, what string) (unsafe.Pointer, error) {
 	var out unsafe.Pointer
-	if hr := comCall(o, i, append(args, uintptr(unsafe.Pointer(&out)))...); hr != 0 || out == nil {
+	return w.result(what, comCall(o, i, uintptr(unsafe.Pointer(&out))), &out)
+}
+
+// create calls a method with one argument and one that receives an interface pointer.
+func (w *winrt) create(o unsafe.Pointer, i int, what string, arg uintptr) (unsafe.Pointer, error) {
+	var out unsafe.Pointer
+	return w.result(what, comCall(o, i, arg, uintptr(unsafe.Pointer(&out))), &out)
+}
+
+func (w *winrt) result(what string, hr uintptr, out *unsafe.Pointer) (unsafe.Pointer, error) {
+	if hr != 0 || *out == nil {
 		return nil, fmt.Errorf("%s: HRESULT %#x", what, hr)
 	}
-	return w.keep(out), nil
+	return w.keep(*out), nil
 }
 
 // buildToast makes a ToastNotification from the fixed template, with tag and group (§20.7.4).
@@ -140,7 +150,7 @@ func (w *winrt) buildToast(kind pcapp.Kind, title, text string) (unsafe.Pointer,
 	if err != nil {
 		return nil, err
 	}
-	toast, err := w.methodOut(tf, 6, "CreateToastNotification", uintptr(doc))
+	toast, err := w.create(tf, 6, "CreateToastNotification", uintptr(doc))
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +223,7 @@ func ShowToast(kind pcapp.Kind, title, text string) error {
 		if err != nil {
 			return err
 		}
-		notifier, err := w.methodOut(mgr, 7, "CreateToastNotifierWithId", id)
+		notifier, err := w.create(mgr, 7, "CreateToastNotifierWithId", id)
 		if err != nil {
 			return err
 		}
@@ -245,7 +255,7 @@ func ClearToasts() error {
 		if err != nil {
 			return err
 		}
-		hist, err := w.methodOut(mgr, 6, "get_History")
+		hist, err := w.get(mgr, 6, "get_History")
 		if err != nil {
 			return err
 		}

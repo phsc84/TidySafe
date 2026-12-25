@@ -1,5 +1,5 @@
 {
-  "gate": "`scripts\\check.ps1` before every merge (no CI service, D17)",
+  "gate": "CI on every pull request; the same jobs with `scripts\\check.ps1` on the PC",
   "targets": ["windows/amd64", "darwin/arm64"],
   "tools": {
     "staticcheck": "honnef.co/go/tools/cmd/staticcheck@v0.8.2",
@@ -7,7 +7,7 @@
     "deadcode": "golang.org/x/tools/cmd/deadcode@v0.54.0"
   },
   "skip": [],
-  "support": ["tools", "internal/archtest", "internal/testutil", "internal/pcgui/guitest"],
+  "support": ["internal/archtest", "internal/testutil", "internal/pcgui/guitest"],
   "critical": [
     "internal/decide",
     "internal/executor",

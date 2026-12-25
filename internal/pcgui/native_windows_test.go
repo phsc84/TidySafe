@@ -34,7 +34,7 @@ func newTestNative(t *testing.T) (*native, *fakeMac, *fakeApp) {
 
 func (n *native) until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline, late := time.Now().Add(10*time.Second), false
+	deadline, late := time.Now().Add(time.Minute), false // the race detector makes it many times slower
 	win32.SetTimer(n.w.hwnd, 99, 20)
 	defer win32.KillTimer(n.w.hwnd, 99)
 	if err := loop(n.preview, func() bool {
@@ -391,6 +391,7 @@ func TestWindowSuggestions(t *testing.T) {
 // Zoom and place of the page images stay while the page is built anew; they are released when it is left.
 func TestWindowImages(t *testing.T) {
 	n, m, _ := newTestNative(t)
+	resize(t, n.w, n.w.theme.Scale, windowW, windowH) // on a small screen, End would leave out images
 	m.set(func() { m.answer["/v1/waiting/rv-000001"] = "waiting" })
 	n.s.goTo(waitingAt("rv-000001"))
 	n.shown(t)

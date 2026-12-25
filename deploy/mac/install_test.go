@@ -301,7 +301,7 @@ func TestSetDigest(t *testing.T) {
 // copy_model copies one model, checks every file against its name and leaves other models behind. A
 // damaged file stops it before the manifest is written, so the copy does not count as a model.
 func TestCopyModel(t *testing.T) {
-	if _, err := exec.LookPath("shasum"); err != nil {
+	if err := exec.Command(shell(t), "-c", "command -v shasum").Run(); err != nil { // as the script finds it
 		if runtime.GOOS == "darwin" {
 			t.Fatal("no shasum on the Mac")
 		}

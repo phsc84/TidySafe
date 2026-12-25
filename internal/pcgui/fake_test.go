@@ -41,6 +41,13 @@ func (m *fakeMac) called() []string {
 	return slices.Clone(m.calls)
 }
 
+// sent returns the bodies of the calls, in the order of called.
+func (m *fakeMac) sent() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.bodies)
+}
+
 func example(name string) ([]byte, error) { return testdata.Files.ReadFile(name + ".json") }
 
 func (m *fakeMac) do(ctx context.Context, method, path string, body, v any) (wire.Shell, error) {

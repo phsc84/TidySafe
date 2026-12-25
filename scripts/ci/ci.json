@@ -1,0 +1,7 @@
+{
+  "out": "bin/ci",
+  "fuzztime": "30s",
+  "steps": [
+    {"job": "static", "name": "privacy guard", "run": ["bash", "scripts/check-private.sh"]}
+  ]
+}
