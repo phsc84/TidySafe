@@ -28,7 +28,7 @@ There is no overall score, because a good average would hide a weak place. The r
 
 ## 3. Conditions
 
-The numbers are the same for all three projects. They are constants in `tools/quality/measure`, not settings. They may be corrected once, after the first complete measurement; after that they stay, so that reports can be compared.
+The numbers are the same for all three projects. They are constants in the shared module [safekit](https://github.com/phsc84/safekit) (`internal/measure`), not settings. They may be corrected once, after the first complete measurement; after that they stay, so that reports can be compared.
 
 | Level | Condition | Target |
 |---|---|---|
@@ -59,9 +59,9 @@ What the words mean:
 
 ## 4. The tool
 
-`tools/quality` measures, rates and writes the report. It uses the Go standard library only.
+`quality` measures, rates and writes the report. It is a program of the shared module [safekit](https://github.com/phsc84/safekit), in the version of `go.mod`, and uses the Go standard library only.
 
-| Command (`go run ./tools/quality ...`) | Does | When |
+| Command (`go tool quality ...`) | Does | When |
 |---|---|---|
 | `check` | runs the tools and tests, and writes `results.json` and `REPORT.md` | start and end of a refactoring round, before a release |
 | `guard` | fails if a function or file went above a limit, or further above it, since the last `results.json`; takes seconds | before every merge |
@@ -112,7 +112,7 @@ Some tests cannot pass inside a sandbox. For them, `sandbox` in `project.json` n
 
 ## 7. TidySafe
 
-- **Checks before a merge:** `scripts\check.ps1`, which also runs `guard`. There is no CI service (D17).
+- **Checks before a merge:** the CI job `static`, which also runs `guard`; `scripts\check.ps1` runs the same on the PC.
 - **Two systems:** on the PC, most tests of the daemon skip. A complete measurement therefore runs on the Mac too; the coverage of both is added up, and all mutants run on the Mac:
 
   ```powershell

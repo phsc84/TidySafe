@@ -137,23 +137,23 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 
 ### 23.6 Local checks (`Makefile`)
 
-No CI service is required (D17). Development happens on the Windows PC and the Mac has no source checkout (D28). The quality gate has two halves:
+The jobs of the shared CI runner ([safekit](https://github.com/phsc84/safekit), `docs/SPEC-ci.md` there; settings in `scripts/ci/ci.json`) run on GitHub for every pull request and on the PC with `check.ps1` (D17). They cannot replace the tests on the Mac. Development happens on the Windows PC and the Mac has no source checkout (D28). The quality gate has two halves:
 
 | Script (PC, Windows PowerShell 5.1) | Runs |
 |---|---|
 | `scripts\setup-ssh.ps1 -AdminUser NAME` | once per PC, idempotent: ssh-agent service automatic and running (UAC only if needed), key `tidysafe_admin` with a passphrase in the agent, host `tidysafe-admin` (App. I) in `~/.ssh/config`, Mac host key pinned after the user confirms its fingerprint, public key installed with one password login, login test |
-| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | four steps at a time: privacy guard (via Git Bash), `gofmt -l`, `go vet`, `staticcheck`, `govulncheck` and `deadcode` for windows/amd64 and darwin/arm64 (a function unreachable on both, tests included, is a failure), the size limits of SPEC-quality (`tools/quality guard`), `go test ./...` (`-race` when a C compiler is installed; includes the PC app tests with the real Windows APIs), the fuzz targets of §23.3 with `-Fuzz`. The versions of the tools are fixed in the script, which installs them on first use |
+| `scripts\check.ps1 [-Fuzz] [-FuzzTime 60s]` | the jobs `static`, `test` and `race` of the shared runner (`go tool ci`): privacy guard (via Git Bash), `gofmt -l`, `go mod tidy -diff`, `go vet`, the build, `staticcheck`, `govulncheck` and `deadcode` for windows/amd64 and darwin/arm64 (a function unreachable on both, tests included, is a failure), the size limits of SPEC-quality, `go test ./...` (includes the PC app tests with the real Windows APIs), the same with `-race` when a gcc is installed, and the fuzz targets of §23.3 with `-Fuzz`. The versions of the tools are in `docs/quality/project.json`; they are installed on first use |
 | `scripts\quality.ps1 [-NoMutants] [-Only PACKAGE]` | the complete measurement of [SPEC-quality.md](SPEC-quality.md): coverage on both systems, mutants of the critical packages in a sandbox on the Mac, the checks on the PC; writes `docs/quality/REPORT.md` |
 | `scripts\build.ps1` | release builds of §4.4 into `dist\`: `tidysafe` (darwin/arm64) and `tidysafe-pc.exe` (windows/amd64, with the resource file of App. I.4) |
 | `scripts\mac-test.ps1 [-MacHost tidysafe-admin] [-Model NAME] [-Tags integration,faultinject] [-Race] [-BuildOnly]` | cross-compiles the release binary (§4.4) and the test binaries (`go test -c`, darwin/arm64, no cgo), copies them to `~/tidysafe-test` on the Mac (`scp`, admin user, key in the Windows ssh-agent) and runs `scripts/mac/run-tests.sh` there: every test binary, four at a time (none may skip; coverage not below `scripts/mac/coverage-floors.txt`; with `-Race` built with the race detector instead), `tidysafe version`, `verify-log` on an empty journal, the loopback refusal of `llm-check`, the Ollama listen address and, with `-Model`, `llm-check`. Nothing is installed on the Mac. A git worktree uses a folder of its own there (`~/tidysafe-test-NAME`). |
 
-`internal/archtest` reads the source tree and is therefore excluded from the Mac test binaries; it runs on the PC in `check.ps1`. The race detector needs no cgo for macOS, so `mac-test.ps1 -Race` covers the daemon and the portable parts of the PC app (tunnel, client, setup, session of the window). On the PC it needs cgo and runs only when a C compiler is installed; without one, the window's own code (Win32) stays uncovered. On the Mac, `extract` tests need `poppler`, `tesseract` and `tesseract-lang` (Homebrew) from M1. 
+`internal/archtest` reads the source tree and is therefore excluded from the Mac test binaries; it runs on the PC in `check.ps1`. The race detector needs no cgo for macOS, so `mac-test.ps1 -Race` covers the daemon and the portable parts of the PC app (tunnel, client, setup, session of the window). On the PC it needs cgo and runs only when a gcc is installed; GitHub runs it on Windows, which covers the window's own code (Win32) too. On the Mac, `extract` tests need `poppler`, `tesseract` and `tesseract-lang` (Homebrew) from M1. 
 The `Makefile` targets below remain the equivalent for an optional checkout on a Mac.
 
 | Target | Runs |
 |---|---|
 | `make hooks` | installs `.git/hooks/pre-commit` → `scripts/check-private.sh` |
-| `make check` | `scripts/check-private.sh`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...` |
+| `make check` | the jobs `static`, `test` and `race` of the shared runner |
 | `make test-integration` | `go test -race -tags integration,faultinject ./...` |
 | `make eval TESTSET=DIR` | `tidysafe eval --testset DIR --json eval-report.json` (output is git-ignored) |
 | `make build` | the Mac release build from §4.4 into `bin/tidysafe` (the reference is `scripts\build.ps1`) |

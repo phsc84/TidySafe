@@ -1,4 +1,4 @@
-# tidysafe — local quality gate (SPEC §23.6). No CI service.
+# tidysafe — local quality gate (SPEC §23.6). The same jobs as on GitHub (go tool ci).
 VERSION := $(shell TZ=UTC git log -1 --abbrev=7 --date=format-local:%Y%m%dT%H%MZ --format=%cd.%h 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
@@ -11,11 +11,7 @@ hooks:
 	@echo "pre-commit hook installed"
 
 check:
-	scripts/check-private.sh
-	go vet ./...
-	staticcheck ./...
-	govulncheck ./...
-	go test -race ./...
+	go tool ci static test race
 
 test:
 	go test ./...

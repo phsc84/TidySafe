@@ -17,7 +17,7 @@ decides, the PC draws (D36). Read this file before changing anything.
 ## Branches and pull requests
 
 Until 1.0, `main` holds the work. Each item or small group gets a branch and a pull request; it is merged with a
-merge commit once the checks below are green. There is no CI service (D17).
+merge commit once the checks below are green. The jobs `static`, `test`, `race` and `fuzz` of the shared CI runner run on GitHub for every pull request (D17); `check.ps1` runs the same on the PC.
 
 ## Non-negotiable rules
 

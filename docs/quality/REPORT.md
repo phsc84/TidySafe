@@ -1,6 +1,6 @@
 # tidysafe: quality report
 
-Written by `go run ./tools/quality` from the files beside it; do not edit it. [SPEC-quality.md](../SPEC-quality.md) says what the measures and levels mean.
+Written by `go tool quality` from the files beside it; do not edit it. [SPEC-quality.md](../SPEC-quality.md) says what the measures and levels mean.
 
 **Level 3 (Proven).** The goal is level 3. Measured 2026-12-25 at `671f48d`.
 
@@ -14,11 +14,11 @@ Written by `go run ./tools/quality` from the files beside it; do not edit it. [S
 | 1 | Findings of govulncheck | 0 | 0 | met |
 | 1 | Findings of deadcode | 0 | 0 | met |
 | 1 | Findings of tests | 0 | 0 | met |
-| 1 | Checks run before every merge | yes | `scripts\check.ps1` before every merge (no CI service, D17) | met |
+| 1 | Checks run before every merge | yes | CI on every pull request; the same jobs with `scripts\check.ps1` on the PC | met |
 | 2 | Functions with a complexity over 20 | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Functions over 100 lines | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Files over 500 lines | 0 without a reason | 0, and 5 with a reason | met |
-| 2 | Test coverage of the program | 75 % | 79.4 % | met |
+| 2 | Test coverage of the program | 75 % | 78.5 % | met |
 | 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
 | 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 80.4 % | met |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |

@@ -40,7 +40,7 @@ try {
     }
     Write-Host '== Build for darwin/arm64'
     if (-not $NoMutants) {
-        $prepare = @('run', './tools/quality', 'prepare', '-target', 'darwin/arm64', '-out', (Join-Path $stage 'mutants'))
+        $prepare = @('tool', 'quality', 'prepare', '-target', 'darwin/arm64', '-out', (Join-Path $stage 'mutants'))
         if ($Only) { $prepare += @('-only', $Only) }
         Invoke-Native go $prepare
     }
@@ -53,7 +53,7 @@ try {
         New-Item -ItemType Directory -Force (Join-Path $stage 'tests') | Out-Null
         Invoke-Native go (@('test', '-c', '-cover', '-o', ((Join-Path $stage 'tests') + '\')) + $pkgs)
     }
-    Invoke-Native go @('build', '-o', (Join-Path $stage 'quality'), './tools/quality')
+    Invoke-Native go @('build', '-o', (Join-Path $stage 'quality'), 'github.com/phsc84/safekit/cmd/quality')
     foreach ($k in @($saved.Keys)) {
         if ($saved[$k]) { Set-Item "env:$k" $saved[$k] } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
     }
@@ -75,10 +75,10 @@ try {
     }
     Invoke-Native $ssh @('-o', 'BatchMode=yes', $MacHost, "rm -rf ~/$name")
 
-    if (-not $NoMutants) { Invoke-Native go @('run', './tools/quality', 'merge', $back) }
+    if (-not $NoMutants) { Invoke-Native go @('tool', 'quality', 'merge', $back) }
     if ($Only) { return }
     Write-Host '== Checks and tests on the PC'
-    Invoke-Native go @('run', './tools/quality', 'check', '-profile', "darwin/arm64=$back\mac.cover")
+    Invoke-Native go @('tool', 'quality', 'check', '-profile', "darwin/arm64=$back\mac.cover")
 } finally {
     foreach ($k in @($saved.Keys)) {
         if ($saved[$k]) { Set-Item "env:$k" $saved[$k] } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue }

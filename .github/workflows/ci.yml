@@ -1,0 +1,59 @@
+# The checks of every pull request and of main. What a job does is in the
+# runner that RestoreSafe, TidySafe and DeskSafe share (github.com/phsc84/safekit,
+# docs/SPEC-ci.md) with the settings in scripts/ci/ci.json. scripts/check.ps1
+# runs the same on the PC. The tests that need a Mac run there (mac-test.ps1).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go tool ci static
+
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go tool ci test
+
+  race:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go tool ci race
+
+  fuzz:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go tool ci fuzz
+      # A failing input belongs into the package's testdata/fuzz as a test.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-failures
+          path: internal/**/testdata/fuzz/

@@ -77,7 +77,7 @@ The following are out of scope for v1:
 | D14 | Initial categories: `rechnung` (invoices), `kontoauszug` (bank account statements), `versicherung` (insurance documents), `steuern` (tax statements and all tax-relevant documents), `kreditauszug` (bank credit statements). Further categories are added by editing `policy.yaml` (§7.5). | Confirmed by the user |
 | D15 | Documents are uploaded **manually** by the user to an **iCloud Drive folder** (`tidysafe-upload`) from the PC or any Apple device. iCloud syncs it to the Mac, where the ingest agent moves new files into the inbox (§22.4). No scanner integration, no SMB. | Confirmed by the user |
 | D16 | The Mac mini has the fixed IP address `10.10.10.10`. The PC connects by IP and pins the Mac's SSH host key. | Confirmed by the user |
-| D17 | The source repo is **public on GitHub**. Private data (policy, rules, rules repo, journals, documents, keys, evaluation sets, anchors) never goes there (I14). Quality checks run locally via `make` (§23.6); a CI service is optional. | Confirmed by the user |
+| D17 | The source repo is **public on GitHub**. Private data (policy, rules, rules repo, journals, documents, keys, evaluation sets, anchors) never goes there (I14). Quality checks run on GitHub and on the PC, with one runner that does not depend on GitHub (§23.6). | Confirmed by the user |
 | D18 | Credit card statements are filed as invoices (`rechnung`). | Confirmed by the user |
 | D19 | The inbox is **not** the iCloud folder itself. A separate ingest agent bridges iCloud and the inbox. | iCloud Drive lives in the admin user's home on the internal disk (cross-volume, no atomic rename), is not readable by `tidysafe`, syncs only in a logged-in session, and may hold not-yet-downloaded placeholder files |
 | D20 | The Mac mini runs permanently with the admin user logged in. | Confirmed by the user; required for iCloud sync and the ingest agent |
@@ -203,9 +203,9 @@ tidysafe/
 ├── docs/README.md                  # index of the documents, with the map of the sections
 ├── docs/                           # CONTRIBUTING, PLAN, SPEC-*, GUIDE-*: SPEC-docs
 ├── docs/quality/                   # level of quality and maturity: data and report
-├── tools/quality/                  # measures them (SPEC-quality)
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
+├── scripts/ci/ci.json              # settings of the shared CI runner (safekit)
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
 ├── scripts/quality.ps1            # SPEC-quality, complete measurement on PC and Mac
@@ -296,7 +296,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
 
-Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `make check` runs `govulncheck`.
+Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci` and `quality` of `github.com/phsc84/safekit` are tools for development (`tool` in `go.mod`), not part of the programs.
 
 `modernc.org/libc` (indirect) has exactly the version in the `go.mod` of the `modernc.org/sqlite` in use, as its documentation demands; both change together. Dependabot leaves it alone, and `internal/archtest` compares the two.
 
