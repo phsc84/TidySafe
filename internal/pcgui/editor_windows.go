@@ -48,7 +48,7 @@ func newEditorPage(m *maintenance, def pcsetup.EditPage) (*editorPage, error) {
 	e := &editorPage{m: m, def: def}
 	t, back := m.w.theme, m.w.theme.Palette.Surface
 	var err error
-	if e.edit, err = widget.NewTextEditor(t, m.w.hwnd, widget.EditorOptions{Name: def.Title, Above: def.Above, Limit: editorLimit, Back: back}); err != nil {
+	if e.edit, err = widget.NewTextEditor(t, m.w.hwnd, widget.EditorOptions{Name: def.Title, Above: def.Above, Limit: editorLimit, Back: back, Syntax: widget.SyntaxYAML}); err != nil {
 		return nil, err
 	}
 	if e.below, err = widget.NewPanel(t, m.w.hwnd, 0, widget.PanelStyle{Back: back}); err != nil {
