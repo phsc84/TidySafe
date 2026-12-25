@@ -223,8 +223,8 @@ func TestApprove(t *testing.T) {
 	if n := count(m.called(), "POST"); n != 1 || !strings.Contains(bar(s), "1 document was filed.") {
 		t.Errorf("%d actions, %q", n, bar(s))
 	}
-	if i := slices.Index(m.called(), "POST /v1/waiting/approve"); i < 0 || m.bodies[i] != `{"items":[{"id":"rv-000001","version":3}]}` {
-		t.Errorf("%v", m.bodies)
+	if i := slices.Index(m.called(), "POST /v1/waiting/approve"); i < 0 || m.sent()[i] != `{"items":[{"id":"rv-000001","version":3}]}` {
+		t.Errorf("%v", m.sent())
 	}
 }
 
@@ -233,8 +233,8 @@ func TestSeen(t *testing.T) {
 	m.set(func() { m.posted = `{"api":1,"shell":{},"page":{"message":""}}` })
 	s.act(view.Act{Name: view.ActSeen, Arg: "42"})
 	f.until(t, "seen", func() bool { return s.running == "" && count(m.called(), "GET /v1/dashboard") == 2 })
-	if i := slices.Index(m.called(), "POST /v1/seen"); m.bodies[i] != `{"to_seq":42}` {
-		t.Errorf("%v", m.bodies)
+	if i := slices.Index(m.called(), "POST /v1/seen"); m.sent()[i] != `{"to_seq":42}` {
+		t.Errorf("%v", m.sent())
 	}
 }
 

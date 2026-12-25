@@ -48,7 +48,7 @@ func TestCreateRule(t *testing.T) {
 	s.input("order", "50", true)
 	s.act(view.Act{Name: view.ActCheckRule})
 	f.until(t, "the check", func() bool { return s.running == "" })
-	if b := m.bodies[len(m.bodies)-1]; !strings.Contains(b, `"use":["term:Rechnung"]`) || !strings.Contains(b, `"phrases":["Strom","Gas"]`) || !strings.Contains(b, `"order":50`) {
+	if b := m.sent()[len(m.sent())-1]; !strings.Contains(b, `"use":["term:Rechnung"]`) || !strings.Contains(b, `"phrases":["Strom","Gas"]`) || !strings.Contains(b, `"order":50`) {
 		t.Error(b)
 	}
 	s.input("accept", "1", true)

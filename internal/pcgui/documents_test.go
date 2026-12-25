@@ -66,9 +66,9 @@ func TestFileNow(t *testing.T) {
 		t.Errorf("sent %d times", n)
 	}
 	for i, c := range m.called() {
-		if strings.HasSuffix(c, "/file") && (!strings.Contains(m.bodies[i], `"version":3`) ||
-			!strings.Contains(m.bodies[i], `"expect":"`+p.st.Preview.Place.Full+`"`) || !strings.Contains(m.bodies[i], `"category":"rechnung"`)) {
-			t.Error(m.bodies[i])
+		if strings.HasSuffix(c, "/file") && (!strings.Contains(m.sent()[i], `"version":3`) ||
+			!strings.Contains(m.sent()[i], `"expect":"`+p.st.Preview.Place.Full+`"`) || !strings.Contains(m.sent()[i], `"category":"rechnung"`)) {
+			t.Error(m.sent()[i])
 		}
 	}
 	if s.message == nil || s.message.Text != "scan.pdf was filed as X." {
@@ -91,7 +91,7 @@ func TestLiveResult(t *testing.T) {
 	if n := m.count("POST " + rv1 + "/preview"); n != 1 {
 		t.Errorf("%d requests for one pause", n)
 	}
-	if b := m.bodies[len(m.bodies)-1]; !strings.Contains(b, `"sender":"Musterhaus"`) {
+	if b := m.sent()[len(m.sent())-1]; !strings.Contains(b, `"sender":"Musterhaus"`) {
 		t.Error(b)
 	}
 	if button(t, s, "file").Disabled || p.st.Preview.Place.File != "x.pdf" {
@@ -470,7 +470,7 @@ func TestBin(t *testing.T) {
 	f.yes = true
 	s.act(button(t, s, "empty").Act)
 	f.until(t, "emptied", func() bool { return m.count("GET /v1/bin") == 3 && s.running == "" })
-	if n := len(m.bodies); !strings.Contains(strings.Join(m.bodies[:n], "\n"), `{"up_to":60}`) {
-		t.Error(m.bodies)
+	if n := len(m.sent()); !strings.Contains(strings.Join(m.sent()[:n], "\n"), `{"up_to":60}`) {
+		t.Error(m.sent())
 	}
 }
