@@ -188,9 +188,9 @@ func checkPage(t *testing.T, m *maintenance) {
 	stops := guitest.TabStops(m.w.hwnd)
 	stacks := []*stack{m.headSt, m.bodySt, m.footSt}
 	if e := m.page.editor; e != nil {
-		stacks = append(stacks, e.top, e.pos, e.low)
-		if r := win32.ClientRect(e.field); r.Height() < m.w.theme.Scale.Px(60) || !slices.Contains(stops, e.field) {
-			t.Errorf("the text field is %d px high; reached with Tab: %v", r.Height(), slices.Contains(stops, e.field))
+		stacks = append(stacks, e.low)
+		if r := win32.ClientRect(e.edit.Field()); r.Height() < m.w.theme.Scale.Px(60) || !slices.Contains(stops, e.edit.Field()) {
+			t.Errorf("the text field is %d px high; reached with Tab: %v", r.Height(), slices.Contains(stops, e.edit.Field()))
 		}
 	}
 	for _, st := range stacks {
