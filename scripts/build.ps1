@@ -1,6 +1,7 @@
 # TidySafe: release builds on the PC (SPEC 4.4, C66) into dist\:
 #   dist\tidysafe         darwin/arm64, the Mac program (scripts\mac-kit.ps1 copies it to the Mac)
 #   dist\tidysafe-pc.exe  windows/amd64, the PC app with the Mac program inside: double-click it to install or update (SPEC 20.3, 20.3.1)
+#   dist\licenses        the licence texts that go with a release (SPEC 4.5)
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [-Version v]
 #
@@ -53,6 +54,14 @@ try {
     Write-Host "== dist\tidysafe-pc.exe (windows/amd64) $Version"
     $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
     Invoke-Native go @('build', '-trimpath', '-ldflags', "-s -w -H=windowsgui -X main.version=$Version", '-o', 'dist\tidysafe-pc.exe', './cmd/tidysafe-pc')
+
+    # The licence texts go with the program (SPEC 4.5, C187): GPL-3.0, the list, and the texts of the Go modules as built.
+    Write-Host "== dist\licenses"
+    $env:GOOS = $saved.GOOS; $env:GOARCH = $saved.GOARCH
+    $licenses = Join-Path $root 'dist\licenses'
+    New-Item -ItemType Directory -Force $licenses | Out-Null
+    Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD_PARTY_LICENSES') $licenses
+    Invoke-Native go @('run', './tools/licences', 'dist\licenses\Go-modules.txt')
 } finally {
     Clear-Kit
     foreach ($k in @($saved.Keys)) {

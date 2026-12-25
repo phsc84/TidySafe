@@ -1,0 +1,53 @@
+Third-party code in TidySafe
+============================
+
+TidySafe is licensed under the GNU General Public License v3.0 (LICENSE).
+Its two programs, tidysafe-pc.exe for the PC and tidysafe for the Mac, which
+is inside the first, include the following Go modules. The licence texts of
+all of them, as built, and of Go itself are in licenses/Go-modules.txt of a
+release (made by tools/licences).
+
+Each line begins with the module; a test compares the list with what is built.
+
+
+Both programs
+-------------
+golang.org/x/sys                    BSD 3-Clause, Copyright the Go Authors
+
+
+The program for the PC (tidysafe-pc.exe)
+----------------------------------------
+github.com/phsc84/safekit           GPL-3.0, the window toolkit, shared with
+                                    RestoreSafe and DeskSafe
+golang.org/x/crypto                 BSD 3-Clause, Copyright the Go Authors
+
+
+The program for the Mac (tidysafe)
+----------------------------------
+github.com/oklog/ulid/v2            Apache License 2.0
+go.yaml.in/yaml/v3                  MIT and Apache License 2.0
+golang.org/x/text                   BSD 3-Clause, Copyright the Go Authors
+modernc.org/sqlite                  BSD 3-Clause, Copyright the Sqlite Authors;
+                                    contains SQLite, which is in the public
+                                    domain, and the parts its licence files name
+
+
+Other Go modules (indirect, through modernc.org/sqlite)
+-------------------------------------------------------
+github.com/dustin/go-humanize       MIT
+github.com/google/uuid              BSD 3-Clause
+github.com/mattn/go-isatty          MIT
+github.com/ncruces/go-strftime      MIT
+github.com/remyoudompheng/bigfft    BSD 3-Clause
+modernc.org/libc                    BSD 3-Clause, and the parts its licence
+                                    files name
+modernc.org/mathutil                BSD 3-Clause
+modernc.org/memory                  BSD 3-Clause, and the parts its licence
+                                    files name
+
+
+Not included
+------------
+Poppler, Tesseract, Ollama and the language model are not part of TidySafe.
+The installer gets them on the Mac from Homebrew and Ollama, under their own
+licences.

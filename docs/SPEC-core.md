@@ -215,6 +215,8 @@ tidysafe/
 ├── scripts/mac/run-tests.sh        # §23.6, runs on the Mac, staged by mac-test.ps1
 ├── .gitignore                      # App. A
 ├── LICENSE                         # GPL-3.0 (as DeskSafe)
+├── THIRD_PARTY_LICENSES            # §4.5: the modules in both programs and their licences
+├── tools/licences/                 # §4.5: writes the licence texts of the modules for a release
 ├── go.mod                          # module github.com/phsc84/tidysafe
 ├── Makefile                        # §23.6
 └── README.md
@@ -299,6 +301,8 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci` and `quality` of safekit are tools for development (`tool` in `go.mod`), not part of the programs.
 
 `modernc.org/libc` (indirect) has exactly the version in the `go.mod` of the `modernc.org/sqlite` in use, as its documentation demands; both change together. Dependabot leaves it alone, and `internal/archtest` compares the two.
+
+**Licences (C187).** `THIRD_PARTY_LICENSES` lists every module in the two programs with its licence, as in DeskSafe; a test in `tools/licences` compares it with what is built. `scripts\build.ps1` puts it, `LICENSE` and the licence texts of the modules as built (`Go-modules.txt`, written by `tools/licences`) into `dist\licenses`. A release contains this folder next to `tidysafe-pc.exe`.
 
 
 ---

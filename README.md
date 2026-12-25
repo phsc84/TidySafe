@@ -59,4 +59,5 @@ Mac is a separate local git repository without a remote.
 
 TidySafe is licensed under the GNU General Public License v3.0; see [LICENSE](LICENSE).
 The look of the window starts from [DeskSafe](https://github.com/phsc84/DeskSafe) (GPL-3.0); its
-controls come from RestoreSafe (GPL-3.0).
+controls come from RestoreSafe (GPL-3.0). All third-party code and its licences are listed in
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES); a build puts it and the licence texts into `dist\licenses`.
