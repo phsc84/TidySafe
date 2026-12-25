@@ -17,7 +17,7 @@ decides, the PC draws (D36). Read this file before changing anything.
 ## Branches and pull requests
 
 Until 1.0, `main` holds the work. Each item or small group gets a branch and a pull request; it is merged with a
-merge commit once the checks below are green. The jobs `static`, `test`, `race` and `fuzz` of the shared CI runner run on GitHub for every pull request (D17); `check.ps1` runs the same on the PC.
+merge commit once the checks below are green. The jobs `static`, `test`, `race` and `fuzz` of the shared CI runner run on GitHub for every pull request (D17); `check.ps1` runs the same on the PC. RestoreSafe works the same way, with `dev` instead of `main` as the target, because its `main` holds the latest release. TidySafe and DeskSafe change to that once both have reached 1.0.
 
 ## Non-negotiable rules
 
