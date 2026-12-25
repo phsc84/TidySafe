@@ -1,5 +1,5 @@
 {
-  "commit": "671f48d",
+  "commit": "0f8af6c",
   "date": "2026-12-25",
   "checks": {
     "deadcode": [],
@@ -10,8 +10,8 @@
     "vet": []
   },
   "size": {
-    "files": 300,
-    "functions": 2561,
+    "files": 246,
+    "functions": 2101,
     "over": [
       {
         "name": "internal/config/validate.go validate",
@@ -84,8 +84,8 @@
       "reached": 2281
     },
     "internal/archtest": {
-      "statements": 168,
-      "reached": 163
+      "statements": 171,
+      "reached": 166
     },
     "internal/clock": {
       "statements": 8,
@@ -97,7 +97,7 @@
     },
     "internal/control": {
       "statements": 250,
-      "reached": 214
+      "reached": 211
     },
     "internal/dates": {
       "statements": 167,
@@ -153,31 +153,19 @@
     },
     "internal/pcapp": {
       "statements": 1075,
-      "reached": 935
+      "reached": 934
     },
     "internal/pcapp/win": {
-      "statements": 669,
-      "reached": 333
+      "statements": 672,
+      "reached": 334
     },
     "internal/pcgui": {
-      "statements": 3388,
-      "reached": 2715
-    },
-    "internal/pcgui/guitest": {
-      "statements": 70,
-      "reached": 0
+      "statements": 3263,
+      "reached": 2605
     },
     "internal/pcgui/view": {
       "statements": 689,
       "reached": 33
-    },
-    "internal/pcgui/widget": {
-      "statements": 964,
-      "reached": 574
-    },
-    "internal/pcgui/win32": {
-      "statements": 819,
-      "reached": 110
     },
     "internal/pcsetup": {
       "statements": 1607,
@@ -222,14 +210,6 @@
     "internal/wire": {
       "statements": 9,
       "reached": 9
-    },
-    "tools/quality": {
-      "statements": 543,
-      "reached": 168
-    },
-    "tools/quality/measure": {
-      "statements": 435,
-      "reached": 403
     }
   },
   "profiles": [
