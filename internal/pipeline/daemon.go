@@ -30,7 +30,7 @@ type Options struct {
 	Version        string
 	Clock          clock.Clock
 	Logger         *slog.Logger
-	Prober         Prober        // nil: NewProber(policy)
+	Prober         Prober        // nil: the real probes, with the policy in force
 	Proposer       Proposer      // nil: the model server of the policy
 	HealthInterval time.Duration // 0: 60 s (§5.2)
 	StopTimeout    time.Duration // 0: 30 s (§6.4)
@@ -153,7 +153,8 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 		go d.healthLoop(hctx)
 	}
 
-	tick := time.NewTicker(d.cfg.Policy.Runtime.ScanInterval.D())
+	interval := d.cfg.Policy.Runtime.ScanInterval.D()
+	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	workerDone := make(chan struct{})
 	go func() {
@@ -183,6 +184,7 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 					d.publish()
 				})
 			}
+			interval = d.scanInterval(tick, interval)
 		}
 	}()
 	<-ctx.Done()
@@ -368,7 +370,7 @@ func (d *Daemon) checkKillSwitch() {
 	}
 	wasKnown := d.killKnown
 	d.killSwitch, d.killKnown = present, true
-	if present || wasKnown {
+	if present || wasKnown || !d.indexBroken && d.attentionActive("kill_switch") { // removed while TidySafe was not running (C181)
 		d.appendEvent("", event.KillSwitch{Present: present})
 	}
 }

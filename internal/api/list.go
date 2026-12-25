@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/wire"
-	"golang.org/x/text/unicode/norm"
 )
 
 // What Documents and Log share (C105, C106): a period of days, sorting and pages.

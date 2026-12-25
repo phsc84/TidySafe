@@ -76,3 +76,29 @@ func TestHealthEgress(t *testing.T) {
 		t.Error("egress down not logged with code open")
 	}
 }
+
+// What needed attention before a restart, and is right again after it, needs none (C176).
+func TestAttentionEndsAfterARestart(t *testing.T) {
+	e := newEnv(t)
+	d := e.start()
+	e.prober.set(func(p *fakeProber) { p.egressErr = ErrEgressOpen })
+	d.probe()
+	e.clk.Advance(11 * time.Minute)
+	d.probe()
+
+	e.writePolicy("version: nonsense\n")
+	d.do(func() { d.reload("test") })
+	if k := attentionKinds(statusOf(t, d)); k != "config_rejected,egress_open" {
+		t.Fatalf("attention: %q", k)
+	}
+	d.stop()
+
+	e.writePolicy(e.src)
+	e.prober.set(func(p *fakeProber) { p.egressErr = nil })
+	d = e.start()
+	d.probe()
+	if k := attentionKinds(statusOf(t, d)); k != "" {
+		t.Errorf("attention after the restart: %q", k)
+	}
+	d.stop()
+}

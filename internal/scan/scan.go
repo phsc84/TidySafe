@@ -130,6 +130,9 @@ func NewTracker(stableAfter time.Duration) *Tracker {
 	return &Tracker{stableAfter: stableAfter, m: map[string]tracked{}}
 }
 
+// SetStableAfter changes how long a file has to be unchanged; what was seen so far still counts.
+func (t *Tracker) SetStableAfter(d time.Duration) { t.stableAfter = d }
+
 // Observe records the identity seen now and reports whether it has been unchanged for
 // stable_after. A changed identity restarts the wait.
 func (t *Tracker) Observe(name string, id fsx.Identity, now time.Time) bool {

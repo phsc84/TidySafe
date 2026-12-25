@@ -71,7 +71,9 @@ func (d *Daemon) evalArchive(ctx context.Context, a control.EvalArchiveArgs) (an
 			res.Next = docs[i-1].id
 			break
 		}
-		d.evalDocument(e, a.From, &res)
+		if d.evalDocument(e, a.From, &res); d.indexBroken { // the counts say nothing (C163)
+			return nil, control.Errorf(control.CodeHalted, "the index is not available")
+		}
 	}
 	return res, nil
 }

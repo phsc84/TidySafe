@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/decide"
@@ -30,7 +31,7 @@ func (d *Daemon) fileError(e scan.Entry, err error) string {
 	d.log.Error("file processing failed", "name_len", len(e.Name), "error", err.Error())
 	f := d.run.failures[e.Name]
 	if f == nil {
-		f = &failure{}
+		f = &failure{identity: e.Info.Identity}
 		d.run.failures[e.Name] = f
 	}
 	f.attempts++
@@ -53,7 +54,7 @@ func (d *Daemon) fileError(e scan.Entry, err error) string {
 
 // escalate is the one step to review after the backoff (§12.6). The file is hashed directly
 // (the failing path may be the working copy); a file that cannot even be read stays in the
-// inbox and is retried every 30 s until the circuit breaker halts.
+// inbox and is retried every 30 s until the circuit breaker halts. So does a copy of a known document.
 func (d *Daemon) escalate(e scan.Entry, f *failure) string {
 	path := filepath.Join(d.cfg.Policy.Paths.Inbox, e.Name)
 	info, err := fsx.Lstat(path)
@@ -64,6 +65,11 @@ func (d *Daemon) escalate(e scan.Entry, f *failure) string {
 	if err != nil {
 		return "error"
 	}
+	// A second copy of a document that has its place: that one keeps it (C171). The copy is tried again like
+	// a file that cannot be read.
+	if s := one[string](d, `SELECT status FROM files WHERE file_id = ?`, fileID); s == "archived" || s == "review" {
+		return "error"
+	}
 	f.fileID = fileID
 	if err := d.ensureDetected(e, fileID); err != nil {
 		return "error"
@@ -71,7 +77,7 @@ func (d *Daemon) escalate(e scan.Entry, f *failure) string {
 	mode := d.moveMode(false)
 	res, err := d.move(executor.MoveRequest{Op: executor.OpToReview, FileID: fileID,
 		Src: executor.Loc{Root: executor.RootInbox, Path: e.Name}, Expect: e.Info.Identity, Mode: mode,
-		Names: []string{naming.ReviewName(fileID, e.Name, extOf(e.Name))}})
+		Names: numbered(naming.ReviewName(fileID, e.Name, extOf(e.Name)))})
 	if err != nil {
 		return "error"
 	}
@@ -121,9 +127,28 @@ func extOf(name string) string {
 	return strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
 }
 
-// blockedInInbox reports whether the index has a blocked file at inbox/<name>.
-func (d *Daemon) blockedInInbox(name string) bool {
-	return one[int](d, `SELECT COUNT(*) FROM files WHERE root = 'inbox' AND rel_path = ? AND status = 'blocked'`, name) > 0
+// heldBack: the file waits for its next attempt, or is blocked until `tidysafe retry` (§12.6, row 3), also from
+// before a restart. Another file under the same name, like the next scan of a scanner that always writes
+// scan.pdf, is a document of its own (C180).
+func (d *Daemon) heldBack(e scan.Entry, path string, now time.Time) bool {
+	f := d.run.failures[e.Name]
+	if f == nil || f.identity != e.Info.Identity {
+		delete(d.run.failures, e.Name)
+		blocked := one[string](d, `SELECT file_id FROM files WHERE root = 'inbox' AND rel_path = ? AND status = 'blocked'`, e.Name)
+		if blocked == "" {
+			return false
+		}
+		sum, err := executor.FileSHA256(path)
+		if err != nil {
+			return true // looked at again at the next scan
+		}
+		if sum != blocked {
+			return false
+		}
+		f = &failure{identity: e.Info.Identity, fileID: blocked, blocked: true} // so that it is read once only
+		d.run.failures[e.Name] = f
+	}
+	return f.blocked || now.Before(f.next)
 }
 
 // RetryResult answers `retry`.
@@ -239,31 +264,60 @@ func (d *Daemon) lostDecision(fileID, rel string) (decide.Decision, error) {
 	return dec, err
 }
 
-// closeVanished closes open review items whose file is no longer in review/ (§14.1, §8.4:
-// vanished → gone). Virtual items (dry run) have no file there and are left alone.
+// closeVanished closes review items whose file is no longer in review/ (§14.1, §8.4: vanished → gone), also
+// those the user left unfiled: the same document would be called a duplicate of nothing (C170). Virtual
+// items (dry run) have no file there and are left alone.
 func (d *Daemon) closeVanished() {
-	type item struct {
-		id, fileID, rel string
-		version         int64
-	}
-	var gone []item
 	review := d.cfg.Policy.Paths.Review
-	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status = 'open' AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
-		var it item
+	gone := d.waitingItems(func(it waitingItem) bool {
+		p, err := fsx.Join(review, it.rel)
+		if err != nil {
+			return false
+		}
+		_, err = os.Lstat(p)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+	if len(gone) == 0 {
+		return
+	}
+	if fi, err := os.Stat(review); err != nil || !fi.IsDir() || d.run.exec.CheckVolume() != nil {
+		return // the disk went away while we looked (C168)
+	}
+	d.closeItems(gone)
+}
+
+// closeReplaced closes the item of a document that has arrived again while another file lies in its place in
+// review/, e.g. because the user edited it there. The document gets a new item or is filed; the old item
+// could never be resolved any more (C185). The file in review/ is not touched.
+func (d *Daemon) closeReplaced(fileID string) {
+	d.closeItems(d.waitingItems(func(it waitingItem) bool { return it.fileID == fileID }))
+}
+
+type waitingItem struct {
+	id, fileID, rel string
+	version         int64
+}
+
+// waitingItems are the review items with a file in review/, open or left unfiled, that which chooses.
+func (d *Daemon) waitingItems(which func(waitingItem) bool) (list []waitingItem) {
+	err := d.rows(`SELECT id, file_id, rel_path, version FROM review_items WHERE status IN ('open', 'unfiled') AND virtual = 0 AND rel_path IS NOT NULL`, nil, func(scan func(...any) error) error {
+		var it waitingItem
 		if err := scan(&it.id, &it.fileID, &it.rel, &it.version); err != nil {
 			return err
 		}
-		if p, err := fsx.Join(review, it.rel); err == nil {
-			if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
-				gone = append(gone, it)
-			}
+		if which(it) {
+			list = append(list, it)
 		}
 		return nil
 	})
 	if err != nil {
-		return
+		return nil
 	}
-	for _, it := range gone {
+	return list
+}
+
+func (d *Daemon) closeItems(list []waitingItem) {
+	for _, it := range list {
 		d.runEvent(it.fileID, event.ReviewResolved{ReviewID: it.id, Action: "vanished", Version: it.version + 1})
 	}
 }

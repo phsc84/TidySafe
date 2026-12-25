@@ -15,17 +15,126 @@
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
-| RF-61 | The tests notice 80 % of the deliberate bugs (3.3) | developer | open |
-| RF-62 | Tests for the failures still without one (3.3) | developer | open |
-| RF-63 | Full review of all critical packages (3.3) | developer | open |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C158, RF-64.
+Next free IDs: C186, RF-69.
 
 ## 2. Changes
 
-None at present. The changes C1 to C157 are in [CHANGES.md](CHANGES.md).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24), each with a test that fails on the old code.
+
+**C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
+Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
+Acceptance: `TestDuplicateOnlyIfTheOtherIsThere`, `TestDuplicateOfDeletedDuplicate`.
+
+**C159 (serious) A clock set back over the end of a month does not break the journal.** Evidence: the next record went into the file of the older month, which is read first; at the next start the chain was broken, and TidySafe stayed halted.
+Change: records never go into an older file than the one before; `verify-log` accepts them there. SPEC-pipeline §15.3, §15.4.
+Acceptance: `TestClockSetBackOverAMonth`, `TestVerifyWrongMonth`.
+
+**C160 (serious) A clock that is ahead does not empty the bin.** Evidence: a Mac that starts with a clock a month or more ahead removed documents from the bin for good before the 30 days the window promises.
+Change: a document is removed only if it is still due an hour after the worker first saw that. A clock that stays wrong for longer is not noticed. SPEC-pipeline §12.8.
+Acceptance: `TestPurgeWaitsForTheClock`.
+
+**C161 (low) A proposal the user corrected teaches nothing.** Evidence: a crash between the move of a resolved document and the record with the user's values left the values of the proposal at an archived document, which is a reference for later ones.
+Change: the move clears them; the record right after it sets the user's. SPEC-pipeline §16.3.
+Acceptance: `TestResolveWithoutItsValuesTeachesNothing`.
+
+**C162 (low) Nothing is written into a closed journal.** Evidence: an append after `Close` opened the file again, although another process may hold the lock by then.
+Change: `Close` ends all writing. SPEC-pipeline §15.3.
+Acceptance: `TestNoAppendAfterClose`.
+
+**C163 (low) The self-test gives no counts if the index fails midway.** Evidence: the documents were then judged as if TidySafe knew nothing, and the counts looked like a result.
+Change: the self-test ends with "the index is not available".
+Acceptance: `TestRequestsWithoutIndex`.
+
+**C164 (low) A category whose folder has a year is recognized by its folder.** Evidence: a similar document in the folder of a category decided the category only if that folder has no `{year}` or `{month}`, so most categories stayed open in the review.
+Change: `naming.DirMatches` accepts the learned patterns, too. SPEC-pipeline §10.9, step 4, as written there.
+Acceptance: `TestCategoryOfSimilar`.
+
+**C165 (serious) A clock that was behind does not empty the bin too early.** Evidence: a document deleted while the clock was more than 30 days behind was removed for good as soon as the clock was right again, instead of after 30 days.
+Change: what was deleted after a record of the last 30 days is from the last 30 days, whatever its own time says. SPEC-pipeline §12.8.
+Acceptance: `TestPurgeAfterAClockBehind`.
+
+**C166 (low) A clock that was ahead does not block moves.** Evidence: moves with a time in the future counted for the rate limit until that time had come.
+Change: they count for at most an hour from now. SPEC-pipeline §12.4.
+Acceptance: `TestNames` (executor), `TestRecentMoves`.
+
+**C167 (low) A learned name keeps its placeholders whole.** Evidence: a sender called "date" or "a" was looked for inside `{date}`, too; the broken pattern did not render, so the name fell back to the template of the category.
+Change: only the text between the placeholders is searched. SPEC-pipeline §11.1.
+Acceptance: `TestSchemePatterns`.
+
+**C168 (low) A disk that goes away while the review folder is compared closes no item.** Evidence: the volume was checked only before; if it went away right after, all open items were recorded as "vanished".
+Change: volume and folder are checked again before anything is recorded. SPEC-pipeline §14.1.
+Acceptance: `TestReviewDiskGoesAway`.
+
+**C169 (serious) A second copy changes nothing about the document that is filed.** Evidence: when the same document arrived again, the decision "duplicate" cleared date, sender text and way of paying of the filed one in the index. It then counted as the sender's oldest document, so the next ones could be filed as before a correction of the user.
+Change: the decision only notes that something happened. An index made by an older version is filled again from the journal at the first start, which repairs what is there. SPEC-pipeline §16.3.
+Acceptance: `TestCopiesOfAnArchivedDocument`, `TestImportProjection`, `TestSyncRenewsAnOldIndex`.
+
+**C170 (serious) A document left unfiled and then taken out of the review folder is gone.** Evidence: TidySafe still counted it as there; the same document, scanned again, was put into `duplicates/` as a copy of nothing, and nothing said so. The same kind as C158.
+Change: unfiled items are closed as "vanished", too. SPEC-pipeline §14.1.
+Acceptance: `TestUnfiledTakenOut`.
+
+**C171 (medium) A third copy has a place.** Evidence: `duplicates/` offered one name, so a third copy under the same name failed four times and went to review, where it took over what the index knew about the filed document.
+Change: `_2`, `_3` … in `duplicates/` and `review/`; a copy that can't be put away at all is tried again and never takes the place of the document. SPEC-pipeline §11.
+Acceptance: `TestCopiesOfAnArchivedDocument`, `TestCopyThatCannotBePutAway`.
+
+**C172 (low) A disk that goes away while the bin is emptied removes nothing from the list.** Evidence: a file missing for that reason was recorded as removed.
+Change: the volume is checked again when a file is missing. SPEC-pipeline §12.8.
+Acceptance: `TestPurgeDiskGoesAway`.
+
+**C173 (low) A document in the archive is known although its twin in review was deleted.** Evidence: whoever filed a document by hand while it waited in review, and then deleted the waiting one, had a filed document that *Documents* didn't show, and the same document again was treated as new.
+Change: such a file is added at the next pass. SPEC-pipeline §12.7.
+Acceptance: `TestCopyOutlivesTheDocumentInReview`.
+
+**C174 (serious) A second copy with another extension leaves the filed document alone.** Evidence: when a document that is in the archive arrived again as, for example, `x.txt`, or was larger than the limit by then, the copy went to review. The index has one row for each content, so the document in the archive lost its place, date, sender and way of paying there, and *Documents* no longer showed it. If the first one was waiting in review, there were two items for it.
+Change: the decision looks for a known document before it looks at size and type. SPEC-pipeline §10.6.
+Acceptance: `TestCopyThatIsNotWanted`, `TestFirstRowWins`.
+
+**C175 (low) If the disk goes away during the recovery, nothing is recorded.** Evidence: the volume was checked once, before the unfinished moves were examined. If it went away right after that, an unfinished removal from the bin counted as carried out, and a move as missing.
+Change: the volume is checked again when a file is found nowhere. SPEC-pipeline §12.5.
+Acceptance: `TestRecoverPurge`.
+
+**C176 (low) A notice ends when its cause has gone while TidySafe was not running.** Evidence: a notice such as "The language model is not available" or "The settings were not accepted" that was raised before a restart stayed on the dashboard for good, although everything was right again.
+Change: the first check after the start ends such a notice, too. SPEC-pipeline §12.6.
+Acceptance: `TestAttentionEndsAfterARestart`.
+
+**C177 (serious) A copy of a document in review counts as one only if that document is still there.** Evidence: `review/` was compared once, at the beginning of a scan, and a scan can take minutes. Whoever deleted or replaced the waiting document in that time got the new one put into `duplicates/`, as a copy of nothing; nothing said so. The same kind as C158, whose correction left this case out.
+Change: the waiting file is compared, too; if it is not there, the new one waits for the next scan. A document that is missing a second time waits for the reconciliation again. SPEC-pipeline §10.6.
+Acceptance: `TestTwinInReviewGoesDuringAScan`, `TestMissingASecondTime`.
+
+**C178 (serious) A changed setting counts from the next scan on.** Evidence: the settings for reading documents (OCR, languages, pages, time limit), `stable_after`, `max_moves_per_hour`, `min_free_disk_mb`, `scan_interval` and the address the health check asks were read at the start only. *Edit settings…* accepted a change and said nothing, and TidySafe went on with the old value until its next restart.
+Change: they are handed over with every reload. SPEC-mac §7.4.
+Acceptance: `TestSettingsCountAtOnce`, `TestReloadAppliesSettings`.
+
+**C179 (serious) An invoice of a new account is not filed without asking.** Evidence: in a category that has a folder for each account and is named by the payment, a document recognized from the archive skipped the question for the folder. In `live` it would have been filed in the folder of the category, and nobody told.
+Change: the question comes for these documents, too. SPEC-pipeline §10, row 16a.
+Acceptance: `TestArchiveRows`.
+
+**C180 (low) A blocked document does not hold up the next one of the same name.** Evidence: a scanner that always writes `scan.pdf`: after one document was blocked, the next ones under this name were never looked at. The notice for the first one stayed for good.
+Change: only the file that failed is held back, also after a restart; when another one takes its place, the notice ends. SPEC-pipeline §12.6.
+Acceptance: `TestNextFileOfABlockedName`.
+
+**C181 (low) The notice of the kill switch ends if it was removed while TidySafe was not running.** Evidence: it stayed on the dashboard. The same kind as C176.
+Change: the first check after the start ends it. SPEC-pipeline §12.6.
+Acceptance: `TestKillSwitchRemovedWhileStopped`.
+
+**C182 (low) The hourly limit knows the moves from before a start that was halted.** Evidence: they were loaded only at a start that was not halted, so after `resume` the full number of moves was allowed again.
+Change: loaded as soon as the index can be read. SPEC-pipeline §12.4.
+Acceptance: `TestRateLimitAfterAHaltedStart`.
+
+**C183 (low) A category that a rule files into cannot leave the settings.** Evidence: SPEC-mac promised it, and *Edit settings…* checks it, but a reload of a file edited on the Mac did not: every document of that rule failed, and the next start was refused (S12). The other way round, a rule for a new category that was saved before the settings stayed refused although both files were right by then.
+Change: the reload refuses such a policy and names the rule. When the categories change, the rules file is read again; when the rules change, a refused policy is. SPEC-mac §7.5.
+Acceptance: `TestCategoryOfARuleStays`, `TestCategoryRenamed`.
+
+**C184 (low) Archived documents of a removed category teach nothing.** Evidence: the archive match still proposed that category, which has no folder any more: the next documents of the sender failed until TidySafe halted.
+Change: such documents are no references; a new one of the sender comes to review. SPEC-pipeline §10.8.
+Acceptance: `TestCategoryOfTheArchiveGoes`.
+
+**C185 (low) One document has one review item.** Evidence: whoever edited a waiting document in `review/` and scanned the original again (C177) got a second item for it. After one of them was filed, the other could never be closed.
+Change: the first item is closed as `vanished`. The edited file stays in `review/`. SPEC-pipeline §14.1.
+Acceptance: `TestTwinInReviewGoesDuringAScan`.
 
 ## 3. Refactoring: round 4, towards level 3
 
@@ -44,24 +153,44 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 
 | Measure | Start | Result |
 |---|---|---|
-| Deliberate bugs the tests of the critical packages notice | 71.5 % | |
-| Failures without a test | 6 | |
-| Serious defects in the last full review | 2 (both fixed) | |
-| Level | 2 | |
+| Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
+| Failures without a test | 6 | 0 |
+| Serious defects in the last full review | 2 (both fixed) | 0 (RF-68; before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
 
-**RF-61 (P2) The tests notice when the code is wrong.** Evidence: 71.5 % of the deliberate bugs; the lowest are `pipeline` (63 %), `ingest` (70 %) and `grounding` (79 %).
+**RF-61 (P2) The tests notice when the code is wrong.** Done 2026-12-25: 80.4 %, with 150 deliberate bugs per package. Evidence: 71.5 % of the deliberate bugs; the lowest are `pipeline` (63 %), `ingest` (70 %) and `grounding` (79 %).
 Change: tests that check the result of each decision, first where the report shows bugs that no test reaches.
 Acceptance: at least 80 % over all critical packages.
 
-**RF-62 (P2) Each failure has a test.** Evidence: the report names six: full disk and missing drive during an upload, a missing drive while the bin is emptied, and a crash, a full disk and a missing drive while rules and settings are saved.
+**RF-62 (P2) Each failure has a test.** Done 2026-12-24: a disk that is full after so many bytes is made with a limit of the kernel (`internal/testutil/fulldisk`), so the real code writes, fails or crashes in the middle of a file. None of the new tests found a defect. Evidence: the report names six: full disk and missing drive during an upload, a missing drive while the bin is emptied, and a crash, a full disk and a missing drive while rules and settings are saved.
 Change: a test for each, against the real operation.
 Acceptance: no open cell in the table "Failure tests" of the report.
 
-**RF-63 (P1) Full review of the critical packages.** Evidence: the last one found two serious defects.
+**RF-63 (P1) Full review of the critical packages.** Done 2026-12-24: all 13 packages read; three serious defects (C158, C159, C160) and two smaller ones (C161, C162), all fixed. Evidence: the last one found two serious defects.
 Change: all 13 packages read with the checklist of SPEC-refactoring section 4; each finding becomes an item with a test that fails on the old code.
 Acceptance: the review is entered in `quality/evidence.json` with its count.
+
+**RF-64 (P1) Second full review.** Done 2026-12-24: all 13 packages read; one serious defect (C165) and three smaller ones (C166 to C168), all fixed. Evidence: RF-63 found three serious defects, so level 3 needs another review that finds none (SPEC-quality).
+Change: all 13 packages read again with the checklist, and with the two questions that found most of RF-63: what if the clock is wrong, and what if the user has changed the archive since the index was written?
+Acceptance: as for RF-63, with no serious defect; otherwise another one follows.
+
+**RF-65 (P1) Third full review.** Done 2026-12-24: all 13 packages read; two serious defects (C169, C170) and three smaller ones (C171 to C173), all fixed. Evidence: RF-64 found one serious defect.
+Change: all 13 packages read again with the checklist; first the corrections C158 to C168 themselves, and every other place that compares a time from the journal or a file with the clock.
+Acceptance: as for RF-64.
+
+**RF-66 (P1) Fourth full review.** Done 2026-12-24: all 13 packages read; one serious defect (C174) and two smaller ones (C175, C176), all fixed. Evidence: RF-65 found two serious defects.
+Change: all 13 packages read again with the checklist; first the corrections C169 to C173 themselves, then for every event: what does it change about a document that has a second copy, or whose file is not where the index has it?
+Acceptance: as for RF-64.
+
+**RF-67 (P1) Fifth full review.** Done 2026-12-24: all 13 packages read; three serious defects (C177, C178, C179) and three smaller ones (C180 to C182), all fixed. Evidence: RF-66 found one serious defect.
+Change: all 13 packages read again with the checklist; first the corrections C174 to C176 themselves, then every place where the first match in a list of cases decides (is the order right for a document that is already known?), and everything that is kept in memory only (what is different after a restart?).
+Acceptance: as for RF-64.
+
+**RF-68 (P1) Sixth full review.** Done 2026-12-24: all 13 packages read, and SPEC-pipeline compared with them; no serious defect, three smaller ones (C183 to C185), all fixed. Evidence: RF-67 found three serious defects.
+Change: all 13 packages read again with the checklist; first the corrections C177 to C182 themselves, then two questions: what is checked once and relied on later (what can the user, another program or the clock change in between?), and which promise of the specification or of a text in the window does no code keep?
+Acceptance: as for RF-64.
 
 ### 3.4 Carried over
 
@@ -83,3 +212,4 @@ Acceptance: the review is entered in `quality/evidence.json` with its count.
 | M5c, except 5c.6 | Review of 2026-12-22: C115–C134, among them the model server as its own user and the sandbox for the reading tools | coded 2026-12-22 |
 | M6 | Native interface instead of web pages (C136, C137); removing TidySafe completely (C146) | coded 2026-12-24 |
 | Refactoring | Rounds 1 to 3: safety of unfinished moves, privacy, speed, structure, tests of the failures; level 2 (C147–C151, C156) | 2026-12-24 |
+| Level 3 | Six full reviews and tests that notice deliberate bugs (C158–C185, RF-61 to RF-68; section 3) | 2026-12-25 |

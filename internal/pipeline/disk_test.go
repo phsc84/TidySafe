@@ -44,12 +44,13 @@ func TestHealthMissingDisk(t *testing.T) {
 
 // TestArchiveProbeMissingRoot: the real probe tells a missing archive root from a wrong marker.
 func TestArchiveProbeMissingRoot(t *testing.T) {
-	p := defaultProber{cfg: &config.Policy{Paths: config.Paths{ArchiveRoot: filepath.Join(t.TempDir(), "gone")}}}
+	policy := &config.Policy{Paths: config.Paths{ArchiveRoot: filepath.Join(t.TempDir(), "gone")}}
+	p := NewProber(policy)
 	err := p.Archive()
 	if !errors.Is(err, ErrArchiveMissing) || healthCode(err) != "missing" {
 		t.Errorf("missing root: %v (code %q), want ErrArchiveMissing/missing", err, healthCode(err))
 	}
-	p.cfg.Paths.ArchiveRoot = t.TempDir() // there, but without a marker
+	policy.Paths.ArchiveRoot = t.TempDir() // there, but without a marker
 	if err := p.Archive(); errors.Is(err, ErrArchiveMissing) || healthCode(err) != "marker_mismatch" {
 		t.Errorf("root without marker: %v (code %q), want marker_mismatch", err, healthCode(err))
 	}

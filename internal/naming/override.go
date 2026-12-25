@@ -7,8 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/phsc84/tidysafe/internal/dates"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/phsc84/tidysafe/internal/dates"
 )
 
 // Folder and file name set by the user (§11.1).
@@ -166,7 +167,14 @@ func NamePattern(name string, p SchemeParams) string {
 		if old == "" || strings.Contains(old, "{") {
 			return s
 		}
-		return strings.Replace(s, old, ph, 1)
+		from := 0
+		for _, m := range append(placeholderRE.FindAllStringIndex(s, -1), []int{len(s), len(s)}) { // never inside one (C167)
+			if i := strings.Index(s[from:m[0]], old); i >= 0 {
+				return s[:from+i] + ph + s[from+i+len(old):]
+			}
+			from = m[1]
+		}
+		return s
 	}
 	name = datePattern(name, p.Date)
 	if acc, err := Sanitize(p.AccountLabel); err == nil {

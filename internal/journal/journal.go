@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/phsc84/tidysafe/internal/clock"
@@ -45,7 +46,7 @@ type Journal struct {
 	mu     sync.Mutex
 	seq    int64
 	hash   string
-	month  string
+	month  string // of the file with the last record
 	f      *os.File
 	broken bool
 
@@ -91,6 +92,9 @@ func Open(dir string, clk clock.Clock) (*Journal, *Repair, error) {
 	if len(tail) > 0 {
 		last := tail[len(tail)-1]
 		j.seq, j.hash = last.Seq, last.Hash
+		if j.month, err = lastMonth(files); err != nil {
+			return fail(err)
+		}
 	}
 	if rep != nil {
 		if _, err := j.Append(Event{Actor: ActorDaemon, Data: event.JournalRepaired{Bytes: int64(rep.Bytes), SHA256: rep.SHA256}}); err != nil {
@@ -103,10 +107,26 @@ func Open(dir string, clk clock.Clock) (*Journal, *Repair, error) {
 // tailVerify is the number of records chain-checked at Open (SPEC §15.4).
 const tailVerify = 1000
 
-// Close releases the file handles and the lock.
+// lastMonth is the month of the newest file with a record.
+func lastMonth(files []string) (string, error) {
+	for i := len(files) - 1; i >= 0; i-- {
+		fi, err := os.Stat(files[i])
+		if err != nil {
+			return "", err
+		}
+		if fi.Size() > 0 {
+			return strings.TrimSuffix(filepath.Base(files[i]), ".jsonl"), nil
+		}
+	}
+	return "", nil
+}
+
+// Close releases the file handles and the lock. Nothing is written after it: another process may hold
+// the lock by then.
 func (j *Journal) Close() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.broken = true
 	if j.f != nil {
 		j.f.Close()
 		j.f = nil
@@ -142,7 +162,9 @@ func (j *Journal) Append(ev Event) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if err := j.writeLine(rec.TS[:7], line); err != nil {
+	// The files are read in the order of their names. After the clock was set back, the records stay in the
+	// newest file, or the next start would find the chain broken (C159).
+	if err := j.writeLine(max(rec.TS[:7], j.month), line); err != nil {
 		j.broken = true
 		return Record{}, fmt.Errorf("journal write: %w", err)
 	}

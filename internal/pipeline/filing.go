@@ -124,9 +124,9 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 		dir, _, _ := naming.Target(params)
 		req.Op, req.DstDir, req.Names = executor.OpFile, dir, names
 	case decide.Review:
-		req.Op, req.Names = executor.OpToReview, []string{naming.ReviewName(fileID, e.Name, ext)}
+		req.Op, req.Names = executor.OpToReview, numbered(naming.ReviewName(fileID, e.Name, ext))
 	case decide.Duplicate:
-		req.Op, req.Names = executor.OpToDuplicates, []string{naming.ReviewName(fileID, e.Name, ext)}
+		req.Op, req.Names = executor.OpToDuplicates, numbered(naming.ReviewName(fileID, e.Name, ext)) // a third copy, too (C171)
 	}
 	return req, nil
 }

@@ -105,6 +105,34 @@ func TestPolicyPut(t *testing.T) {
 	}
 }
 
+// longer is a valid policy that does not fit on the full disk of the tests below.
+func longer(text string) []byte {
+	return []byte(strings.Replace(text, "label: Rechnung", "label: Faktura", 1) + strings.Repeat("# a long comment\n", 2000))
+}
+
+// The drive with the settings is not there: nothing is written in its place.
+func TestPolicyPutDriveMissing(t *testing.T) {
+	calls := 0
+	e, text := newEditor(t, func(*config.Policy) error { calls++; return nil })
+	dir := filepath.Dir(e.path)
+	if err := os.Rename(dir, dir+" away"); err != nil {
+		t.Fatal(err)
+	}
+	ans, err := e.put(longer(text), textVersion([]byte(text)))
+	if err == nil || ans.Saved || calls != 0 {
+		t.Errorf("saved: %+v %v", ans, err)
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Errorf("something was created: %v", err)
+	}
+	if err := os.Rename(dir+" away", dir); err != nil {
+		t.Fatal(err)
+	}
+	if now, others := files(t, e); now != text || len(others) != 0 {
+		t.Errorf("the settings have %d bytes, others %v", len(now), others)
+	}
+}
+
 func TestPolicyPutDaemon(t *testing.T) {
 	for _, c := range []struct {
 		name    string

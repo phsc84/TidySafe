@@ -28,9 +28,11 @@ var statusByOp = map[string]string{
 var fold = cases.Fold()
 
 // claimLoc frees a location held by another file row, so idx_files_loc stays unique even if a
-// file disappeared without an event (e.g. removed from the inbox by hand).
+// file disappeared without an event (e.g. removed from the inbox by hand). A blocked file that is gone needs
+// nobody's attention any more (C180).
 func (p *projector) claimLoc(id string, l loc) error {
-	return p.exec(`UPDATE files SET root = NULL, rel_path = NULL WHERE root = ? AND rel_path = ? AND file_id <> ?`, l.Root, l.Path, id)
+	return p.exec(`UPDATE files SET root = NULL, rel_path = NULL, status = CASE status WHEN 'blocked' THEN 'gone' ELSE status END
+		WHERE root = ? AND rel_path = ? AND file_id <> ?`, l.Root, l.Path, id)
 }
 
 func (p *projector) fileMethodStatus(id string) (method, status string, ok bool, err error) {
@@ -141,8 +143,13 @@ func (p *projector) decision() error {
 	if err := p.decode(&d); err != nil {
 		return err
 	}
-	if err := p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ?, last_seq = ? WHERE file_id = ?`,
-		nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), p.rec.Seq, id); err != nil {
+	if d.Decision == "duplicate" { // it says nothing about the document, whose row is that of the other copy (C169)
+		err = p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq, id)
+	} else {
+		err = p.exec(`UPDATE files SET doc_date = ?, issuer_text = ?, payment = ?, last_seq = ? WHERE file_id = ?`,
+			nullIf(d.Date), nullIf(d.IssuerText), nullIf(d.Payment), p.rec.Seq, id)
+	}
+	if err != nil {
 		return err
 	}
 	if d.Mode != "dry_run" {
@@ -217,6 +224,10 @@ func (p *projector) moved(id string, d event.ActionResult) error {
 		return fmt.Errorf("action_result for unknown file %s", id)
 	}
 	switch d.Op {
+	case "resolve":
+		if method, err = p.filed(id, method); err != nil {
+			return err
+		}
 	case "delete", "return":
 		return p.trashed(id, d.Op, *d.Dst)
 	case "restore":
@@ -233,6 +244,20 @@ func (p *projector) moved(id string, d event.ActionResult) error {
 		}
 	}
 	return p.placed(id, *d.Dst, method, oldStatus, newStatus)
+}
+
+// filed is for a file the user moves from review into the archive. While its review item is open, only the
+// review_resolved after the move names the user's values. If a crash loses that, the file must not teach the
+// proposal, which the user may have corrected (C161): it is cleared, and the file is then read like one the
+// user has put there. It returns the method.
+func (p *projector) filed(id, method string) (string, error) {
+	var open int
+	err := p.tx.QueryRowContext(p.ctx, `SELECT COUNT(*) FROM review_items WHERE file_id = ? AND status = 'open' AND virtual = 0`, id).Scan(&open)
+	if err != nil || open == 0 {
+		return method, err
+	}
+	return "", p.exec(`UPDATE files SET category = NULL, issuer = NULL, issuer_text = NULL, doc_date = NULL, dir_pattern = NULL, name_pattern = NULL,
+		payment = NULL WHERE file_id = ?`, id)
 }
 
 // placed records the new place and status of a file.

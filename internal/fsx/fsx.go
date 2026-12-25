@@ -183,7 +183,7 @@ type Volume struct {
 	IgnoresOwnership bool
 }
 
-// / CheckSameAPFS is S3: all paths share one st_dev, the filesystem type is apfs (D4) and the
+// CheckSameAPFS is S3: all paths share one st_dev, the filesystem type is apfs (D4) and the
 // volume honors ownership (§6.2 separates the daemon user from the admin user by owner and group).
 func CheckSameAPFS(paths ...string) error {
 	var first Volume

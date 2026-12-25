@@ -37,7 +37,7 @@ const testBinary = "package.test.exe" // the name is good on every system
 func prepare(args []string) error {
 	var out, only string
 	target := runtime.GOOS + "/" + runtime.GOARCH
-	n := 60
+	n := 150
 	err := flags("prepare", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&out, "out", "", "folder for the test programs")
 		fs.StringVar(&target, "target", target, "system they run on")
@@ -155,7 +155,7 @@ func (r *repo) build(pkg string, env []string, dir string, n int) (*plan, error)
 	}
 	usable := in.Usable()
 	skip := slices.Sorted(maps.Keys(r.project.Sandbox.Skip))
-	return &plan{pkg, sum, len(usable), measure.Sample(usable, n), skip}, nil
+	return &plan{pkg, sum, len(usable), measure.Sample(usable, n, sum), skip}, nil
 }
 
 // run runs what prepare built and writes result.json beside each plan.json.

@@ -32,10 +32,10 @@ func (d *Daemon) appendForExecutor(ev journal.Event) (journal.Record, error) {
 
 // recentMoves seeds the rate limiter: ok results of rate-limited ops within the last hour (§12.4).
 func (d *Daemon) recentMoves() ([]time.Time, error) {
-	since := d.clk.Now().Add(-time.Hour).UTC().Format(journal.TimeLayout)
+	now := d.clk.Now().UTC()
 	var out []time.Time
-	err := d.rows(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ?
-		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, []any{since}, func(scan func(...any) error) error {
+	err := d.rows(`SELECT ts FROM events WHERE event = 'action_result' AND ts >= ? AND ts <= ?
+		AND json_extract(data, '$.status') = 'ok' AND json_extract(data, '$.op') IN ('file', 'to_review', 'to_duplicates')`, []any{now.Add(-time.Hour).Format(journal.TimeLayout), now.Format(journal.TimeLayout)}, func(scan func(...any) error) error {
 		var ts string
 		if err := scan(&ts); err != nil {
 			return err
@@ -47,17 +47,18 @@ func (d *Daemon) recentMoves() ([]time.Time, error) {
 	return out, err
 }
 
-// startRecovery seeds the rate limiter and runs crash recovery after config_loaded (§8.1).
-func (d *Daemon) startRecovery() {
-	if d.indexBroken || d.journalBroken {
-		return // halted already; recovery runs after reindex and restart
+// seedRate tells the rate limiter the moves of the last hour from before the start: once, as soon as the
+// index can be read, also while the daemon is halted (C182).
+func (d *Daemon) seedRate() {
+	if d.run == nil || d.run.seeded || d.indexBroken || d.journalBroken {
+		return
 	}
 	moves, err := d.recentMoves()
 	if err != nil {
 		return // halted
 	}
 	d.run.exec.Rate.Seed(moves)
-	d.recover()
+	d.run.seeded = true
 }
 
 // unfinishedMoves are the intents without a result (§12.5).

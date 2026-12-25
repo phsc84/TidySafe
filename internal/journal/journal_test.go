@@ -152,6 +152,79 @@ func TestMonthRollover(t *testing.T) {
 	}
 }
 
+// After the clock was set back over the end of a month, the journal can still be read, continued and
+// verified (C159).
+func TestClockSetBackOverAMonth(t *testing.T) {
+	requireUnix(t)
+	dir := t.TempDir()
+	clk := clock.NewFake(time.Date(2027, 1, 1, 0, 0, 1, 0, time.UTC))
+	j := openT(t, dir, clk)
+	recs := appendN(t, j, clk, 2)
+	clk.Advance(-time.Minute)
+	recs = append(recs, appendN(t, j, clk, 2)...)
+	j.Close()
+	j = openT(t, dir, clk) // also after a start with the wrong clock
+	recs = append(recs, appendN(t, j, clk, 1)...)
+	clk.Advance(40 * 24 * time.Hour)
+	recs = append(recs, appendN(t, j, clk, 1)...)
+	j.Close()
+
+	files, _ := monthFiles(dir)
+	if len(files) != 2 || filepath.Base(files[0]) != "2027-01.jsonl" || filepath.Base(files[1]) != "2027-02.jsonl" {
+		t.Fatalf("files = %v", files)
+	}
+	if res, err := Verify(dir, "", nil); err != nil || res.Records != 6 {
+		t.Errorf("verify: %+v %v", res, err)
+	}
+	n := 0
+	if err := Replay(dir, 0, func(r Record) error {
+		if r.Hash != recs[n].Hash || r.TS != recs[n].TS {
+			t.Errorf("record %d is another one", n+1)
+		}
+		n++
+		return nil
+	}); err != nil || n != len(recs) {
+		t.Errorf("replay: %d records, %v", n, err)
+	}
+	if r, err := Find(dir, 4); err != nil || r.TS[:7] != "2026-12" {
+		t.Errorf("find: %v %v", r.TS, err)
+	}
+}
+
+// The first record of a file belongs to its month, and no record to an earlier file.
+func TestVerifyWrongMonth(t *testing.T) {
+	requireUnix(t)
+	for name, want := range map[string]string{"2026-11.jsonl": "wrong", "2027-01.jsonl": "wrong", "2026-12.jsonl": ""} {
+		dir := t.TempDir()
+		clk := clock.NewFake(t0)
+		j := openT(t, dir, clk)
+		appendN(t, j, clk, 2)
+		j.Close()
+		if err := os.Rename(filepath.Join(dir, "2026-12.jsonl"), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Verify(dir, "", nil); (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Nothing is written once the lock is given back: another process may write by then.
+func TestNoAppendAfterClose(t *testing.T) {
+	requireUnix(t)
+	dir := t.TempDir()
+	clk := clock.NewFake(t0)
+	j := openT(t, dir, clk)
+	appendN(t, j, clk, 1)
+	j.Close()
+	if _, err := j.Append(Event{Event: "run_started", Actor: ActorDaemon}); !errors.Is(err, ErrBroken) {
+		t.Errorf("append after close: %v", err)
+	}
+	if res, err := Verify(dir, "", nil); err != nil || res.Records != 1 {
+		t.Errorf("verify: %+v %v", res, err)
+	}
+}
+
 func TestTornTailRepair(t *testing.T) {
 	requireUnix(t)
 	dir := t.TempDir()

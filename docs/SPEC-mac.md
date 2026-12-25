@@ -232,6 +232,7 @@ Triggers: `SIGHUP`, the socket `reload` command, or a changed mtime/size of `pol
 - `paths.*`, `control.*`, `secrets.file` and `ui.bind` are read only at start: a reload that changes them is rejected (`config_rejected`, "restart required") and the old policy stays active.
 - A change of `runtime.mode` to `supervised` or `live` without write access to the archive folders is rejected with the hint to run the installer (C51).
 - Every load logs `config_loaded`; a mode change also logs `mode_changed`.
+- Every other setting counts from the next file on, `scan_interval` from the next scan on (C178). A part of the daemon that keeps a setting for itself gets it again with every reload (`applySettings`).
 
 **Settings that need the installer** (C136). The daemon takes every other setting over by itself. The list is a table in `internal/config`; a test fails if a key of §7.1 is missing there.
 
@@ -277,8 +278,8 @@ Precedence is applied in three places:
 **Extending the set** is a user action in `policy.yaml`. Add an entry with a new, never-used ID, a folder, a template, a label, a description and a unique precedence, then reload (§7.4).
 
 - Existing archived files are not moved or renamed.
-- Removing or renaming a category ID is rejected while any enabled rule references it (rules validation fails, the old config stays active, and attention item `config_rejected` is raised).
-- Archived files keep their folder. The index keeps the old ID as a plain string.
+- Removing or renaming a category ID is rejected while a rule references it, also a disabled one (rules validation fails, the old config stays active, and attention item `config_rejected` is raised). If `rules.yaml` is changed already and fits the new categories, the policy is accepted and the rules are read again. A refused policy is looked at again after the rules have changed (C183).
+- Archived files keep their folder. The index keeps the old ID as a plain string. They are no references any more (SPEC-pipeline §10.8, C184).
 - After adding categories, the evaluation set SHOULD be extended and `tidysafe eval` re-run (§23.8).
 
 
@@ -399,7 +400,7 @@ Every command that needs the policy (socket path, kill-switch path, state direct
 | Halted | `tidysafe resume` only |
 | SQLite corrupt | halted → `tidysafe reindex` |
 | Mac unreachable from the PC | the PC app shows *Offline* in its tray icon within about 2 minutes and a balloon after 10, and reconnects by itself (§20.4) |
-| Clock jump | `seq` authoritative; monotonic clock for the rate limit |
+| Clock jump | `seq` authoritative; monotonic clock for the rate limit; journal files never go back a month (SPEC-pipeline §15.3); a bin that seems due waits an hour (§12.8) |
 
 ### 22.2 Operational log
 

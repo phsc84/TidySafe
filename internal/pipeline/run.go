@@ -49,13 +49,17 @@ type runner struct {
 	asOf         *dates.Date          // self-test (C127): decide as on this day, knowing only older documents
 	noPreview    map[string]bool      // documents the tools cannot render (§18.6.3)
 	keepTrash    map[string]bool      // files in the trash that are not the document any more (§12.8)
+	dueSince     map[string]time.Time // files in the trash whose time is over → since when (§12.8)
+	notThere     map[string]int       // archived documents not at their place → sync.passes when that was seen (§12.7)
 	cacheChecked time.Time            // last look for texts without a document (§12.7)
 	waitSince    map[string]time.Time // inbox name → deferred since
+	seeded       bool                 // the rate limiter knows the moves from before the start
 	sync         syncState
 	n            int // per-file tmp dir counter
 }
 
 type failure struct {
+	identity  fsx.Identity // of the file that failed
 	attempts  int
 	next      time.Time
 	fileID    string // known once the file was hashed for the step to review
@@ -86,11 +90,7 @@ func (d *Daemon) initRun() error {
 			self = real
 		}
 	}
-	x := &extract.Extractor{
-		Runner: &extract.Runner{Self: self, Timeout: p.Extraction.Timeout.D(), CPUSeconds: int(p.Extraction.Timeout.D().Seconds()),
-			FileSizeBytes: extract.ToolFileSize},
-		Opts: ExtractOptions(p),
-	}
+	x := &extract.Extractor{Runner: toolRunner(self, p), Opts: ExtractOptions(p)}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	x.Versions = x.DetectVersions(ctx, filepath.Join(d.stateDir, "tmp"))
 	cancel()
@@ -105,12 +105,17 @@ func (d *Daemon) initRun() error {
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
-		waitSince: map[string]time.Time{},
-		sync:      syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		waitSince: map[string]time.Time{}, notThere: map[string]int{},
+		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
 	return nil
+}
+
+func toolRunner(self string, p *config.Policy) *extract.Runner {
+	t := p.Extraction.Timeout.D()
+	return &extract.Runner{Self: self, Timeout: t, CPUSeconds: int(t.Seconds()), FileSizeBytes: extract.ToolFileSize}
 }
 
 // ExtractOptions are the settings for reading documents (§9).
@@ -141,6 +146,9 @@ func (d *Daemon) loadRules() error {
 	}
 	sum := sha256.Sum256(b)
 	d.run.rules, d.rulesSHA256 = c, hex.EncodeToString(sum[:])
+	if d.configBad {
+		d.policyStamp = stamp{} // the policy may have been refused because of the old rules (C183)
+	}
 	return nil
 }
 
@@ -263,13 +271,10 @@ func (d *Daemon) processFile(e scan.Entry, forceDryRun bool) (outcome string) {
 	}()
 	p := d.cfg.Policy
 	now := d.clk.Now()
-	if f := d.run.failures[e.Name]; f != nil && (f.blocked || now.Before(f.next)) {
-		return "" // waiting for the next retry, or blocked until `tidysafe retry` (§12.6)
-	}
-	if d.blockedInInbox(e.Name) {
-		return "" // blocked before a restart (row 3, silent)
-	}
 	path := filepath.Join(p.Paths.Inbox, e.Name)
+	if d.heldBack(e, path, now) {
+		return ""
+	}
 	complete, _ := scan.PDFComplete(path)
 	if !d.run.tracker.Observe(e.Name, e.Info.Identity, now) || !complete {
 		return d.deferOnce(e.Name, decide.ReasonNotStable)
@@ -339,6 +344,9 @@ func (d *Daemon) handleStable(e scan.Entry, path string, forceDryRun bool) (stri
 	if r := d.run.exec.Precheck(executor.OpFile, mode); r != "" {
 		return d.deferOnce(e.Name, r), nil
 	}
+	if d.archiveChanged(&in, fileID, e.Info.Identity.Size) {
+		return d.deferOnce(e.Name, decide.ReasonArchiveChanged), nil
+	}
 
 	if _, err := d.runEvent(fileID, event.FileDetected{OriginalName: e.Name, Size: e.Info.Identity.Size, Type: string(ftype)}); err != nil {
 		return "", err
@@ -380,6 +388,34 @@ func (d *Daemon) nothingNew(in *decide.Input, e scan.Entry, fileID string, ftype
 	in.Memoized = mode == config.ModeDryRun && d.memoized(fileID)
 	return in.Blocked || in.Memoized || // rows 3 and 4
 		mode == config.ModeDryRun && d.sameAsBefore(e, fileID, ftype, *in, mode) // the archive has learned, but nothing changes
+}
+
+// archiveChanged: the index has this content in the archive, but it is not there. The user has moved or
+// deleted the file, and the reconciliation, which is due at once, finds out which. The document waits for
+// that: called a duplicate, it would be put away although no other one exists (C158). If a whole pass
+// does not explain it, or if there is no reconciliation, it is a new document. So is one whose copy in
+// duplicates/ is gone, a folder nobody reconciles, and one whose twin in review/ is still missing, or
+// another file, at the next scan: a scan can take minutes, and the user goes on working meanwhile (C177).
+func (d *Daemon) archiveChanged(in *decide.Input, fileID string, size int64) (wait bool) {
+	if in.KnownIn == "" || d.ingestKnown(fileID, size) {
+		delete(d.run.notThere, fileID)
+		return false
+	}
+	since, seen := d.run.notThere[fileID]
+	switch {
+	case in.KnownIn == decide.InReview && !seen: // the next scan begins with a look into review/ (C177)
+		d.run.notThere[fileID] = d.run.sync.passes
+		return true
+	case in.KnownIn == decide.InArchive && d.cfg.Policy.ArchiveSync.Enabled && (!seen || since == d.run.sync.passes):
+		d.run.notThere[fileID], d.run.sync.next = d.run.sync.passes, time.Time{}
+		return true
+	}
+	delete(d.run.notThere, fileID)
+	if in.KnownIn == decide.InReview {
+		d.closeReplaced(fileID)
+	}
+	in.KnownIn = ""
+	return false
 }
 
 // read extracts the text of the copy in work and records that. A document that cannot be read is

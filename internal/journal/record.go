@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/phsc84/tidysafe/internal/journal/event"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/phsc84/tidysafe/internal/journal/event"
 )
 
 // TimeLayout is the record timestamp format (UTC, milliseconds).

@@ -302,14 +302,16 @@ func (in *Instrumenter) Usable() []Mutant {
 }
 
 // Sample picks up to n mutants. The choice depends only on what the mutants
-// are, not on their lines or numbers, so it stays the same while the code does.
-func Sample(all []Mutant, n int) []Mutant {
+// are, not on their lines or numbers, and on seed. The seed changes with the
+// tests: after tests were written for the mutants of one choice, the same
+// choice would only confirm them and say nothing about the rest.
+func Sample(all []Mutant, n int, seed string) []Mutant {
 	seen := map[string]int{}
 	key := map[int]string{}
 	for _, m := range all {
 		k := m.File + "\x00" + m.Func + "\x00" + m.What
 		seen[k]++
-		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d", k, seen[k]))
+		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d", seed, k, seen[k]))
 		key[m.ID] = hex.EncodeToString(sum[:])
 	}
 	out := slices.SortedFunc(slices.Values(all), func(a, b Mutant) int { return strings.Compare(key[a.ID], key[b.ID]) })

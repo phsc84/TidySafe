@@ -379,7 +379,7 @@ func (d *Daemon) Undo(target, via, actorID string) (UndoResult, error) {
 		return UndoResult{}, err
 	}
 	res, err := d.move(executor.MoveRequest{Op: executor.OpUndo, FileID: fileID, Src: src, Expect: expect,
-		Names: []string{naming.ReviewName(fileID, original.String, extOf(rel.String))}, Mode: d.cfg.Policy.Runtime.Mode,
+		Names: numbered(naming.ReviewName(fileID, original.String, extOf(rel.String))), Mode: d.cfg.Policy.Runtime.Mode,
 		Actor: journal.ActorUser, ActorID: actorID})
 	if err != nil {
 		return UndoResult{}, err

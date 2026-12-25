@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -193,7 +194,9 @@ func (d *Daemon) resume(peer control.Peer) (any, error) {
 			return nil, control.Errorf(control.CodeConflict, "journal and index disagree; run tidysafe reindex first")
 		}
 		d.indexBroken = false
+		d.endAttention("chain_mismatch", "critical")
 	}
+	d.seedRate()
 	if err := d.finishMoves(); err != nil {
 		return nil, err
 	}
@@ -253,8 +256,10 @@ func (d *Daemon) reindex() (any, error) {
 	}
 	wasBroken := d.indexBroken
 	d.indexBroken = false
-	if wasBroken || d.attentionActive("chain_mismatch") {
+	if wasBroken {
 		d.setAttention("chain_mismatch", false, "critical", "")
+	} else {
+		d.endAttention("chain_mismatch", "critical")
 	}
 	seq, _, _ = d.ix.Tail()
 	return map[string]any{"last_seq": seq}, nil
@@ -262,6 +267,13 @@ func (d *Daemon) reindex() (any, error) {
 
 func (d *Daemon) attentionActive(kind string) bool {
 	return one[int](d, `SELECT COUNT(*) FROM attention WHERE kind = ?`, kind) > 0
+}
+
+// endAttention ends an item whose cause is gone, also one from before the start (C176).
+func (d *Daemon) endAttention(kind, severity string) {
+	if !d.indexBroken && d.attentionActive(kind) {
+		d.setAttention(kind, false, severity, "")
+	}
 }
 
 // reload re-reads the policy (§7.4). An invalid policy keeps the old one and logs
@@ -276,6 +288,9 @@ func (d *Daemon) reload(trigger string) error {
 	if err == nil && l.Policy.Runtime.Mode != d.cfg.Policy.Runtime.Mode {
 		err = archiveWritable(l.Policy)
 	}
+	if err == nil {
+		err = d.categoriesInUse(l.Policy)
+	}
 	if err != nil {
 		d.appendEvent("", event.ConfigRejected{File: d.opts.PolicyPath, Error: err.Error()})
 		if !d.configBad {
@@ -288,17 +303,19 @@ func (d *Daemon) reload(trigger string) error {
 	if d.cfg.Policy.Ingest != l.Policy.Ingest {
 		d.ingest.hello = false // the agent compares its settings again (§22.4.3)
 	}
+	if d.run != nil && !sameCategories(d.cfg.Policy, l.Policy) {
+		d.rulesStamp = stamp{} // the rules file is read again: it may only be valid with the new ones (C183)
+	}
 	d.cfg = l
+	d.applySettings()
 	if err := d.logConfigLoaded(trigger); err != nil {
 		return err
 	}
 	if l.Policy.Runtime.Mode != oldMode {
 		d.appendEvent("", event.ModeChanged{From: oldMode, To: l.Policy.Runtime.Mode})
 	}
-	if d.configBad {
-		d.setAttention("config_rejected", false, "critical", "")
-		d.configBad = false
-	}
+	d.endAttention("config_rejected", "critical")
+	d.configBad = false
 	return nil
 }
 
@@ -310,6 +327,37 @@ func restartOnly(old, new *config.Policy) error {
 		return errRestartRequired
 	}
 	return nil
+}
+
+// categoriesInUse refuses a policy without a category that a rule files into (SPEC-mac, *Extending the
+// set*): the rule would only make errors, and the next start would be refused (S12). A rules file that
+// is changed already and fits the new policy is fine; the next scan reads it (C183).
+func (d *Daemon) categoriesInUse(p *config.Policy) error {
+	if d.run == nil || d.run.rules == nil {
+		return nil
+	}
+	for _, r := range d.run.rules.File.Rules {
+		if _, ok := p.Categories[r.Set.Category]; ok {
+			continue
+		}
+		if _, err := checkRulesFile(filepath.Join(p.Paths.RulesRepo, RulesFile), p); err != nil {
+			return fmt.Errorf("the rule %s files into the category %q, which the policy does not have any more; change the rule first", r.ID, r.Set.Category)
+		}
+		return nil
+	}
+	return nil
+}
+
+func sameCategories(a, b *config.Policy) bool {
+	if len(a.Categories) != len(b.Categories) {
+		return false
+	}
+	for id := range a.Categories {
+		if _, ok := b.Categories[id]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // Reload re-reads the policy; call it through Do (worker only).

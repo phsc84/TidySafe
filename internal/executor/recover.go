@@ -151,6 +151,8 @@ func (x *Executor) examine(in Intent) (status string, err error) {
 		return StatusRecoveredNotMoved, nil
 	case dstHas:
 		return StatusRecoveredOK, errors.Join(x.syncDirOf(in.Src), x.syncDirOf(*in.Dst))
+	case x.CheckVolume() != nil: // the disk went away while we looked: no answer (C175)
+		return "", errors.New("the archive volume is not available")
 	case in.Op == OpPurge:
 		return StatusRecoveredOK, x.syncDirOf(in.Src)
 	}

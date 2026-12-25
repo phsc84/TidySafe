@@ -27,6 +27,11 @@ var migrations embed.FS
 // SchemaVersion is the highest migration this binary knows.
 const SchemaVersion = 3
 
+// projection is the version of how the events change the tables. An index made with another one is built
+// again from the journal at the next start (renew), so that a corrected projection counts for what is in
+// the index already, too.
+const projection = "2"
+
 var (
 	// ErrOutOfOrder: the record is not the successor of meta.last_seq/last_hash. The caller
 	// halts (chain_mismatch, §15.4) or, when replaying, skips records the index already has.
@@ -145,7 +150,10 @@ func (ix *Index) migrate() error {
 			return fmt.Errorf("index: %w", err)
 		}
 	}
-	return nil
+	if seq, _, err := ix.Tail(); err != nil || seq > 0 {
+		return err
+	}
+	return ix.setProjection(ix.db) // nothing is in it yet
 }
 
 // Tail returns meta.last_seq and meta.last_hash (0 and "" for an empty index).

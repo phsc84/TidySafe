@@ -233,7 +233,7 @@ func TestReport(t *testing.T) {
 	}
 }
 
-func TestSampleStaysTheSame(t *testing.T) {
+func TestSampleFollowsCodeAndTests(t *testing.T) {
 	var all, moved []Mutant
 	for i := range 50 {
 		m := Mutant{ID: i + 1, File: "a.go", Func: "f", Line: i, What: strings.Repeat("x", i%25)} // each twice
@@ -241,9 +241,12 @@ func TestSampleStaysTheSame(t *testing.T) {
 		m.Line, m.ID = m.Line+100, m.ID+7
 		moved = append(moved, m)
 	}
-	a, b := Sample(all, 10), Sample(moved, 10)
-	if len(a) != 10 || len(Sample(all, 99)) != 50 {
-		t.Fatalf("%d and %d mutants", len(a), len(Sample(all, 99)))
+	a, b := Sample(all, 10, "s"), Sample(moved, 10, "s")
+	if len(a) != 10 || len(Sample(all, 99, "s")) != 50 {
+		t.Fatalf("%d and %d mutants", len(a), len(Sample(all, 99, "s")))
+	}
+	if slices.Equal(a, Sample(all, 10, "other tests")) {
+		t.Error("other tests get the same mutants")
 	}
 	for i := range a {
 		if b[i].ID != a[i].ID+7 {

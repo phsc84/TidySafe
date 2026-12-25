@@ -411,6 +411,13 @@ func TestNames(t *testing.T) {
 	if r.Allow(t0) {
 		t.Error("limit reached")
 	}
+	if r = NewRateLimiter(1); !r.Allow(t0) {
+		t.Error("none so far")
+	}
+	r.Record(t0)
+	if back := t0.Add(-24 * time.Hour); r.Allow(back) || r.Allow(back.Add(59*time.Minute)) || !r.Allow(back.Add(time.Hour)) {
+		t.Error("the clock was set back: the move has to count for an hour from then on (C166)")
+	}
 }
 
 func TestDestinationOutsideArchiveFolders(t *testing.T) {
@@ -547,6 +554,12 @@ func TestRecoverPurge(t *testing.T) {
 	}
 	os.Remove(filepath.Join(e.roots[RootTrash], "done.pdf"))
 	pending, _ := PendingIntents(e.events())
+	check := e.x.CheckVolume
+	e.x.CheckVolume = func() error { return errors.New("not mounted") } // a missing file says nothing then (C175)
+	if res, err := e.x.Recover(pending); err == nil || errors.Is(err, ErrRecoveryHalt) || len(res) != 0 {
+		t.Errorf("without the volume: %+v %v", res, err)
+	}
+	e.x.CheckVolume = check
 	res, err := e.x.Recover(pending)
 	if err != nil || len(res) != 2 || res[0].Status != StatusRecoveredOK || res[1].Status != StatusRecoveredNotMoved {
 		t.Fatalf("%+v %v", res, err)
@@ -607,6 +620,24 @@ func TestPurgeNotDurable(t *testing.T) {
 	res, err := e.x.Recover(pending)
 	if err != nil || len(res) != 1 || res[0].Status != StatusRecoveredOK || e.x.Unfinished() != 0 {
 		t.Errorf("recovery: %+v %v", res, err)
+	}
+}
+
+// The disk goes away before the file is looked for: that does not mean that it is gone (C172).
+func TestPurgeDiskGoesAway(t *testing.T) {
+	e := newEnv(t)
+	os.Mkdir(e.roots[RootTrash], 0o750)
+	_, _, fid := e.put(RootTrash, "a.pdf", "doc")
+	calls := 0
+	e.x.CheckVolume = func() error {
+		if calls++; calls > 1 {
+			return errors.New("not mounted")
+		}
+		return os.Rename(filepath.Join(e.roots[RootTrash], "a.pdf"), filepath.Join(e.roots[RootInbox], "away"))
+	}
+	n := len(e.events())
+	if res, err := e.x.Purge(fid, "a.pdf", journal.ActorDaemon, ""); err != nil || res.Status != StatusDeferred || len(e.events()) != n {
+		t.Errorf("%+v %v, %d new events", res, err, len(e.events())-n)
 	}
 }
 

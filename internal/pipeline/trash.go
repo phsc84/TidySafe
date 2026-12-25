@@ -22,12 +22,16 @@ import (
 // TrashDays is how long a document stays in the trash.
 const TrashDays = 30
 
+// purgePatience is how long a file has to be due before the worker removes it. A clock that is wrong after
+// the start is set within minutes; until then every date may seem to have passed (C160).
+const purgePatience = time.Hour
+
 // maxPurge is how many files one step removes, so that commands do not wait.
 const maxPurge = 20
 
 func trashDir(p *config.Policy) string { return filepath.Join(p.Paths.Review, executor.TrashDir) }
 
-// numbered are the names for a file in the trash or in review: as they are, then with _2, _3 …
+// numbered are the names for a file in the trash, in review/ or in duplicates/: as they are, then with _2, _3 …
 func numbered(name string) []string {
 	ext := path.Ext(name)
 	names, _ := executor.Names(func(suffix string) (string, error) { return strings.TrimSuffix(name, ext) + suffix + ext, nil })
@@ -111,11 +115,20 @@ func (d *Daemon) purgeTick() {
 		return
 	}
 	var due []trashEntry
-	before := d.clk.Now().Add(-TrashDays * 24 * time.Hour).UTC().Format(journal.TimeLayout)
-	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ? ORDER BY at`, []any{before}, func(scan func(...any) error) error {
+	now, dueSince := d.clk.Now(), map[string]time.Time{}
+	before, until := now.Add(-TrashDays*24*time.Hour).UTC().Format(journal.TimeLayout), now.UTC().Format(journal.TimeLayout)
+	// What was deleted after a record of the last days was deleted in them, too, even if the clock said
+	// something else then (C165).
+	err := d.rows(`SELECT rel_path, file_id FROM trash WHERE at <= ?1 AND seq < COALESCE((SELECT MIN(seq) FROM events WHERE ts > ?1 AND ts <= ?2), seq + 1)
+		ORDER BY at`, []any{before, until}, func(scan func(...any) error) error {
 		var e trashEntry
 		err := scan(&e.rel, &e.fileID)
-		if !d.run.keepTrash[e.rel] && len(due) < maxPurge {
+		since, known := d.run.dueSince[e.rel]
+		if !known {
+			since = now
+		}
+		dueSince[e.rel] = since
+		if now.Sub(since) >= purgePatience && !d.run.keepTrash[e.rel] && len(due) < maxPurge {
 			due = append(due, e)
 		}
 		return err
@@ -123,6 +136,7 @@ func (d *Daemon) purgeTick() {
 	if err != nil {
 		return
 	}
+	d.run.dueSince = dueSince
 	for _, e := range due {
 		gone, err := d.purge(e, journal.ActorDaemon, "")
 		if err != nil {
