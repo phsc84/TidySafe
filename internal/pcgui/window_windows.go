@@ -151,7 +151,11 @@ func (w *window) message(msg uint32, wparam, lparam uintptr) uintptr {
 	case win32.WM_GETMINMAXINFO:
 		s := widget.Scale(win32.DpiForWindow(w.hwnd))
 		r := win32.WindowRectForClient(win32.Rect{Right: s.Px(w.minW), Bottom: s.Px(w.minH)}, frameStyle, frameEx, uint32(s))
-		win32.MinMaxInfoParam(lparam).MinTrackSize = win32.Point{X: r.Width(), Y: r.Height()}
+		info := win32.MinMaxInfoParam(lparam)
+		info.MinTrackSize = win32.Point{X: r.Width(), Y: r.Height()}
+		if w.minW == 0 { // tests: also larger than the screen, which Windows does not allow by itself
+			info.MaxTrackSize = win32.Point{X: 20000, Y: 20000}
+		}
 		return 0
 	case win32.WM_SIZE:
 		w.layout()
