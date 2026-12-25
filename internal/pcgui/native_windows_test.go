@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
-	"github.com/phsc84/tidysafe/internal/pcgui/guitest"
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/wire"
+
+	"github.com/phsc84/safekit/guitest"
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 func newTestNative(t *testing.T) (*native, *fakeMac, *fakeApp) {
@@ -66,7 +67,7 @@ func checkLayout(t *testing.T, n *native, where string) {
 		var texts []string
 		for _, c := range win32.ChildWindows(h) {
 			class := win32.Class(c)
-			if !win32.IsWindowVisible(c) || class == "SysHeader32" || class == "Edit" && win32.Class(h) != "TidySafePanel" {
+			if !win32.IsWindowVisible(c) || class == "SysHeader32" || class == "Edit" && win32.Class(h) != "SafekitPanel" {
 				continue
 			}
 			r, label := win32.WindowRect(c), class+" "+win32.Text(c)

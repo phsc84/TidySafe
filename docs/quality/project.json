@@ -7,7 +7,7 @@
     "deadcode": "golang.org/x/tools/cmd/deadcode@v0.54.0"
   },
   "skip": [],
-  "support": ["internal/archtest", "internal/testutil", "internal/pcgui/guitest"],
+  "support": ["internal/archtest", "internal/testutil"],
   "critical": [
     "internal/decide",
     "internal/executor",
@@ -23,7 +23,6 @@
     "internal/rulesrepo",
     "internal/secrets"
   ],
-  "deadcodeAllowed": "^internal/pcgui/(win32|widget)/",
   "profiles": ["darwin/arm64"],
   "sandbox": {
     "replace": {"internal/extract/sandbox.go": "internal/extract/testdata/nosandbox.go.txt"},

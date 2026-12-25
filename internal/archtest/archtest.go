@@ -32,12 +32,13 @@ func (v Violation) String() string { return v.File + ": " + v.Rule + ": " + v.De
 // AllowedModules are the direct dependencies permitted by SPEC §4.5. Indirect requirements
 // (pulled in by these modules) are not listed in go.mod as direct and are not checked.
 var AllowedModules = map[string]bool{
-	"golang.org/x/sys":         true,
-	"golang.org/x/text":        true,
-	"golang.org/x/crypto":      true,
-	"go.yaml.in/yaml/v3":       true,
-	"modernc.org/sqlite":       true,
-	"github.com/oklog/ulid/v2": true,
+	"golang.org/x/sys":          true,
+	"golang.org/x/text":         true,
+	"golang.org/x/crypto":       true,
+	"go.yaml.in/yaml/v3":        true,
+	"modernc.org/sqlite":        true,
+	"github.com/oklog/ulid/v2":  true,
+	"github.com/phsc84/safekit": true,
 }
 
 // testOnlyModules may be imported from _test.go files and internal/testutil only. §4.5 lists
@@ -59,17 +60,17 @@ var (
 // standard library, x/sys/windows, x/crypto/ssh (+ knownhosts), clock, version, wire, each other and the
 // embedded icons.
 var (
-	pcPackages = set("pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget", "pcgui/guitest", "pcgui/view")
-	pcInternal = set("clock", "version", "wire", "pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/win32", "pcgui/widget", "pcgui/view")
-	// What the window toolkit and the flows may import of internal/: the flows know no window (C136).
+	pcPackages = set("pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/view")
+	pcInternal = set("clock", "version", "wire", "pcapp", "pcapp/win", "pcsetup", "pcgui", "pcgui/view")
+	// What the pages and the flows may import of internal/: the flows know no window (C136).
 	pcLayers = map[string]map[string]bool{
-		"pcgui/win32":  set(),
-		"pcgui/widget": set("pcgui/win32"),
-		"pcgui/view":   set("wire"),
-		"pcsetup":      set("clock", "version", "wire", "pcapp"),
-		"pcapp":        set("clock", "version", "wire"),
+		"pcgui/view": set("wire"),
+		"pcsetup":    set("clock", "version", "wire", "pcapp"),
+		"pcapp":      set("clock", "version", "wire"),
 	}
 	pcModulePaths = []string{"golang.org/x/sys/windows", "golang.org/x/crypto/ssh"}
+	// The window toolkit; safekit checks that it touches no files, network or programs itself. guitest is for tests.
+	toolkit = set("github.com/phsc84/safekit/win32", "github.com/phsc84/safekit/widget")
 	// The program's own embedded files outside internal/ (App. I.4).
 	pcOwnPaths = set("deploy/pc/icons")
 	// SSH calls that would open anything but a direct-tcpip channel (I15, D30).
@@ -169,6 +170,7 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 			continue // the remaining rules concern production code
 		}
 		c.programRules(i)
+		c.toolkitImport(i)
 		if c.isPC {
 			c.pcImport(i)
 		} else if (i.internal && pcPackages[i.target]) || i.within("golang.org/x/crypto/ssh") {
@@ -257,6 +259,13 @@ func (c *fileCheck) programRules(i imported) {
 	}
 }
 
+// toolkitImport keeps the window toolkit out of the daemon, the pages and the flows.
+func (c *fileCheck) toolkitImport(i imported) {
+	if i.within("github.com/phsc84/safekit") && (c.pkg != "pcgui" || !toolkit[i.path]) {
+		c.add("toolkit", "%s: only the windows of the PC app use win32 and widget (§5.1)", i.path)
+	}
+}
+
 func (c *fileCheck) pcImport(i imported) {
 	own, ours := strings.CutPrefix(i.path, c.module+"/")
 	switch {
@@ -266,7 +275,7 @@ func (c *fileCheck) pcImport(i imported) {
 		c.add("pc-imports", "the PC app must not import the daemon package internal/%s (§5.1, I17)", i.target)
 	case ours && !i.internal && !pcOwnPaths[own]:
 		c.add("pc-imports", "the PC app must not import %s (§5.1, I17)", i.path)
-	case !ours && isThirdParty(i.path) && !hasAnyPrefix(i.path, pcModulePaths):
+	case !ours && isThirdParty(i.path) && !toolkit[i.path] && !hasAnyPrefix(i.path, pcModulePaths):
 		c.add("pc-imports", "the PC app may use only x/sys/windows and x/crypto/ssh, not %s (§5.1)", i.path)
 	}
 }

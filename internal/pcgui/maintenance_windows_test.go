@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/phsc84/tidysafe/internal/pcgui/guitest"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
+
+	"github.com/phsc84/safekit/guitest"
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // testWindow is a maintenance window on the test's thread; it is not shown in the foreground.
@@ -234,7 +235,7 @@ func checkPage(t *testing.T, m *maintenance) {
 
 func openExpanders(m *maintenance) {
 	for _, h := range guitest.TabStops(m.w.hwnd) {
-		if win32.Class(h) == "TidySafeExpander" {
+		if win32.Class(h) == "SafekitExpander" {
 			win32.SendMessage(h, win32.WM_KEYDOWN, win32.VK_RETURN, 0)
 		}
 	}
@@ -453,7 +454,7 @@ func TestResultBelowSteps(t *testing.T) {
 			for _, c := range row.cells {
 				texts = append(texts, win32.Text(c.hwnd))
 			}
-			if len(row.cells) == 2 && win32.Class(row.cells[0].hwnd) == "TidySafeIcon" && slices.Contains(r.Done, texts[len(texts)-1]) {
+			if len(row.cells) == 2 && win32.Class(row.cells[0].hwnd) == "SafekitIcon" && slices.Contains(r.Done, texts[len(texts)-1]) {
 				checks++
 			}
 		}

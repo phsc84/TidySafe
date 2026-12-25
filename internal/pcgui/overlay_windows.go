@@ -4,8 +4,9 @@ import (
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
+
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // overlay is a calendar or a list below a field. It is a child of the window in front of the page, so

@@ -4,9 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/phsc84/tidysafe/internal/pcgui/widget"
-	"github.com/phsc84/tidysafe/internal/pcgui/win32"
 	"github.com/phsc84/tidysafe/internal/pcsetup"
+
+	"github.com/phsc84/safekit/widget"
+	"github.com/phsc84/safekit/win32"
 )
 
 // Form implements pcsetup.UI. A field says what is wrong while the user types; the button works when

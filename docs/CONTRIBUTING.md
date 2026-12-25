@@ -53,9 +53,9 @@ merge commit once the checks below are green. The jobs `static`, `test`, `race` 
 - Tests: table tests, `t.TempDir()` roots, generated fixtures; fuzz targets per §23.3.
 - PowerShell scripts (`scripts\*.ps1`) stay **ASCII-only** (Windows PowerShell 5.1 reads BOM-less
   files as ANSI) and target Windows PowerShell 5.1 (`powershell.exe`), not pwsh 7.
-- Look: the theme is in `internal/pcgui/widget`, copied from RestoreSafe; a change there is made in
-  RestoreSafe too (§18.4).
-  `scripts\compare-copies.ps1` shows where the two differ without intention.
+- Look: the theme and the controls are in [safekit](https://github.com/phsc84/safekit), shared with
+  RestoreSafe and DeskSafe (§18.4). A change there is a pull request and a new version of safekit, which
+  all three programs then use.
 - PC app: the parts shared with DeskSafe (data folder, resources, build) follow
   §20.8; a change to one copy is made to the other.
 

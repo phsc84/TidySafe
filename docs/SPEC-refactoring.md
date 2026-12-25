@@ -123,7 +123,6 @@ Reopened only if the change named in the last column has happened.
 
 | Item | Why not | Reopened if |
 |---|---|---|
-| Deleting unused functions of `pcgui/win32` and `pcgui/widget` | They are copies; if the files stay the same as RestoreSafe's, a fix can be taken over with a comparison | the toolkit is no longer shared |
 | Splitting long functions that are one sequence of steps or one list (`config.validate`, `pipeline.RunChecks`, `executor.Move`) | It moves lines without making a step easier to find or test; for `Move` the order is the safety argument and should be read in one piece | one gets a second job |
 | Several workers | One worker owns journal, index and moves (§5.2, I12); documents arrive a few at a time | — |
 | A cgo build of SQLite | `CGO_ENABLED=0`, built on the PC (D28) | a measurement shows SQLite itself, not a query, as the limit |
