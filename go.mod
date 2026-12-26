@@ -1,6 +1,6 @@
 module github.com/phsc84/tidysafe
 
-go 1.27
+go 1.27.5
 
 require (
 	github.com/oklog/ulid/v2 v2.1.2

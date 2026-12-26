@@ -27,7 +27,7 @@ the Mac program (double-click it; then *Update the Mac…* and *Edit settings…
 
 ## Build and check
 
-Requires Go 1.27 on the PC. The target is an Apple-silicon Mac: binaries and test binaries are
+Requires Go 1.27 on the PC; `go.mod` names the exact version, and an older Go downloads it by itself. The target is an Apple-silicon Mac: binaries and test binaries are
 cross-compiled on the PC and run on the Mac over SSH.
 
 ```powershell

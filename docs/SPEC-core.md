@@ -284,7 +284,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 
 `VERSION` (C134, `scripts\version.ps1`) is `[<release tag>+]<time of the commit, UTC>.<commit>[-dirty]`, e.g. `20261222T2101Z.fe5b3a4` or `v1.0.0+20270110T0900Z.0a1b2c3`; with uncommitted changes the time is that of the build. People see it as a date (`22 December 2026, 22:01`; in the window also `2026-12-22 22:01`), after a release with its number; the log, the journal, `tidysafe version` and `tidysafe-pc status` keep the whole text. A version without a date is from before C134 and counts as older.
 
-`scripts\build.ps1` runs both on the PC (C66). Go ≥ 1.27, pinned in `go.mod` (`go 1.27`), the same version as DeskSafe. `tidysafe version` prints the version, commit and Go version.
+`scripts\build.ps1` runs both on the PC (C66). Go ≥ 1.27: `go.mod` names the exact version (such as `go 1.27.5`), as in DeskSafe and RestoreSafe, so an older Go with known security holes in its standard library can't build a release (C190). It is raised with every new Go version. `tidysafe version` prints the version, commit and Go version.
 
 ### 4.5 Allowed dependencies
 
