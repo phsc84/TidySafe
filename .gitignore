@@ -38,6 +38,10 @@ anchors.log
 *.tif
 *.tiff
 *.heic
+# except the pictures of the program icon
+!/assets/icon/TidySafe_light_384px.png
+!/assets/icon/TidySafe_light_768px.png
+!/assets/icon/TidySafe_light_1536px.png
 
 # Private evaluation sets and reports
 evalset/

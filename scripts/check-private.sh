@@ -11,11 +11,12 @@ self="scripts/check-private.sh"
 fail=0
 report() { printf 'privacy-guard: %s\n' "$1" >&2; fail=1; }
 
-# 1. Forbidden files
+# 1. Forbidden files; the pictures of the program icon are the only PNG files allowed
 forbidden='(^|/)(policy|rules|secrets)\.ya?ml$|\.jsonl$|\.db(-wal|-shm)?$|\.(pdf|jpe?g|png|tiff?|heic)$|(^|/)\.tidysafe-root$|(^|/)state/|(^|/)audit/|(^|/)anchors\.log$|(^|/)id_[a-z0-9]+$|_tunnel$'
+icon_png='assets/icon/TidySafe_light_(384|768|1536)px\.png'
 while IFS= read -r f; do
   [ -n "$f" ] && report "forbidden file is tracked: $f"
-done < <(git ls-files | grep -E "$forbidden" || true)
+done < <(git ls-files | grep -vxE "$icon_png" | grep -E "$forbidden" || true)
 
 # 2. Private key material
 if git grep -nI -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ":(exclude)$self" ":(exclude)docs/SPEC-core.md" >/dev/null; then

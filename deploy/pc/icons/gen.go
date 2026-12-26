@@ -1,12 +1,12 @@
 //go:build ignore
 
-// Generates the tray icons of the PC app and its application icon (SPEC App. I.4) as .ico files
+// Generates the tray icons of the PC app (SPEC App. I.4) as .ico files
 // with PNG images, drawn from these shapes (blue square, white
 // folder, check mark), plus a state mark. Run from the repository root when the design changes:
 //
 //	go run deploy/pc/icons/gen.go
 //
-// then regenerate the resource file (App. I.4). Images are drawn with 4×4 supersampling.
+// Images are drawn with 4×4 supersampling.
 package main
 
 import (
@@ -58,7 +58,7 @@ func union(s ...shape) shape {
 	}
 }
 
-// folder is the folder of icon.svg: body from (12,20) to (52,48) with a tab at the top left.
+// folder is a folder: body from (12,20) to (52,48) with a tab at the top left.
 var folder = union(roundRect(12, 21, 52, 48, 4), roundRect(12, 16, 30, 26, 4))
 
 var check = union(segment(23, 35, 29.5, 41.5, 5), segment(29.5, 41.5, 42, 29, 5))
@@ -103,7 +103,6 @@ func icons() map[string][]layer {
 		return out
 	}
 	return map[string][]layer{
-		"app":        base(blue),
 		"connected":  base(blue),
 		"attention":  cat(base(blue), badge(amber, nil)),
 		"critical":   cat(base(blue), badge(red, nil)),
@@ -184,9 +183,6 @@ func main() {
 	for name, ls := range icons() {
 		// 96 and 128 for the balloon icon (C77), which Windows draws larger than SM_CXICON.
 		sizes := []int{16, 20, 24, 32, 40, 48, 64, 96, 128}
-		if name == "app" {
-			sizes = []int{16, 24, 32, 48, 64, 128, 256}
-		}
 		if err := writeICO(filepath.Join(dir, name+".ico"), ls, sizes); err != nil {
 			log.Fatal(err)
 		}

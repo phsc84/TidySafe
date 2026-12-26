@@ -1,0 +1,11 @@
+<!-- TidySafe: a folder with a check mark. Same palette, outline and round accent as RestoreSafe_light.svg. -->
+<svg height="256px" width="256px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="-5.12 -5.12 522.24 522.24" stroke="#000000" stroke-width="7.68" stroke-linecap="round" stroke-linejoin="round">
+<!-- back of the folder with its tab -->
+<path fill="#7d7d7d" d="M0 300V79.45c0-19.5 15.8-35.31 35.31-35.31H176c11 0 20 5 27 13.5L229.5 88.28H476.69c19.5 0 35.31 15.8 35.31 35.31V300z"/>
+<!-- front -->
+<rect fill="#ababab" x="0" y="141.24" width="512" height="326.62" rx="35.31"/>
+<!-- check mark -->
+<circle fill="#787882" cx="256" cy="304.55" r="124"/>
+<path fill="none" stroke-width="51.4" d="M193 308l44 44 82-88"/>
+<path fill="none" stroke="#c8c8dc" stroke-width="36" d="M193 308l44 44 82-88"/>
+</svg>

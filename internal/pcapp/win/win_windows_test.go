@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -114,11 +113,21 @@ func TestDPAPI(t *testing.T) {
 }
 
 func TestIcons(t *testing.T) {
-	for _, name := range append(slices.Clone(pcapp.IconNames), "app") {
+	files := map[string][]byte{}
+	for _, name := range pcapp.IconNames {
 		b, err := icons.FS.ReadFile(name + ".ico")
 		if err != nil {
 			t.Fatalf("%s.ico missing: %v", name, err)
 		}
+		files[name] = b
+	}
+	// The application icon goes into the resource file (App. I.4), not into icons.FS.
+	app, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", "icon", "TidySafe_light.ico"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["application icon"] = app
+	for name, b := range files {
 		for _, size := range []int{16, 20, 24, 32, 48} {
 			img, err := pickICO(b, size)
 			if err != nil || !bytes.HasPrefix(img, []byte("\x89PNG")) {
