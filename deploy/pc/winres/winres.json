@@ -1,6 +1,6 @@
 {
   "RT_GROUP_ICON": {
-    "#1": { "0000": "../icons/app.ico" }
+    "#1": { "0000": "../../../assets/icon/TidySafe_light.ico" }
   },
   "RT_MANIFEST": {
     "#1": {
