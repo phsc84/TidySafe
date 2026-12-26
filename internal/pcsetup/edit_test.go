@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
 // Edit settings… and Edit rules… with a scripted editor and a fake Mac (§20.3.1, C136).
@@ -17,7 +19,7 @@ func (p *pc) editing(u scriptUI, run func(context.Context, *Env) error, f func(c
 	var last EditAnswer
 	u.edits = []func(EditPage) error{func(e EditPage) error {
 		last = f(context.Background(), e)
-		if !last.Done {
+		if !last.Done && !last.Saved {
 			return ErrCancelled
 		}
 		return nil
@@ -63,12 +65,12 @@ func TestEditSettings(t *testing.T) {
 	}
 
 	// Without the installer: one password, in force at once.
-	if a := p.editing(scriptUI{}, EditSettings, change("60s", "90s")); !a.Done || !strings.Contains(p.mac.inForce, "90s") || p.ui.result(0).Title != "The new settings are in force" || len(p.ui.choice) != 0 || p.mac.logins != 1 {
+	if a := p.editing(scriptUI{}, EditSettings, change("60s", "90s")); !a.Saved || a.Done || !strings.Contains(p.mac.inForce, "90s") || a.Text != "Saved. The new settings are in force." || len(p.ui.results)+len(p.ui.choice) != 0 || p.mac.logins != 1 {
 		t.Errorf("plain change: %+v %+v", a, p.ui.results)
 	}
 	reset()
 	p.mac.stopped = true
-	if a := p.editing(scriptUI{}, EditSettings, change("60s", "90s")); !a.Done || !strings.Contains(p.ui.result(0).all(), "from its next start") {
+	if a := p.editing(scriptUI{}, EditSettings, change("60s", "90s")); !a.Saved || !strings.Contains(a.Text, "from its next start") {
 		t.Errorf("daemon stopped: %+v %+v", a, p.ui.results)
 	}
 
@@ -76,7 +78,7 @@ func TestEditSettings(t *testing.T) {
 	for _, answer := range []int{0, -1, 1} {
 		reset()
 		a := p.editing(scriptUI{choices: []int{answer}}, EditSettings, change("supervised", "live"))
-		if a.Done != (answer == 1) || strings.Contains(p.mac.inForce, "live") != (answer == 1) || !strings.Contains(p.ui.choice[0].Blocks[0].Text, "filed without asking") || p.ui.choice[0].Primary != -1 {
+		if a.Saved != (answer == 1) || strings.Contains(p.mac.inForce, "live") != (answer == 1) || !strings.Contains(p.ui.choice[0].Blocks[0].Text, "filed without asking") || p.ui.choice[0].Primary != -1 {
 			t.Errorf("live, answer %d: %+v %q", answer, a, p.mac.inForce)
 		}
 	}
@@ -94,7 +96,7 @@ func TestEditSettings(t *testing.T) {
 		}
 		return e.Save(ctx, strings.Replace(text, "120s", "90s", 1))
 	})
-	if !a.Done || !strings.Contains(p.mac.inForce, "90s") {
+	if !a.Saved || !strings.Contains(p.mac.inForce, "90s") {
 		t.Errorf("after the conflict: %+v", a)
 	}
 
@@ -110,7 +112,7 @@ func TestEditSettings(t *testing.T) {
 			}
 			return e.Save(ctx, text)
 		})
-		if !a.Done || !strings.Contains(p.mac.inForce, "90s") || p.mac.logins != []int{2, 2, 1}[n-1] {
+		if !a.Saved || !strings.Contains(p.mac.inForce, "90s") || p.mac.logins != []int{2, 2, 1}[n-1] {
 			t.Errorf("lost at command %d: %+v, %d logins", n, a, p.mac.logins)
 		}
 	}
@@ -118,13 +120,73 @@ func TestEditSettings(t *testing.T) {
 	if a := p.editing(scriptUI{}, EditSettings, func(ctx context.Context, e EditPage) EditAnswer {
 		p.mac.drop = 1
 		return e.Save(ctx, e.Content+"# x\n")
-	}); a.Done || !strings.Contains(a.Text, "not signed in") {
+	}); a.Done || a.Saved || !strings.Contains(a.Text, "not signed in") {
 		t.Errorf("not signed in again: %+v", a)
 	}
 
 	p.mac.inForce = ""
 	if p.editing(scriptUI{}, EditSettings, nil); p.ui.result(0).Title != "TidySafe cannot show the settings" || !strings.Contains(p.ui.result(0).all(), "Run setup") {
 		t.Errorf("not installed: %+v", p.ui.results)
+	}
+}
+
+// Save keeps the editor open: the text can be changed and saved again and again (C189).
+func TestEditSavesAgain(t *testing.T) {
+	p := ready(t)
+	next := func(n string) string { return strings.Replace(liveSettings, "60s", n+"s", 1) }
+	p.mac.inForce = liveSettings
+	p.editing(scriptUI{}, EditSettings, func(ctx context.Context, e EditPage) EditAnswer {
+		if !e.Stay {
+			t.Error("Save closes the editor")
+		}
+		for _, n := range []string{"70", "80", "60"} { // the last one is the text that was opened
+			if a := e.Save(ctx, next(n)); !a.Saved || p.mac.inForce != next(n) {
+				t.Errorf("%s: %+v, in force %q", n, a, p.mac.inForce)
+			}
+		}
+		if a := e.Save(ctx, next("60")); a.Saved || !a.Good || !strings.Contains(a.Text, "nothing to save") {
+			t.Errorf("without a change: %+v", a)
+		}
+		// Somebody else changes the settings after a save.
+		p.mac.inForce = next("99")
+		if a := e.Save(ctx, next("70")); !a.Conflict || p.mac.inForce != next("99") {
+			t.Errorf("conflict: %+v, in force %q", a, p.mac.inForce)
+		}
+		return EditAnswer{}
+	})
+
+	// The Mac does not answer after a save: the next one asks for the version first.
+	ed := &editor{s: &macSession{}, what: "the settings", get: macPolicyGetCmd}
+	p.mac.inForce = next("70")
+	p.editing(scriptUI{}, func(ctx context.Context, e *Env) error {
+		cfg, err := pcapp.LoadConfig(e.Files.Config())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ed.s = &macSession{e: e, cfg: cfg, why: "x"}
+		defer ed.s.close()
+		for _, c := range []struct {
+			cur  string
+			want bool
+		}{{next("70"), true}, {next("80"), false}} {
+			ed.cur = macText{Text: c.cur}
+			var a macAnswer
+			if saved, ans := ed.put(ctx, macPolicyPutCmd, next("75"), &a); saved != c.want || ans.Conflict == c.want {
+				t.Errorf("without a version, saved last %q: %t %+v", c.cur, saved, ans)
+			}
+		}
+		return nil
+	}, nil)
+}
+
+func TestFileText(t *testing.T) {
+	for _, c := range [][2]string{{"a\r\nb\r\n", "a\nb\n"}, {"a", "a\n"}, {"", "\n"}} {
+		if fileText(c[0]) != fileText(c[1]) {
+			t.Errorf("%q is not %q", c[0], c[1])
+		}
+	}
+	if fileText("a\n\n") == fileText("a\n") {
+		t.Error("an empty line more is no change")
 	}
 }
 
@@ -195,10 +257,10 @@ func TestEditRules(t *testing.T) {
 		}
 		return e.Save(ctx, old+"# x\n")
 	})
-	if !a.Done || p.mac.rules != old+"# x\n" || !strings.Contains(p.ui.result(0).all(), "1 rule is in force") {
+	if !a.Saved || !a.Good || p.mac.rules != old+"# x\n" || !strings.Contains(a.Text, "1 rule is in force") || a.Above != "The next free rule ID is r-0008." {
 		t.Errorf("%+v %+v", a, p.ui.results)
 	}
-	if !slices.Equal(p.mac.log(), []string{"rules get", "rules problem", "rules problem", "rules check", "rules put"}) || p.mac.logins != 1 {
+	if !slices.Equal(p.mac.log(), []string{"rules get", "rules problem", "rules problem", "rules check", "rules put", "rules get"}) || p.mac.logins != 1 {
 		t.Errorf("calls %v", p.mac.log())
 	}
 	// Refused by the daemon for another reason, or not running: the text stays and the reason is shown.

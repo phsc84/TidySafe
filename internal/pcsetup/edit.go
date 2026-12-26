@@ -114,14 +114,41 @@ func (s *macSession) do(ctx context.Context, f func(m Mac) error) error {
 
 // editor is one open file: the rules or the settings.
 type editor struct {
-	s            *macSession
-	what         string // the rules, the settings
-	get          string
-	cur          macText // on the Mac
-	check        string
-	saveText     func(ctx context.Context, ed *editor, text string) EditAnswer
-	title, above string
-	text         string
+	s           *macSession
+	what        string // the rules, the settings
+	get         string
+	cur         macText // on the Mac
+	check       string
+	saveText    func(ctx context.Context, ed *editor, text string) EditAnswer
+	title, text string
+}
+
+// above is the text directly above the rules.
+func (ed *editor) above() string {
+	if ed.cur.NextID == "" {
+		return ""
+	}
+	return "The next free rule ID is " + ed.cur.NextID + "."
+}
+
+// follow asks for the version of the text that was just saved, so that it can be changed and saved again. same is
+// false if the Mac has another text by now.
+func (ed *editor) follow(ctx context.Context, text string) (same bool, err error) {
+	ed.cur = macText{Text: text, NextID: ed.cur.NextID} // without a version until it is known
+	var now macText
+	if err := ed.s.call(ctx, ed.get, nil, &now); err != nil {
+		return false, err
+	}
+	if fileText(now.Text) != fileText(text) {
+		return false, nil
+	}
+	ed.cur.Version, ed.cur.NextID = now.Version, now.NextID
+	return true, nil
+}
+
+// fileText is a text as the Mac writes it: it takes the line ends of Windows out of the rules and ends the last line.
+func fileText(text string) string {
+	return strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 }
 
 // EditSettings is the maintenance run Edit settings… (§20.3.1).
@@ -150,10 +177,7 @@ func (e *Env) edit(ctx context.Context, ed *editor) error {
 		}
 		return ended(e.stopPage(ctx, "TidySafe cannot show "+ed.what, commandReason(ce)))
 	}
-	if ed.cur.NextID != "" {
-		ed.above = "The next free rule ID is " + ed.cur.NextID + "."
-	}
-	return ended(e.UI.Edit(ctx, EditPage{Title: ed.title, Text: ed.text, Above: ed.above, Content: ed.cur.Text, Button: "Save",
+	return ended(e.UI.Edit(ctx, EditPage{Title: ed.title, Text: ed.text, Above: ed.above(), Content: ed.cur.Text, Button: "Save", Stay: true,
 		Check: ed.checkText, Load: ed.load,
 		Save: func(ctx context.Context, text string) EditAnswer {
 			if text == ed.cur.Text {
@@ -222,11 +246,19 @@ func (ed *editor) load(ctx context.Context) (string, EditAnswer) {
 		return "", ed.failed(err)
 	}
 	ed.cur = t
-	return t.Text, EditAnswer{Good: true, Loaded: true, Text: "This is the text on the Mac now."}
+	return t.Text, EditAnswer{Good: true, Loaded: true, Above: ed.above(), Text: "This is the text on the Mac now."}
 }
 
 // put saves text. saved is false if ans says why not.
 func (ed *editor) put(ctx context.Context, cmd, text string, a *macAnswer) (saved bool, ans EditAnswer) {
+	conflict := EditAnswer{Conflict: true, Text: strings.ToUpper(ed.what[:1]) + ed.what[1:] + " were changed on the Mac while you were editing. Nothing was saved."}
+	if ed.cur.Version == "" { // the Mac did not answer after the last save
+		if same, err := ed.follow(ctx, ed.cur.Text); err != nil {
+			return false, ed.failed(err)
+		} else if !same {
+			return false, conflict
+		}
+	}
 	err := ed.s.call(ctx, cmd, macText{Text: text, Version: ed.cur.Version}, a)
 	var ce *CommandError
 	if errors.As(err, &ce) && ce.Status == exitRefused && strings.Contains(ce.Message, "conflict") {
@@ -236,7 +268,7 @@ func (ed *editor) put(ctx context.Context, cmd, text string, a *macAnswer) (save
 			ed.cur, a.Applied = now, true
 			return true, EditAnswer{}
 		}
-		return false, EditAnswer{Conflict: true, Text: strings.ToUpper(ed.what[:1]) + ed.what[1:] + " were changed on the Mac while you were editing. Nothing was saved."}
+		return false, conflict
 	}
 	if err != nil {
 		return false, ed.failed(err)
@@ -247,13 +279,14 @@ func (ed *editor) put(ctx context.Context, cmd, text string, a *macAnswer) (save
 	return true, EditAnswer{}
 }
 
-func (e *Env) savedPage(ctx context.Context, title string, notes []string, text ...string) EditAnswer {
-	p := ResultPage{Kind: ResultDone, Title: title, Text: text, Notes: notes}
-	if len(notes) > 0 {
-		p.Kind = ResultNotes
+// saved is the answer when text is on the Mac; warning is what went wrong nevertheless.
+func (ed *editor) saved(ctx context.Context, text, message, warning string) EditAnswer {
+	ed.follow(ctx, text) //nolint:errcheck // asked again before the next save
+	a := EditAnswer{Saved: true, Good: warning == "", Warn: warning != "", Text: message, Above: ed.above()}
+	if warning != "" {
+		a.Text += " " + warning
 	}
-	e.UI.Result(ctx, p)
-	return EditAnswer{Done: true}
+	return a
 }
 
 func saveRules(ctx context.Context, ed *editor, text string) EditAnswer {
@@ -261,9 +294,9 @@ func saveRules(ctx context.Context, ed *editor, text string) EditAnswer {
 	if ok, ans := ed.put(ctx, macRulesPutCmd, text, &a); !ok {
 		return ans
 	}
-	var notes []string
+	warning := ""
 	if a.CommitFailed {
-		notes = append(notes, "The history of the rules (git) did not record this change. The log on the Mac says why.")
+		warning = "The history of the rules (git) did not record this change. The log on the Mac says why."
 	}
 	n := "The rules are"
 	if a.Rules == 1 {
@@ -271,7 +304,7 @@ func saveRules(ctx context.Context, ed *editor, text string) EditAnswer {
 	} else if a.Rules > 1 {
 		n = strconv.Itoa(a.Rules) + " rules are"
 	}
-	return ed.s.e.savedPage(ctx, "The rules are saved", notes, n+" in force. Waiting documents are checked again within a minute.")
+	return ed.saved(ctx, text, "Saved. "+n+" in force. Waiting documents are checked again within a minute.", warning)
 }
 
 func saveSettings(ctx context.Context, ed *editor, text string) EditAnswer {
@@ -294,9 +327,9 @@ func saveSettings(ctx context.Context, ed *editor, text string) EditAnswer {
 		return ed.install(ctx, text, a.NeedsInstaller)
 	}
 	if !a.Applied {
-		return ed.s.e.savedPage(ctx, "The settings are saved", nil, "TidySafe does not run on the Mac at the moment, or it is busy. The new settings count from its next start or its next look at the inbox.")
+		return ed.saved(ctx, text, "Saved. TidySafe does not run on the Mac at the moment, or it is busy. The new settings count from its next start or its next look at the inbox.", "")
 	}
-	return ed.s.e.savedPage(ctx, "The new settings are in force", nil, "TidySafe works with them from now on.")
+	return ed.saved(ctx, text, "Saved. The new settings are in force.", "")
 }
 
 // askMode asks before supervised becomes live or the other way round (C136).
@@ -369,7 +402,7 @@ func (ed *editor) install(ctx context.Context, text string, keys []string) EditA
 			return EditAnswer{Text: "The installation is not complete. " + r.reason}
 		}
 		if ed.cur.Text == text {
-			return EditAnswer{Text: "The settings are on the Mac, but the installation is not complete. Choose Update the Mac… in the TidySafe menu of the tray to complete it."}
+			return EditAnswer{Saved: true, Warn: true, Text: "The settings are on the Mac, but the installation is not complete. Choose Update the Mac… in the TidySafe menu of the tray to complete it."}
 		}
 		return EditAnswer{Text: "The installation is not complete, and the new settings are not in force. Save again to go on."}
 	}
