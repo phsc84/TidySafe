@@ -453,6 +453,9 @@ func (s *session) picture(path string, set func(img image.Image)) {
 		case <-ctx.Done():
 			return
 		}
+		if ctx.Err() != nil { // the page was left and a place got free: select takes either
+			return
+		}
 		img, err := s.opt.Mac.Image(ctx, path)
 		if ctx.Err() != nil {
 			return

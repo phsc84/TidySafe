@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C194, RF-71.
+Next free IDs: C195, RF-71.
 
 ## 2. Changes
 
@@ -166,7 +166,11 @@ Acceptance: `TestIcons`; the privacy guard still refuses any other PNG file; the
 Change: the same scripts and the same Windows resources in all three; the number is set in `winres/winres.json` only. Test builds are in `sandbox\`, releases in `dist\`. A version is `1.0.0` or `1.0.0+dev.<time>.<commit>`, and the number counts before the time (changes C66, C134). safekit 0.6.0 replaces `go-winres`. SPEC-core §4.4, SPEC-pc §20.8, App. I.4.
 Acceptance: `TestCompare`, `TestFileVersion`, `TestUpdatePageVersions`; the user updates PC and Mac from `sandbox\tidysafe-pc.exe`.
 
-**C193 The same dot folders as RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: they differed, and GitHub allowed a merge into `main` with red checks.
+**C193 (low) No page image is requested for a page that was left.** Evidence: `TestPicture` failed now and then: when a place for loading got free just as the page was left, chance decided whether the Mac was still asked for the image. The answer was thrown away, so nothing wrong was shown.
+Change: `picture` looks again whether the page was left once it has a place.
+Acceptance: `TestPicture`, 500 times in a row.
+
+**C194 The same dot folders as RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: they differed, and GitHub allowed a merge into `main` with red checks.
 Change: the same `.github`, `.vscode` and `.editorconfig` in all three; CI checks every push to a branch, and `main` requires green checks (`.github/rulesets`, `scripts/apply-rulesets.ps1`). The privacy guard before each commit stays. SPEC-core §4.2.
 Acceptance: GitHub lists the four jobs as required checks of `main`.
 
