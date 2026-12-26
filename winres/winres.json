@@ -1,0 +1,8 @@
+{
+  "name": "TidySafe",
+  "version": "0.12.0",
+  "company": "phsc84",
+  "copyright": "Copyright (c) 2026 phsc84 and contributors",
+  "filename": "tidysafe-pc.exe",
+  "icon": "../assets/icon/TidySafe_light.ico"
+}

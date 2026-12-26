@@ -196,7 +196,7 @@ tidysafe/
 ├── deploy/pc/ssh_config.example    # App. I.6 (admin login only)
 ├── assets/icon/                    # App. I.4: application icon (SVG, .ico, PNG)
 ├── deploy/pc/icons/                # App. I.4: state icons (gen.go draws them)
-├── deploy/pc/winres/winres.json    # App. I.4: resources → cmd/tidysafe-pc/rsrc_windows_amd64.syso
+├── winres/winres.json              # §4.4, App. I.4: the version; resources of tidysafe-pc.exe
 ├── deploy/mac/install.sh           # installs and updates on the Mac (docs/GUIDE-install.md)
 ├── deploy/mac/uninstall.sh         # removes it
 ├── docs/GUIDE-install.md             # every step on the Mac
@@ -210,8 +210,11 @@ tidysafe/
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
 ├── scripts/quality.ps1            # SPEC-quality, complete measurement on PC and Mac
-├── scripts/build.ps1               # §4.4: dist\tidysafe and dist\tidysafe-pc.exe (C66)
-├── scripts/mac-kit.ps1             # copies dist\tidysafe with the installer to the Mac
+├── scripts/build-dev.ps1           # §4.4: sandbox\tidysafe and sandbox\tidysafe-pc.exe (C192)
+├── scripts/build-release.ps1       # §4.4: ZIP, checksum and release notes in dist\ (C192)
+├── scripts/build-common.ps1        # §4.4: shared steps, as in RestoreSafe and DeskSafe
+├── scripts/build-app.ps1           # §4.4: what only TidySafe needs
+├── scripts/mac-kit.ps1             # copies sandbox\tidysafe with the installer to the Mac
 ├── scripts/setup-ssh.ps1           # §23.6, one-time admin SSH setup on the PC (D28)
 ├── scripts/mac/run-tests.sh        # §23.6, runs on the Mac, staged by mac-test.ps1
 ├── .gitignore                      # App. A
@@ -278,14 +281,14 @@ The commands of `tidysafe` (§17) are in `cmd/tidysafe`.
 
 ```
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
-  -ldflags "-s -w -X main.version=$VERSION" -o dist/tidysafe ./cmd/tidysafe
+  -ldflags "-s -w -X main.version=$VERSION" -o sandbox/tidysafe ./cmd/tidysafe
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -H=windowsgui -X main.version=$VERSION" -o dist/tidysafe-pc.exe ./cmd/tidysafe-pc
+  -ldflags "-s -w -H=windowsgui -X main.version=$VERSION" -o sandbox/tidysafe-pc.exe ./cmd/tidysafe-pc
 ```
 
-`VERSION` (C134, `scripts\version.ps1`) is `[<release tag>+]<time of the commit, UTC>.<commit>[-dirty]`, e.g. `20261222T2101Z.fe5b3a4` or `v1.0.0+20270110T0900Z.0a1b2c3`; with uncommitted changes the time is that of the build. People see it as a date (`22 December 2026, 22:01`; in the window also `2026-12-22 22:01`), after a release with its number; the log, the journal, `tidysafe version` and `tidysafe-pc status` keep the whole text. A version without a date is from before C134 and counts as older.
+`VERSION` (C134, C192) is made by the tool `winres` of safekit from the number in `winres/winres.json`, the only place where it is set: `1.0.0` for a release, `1.0.0+dev.<time of the commit, UTC>.<commit>` for a build after it, e.g. `1.0.0+dev.20270110T0900Z.0a1b2c3`. With uncommitted or untracked files it ends in `.modified`, and the time is that of the build. People see the number and the date (`1.0.0, 10 January 2027, 10:00`), for a release the number; the log, the journal, `tidysafe version` and `tidysafe-pc status` keep the whole text. Which of two versions is newer (`internal/version`): the higher number; with the same number, a build after the release, then the later time. A version of another form is from before C192 and counts as older.
 
-`scripts\build.ps1` runs both on the PC (C66). Go ≥ 1.27: `go.mod` names the exact version (such as `go 1.27.5`), as in DeskSafe and RestoreSafe, so an older Go with known security holes in its standard library can't build a release (C190). It is raised with every new Go version. `tidysafe version` prints the version, commit and Go version.
+`scripts\build-dev.ps1` runs both on the PC, into `sandbox\`; `scripts\build-release.ps1` does it on `main` and writes the ZIP, its checksum and the release notes to `dist\`. RestoreSafe and DeskSafe are built with the same scripts (C192); what only TidySafe needs is in `scripts\build-app.ps1`. Go ≥ 1.27: `go.mod` names the exact version (such as `go 1.27.5`), as in DeskSafe and RestoreSafe, so an older Go with known security holes in its standard library can't build a release (C190). It is raised with every new Go version. `tidysafe version` prints the version, commit and Go version.
 
 ### 4.5 Allowed dependencies
 
@@ -299,11 +302,11 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
 | `github.com/phsc84/safekit` | PC app: `win32`, `widget`, the window toolkit shared with RestoreSafe and DeskSafe; tests: `guitest` | GPL-3.0 |
 
-Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci` and `quality` of safekit are tools for development (`tool` in `go.mod`), not part of the programs.
+Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci`, `quality` and `winres` of safekit are tools for development (`tool` in `go.mod`), not part of the programs.
 
 `modernc.org/libc` (indirect) has exactly the version in the `go.mod` of the `modernc.org/sqlite` in use, as its documentation demands; both change together. Dependabot leaves it alone, and `internal/archtest` compares the two.
 
-**Licences (C187).** `THIRD_PARTY_LICENSES` lists every module in the two programs with its licence, as in DeskSafe; a test in `tools/licences` compares it with what is built. `scripts\build.ps1` puts it, `LICENSE` and the licence texts of the modules as built (`Go-modules.txt`, written by `tools/licences`) into `dist\licenses`. A release contains this folder next to `tidysafe-pc.exe`.
+**Licences (C187).** `THIRD_PARTY_LICENSES` lists every module in the two programs with its licence, as in DeskSafe; a test in `tools/licences` compares it with what is built. The ZIP of a release has it, `LICENSE` and the licence texts of the modules as built (`Go-modules.txt`, written by `tools/licences`) in the folder `licenses` next to `tidysafe-pc.exe`.
 
 
 ---
@@ -408,7 +411,7 @@ The same anchor limits the model server (user `tidysafe-llm`, C123) to connectio
 | M2 | Naming/collisions, duplicates, `index-archive` (incl. sender keys and imported references), **archive match (§10.8)**, *Correct*, **archive reconciliation and SMB share (§12.7, §22.5)**, review store, UI (dashboard, review, history, file, rules, config), supervised + live, undo, retry, halted, kill switch, **ingest agent + iCloud setup (§22.4)** | handler tests incl. 401/403/409/421/423; I1–I3, I7–I10, I12, I13, I16 green; on the target: a file dropped on the PC reaches the inbox and `_ingested/`, and the dataless flag behavior is verified |
 | M3 | LLM client, schema, prompt, grounding, approvals gate, rule drafts, impact analysis, append + commit | injection corpus green; impact < 5 s / 10k; remote refusal |
 | M4 | Attention evaluation, `/since` + seen, `/anchor`, tunnel setup (App. H), `/api/summary`, web app manifest, eval tooling, QR-bill (optional), **model selection (§23.8)** | since/seen/anchor tests; eval reports for all candidates; model chosen and pinned |
-| M4b | **PC app** (`cmd/tidysafe-pc`, §20): supervisor with the embedded SSH client, local port and offline page, poller and balloons, tray, DPAPI, setup and uninstall; `build.ps1` | PC app tests green in `check.ps1`; PC checklist §23.9 passed on the user's PC; the C59 scripts removed from the repo |
+| M4b | **PC app** (`cmd/tidysafe-pc`, §20): supervisor with the embedded SSH client, local port and offline page, poller and balloons, tray, DPAPI, setup and uninstall; the build | PC app tests green in `check.ps1`; PC checklist §23.9 passed on the user's PC; the C59 scripts removed from the repo |
 | M5 | Hardening: pf, install checklist, go-live | §23.7 criteria met; `mode: live` |
 | M6 | **Native interface** (C136, C137): maintenance window, API `/v1/…`, window with all pages, a token per PC; web pages, local port and Chrome removed | tests of §23.4 (M6, native interface) green; items 16–27 of §23.9 passed by the user |
 
@@ -482,6 +485,8 @@ eval-report*.json
 # Build and tooling output
 /bin/
 /dist/
+/sandbox/
+*.syso
 coverage.out
 *.test
 *.prof

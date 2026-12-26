@@ -28,7 +28,7 @@ func TestTexts(t *testing.T) {
 }
 
 // TestListed: THIRD_PARTY_LICENSES names every module in the two programs and
-// no other, and build.ps1 puts the texts next to them.
+// no other, and build-common.ps1 puts the texts next to them.
 func TestListed(t *testing.T) {
 	t.Chdir(filepath.Join("..", ".."))
 	mods, err := modules()
@@ -62,13 +62,13 @@ func TestListed(t *testing.T) {
 			t.Errorf("%s is in THIRD_PARTY_LICENSES, but in no program", m)
 		}
 	}
-	build, err := os.ReadFile(filepath.Join("scripts", "build.ps1"))
+	build, err := os.ReadFile(filepath.Join("scripts", "build-common.ps1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"THIRD_PARTY_LICENSES", "./tools/licences"} {
 		if !strings.Contains(string(build), s) {
-			t.Errorf("build.ps1 doesn't use %s", s)
+			t.Errorf("build-common.ps1 doesn't use %s", s)
 		}
 	}
 }

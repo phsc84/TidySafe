@@ -6,7 +6,7 @@ import (
 	"io/fs"
 )
 
-// The Mac kit (§20.3.1, C111): what scripts\build.ps1 puts into kit/ before it builds the PC app.
+// The Mac kit (§20.3.1, C111): what scripts\build-app.ps1 puts into kit/ before it builds the PC app.
 // It is data for the Mac and never runs on the PC.
 
 //go:embed kit
@@ -35,8 +35,8 @@ var kitFiles = []kitFile{
 	{name: "rules.yaml", src: "rules.example.yaml", missing: true},
 }
 
-// ErrNoKit: this build carries no Mac kit (a development build without scripts\build.ps1).
-var ErrNoKit = errors.New("this tidysafe-pc.exe carries no Mac program; build it with scripts\\build.ps1")
+// ErrNoKit: this build carries no Mac kit (a development build without scripts\build-dev.ps1).
+var ErrNoKit = errors.New("this tidysafe-pc.exe carries no Mac program; build it with scripts\\build-dev.ps1")
 
 // Kit is the Mac kit; tests replace it.
 type Kit interface {

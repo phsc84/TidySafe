@@ -79,7 +79,7 @@ type Env struct {
 	Login MacLogin
 	// Kit is the Mac kit; nil means the embedded one.
 	Kit Kit
-	// ProgramVersion reads the version of a program file; nil means programVersion.
+	// ProgramVersion reads the version of a program file, without starting it; fs.ErrNotExist: there is none.
 	ProgramVersion func(exe string) (string, error)
 	// QuitTimeout is how long setup waits for a running instance (10 s, §20.3 step 1).
 	QuitTimeout time.Duration

@@ -65,6 +65,8 @@ coverage.out
 !.vscode/extensions.json
 !.vscode/launch.json
 
-# Programs built with go build in the checkout (scripts\build.ps1 writes to dist\)
+# Programs, and the Windows resources each build makes
+/sandbox/
+*.syso
 *.exe
 /tidysafe

@@ -186,7 +186,7 @@ installer. It installs both, the first time and for every update. It needs nothi
 ### B1 The app installs itself and TidySafe on the Mac
 
 1. **Get `tidysafe-pc.exe`:** from a release, or build it in the folder of the repository with
-   `powershell -ExecutionPolicy Bypass -File scripts\build.ps1` (it is then in `dist\`).
+   `powershell -ExecutionPolicy Bypass -File scripts\build-dev.ps1` (it is then in `sandbox\`).
 2. **Double-click it.** Windows asks once whether it may copy the program to `C:\Program Files\TidySafe`: choose *Yes*. Then it asks, page by page, in its own
    window:
 

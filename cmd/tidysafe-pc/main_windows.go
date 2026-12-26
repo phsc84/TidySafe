@@ -271,7 +271,7 @@ func consoleCommand(files pcapp.Files, f func(context.Context, *pcsetup.Env) err
 func setupEnv(files pcapp.Files) *pcsetup.Env {
 	progDir, _ := win.ProgramDir()
 	return &pcsetup.Env{Files: files, ProgramDir: progDir, Self: selfPath(), Home: os.Getenv("USERPROFILE"),
-		Computer: os.Getenv("COMPUTERNAME"), Version: version, Sys: system{}}
+		Computer: os.Getenv("COMPUTERNAME"), Version: version, ProgramVersion: win.FileVersion, Sys: system{}}
 }
 
 // windowCommand is a maintenance run in the maintenance window (§20.3.1, D35).
