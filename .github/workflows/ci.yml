@@ -1,13 +1,16 @@
-# The checks of every pull request and of main. What a job does is in the
-# runner that RestoreSafe, TidySafe and DeskSafe share (github.com/phsc84/safekit,
-# docs/SPEC-ci.md) with the settings in scripts/ci/ci.json. scripts/check.ps1
-# runs the same on the PC. The tests that need a Mac run there (mac-test.ps1).
-name: ci
+# Checks every push to a branch, each commit once: there is no pull_request
+# trigger, which would run every job a second time. A pull request shows the
+# checks of its newest commit, and .github/rulesets/release-branch.json
+# requires them for main by the names of the jobs.
+# Each job is one run of the CI runner that RestoreSafe, TidySafe and DeskSafe
+# share (github.com/phsc84/safekit, docs/SPEC-ci.md), with the settings in
+# scripts/ci/ci.json. It runs the same way on the PC: go tool ci <job>
+# The tests that need a Mac run there (scripts/mac-test.ps1).
+name: CI
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ["**"] # branches only, not tags
   workflow_dispatch:
 
 permissions:
@@ -21,7 +24,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go tool ci static
+      - run: go tool ci -out "${{ runner.temp }}/ci" static
 
   test:
     runs-on: windows-latest
@@ -30,7 +33,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go tool ci test
+      - run: go tool ci -out "${{ runner.temp }}/ci" test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/ci/test/cover.out
 
   race:
     runs-on: windows-latest
@@ -40,7 +48,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go tool ci race
+      # -race needs cgo and a gcc; the runner image has MinGW. Release builds
+      # stay CGO_ENABLED=0.
+      - run: go tool ci -out "${{ runner.temp }}/ci" race
 
   fuzz:
     runs-on: windows-latest
@@ -50,8 +60,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go tool ci fuzz
-      # A failing input belongs into the package's testdata/fuzz as a test.
+      # A failing input lands in the package's testdata/fuzz/; download it
+      # from the artifact and commit it, so that go test runs it as a
+      # regression test from then on.
+      - run: go tool ci -out "${{ runner.temp }}/ci" fuzz
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
