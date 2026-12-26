@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C196, RF-71.
+Next free IDs: C197, RF-71.
 
 ## 2. Changes
 
@@ -177,6 +177,10 @@ Acceptance: GitHub lists the four jobs as required checks of `main`.
 **C195 GitHub starts the built PC program** (asked for by the user 2026-12-26). Evidence: the tests cover the parts of the window, but nothing started the finished `tidysafe-pc.exe` before a merge, as RestoreSafe and DeskSafe do.
 Change: the job `gui` builds as `build-dev.ps1` does and runs `scripts/check-start.ps1`; `main` requires it. SPEC-test §23.6.
 Acceptance: the job is green on GitHub, and the check refuses to run while TidySafe is open.
+
+**C196 The same guides as RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: TidySafe had no guide for development and none for CI, and its CONTRIBUTING had other sections than RestoreSafe's.
+Change: GUIDE-development and GUIDE-ci; the general part of the latter is in safekit. CONTRIBUTING has the same seven sections in all three.
+Acceptance: `TestDocuments`.
 
 ## 3. Refactoring: round 4, towards level 3
 

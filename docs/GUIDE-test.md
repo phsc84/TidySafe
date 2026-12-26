@@ -1,6 +1,11 @@
-# TidySafe — Manual checklist (§23.9)
+# Guide: manual test
 
-What only a person can check, in one go: before 1.0, and again before go-live. Everything else is covered by automated tests ([SPEC-test.md](SPEC-test.md)). Report the number of the item and what you saw.
+| | |
+|---|---|
+| Status | Living |
+| Covers | The manual checklist (§23.9): what only a person can check, in one go, before 1.0 and again before go-live. Everything else is covered by automated tests ([SPEC-test.md](SPEC-test.md)) |
+
+Report the number of the item and what you saw.
 
 On the user's PC, with the Mac running. Notifications are checked where they appear: on screen and afterwards in the notification center (C79). A shortened `offline_notify_after_seconds` (minimum 60) is allowed for items 4 and 9; reset it afterwards. The app is restarted by the user (tray *Quit*, then the Start menu), not from a developer's shell.
 

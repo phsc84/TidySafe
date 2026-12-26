@@ -24,6 +24,8 @@ The name says what kind of document it is.
 | `docs/PLAN.md` | The work in progress and what comes next (section 3); there is one plan | Whoever works on the project |
 | `docs/SPEC-<topic>.md` | What the program or a tool must do | Whoever changes something |
 | `docs/GUIDE-<topic>.md` | How to do something, step by step | Whoever does it |
+| `docs/GUIDE-development.md` | Setting up a machine, the icon, building, manual testing | Whoever changes something |
+| `docs/GUIDE-ci.md` | The CI jobs and what of them is the project's own; the general part is in [safekit](https://github.com/phsc84/safekit/blob/main/docs/GUIDE-ci.md) | Whoever changes something |
 | `docs/GUIDE-test.md` | The manual checklist: what only a person or real files can check | The tester |
 | `docs/quality/` | The measured state ([SPEC-quality.md](SPEC-quality.md)): `REPORT.md` is generated, `evidence.json` kept by hand | Everyone |
 
