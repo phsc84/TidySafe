@@ -2,6 +2,8 @@
   "out": "bin/ci",
   "fuzztime": "30s",
   "steps": [
-    {"job": "static", "name": "privacy guard", "run": ["bash", "scripts/check-private.sh"]}
+    {"job": "static", "name": "privacy guard", "run": ["bash", "scripts/check-private.sh"]},
+    {"job": "gui", "name": "build", "run": ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-dev.ps1"]},
+    {"job": "gui", "name": "start check", "run": ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/check-start.ps1"]}
   ]
 }

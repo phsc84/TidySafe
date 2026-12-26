@@ -31,7 +31,8 @@
           { "context": "static", "integration_id": 15368 },
           { "context": "test", "integration_id": 15368 },
           { "context": "race", "integration_id": 15368 },
-          { "context": "fuzz", "integration_id": 15368 }
+          { "context": "fuzz", "integration_id": 15368 },
+          { "context": "gui", "integration_id": 15368 }
         ]
       }
     }
