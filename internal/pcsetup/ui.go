@@ -105,6 +105,8 @@ type EditPage struct {
 	Save        func(ctx context.Context, text string) EditAnswer
 	// Load reads the text again after a conflict; nil: there is no such button.
 	Load func(ctx context.Context) (string, EditAnswer)
+	// Stay: Save keeps the editor open, and closing it with changes asks whether to save them.
+	Stay bool
 }
 
 // Problem is something wrong with an edited text; Line is 0 if it belongs to no line.
@@ -116,11 +118,14 @@ type Problem struct {
 // EditAnswer is what Check, Save and Load found.
 type EditAnswer struct {
 	Done     bool // the editor closes
+	Saved    bool // of Save: the text is on the Mac, and the editor stays open
 	Problems []Problem
 	Text     string
-	Good     bool // Text is good news
-	Conflict bool // changed meanwhile: Load again is offered
-	Loaded   bool // of Load: the text is new
+	Good     bool   // Text is good news
+	Warn     bool   // Text is a warning
+	Above    string // the new text directly above the edited one, "": as it was
+	Conflict bool   // changed meanwhile: Load again is offered
+	Loaded   bool   // of Load: the text is new
 }
 
 // OverviewPage is what an installation would do (§20.3.1).

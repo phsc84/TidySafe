@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,12 +127,19 @@ func TestEditorKeys(t *testing.T) {
 	at(14)
 	win32.SetText(e.edit.Find(), "nowhere")
 	e.edit.Search(false)
-	if !strings.Contains(e.ans.Text, "nowhere") {
+	if e.ans.Text != "" {
 		t.Errorf("not found: %+v", e.ans)
 	}
 
-	// Check: the first problem with a line has the focus; Enter goes to the line.
+	// Check: the first problem with a line has the focus; Enter goes to the line. Nothing moves.
+	places := func() [2]win32.Rect {
+		return [2]win32.Rect{win32.WindowRect(e.edit.Field()), win32.WindowRect(e.below.HWND())}
+	}
+	before := places()
 	pressButton(t, m, "Check")
+	if got := places(); got != before {
+		t.Errorf("text and problems at %v, before the check at %v", got, before)
+	}
 	if win32.Focus() != e.first || e.first == 0 {
 		t.Error("the problem has not the focus")
 	}
@@ -157,6 +165,75 @@ func TestEditorKeys(t *testing.T) {
 	m.w.onClose()
 	if err := wait(t, m, c); !errors.Is(err, pcsetup.ErrCancelled) {
 		t.Error(err)
+	}
+}
+
+// Save keeps the editor open; closing it with changes asks whether to save them (C189).
+func TestEditorSavesAndCloses(t *testing.T) {
+	m := testWindow(t)
+	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
+	var saved []string
+	ans := pcsetup.EditAnswer{Saved: true, Good: true, Text: "Saved.", Above: "The next free rule ID is r-0009."}
+	p := testEdit
+	p.Content, p.Stay = "one\ntwo\n", true
+	p.Save = func(_ context.Context, s string) pcsetup.EditAnswer {
+		saved = append(saved, s)
+		return ans
+	}
+	c := openEditor(t, m, p)
+	e := m.page.editor
+	change := func(with string) {
+		win32.SelectRange(e.edit.Field(), 0, 3)
+		win32.ReplaceSelection(e.edit.Field(), with)
+	}
+	change("ONE")
+	pressButton(t, m, "Save")
+	if m.page.editor != e || e.edit.Changed() || !slices.Equal(saved, []string{"ONE\ntwo\n"}) || e.ans.Text != "Saved." {
+		t.Errorf("after Save: unsaved %t, saved %q, %+v", e.edit.Changed(), saved, e.ans)
+	}
+	checkPage(t, m)
+	guitest.Shot(t, m.w.hwnd, "editor-saved")
+	change("eins")
+	if e.ans.Text != "" {
+		t.Errorf("the message stays when the text changes: %+v", e.ans)
+	}
+	guitest.Shot(t, m.w.hwnd, "editor-unsaved")
+
+	answer := keepEditing
+	m.unsaved = func(string) unsavedAnswer { return answer }
+	if m.w.onClose(); len(c) != 0 || len(saved) != 1 {
+		t.Error("Cancel closes the editor or saves")
+	}
+	// Saved with a warning, which the user has to see: the editor stays open.
+	answer, ans = saveFirst, pcsetup.EditAnswer{Saved: true, Warn: true, Text: "Saved, but."}
+	before := m.page
+	m.w.onClose()
+	pump(t, m, func() bool { return m.page != before })
+	if e.edit.Changed() || e.ans.Text != "Saved, but." {
+		t.Errorf("with a warning: unsaved %t, %+v", e.edit.Changed(), e.ans)
+	}
+	// Not saved: it stays open, too.
+	change("uno")
+	ans, before = pcsetup.EditAnswer{Text: "Nothing was saved."}, m.page
+	m.w.onClose()
+	pump(t, m, func() bool { return m.page != before })
+	if !e.edit.Changed() || len(saved) != 3 {
+		t.Errorf("not saved: unsaved %t, %q", e.edit.Changed(), saved)
+	}
+	ans = pcsetup.EditAnswer{Saved: true, Good: true, Text: "Saved."}
+	m.w.onClose()
+	if err := wait(t, m, c); err != nil || len(saved) != 4 {
+		t.Errorf("save and close: %v, %q", err, saved)
+	}
+	pump(t, m, func() bool { return m.editor == nil })
+
+	c = openEditor(t, m, p)
+	e = m.page.editor
+	change("x")
+	answer = dontSave
+	m.w.onClose()
+	if err := wait(t, m, c); !errors.Is(err, pcsetup.ErrCancelled) || len(saved) != 4 {
+		t.Errorf("don't save: %v, %q", err, saved)
 	}
 }
 

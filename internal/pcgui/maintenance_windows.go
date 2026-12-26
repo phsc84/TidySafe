@@ -83,6 +83,8 @@ type maintenance struct {
 	ended   bool
 	// confirm asks a question before something is lost; tests replace it.
 	confirm func(q question) bool
+	// unsaved asks what to do with the changes of the editor when it closes; tests replace it.
+	unsaved func(title string) unsavedAnswer
 	// saveAs asks where to save a file; tests replace it.
 	saveAs func(owner win32.HWND, title, name string) (path string, ok bool, err error)
 }
@@ -131,7 +133,7 @@ func newMaintenance(r Request) (*maintenance, error) {
 		return nil, err
 	}
 	m := &maintenance{w: w, request: r, front: frontMessage(), stop: func() {}}
-	m.confirm, m.saveAs = m.askQuestion, win32.SaveDialog
+	m.confirm, m.unsaved, m.saveAs = m.askQuestion, m.askUnsaved, win32.SaveDialog
 	pal := w.theme.Palette
 	for _, p := range []struct {
 		to   **widget.Panel
@@ -439,6 +441,29 @@ func (m *maintenance) askQuestion(q question) bool {
 	b, _, err := win32.TaskDialog{Title: "TidySafe", Instruction: q.title, Content: q.text, Icon: win32.TD_WARNING_ICON,
 		Buttons: []win32.TaskButton{{ID: 10, Text: q.yes}, {ID: 11, Text: q.no}}, Default: 11}.Show(m.w.hwnd)
 	return err == nil && b == 10
+}
+
+// unsavedAnswer is what the user wants to do with unsaved changes.
+type unsavedAnswer int
+
+const (
+	keepEditing unsavedAnswer = iota
+	saveFirst
+	dontSave
+)
+
+// askUnsaved asks before the editor closes with changes; saving is the default.
+func (m *maintenance) askUnsaved(title string) unsavedAnswer {
+	const save, dont = 10, 11
+	b, _, err := win32.TaskDialog{Title: "TidySafe", Instruction: title, Content: "What you changed is not saved yet.", Icon: win32.TD_WARNING_ICON,
+		Buttons: []win32.TaskButton{{ID: save, Text: "&Save"}, {ID: dont, Text: "Do&n't save"}, {ID: win32.IDCANCEL, Text: "Cancel"}}, Default: save}.Show(m.w.hwnd)
+	switch {
+	case err == nil && b == save:
+		return saveFirst
+	case err == nil && b == dont:
+		return dontSave
+	}
+	return keepEditing
 }
 
 // --- parts of a page ---

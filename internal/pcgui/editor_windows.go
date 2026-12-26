@@ -3,6 +3,7 @@ package pcgui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcsetup"
 
@@ -17,6 +18,7 @@ import (
 const (
 	editorLimit = 512 << 10 // characters, as the Mac accepts bytes
 	maxProblems = 50        // that are listed
+	belowHeight = 104       // DIPs, the room for message and problems: always there, so nothing moves
 	idProblem   = 310       // the first problem
 )
 
@@ -41,6 +43,7 @@ const (
 	editCancel = iota
 	editCheck
 	editSave
+	editSaveClose // and close the editor if that worked
 	editLoad
 )
 
@@ -56,9 +59,11 @@ func newEditorPage(m *maintenance, def pcsetup.EditPage) (*editorPage, error) {
 		return nil, err
 	}
 	e.edit.SetText(def.Content)
-	e.edit.OnNotFound = func(what string) {
-		e.answer(pcsetup.EditAnswer{Text: "“" + what + "” is not in the text."})
-		e.m.layout()
+	e.edit.OnEdit = func() {
+		if e.ans.Good { // "Saved" is not true any more
+			e.answer(pcsetup.EditAnswer{})
+			e.m.layout()
+		}
 	}
 	e.below.OnCommand = func(id, code uint16) {
 		if i := int(id) - idProblem; code == win32.BN_CLICKED && i >= 0 && i < len(e.ans.Problems) {
@@ -110,7 +115,7 @@ func (e *editorPage) answer(a pcsetup.EditAnswer) {
 		switch {
 		case a.Good:
 			g, c, name = widget.GlyphCheck, pal.Success, "Done"
-		case a.Conflict:
+		case a.Conflict, a.Warn:
 			g, c, name = widget.GlyphWarning, pal.Warning, "Warning"
 		}
 		e.low.note(0, g, c, name, a.Text)
@@ -148,11 +153,27 @@ func (e *editorPage) page(act func(editorAction)) *page {
 	}
 	pg := &page{title: e.def.Title, text: e.def.Text, editor: e}
 	pg.cancel = func() {
-		if !e.edit.Changed() || e.m.confirm(discardQuestion) {
+		switch {
+		case !e.edit.Changed():
 			act(editorAction{do: editCancel})
+		case !e.def.Stay:
+			if e.m.confirm(discardQuestion) {
+				act(editorAction{do: editCancel})
+			}
+		default:
+			switch e.m.unsaved("Save your changes to the " + strings.ToLower(e.def.Title) + "?") {
+			case saveFirst:
+				do(editSaveClose)()
+			case dontSave:
+				act(editorAction{do: editCancel})
+			}
 		}
 	}
-	pg.buttons = []pageButton{{text: "Cancel", do: pg.cancel}}
+	leave := "Cancel"
+	if e.def.Stay {
+		leave = "Close"
+	}
+	pg.buttons = []pageButton{{text: leave, do: pg.cancel}}
 	if e.def.Check != nil {
 		pg.buttons = append(pg.buttons, pageButton{text: "Check", do: do(editCheck)})
 	}
@@ -181,13 +202,8 @@ var (
 
 func (e *editorPage) layout(r win32.Rect) {
 	s := e.m.w.theme.Scale
-	pad, gap := s.Px(pagePadding), s.Px(8)
-	width := r.Width() - 2*pad
-	low := int32(0)
-	if len(e.low.rows) > 0 {
-		low = min(e.low.height(width)+2*gap, r.Height()*2/5)
-	}
-	e.edit.Place(win32.Rect{Left: r.Left, Top: r.Top, Right: r.Right, Bottom: r.Bottom - low}, pad)
+	low := min(s.Px(belowHeight), r.Height()*2/5)
+	e.edit.Place(win32.Rect{Left: r.Left, Top: r.Top, Right: r.Right, Bottom: r.Bottom - low}, s.Px(pagePadding))
 	win32.SetWindowPos(e.below.HWND(), win32.Rect{Left: r.Left, Top: r.Bottom - low, Right: r.Right, Bottom: r.Bottom})
 	e.placeBelow()
 }
@@ -258,7 +274,7 @@ func (u pageUI) Edit(ctx context.Context, p pcsetup.EditPage) error {
 			return pcsetup.ErrCancelled
 		case editCheck:
 			a = p.Check(ctx, act.text)
-		case editSave:
+		case editSave, editSaveClose:
 			a = p.Save(ctx, act.text)
 		case editLoad:
 			text, a = p.Load(ctx)
@@ -266,12 +282,18 @@ func (u pageUI) Edit(ctx context.Context, p pcsetup.EditPage) error {
 		if ctx.Err() != nil {
 			return pcsetup.ErrCancelled
 		}
-		if a.Done {
+		if a.Done || act.do == editSaveClose && a.Saved && !a.Warn {
 			return nil
 		}
 		m.w.post(func() {
 			if a.Loaded {
 				e.edit.SetText(text)
+			}
+			if a.Saved {
+				e.edit.Saved(act.text)
+			}
+			if a.Above != "" {
+				e.edit.SetAbove(a.Above)
 			}
 			e.answer(a)
 		})
