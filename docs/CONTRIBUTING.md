@@ -72,10 +72,14 @@ scripts\mac-test.ps1 [-Model NAME]      # cross-compile binary + test binaries, 
 scripts\mac-test.ps1 -Tags integration,faultinject   # integration and fault-injection tests on the Mac
 scripts\mac-test.ps1 -Race              # the same tests with the race detector
 scripts\quality.ps1 [-NoMutants|-Only PKG] # measures the level of docs/SPEC-quality.md on PC and Mac, writes docs/quality/REPORT.md
-scripts\build.ps1                       # dist\tidysafe (Mac) and dist\tidysafe-pc.exe (PC app)
-scripts\mac-kit.ps1                     # dist\tidysafe + installer to ~/tidysafe-install on the Mac (docs/GUIDE-install.md); installs nothing
+scripts\build-dev.ps1                   # sandbox\tidysafe (Mac) and sandbox\tidysafe-pc.exe (PC app)
+scripts\build-release.ps1               # builds main: ZIP, checksum and release notes in dist\
+scripts\mac-kit.ps1                     # sandbox\tidysafe + installer to ~/tidysafe-install on the Mac (docs/GUIDE-install.md); installs nothing
 scripts\mac-test.ps1 -BuildOnly         # build and stage bin\tidysafe-test without connecting
 ```
+
+RestoreSafe, DeskSafe and TidySafe are built with the same scripts: `build-common.ps1`, `build-dev.ps1`
+and `build-release.ps1`. A change is made in all three; what differs is in `build-app.ps1`.
 
 The daemon runs on macOS only (D7); the PC app (`cmd/tidysafe-pc`) runs on Windows and its tests run
 in `check.ps1`. On the PC the daemon code compiles and the portable tests run;

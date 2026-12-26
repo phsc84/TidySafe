@@ -79,7 +79,7 @@ func (e *Env) versionPage(mac string, plan []Event) OverviewPage {
 	if mac != "" {
 		onMac := e.versionText(mac)
 		if !version.Parse(mac).OK && version.Parse(e.Version).OK {
-			onMac = "an earlier version"
+			onMac = earlierVersion
 		}
 		facts = append(facts, Fact{"On the Mac", onMac})
 	}

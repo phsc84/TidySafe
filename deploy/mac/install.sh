@@ -774,4 +774,4 @@ if [ $MAKE_UPLOAD = yes ]; then
 fi
 mark done "$MODE" "$SIGNED"
 say "Installed. TidySafe runs in $MODE. Signed: $SIGNED."
-[ ! -f api-token ] && [ -z "$PC_KEY" ] || echo "Back on the PC, the PC app finishes the setup (or run dist\\tidysafe-pc.exe again)."
+[ ! -f api-token ] && [ -z "$PC_KEY" ] || echo "Back on the PC, the PC app finishes the setup (or run tidysafe-pc.exe again)."

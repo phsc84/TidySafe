@@ -41,11 +41,11 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments -join ' ') failed (exit $LASTEXITCODE)" }
 }
 
-. (Join-Path $PSScriptRoot 'version.ps1')
 Push-Location $root
 $saved = @{ GOOS = $env:GOOS; GOARCH = $env:GOARCH; CGO_ENABLED = $env:CGO_ENABLED }
 try {
-    $version = Get-BuildVersion
+    $version = go tool winres version
+    if ($LASTEXITCODE -ne 0) { throw 'could not get the version' }
     Write-Host "== Build $version for darwin/arm64"
 
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }

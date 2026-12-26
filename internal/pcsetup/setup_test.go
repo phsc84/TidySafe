@@ -445,6 +445,7 @@ func newPC(t *testing.T) *pc {
 		p.tunnel.authorize(strings.TrimSpace(string(b)))
 	}
 	p.env = &Env{Files: files, ProgramDir: programDir, Self: self, Home: home, Computer: "PC1", Version: "v-test",
+		ProgramVersion: func(string) (string, error) { return "", errors.New("no version") },
 		Sys: p.sys, Out: &p.out, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond, TestTimeout: 20 * time.Millisecond}
 	p.script(scriptUI{})
 	return p
@@ -789,10 +790,10 @@ func TestSetupOffersUpdate(t *testing.T) {
 		}
 	}
 	// An app older than the Mac: nothing is offered, nothing is copied.
-	const older, newer = "20261222T2023Z.d3f2b90", "v1.0.0+20261222T2101Z.fe5b3a4"
+	const older, newer = "0.12.0+dev.20261222T2023Z.d3f2b90", "1.0.0"
 	p.env.Zone = time.FixedZone("CET", 3600)
 	p.env.Version, p.macVersion, p.mac.version = older, newer, newer
-	if r := p.setup(Options{}, scriptUI{}); !strings.Contains(r.all(), "This app is older than TidySafe on the Mac (1.0.0, 22 December 2026, 22:01)") || len(p.mac.log()) != 0 {
+	if r := p.setup(Options{}, scriptUI{}); !strings.Contains(r.all(), "This app is older than TidySafe on the Mac (1.0.0)") || len(p.mac.log()) != 0 {
 		t.Errorf("%+v %v", r, p.mac.log())
 	}
 }

@@ -13,14 +13,14 @@
 |---|---|---|---|
 | RF-69 | The checks and the quality measurement come from the shared module [safekit](https://github.com/phsc84/safekit), and run on GitHub too (D17) | developer | done 2026-12-25 |
 | RF-70 | The window toolkit (`pcgui/win32`, `pcgui/widget`) comes from safekit too, instead of a copy, and since safekit 0.3.0 the text editor of the maintenance window (`TextEditor`), which RestoreSafe uses too; then a complete measurement again | developer | done 2026-12-25: level 3 again |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C192, RF-71.
+Next free IDs: C193, RF-71.
 
 ## 2. Changes
 
@@ -161,6 +161,10 @@ Acceptance: `go tool ci fast`.
 **C191 A program icon in the family of RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: the three programs looked unrelated.
 Change: a folder with a check mark in the style of RestoreSafe's icon, in `assets/icon/`, with seven sizes. The tray icons stay blue, because their color shows the state. The privacy guard allows the three pictures of the icon by name, no other PNG file. SPEC-pc App. I.4, SPEC-core §4.3.
 Acceptance: `TestIcons`; the privacy guard still refuses any other PNG file; the user sees the new icon in the Start menu after the update.
+
+**C192 Built like RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: each of the three programs had its own build, and the version in the properties of `tidysafe-pc.exe` was typed by hand and stayed at 0.12.0.
+Change: the same scripts and the same Windows resources in all three; the number is set in `winres/winres.json` only. Test builds are in `sandbox\`, releases in `dist\`. A version is `1.0.0` or `1.0.0+dev.<time>.<commit>`, and the number counts before the time (changes C66, C134). safekit 0.6.0 replaces `go-winres`. SPEC-core §4.4, SPEC-pc §20.8, App. I.4.
+Acceptance: `TestCompare`, `TestFileVersion`, `TestUpdatePageVersions`; the user updates PC and Mac from `sandbox\tidysafe-pc.exe`.
 
 ## 3. Refactoring: round 4, towards level 3
 

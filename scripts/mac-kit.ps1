@@ -1,4 +1,4 @@
-# TidySafe: build the release programs on the PC (scripts\build.ps1, into dist\) and copy the Mac one with the installer to the Mac
+# TidySafe: build the release programs on the PC (scripts\build-dev.ps1, into sandbox\) and copy the Mac one with the installer to the Mac
 # (docs/GUIDE-install.md, part B). Installs nothing: that is done by "sudo bash install.sh" there.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\mac-kit.ps1 [-MacHost tidysafe-admin]
@@ -20,13 +20,13 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)" }
 }
 
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1')
-if ($LASTEXITCODE -ne 0) { throw 'scripts\build.ps1 failed' }
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-dev.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'scripts\build-dev.ps1 failed' }
 Push-Location $root
 try {
     if (Test-Path $kit) { Remove-Item -Recurse -Force $kit }
     New-Item -ItemType Directory -Force (Join-Path $kit 'bin') | Out-Null
-    Copy-Item (Join-Path $root 'dist\tidysafe') (Join-Path $kit 'bin\tidysafe')
+    Copy-Item (Join-Path $root 'sandbox\tidysafe') (Join-Path $kit 'bin\tidysafe')
     foreach ($f in 'deploy\mac\install.sh', 'deploy\mac\uninstall.sh', 'deploy\mac\golive-check.sh', 'deploy\launchd\tidysafe.plist', 'deploy\launchd\tidysafe-ingest.plist', 'deploy\launchd\tidysafe-pf.plist', 'deploy\launchd\tidysafe-llm.plist', 'deploy\pf\tidysafe.anchor', 'deploy\ssh\tidysafe-sshd.conf') {
         $text = [IO.File]::ReadAllText((Join-Path $root $f)) -replace "`r`n", "`n" # LF for the Mac
         [IO.File]::WriteAllText((Join-Path $kit (Split-Path -Leaf $f)), $text, (New-Object Text.UTF8Encoding($false)))

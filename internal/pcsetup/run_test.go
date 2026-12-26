@@ -272,7 +272,7 @@ func TestMacUpdate(t *testing.T) {
 
 // Versions are shown as dates, and an app older than the Mac says so (§20.3.1, C134).
 func TestOverviewVersions(t *testing.T) {
-	const older, newer = "20261222T2023Z.d3f2b90", "v1.0.0+20261222T2101Z.fe5b3a4"
+	const older, newer = "0.12.0+dev.20261222T2023Z.d3f2b90", "1.0.0"
 	same := Event{EventPlan, []string{"same", "x"}}
 	diff := Event{EventPlan, []string{"new", "y"}}
 	e := &Env{Zone: time.FixedZone("CET", 3600)}
@@ -282,11 +282,11 @@ func TestOverviewVersions(t *testing.T) {
 		want     string
 		careful  bool
 	}{
-		{newer, older, diff, "Update TidySafe on the Mac|On the Mac: 22 December 2026, 21:23|This app: 1.0.0, 22 December 2026, 22:01||Install", false},
-		{newer, "d3f2b90", diff, "Update TidySafe on the Mac|On the Mac: an earlier version|This app: 1.0.0, 22 December 2026, 22:01||Install", false},
-		{older, older, same, "TidySafe on the Mac is up to date|On the Mac: 22 December 2026, 21:23|This app: 22 December 2026, 21:23||Repair", false},
-		{older, newer, diff, "This app is older than TidySafe on the Mac|On the Mac: 1.0.0, 22 December 2026, 22:01|This app: 22 December 2026, 21:23|Installing would be a step back. Better use the newer tidysafe-pc.exe.|Install older version", true},
-		{older, "", diff, "Install TidySafe on the Mac|This app: 22 December 2026, 21:23||Install", false},
+		{newer, older, diff, "Update TidySafe on the Mac|On the Mac: 0.12.0, 22 December 2026, 21:23|This app: 1.0.0||Install", false},
+		{newer, "d3f2b90", diff, "Update TidySafe on the Mac|On the Mac: an earlier version|This app: 1.0.0||Install", false},
+		{older, older, same, "TidySafe on the Mac is up to date|On the Mac: 0.12.0, 22 December 2026, 21:23|This app: 0.12.0, 22 December 2026, 21:23||Repair", false},
+		{older, newer, diff, "This app is older than TidySafe on the Mac|On the Mac: 1.0.0|This app: 0.12.0, 22 December 2026, 21:23|Installing would be a step back. Better use the newer tidysafe-pc.exe.|Install older version", true},
+		{older, "", diff, "Install TidySafe on the Mac|This app: 0.12.0, 22 December 2026, 21:23||Install", false},
 	} {
 		e.Version = c.app
 		p := e.versionPage(c.mac, []Event{c.plan})

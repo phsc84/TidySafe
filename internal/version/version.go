@@ -1,23 +1,27 @@
-// Package version reads the version of a build (SPEC §4.4, C134): the time and the commit it was made
-// from, so that people see a date and the PC app knows which of two versions is newer. It is pure and
-// shared by the Mac program and the PC app.
+// Package version reads the version of a build (SPEC §4.4, C134, C192), so that people see a date
+// instead of a commit and the PC app knows which of two versions is newer. It is pure and shared by
+// the Mac program and the PC app.
 package version
 
 import (
+	"cmp"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// [v1.0.0+]20261222T2123Z.fe5b3a4[-dirty]: release tag, time of the commit in UTC, commit.
-var versionRE = regexp.MustCompile(`^(?:v?(\d+\.\d+(?:\.\d+)?)\+)?(\d{8}T\d{4}Z)\.([0-9a-f]{7,40})(-dirty)?$`)
+// 1.0.0 is a release; 1.0.0+dev.20261222T2123Z.fe5b3a4[.modified] was built after it: time of the
+// commit in UTC, commit.
+var versionRE = regexp.MustCompile(`^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:\+dev\.(\d{8}T\d{4}Z)\.([0-9a-f]{7,40})(\.modified)?)?$`)
 
 const timeLayout = "20060102T1504Z"
 
-// Info is a version taken apart. OK is false for one without a date, e.g. from before C134.
+// Info is a version taken apart. OK is false for any other text, e.g. a version from before C192.
 type Info struct {
-	Release string // "1.0.0", "" between releases
-	Time    time.Time
+	Number  [3]int
+	Release bool
+	Time    time.Time // of a build between releases
 	Commit  string
 	Test    bool // built with uncommitted changes
 	OK      bool
@@ -29,24 +33,29 @@ func Parse(v string) Info {
 	if m == nil {
 		return Info{}
 	}
-	t, err := time.Parse(timeLayout, m[2])
-	if err != nil {
-		return Info{}
+	i := Info{Release: m[4] == "", Commit: m[5], Test: m[6] != "", OK: true}
+	for n := range i.Number {
+		i.Number[n], _ = strconv.Atoi(m[n+1]) // at most four digits
 	}
-	return Info{Release: m[1], Time: t, Commit: m[3], Test: m[4] != "", OK: true}
+	if !i.Release {
+		t, err := time.Parse(timeLayout, m[4])
+		if err != nil {
+			return Info{}
+		}
+		i.Time = t
+	}
+	return i
 }
 
-// Text is the version for people: "22 December 2026, 21:23", after a release "1.0.0, 22 December …".
-// A version without a date stays as it is.
+// Text is the version for people: "1.0.0" for a release, "1.0.0, 22 December 2026, 21:23" for a build
+// after it. Any other text stays as it is.
 func Text(v string, loc *time.Location) string {
 	i := Parse(v)
-	if !i.OK {
+	if !i.OK || i.Release {
 		return v
 	}
-	out := i.Time.In(loc).Format("2 January 2006, 15:04")
-	if i.Release != "" {
-		out = i.Release + ", " + out
-	}
+	number, _, _ := strings.Cut(v, "+")
+	out := number + ", " + i.Time.In(loc).Format("2 January 2006, 15:04")
 	if i.Test {
 		out += " (test build)"
 	}
@@ -60,11 +69,11 @@ const (
 	Same Order = iota
 	Older
 	Newer
-	Unknown // different, but at least one has no date
+	Unknown // different, but neither is known to be the newer one
 )
 
-// Compare says what v is compared with other. A version without a date is from before C134 and so older
-// than one with a date.
+// Compare says what v is compared with other: first by the number, then a build after a release is
+// newer than the release, then by the time. A version of another form is from before C192 and so older.
 func Compare(v, other string) Order {
 	a, b := Parse(v), Parse(other)
 	switch {
@@ -76,9 +85,18 @@ func Compare(v, other string) Order {
 		return Older
 	case !b.OK:
 		return Newer
-	case a.Time.Before(b.Time):
+	}
+	order := cmp.Or(cmp.Compare(a.Number[0], b.Number[0]), cmp.Compare(a.Number[1], b.Number[1]), cmp.Compare(a.Number[2], b.Number[2]))
+	if order == 0 && a.Release != b.Release {
+		order = 1
+		if a.Release {
+			order = -1
+		}
+	}
+	switch cmp.Or(order, a.Time.Compare(b.Time)) {
+	case -1:
 		return Older
-	case a.Time.After(b.Time):
+	case 1:
 		return Newer
 	}
 	return Unknown
