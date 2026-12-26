@@ -1,6 +1,7 @@
 {
-  "out": "bin/ci",
+  "out": "sandbox/ci",
   "fuzztime": "30s",
+  "benchmarks": true,
   "steps": [
     {"job": "static", "name": "privacy guard", "run": ["bash", "scripts/check-private.sh"]},
     {"job": "gui", "name": "build", "run": ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-dev.ps1"]},

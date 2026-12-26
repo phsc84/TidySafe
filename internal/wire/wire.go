@@ -95,13 +95,13 @@ var (
 	ruleID   = regexp.MustCompile(`^r-[0-9]{1,9}$`)
 )
 
-// ReviewID, FileID and RuleID check the form of an ID before it goes into an address (§18.9).
+// ReviewID checks the form of an ID before it goes into an address (§18.9), as FileID and RuleID do.
 func ReviewID(s string) bool { return reviewID.MatchString(s) }
 
-// FileID: see ReviewID.
+// FileID does the same as ReviewID, for the ID of a file.
 func FileID(s string) bool { return fileID.MatchString(s) }
 
-// RuleID: see ReviewID.
+// RuleID does the same as ReviewID, for the ID of a rule.
 func RuleID(s string) bool { return ruleID.MatchString(s) }
 
 // Valid reports whether the page exists and the ID has its form.

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// ErrUnreachable: no daemon answers on the socket (CLI exit code 3, §17.3).
+// ErrUnreachable says that no daemon answers on the socket (CLI exit code 3, §17.3).
 var ErrUnreachable = errors.New("control: daemon not reachable")
 
 var callID atomic.Int64

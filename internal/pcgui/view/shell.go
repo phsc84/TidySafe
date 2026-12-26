@@ -236,7 +236,7 @@ func rowButtons(id string, sel *Line, first ...Button) Row {
 	return r
 }
 
-// CanOpenFolder: the document is there, and the Mac says how the PC sees the archive (§18.7).
+// CanOpenFolder reports whether the document is there, and the Mac says how the PC sees the archive (§18.7).
 func CanOpenFolder(p *wire.Place) bool { return p != nil && p.Exists && p.Root != "" }
 
 // RowMenu is the context menu of a row (§18.5).

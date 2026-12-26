@@ -36,7 +36,7 @@ func Printed(text string, w Window) (due, invoice Result) {
 	return pick(candidates(text, w, 0, dueKeywords)), Generic(text, w, false)
 }
 
-// MaxKeywordDistance: a keyword must end at most this many runes before the date (§10.4).
+// MaxKeywordDistance is how many runes before the date a keyword must end at most (§10.4).
 const MaxKeywordDistance = 30
 
 // Period end scores (§10.4).

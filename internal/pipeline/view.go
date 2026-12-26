@@ -37,7 +37,7 @@ type ComponentHealth struct {
 	Detail    string
 }
 
-// ErrNoIndex: the index is being rebuilt, or the daemon is stopping.
+// ErrNoIndex says that the index is being rebuilt, or the daemon is stopping.
 var ErrNoIndex = errors.New("pipeline: index not available")
 
 // publish makes the worker's state visible to View. Worker only.

@@ -35,7 +35,7 @@ var kitFiles = []kitFile{
 	{name: "rules.yaml", src: "rules.example.yaml", missing: true},
 }
 
-// ErrNoKit: this build carries no Mac kit (a development build without scripts\build-dev.ps1).
+// ErrNoKit says that this build carries no Mac kit (a development build without scripts\build-dev.ps1).
 var ErrNoKit = errors.New("this tidysafe-pc.exe carries no Mac program; build it with scripts\\build-dev.ps1")
 
 // Kit is the Mac kit; tests replace it.

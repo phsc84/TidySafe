@@ -32,10 +32,10 @@ const (
 // at boot and every 5 minutes (App. G, C96).
 const egressOpenAfter = 10 * time.Minute
 
-// ErrEgressOpen: a packet of the daemon user got through where pf should drop it (S16).
+// ErrEgressOpen says that a packet of the daemon user got through where pf should drop it (S16).
 var ErrEgressOpen = errors.New("egress firewall not active")
 
-// ErrArchiveMissing: archive_root is not there, e.g. its disk is unmounted (health code "missing", C101).
+// ErrArchiveMissing says that archive_root is not there, e.g. its disk is unmounted (health code "missing", C101).
 var ErrArchiveMissing = errors.New("archive root missing")
 
 // Prober runs the health probes (§5.2). The default implementation talks to the configured
@@ -120,7 +120,7 @@ func egressResult(dialErr error) error {
 // LLMUser is the hidden user of the model server (App. K, D34).
 const LLMUser = "tidysafe-llm"
 
-// ErrLLMNotIsolated: the model server runs as another user, so it can reach more than it must (S17).
+// ErrLLMNotIsolated says that the model server runs as another user, so it can reach more than it must (S17).
 var ErrLLMNotIsolated = errors.New("the model server does not run as " + LLMUser)
 
 func (p defaultProber) LLMUser() error {

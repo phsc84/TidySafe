@@ -71,7 +71,7 @@ func hashedMatch(entry, addr string) bool {
 	return hmac.Equal(m.Sum(nil), want)
 }
 
-// ErrNoKnownHost: known_hosts has no ssh-ed25519 key for the Mac (a PC set up after C112).
+// ErrNoKnownHost says that known_hosts has no ssh-ed25519 key for the Mac (a PC set up after C112).
 var ErrNoKnownHost = errors.New("no ssh-ed25519 key for the Mac in known_hosts")
 
 // errScanned ends the handshake once the host key is known.

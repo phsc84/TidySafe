@@ -197,7 +197,7 @@ type Classification struct {
 	*Imported
 }
 
-// ByArchive: documents of the same sender (§10.8).
+// ByArchive is a decision by documents of the same sender (§10.8).
 type ByArchive struct {
 	RefSeq          int64    `json:"ref_seq"`
 	KeyKind         string   `json:"key_kind"`
@@ -207,14 +207,14 @@ type ByArchive struct {
 	Features        []string `json:"features,omitzero"`
 }
 
-// ByPrecedent: similar documents (§10.9).
+// ByPrecedent is a decision by similar documents (§10.9).
 type ByPrecedent struct {
 	RefFileIDs   []string `json:"ref_file_ids"`
 	SimilarityPM int      `json:"similarity_pm"`
 	FromModel    []string `json:"from_model"`
 }
 
-// ByModel: the language model (§10.2).
+// ByModel is a decision by the language model (§10.2).
 type ByModel struct {
 	Model        string          `json:"model"`
 	ModelDigest  string          `json:"model_digest"`
@@ -228,7 +228,7 @@ type ByModel struct {
 	DurationMS   int64           `json:"duration_ms"`
 }
 
-// Imported: a document that was in the archive already (§10.8).
+// Imported is a document that was in the archive already (§10.8).
 type Imported struct {
 	Date       string `json:"date"`
 	IssuerText string `json:"issuer_text"`

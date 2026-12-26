@@ -327,7 +327,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 ### 20.8 Shared with DeskSafe
 
-`tidysafe-pc.exe` and DeskSafe are both Windows programs with one window. The parts they have in common are built the same way, so a fix found in one applies to the other (D25). Code is copied with an origin note in the file header, not shared as a module; a change to the DeskSafe original is made to the copy too, and a fix found in the copy goes back to DeskSafe (DeskSafe's SPEC-gui, section 7 and decision 14, says the same). The controls of the window come from RestoreSafe (§18.4); DeskSafe has them from TidySafe.
+`tidysafe-pc.exe` and DeskSafe are both Windows programs with one window. The parts they have in common are built the same way, so a fix found in one applies to the other (D25). The window toolkit is shared in the module safekit (RF-70). Other code is copied with an origin note in the file header; a change to the DeskSafe original is made to the copy too, and a fix found in the copy goes back to DeskSafe (DeskSafe's SPEC-gui, section 7 and decision 14, says the same). The controls of the window began in RestoreSafe (§18.4).
 
 | Part | Both programs | DeskSafe | TidySafe |
 |---|---|---|---|
@@ -340,7 +340,7 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 | Build | `go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=…"`, version with the time of the commit (§4.4, C134, C192), the same scripts | `scripts/build-*.ps1` | §4.4 |
 | Platform | Windows 10/11, amd64 only (no arm64 build) | `scripts/build-app.ps1` | D7, App. I (TidySafe needs 1809+ for its OpenSSH client) |
 | Go version, licence | Go 1.27, GPL-3.0 | | D25 |
-| Licences of others | the list `THIRD_PARTY_LICENSES`; the ZIP has `licenses` with the texts of the Go modules as built | `tools/licences` | `tools/licences` (both programs), §4.5 |
+| Licences of others | the list `THIRD_PARTY_LICENSES`; the ZIP has `licenses` with the texts of the Go modules as built | `go tool licences` (safekit) | the same (both programs), §4.5 |
 
 Deliberately different:
 

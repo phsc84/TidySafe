@@ -21,7 +21,7 @@ const (
 	StatusRecoveredMissing  = "recovered_missing"
 )
 
-// ErrRecoveryHalt: recovery found a conflict or a missing file; the daemon halts with the
+// ErrRecoveryHalt says that recovery found a conflict or a missing file; the daemon halts with the
 // matching reason (recovery_conflict, recovery_missing).
 var ErrRecoveryHalt = errors.New("executor: recovery requires a halt")
 

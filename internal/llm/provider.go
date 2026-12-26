@@ -21,14 +21,14 @@ import (
 // timed out, or does not have the configured model. The pipeline defers (SPEC §10.6 row 19).
 var ErrUnavailable = errors.New("llm unavailable")
 
-// ErrTimeout: the server answers, but not within the time limit. It is an ErrUnavailable, too.
+// ErrTimeout says that the server answers, but not within the time limit. It is an ErrUnavailable, too.
 var ErrTimeout = fmt.Errorf("%w: timeout", ErrUnavailable)
 
-// ErrDigest: the server has another model under this name than the pinned one (S11). It is an
+// ErrDigest says that the server has another model under this name than the pinned one (S11). It is an
 // ErrUnavailable, too: no document goes to a model the user did not choose.
 var ErrDigest = fmt.Errorf("%w: model digest does not match the pin", ErrUnavailable)
 
-// ErrCloudModel: the model runs on the servers of its provider, not on this Mac (G3, I11).
+// ErrCloudModel says that the model runs on the servers of its provider, not on this Mac (G3, I11).
 var ErrCloudModel = errors.New("llm: cloud model; documents must not leave this Mac")
 
 // IsCloudModel reports whether a model name is one of Ollama's cloud models ("…:cloud",

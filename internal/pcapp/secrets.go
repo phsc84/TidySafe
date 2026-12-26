@@ -19,7 +19,7 @@ type Protector interface {
 	Unprotect(blob []byte) ([]byte, error)
 }
 
-// ErrUnreadable: key.dpapi or token.dpapi cannot be decrypted (Windows password reset, copied
+// ErrUnreadable says that key.dpapi or token.dpapi cannot be decrypted (Windows password reset, copied
 // profile, another account): state *Error: run setup again* (§20.4.2).
 var ErrUnreadable = errors.New("cannot be decrypted for this Windows account; run setup again")
 

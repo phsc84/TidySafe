@@ -109,7 +109,7 @@ func FileName(name string) string {
 	return s
 }
 
-// ErrContent: what arrived is not the document the Mac named.
+// ErrContent says that what arrived is not the document the Mac named.
 var ErrContent = errors.New("the content is not the expected document")
 
 // SaveNew saves a document under name in dir, or as "name (2)" … if that is taken; it replaces nothing.

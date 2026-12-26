@@ -36,7 +36,7 @@ type WaitingState struct {
 
 const nothingFiled = "Dry run: nothing is filed"
 
-// NeedsMore: one of the folded fields matters, so the fold opens by itself.
+// NeedsMore reports whether one of the folded fields matters, so the fold opens by itself.
 func (s WaitingState) NeedsMore() bool {
 	v := s.Values
 	for _, f := range []string{"folder", "file", "suffix"} {
@@ -54,7 +54,7 @@ func (s WaitingState) err(field string) string {
 	return s.Preview.Fields[field]
 }
 
-// CanFile: nothing is missing, no field has an error, and the result belongs to the input (§18.6.3).
+// CanFile reports whether nothing is missing, no field has an error, and the result belongs to the input (§18.6.3).
 func (s WaitingState) CanFile(w wire.Waiting, sh wire.Shell) bool {
 	return w.CanFile && sh.Stopped == nil && s.Fresh && s.Running == "" && len(s.Preview.Open) == 0 && len(s.Preview.Fields) == 0 &&
 		len(s.Errors) == 0 && s.Preview.Place.Full != "" && !strings.Contains(s.Preview.Place.Full, "‹")

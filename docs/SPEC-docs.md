@@ -18,6 +18,7 @@ The name says what kind of document it is.
 |---|---|---|
 | `README.md` | What the program does, how to install and use it | Users |
 | `CHANGELOG.md` | What users notice, per release; from the first release on | Users |
+| `SECURITY.md` | How to report a vulnerability, and what the project covers | Whoever finds one |
 | `CLAUDE.md` | Only an import of `docs/CONTRIBUTING.md`, so that coding agents follow the same rules as people | Coding agents |
 | `docs/README.md` | The index: every document in `docs/` with what it covers and its status | Everyone |
 | `docs/CONTRIBUTING.md` | The rules of the project: branches, commits, checks, rules of the code, releases | Whoever changes something |

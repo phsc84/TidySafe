@@ -1,0 +1,6 @@
+{
+  "programs": [
+    {"system": "windows/amd64", "package": "./cmd/tidysafe-pc"},
+    {"system": "darwin/arm64", "package": "./cmd/tidysafe"}
+  ]
+}

@@ -9,7 +9,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/journal"
 )
 
-// ErrChainMismatch: the journal and the index disagree (§15.4, S7). The daemon halts with
+// ErrChainMismatch says that the journal and the index disagree (§15.4, S7). The daemon halts with
 // reason chain_mismatch; the user repairs the index with `tidysafe reindex`.
 var ErrChainMismatch = errors.New("index: chain_mismatch")
 

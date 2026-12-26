@@ -1,3 +1,25 @@
+# Builds and logs, and the Windows resources each build makes
+/dist/
+/sandbox/
+*.exe
+*.syso
+
+# Output of go test
+*.test
+*.prof
+cover.out
+coverage.out
+
+# Settings of the editor: only the shared ones
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+
+# Only in TidySafe: a build for the Mac and the test programs for it
+/tidysafe
+/bin/
+
 # ---------------------------------------------------------------------------
 # TidySafe — keep ALL private runtime data out of the public repository (I14).
 # Example configs are named *.example.yaml and are NOT matched below.
@@ -48,25 +70,8 @@ evalset/
 testset/
 eval-report*.json
 
-# Build and tooling output
-/bin/
-/dist/
-coverage.out
-*.test
-*.prof
-
-# OS / editor
+# Settings of the system and of other editors
 .DS_Store
 .env
 .env.*
 .idea/
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
-!.vscode/launch.json
-
-# Programs, and the Windows resources each build makes
-/sandbox/
-*.syso
-*.exe
-/tidysafe

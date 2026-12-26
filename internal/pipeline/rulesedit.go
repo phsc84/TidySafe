@@ -211,7 +211,7 @@ func ruleDiff(old, next []byte) (added, removed, changed []string) {
 	return added, removed, changed
 }
 
-// ErrRulesInvalid: the edited text did not pass the check; RulesSaved has the problems.
+// ErrRulesInvalid says that the edited text did not pass the check; RulesSaved has the problems.
 var ErrRulesInvalid = errors.New("pipeline: the rules do not pass the check")
 
 // saveRules checks the text the user edited and puts it in force (§14.5). version is the sha256 of

@@ -5,3 +5,10 @@
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Pictures and Windows resources. The icons as SVG are text, although Git
+# takes them for binary files.
+*.png  binary
+*.ico  binary
+*.syso binary
+*.svg  text

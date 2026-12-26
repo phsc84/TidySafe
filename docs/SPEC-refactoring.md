@@ -127,7 +127,6 @@ Reopened only if the change named in the last column has happened.
 | Several workers | One worker owns journal, index and moves (§5.2, I12); documents arrive a few at a time | — |
 | A cgo build of SQLite | `CGO_ENABLED=0`, built on the PC (D28) | a measurement shows SQLite itself, not a query, as the limit |
 | A Go program instead of `install.sh` | Reasons in §20.3.2 | the script needs logic that shell cannot test |
-| A shared module for the code copied between RestoreSafe, DeskSafe and TidySafe | Decided in D25: copies with an origin note | — |
 
 ## 7. Items
 

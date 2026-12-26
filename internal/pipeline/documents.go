@@ -22,7 +22,7 @@ import (
 // Documents for the interface (§18.3.3): the original and its page images. Both are only read; page
 // images are written to state/cache/preview (§6.3).
 
-// ErrNoDocument: no such file, no such page, or the file cannot be shown.
+// ErrNoDocument says that there is no such file, no such page, or that the file cannot be shown.
 var ErrNoDocument = errors.New("pipeline: document not available")
 
 var fileIDRE = regexp.MustCompile(`^[0-9a-f]{64}$`)

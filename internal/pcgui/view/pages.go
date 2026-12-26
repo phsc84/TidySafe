@@ -38,7 +38,7 @@ type NewRuleState struct {
 	Running string
 }
 
-// CanCreate: exactly the rule on the left was checked, decides the document, and what would change was looked at.
+// CanCreate reports whether exactly the rule on the left was checked, decides the document, and what would change was looked at.
 func (s NewRuleState) CanCreate(d wire.RuleDraft, sh wire.Shell) bool {
 	return d.Check != nil && d.Check.OK && !s.Stale && s.Running == "" && sh.Stopped == nil && (d.Check.Changed == 0 || s.Accept)
 }

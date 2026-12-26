@@ -177,7 +177,7 @@ func Changed(old, next *Policy) (changed, installer []string) {
 	return changed, installer
 }
 
-// ErrUnknownKey: Value was asked for something that is not a setting.
+// ErrUnknownKey says that Value was asked for something that is not a setting.
 var ErrUnknownKey = errors.New("config: not a setting")
 
 // ParseLoose decodes a policy without checking the values: the installer reads the file while it is

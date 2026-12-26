@@ -12,13 +12,13 @@ GitHub runs these jobs on every push to a branch ([.github/workflows/ci.yml](../
 
 | Job | Checks | On the PC | Section |
 |---|---|---|---|
-| `static` | the privacy guard, formatting, `go vet`, the build, staticcheck, known vulnerabilities, dead code, size of functions and files, for Windows and macOS | `go tool ci static` | 3 |
-| `test` | `go test` | `go tool ci test` | 4 |
+| `static` | the privacy guard, formatting, `go vet`, the build, staticcheck, known vulnerabilities, dead code, the list of third-party code, size of functions and files, for Windows and macOS | `go tool ci static` | 3 |
+| `test` | `go test`, every benchmark once | `go tool ci test` | 4 |
 | `race` | `go test -race` | `go tool ci race` | 5 |
 | `fuzz` | every fuzz target for 30 seconds | `go tool ci fuzz` | 6 |
 | `gui` | builds the program for the Mac and `tidysafe-pc.exe`, starts that one and quits it | `go tool ci gui` | 7 |
 
-Before a push: `scripts\check.ps1`, which runs `static`, `test` and `race`, with `-Fuzz` also `fuzz`. Logs are in `bin\ci\<job>\`. On GitHub, the artifacts are `coverage` and `fuzz-failures`.
+Before a push: `scripts\check.ps1`, which runs `static`, `test` and `race`, with `-Fuzz` also `fuzz`. Logs are in `sandbox\ci\<job>\`. On GitHub, the artifacts are `coverage` and `fuzz-failures`.
 
 **GitHub has no Mac of ours.** Green jobs don't replace `scripts\mac-test.ps1`: the tests of the daemon's file system, locks and sandbox run only there ([SPEC-test.md](SPEC-test.md) §23.6).
 
@@ -30,14 +30,19 @@ Find the failing step, reproduce it on the PC, fix the cause and not the check: 
 
 - **Privacy guard** ([scripts/check-private.sh](../scripts/check-private.sh)): a file looks like private data. Take it out; if it is already in a commit, tell the owner before you push, because the repository is public. Fictitious values that tests need are in `scripts/privacy-allowlist.txt`.
 - **Two systems:** every step runs for `windows/amd64` and `darwin/arm64`. The failing step names the system; a finding for macOS can be reproduced on the PC.
-- **The tools** have their versions in `docs/quality/project.json` and are installed on first use.
+- **The tools** are pinned in the `tool` block of `go.mod`. One package alone: `go tool staticcheck ./internal/<package>`; more about a vulnerability: `go tool govulncheck -show verbose ./...`.
+- **staticcheck:** the checks that are turned off, and why, are in [staticcheck.conf](../staticcheck.conf).
 - **deadcode** reports a function that no code reaches on either system.
+- **licences:** a new Go module in the program also gets its line in [THIRD_PARTY_LICENSES](../THIRD_PARTY_LICENSES), and one that is gone loses it. The programs of a release are in `scripts/licences.json`.
 - **size:** the limits are in [SPEC-quality.md](SPEC-quality.md) section 3, the exceptions with their reasons in `docs/quality/project.json`.
 - **"open internal\pcsetup\kit\…: cannot find the file":** a build ran at the same time in the same folder; it puts files there and takes them away again. Run the check alone.
 
 ## 4. test: tests and coverage
 
-The coverage floors are not checked here but on the Mac (`scripts/mac/coverage-floors.txt`, `mac-test.ps1`), because many tests skip themselves on Windows. Test data is made at test time with fictitious values.
+- **Coverage floors** are not checked here but on the Mac (`scripts/mac/coverage-floors.txt`, `mac-test.ps1`), because many tests skip themselves on Windows.
+- **Benchmarks** are in `api`, `index` and `journal`; CI runs each once.
+
+Test data is made at test time with fictitious values.
 
 ## 5. race: race detector
 

@@ -7,11 +7,12 @@ TidySafe handles personal documents. Its security model is described in
 
 Please report suspected vulnerabilities privately through GitHub's
 "Report a vulnerability" (Security tab of this repository), not in a public issue.
-Include the version (`tidysafe version`), the affected component and steps to reproduce.
+Include the version (in the properties of `tidysafe-pc.exe`), the affected part and steps to reproduce.
 
 ## Scope
 
-- In scope: the `tidysafe` binary, the PC scripts in `deploy/pc`, the deploy templates.
+- In scope: `tidysafe-pc.exe`, the program `tidysafe` for the Mac, its installer and the files in `deploy`,
+  the release files.
 - Out of scope: Ollama or other model servers, macOS, Windows, OpenSSH, iCloud.
 
 Never attach real documents, journals, rules or keys to a report.
