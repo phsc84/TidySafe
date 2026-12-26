@@ -69,3 +69,15 @@ jobs:
         with:
           name: fuzz-failures
           path: internal/**/testdata/fuzz/
+
+  # Builds the Mac program and tidysafe-pc.exe, starts the PC program without
+  # settings, closes its window and quits it.
+  gui:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go tool ci -out "${{ runner.temp }}/ci" gui

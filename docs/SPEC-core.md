@@ -209,6 +209,7 @@ tidysafe/
 ├── scripts/ci/ci.json              # settings of the shared CI runner (safekit)
 ├── scripts/apply-rulesets.ps1      # .github/rulesets → GitHub: what a merge into main needs
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
+├── scripts/check-start.ps1         # §23.6, starts and quits the built PC program (C195)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
 ├── scripts/quality.ps1            # SPEC-quality, complete measurement on PC and Mac
 ├── scripts/build-dev.ps1           # §4.4: sandbox\tidysafe and sandbox\tidysafe-pc.exe (C192)

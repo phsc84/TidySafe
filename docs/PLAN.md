@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C195, RF-71.
+Next free IDs: C196, RF-71.
 
 ## 2. Changes
 
@@ -173,6 +173,10 @@ Acceptance: `TestPicture`, 500 times in a row.
 **C194 The same dot folders as RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: they differed, and GitHub allowed a merge into `main` with red checks.
 Change: the same `.github`, `.vscode` and `.editorconfig` in all three; CI checks every push to a branch, and `main` requires green checks (`.github/rulesets`, `scripts/apply-rulesets.ps1`). The privacy guard before each commit stays. SPEC-core §4.2.
 Acceptance: GitHub lists the four jobs as required checks of `main`.
+
+**C195 GitHub starts the built PC program** (asked for by the user 2026-12-26). Evidence: the tests cover the parts of the window, but nothing started the finished `tidysafe-pc.exe` before a merge, as RestoreSafe and DeskSafe do.
+Change: the job `gui` builds as `build-dev.ps1` does and runs `scripts/check-start.ps1`; `main` requires it. SPEC-test §23.6.
+Acceptance: the job is green on GitHub, and the check refuses to run while TidySafe is open.
 
 ## 3. Refactoring: round 4, towards level 3
 
