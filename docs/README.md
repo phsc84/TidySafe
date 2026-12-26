@@ -5,7 +5,9 @@ What the names mean, how work is planned and where a fact belongs: [SPEC-docs.md
 | Document | Covers | Status |
 |---|---|---|
 | [PLAN.md](PLAN.md) | The work on 1.0: what is open, changes (C items), the refactoring round (RF items) | Living |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Rules of the project: invariants, dependencies, conventions, checks, definition of done | Living |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Rules of the project: branches, commits, pull requests, checks, definition of done, invariants and conventions, releases | Living |
+| [GUIDE-development.md](GUIDE-development.md) | Setting up a machine, the icon, building, manual tests | Living |
+| [GUIDE-ci.md](GUIDE-ci.md) | The CI jobs: what each checks, what is TidySafe's own; the general part is in safekit | Living |
 | [GUIDE-install.md](GUIDE-install.md) | Installing, updating and removing TidySafe on the Mac and the PC, for the user | Living |
 | [GUIDE-test.md](GUIDE-test.md) | The manual checklist (§23.9) | Living |
 | [SPEC-core.md](SPEC-core.md) | §0–5 overview, decisions, invariants, architecture, repository, package design; §21 security model; §24 milestones; §25 open questions; App. A `.gitignore`, B privacy guard | Living |
