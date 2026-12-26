@@ -127,12 +127,19 @@ func TestEditorKeys(t *testing.T) {
 	at(14)
 	win32.SetText(e.edit.Find(), "nowhere")
 	e.edit.Search(false)
-	if !strings.Contains(e.ans.Text, "nowhere") {
+	if e.ans.Text != "" {
 		t.Errorf("not found: %+v", e.ans)
 	}
 
-	// Check: the first problem with a line has the focus; Enter goes to the line.
+	// Check: the first problem with a line has the focus; Enter goes to the line. Nothing moves.
+	places := func() [2]win32.Rect {
+		return [2]win32.Rect{win32.WindowRect(e.edit.Field()), win32.WindowRect(e.below.HWND())}
+	}
+	before := places()
 	pressButton(t, m, "Check")
+	if got := places(); got != before {
+		t.Errorf("text and problems at %v, before the check at %v", got, before)
+	}
 	if win32.Focus() != e.first || e.first == 0 {
 		t.Error("the problem has not the focus")
 	}

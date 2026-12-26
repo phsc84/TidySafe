@@ -18,6 +18,7 @@ import (
 const (
 	editorLimit = 512 << 10 // characters, as the Mac accepts bytes
 	maxProblems = 50        // that are listed
+	belowHeight = 104       // DIPs, the room for message and problems: always there, so nothing moves
 	idProblem   = 310       // the first problem
 )
 
@@ -58,10 +59,6 @@ func newEditorPage(m *maintenance, def pcsetup.EditPage) (*editorPage, error) {
 		return nil, err
 	}
 	e.edit.SetText(def.Content)
-	e.edit.OnNotFound = func(what string) {
-		e.answer(pcsetup.EditAnswer{Text: "“" + what + "” is not in the text."})
-		e.m.layout()
-	}
 	e.edit.OnEdit = func() {
 		if e.ans.Good { // "Saved" is not true any more
 			e.answer(pcsetup.EditAnswer{})
@@ -205,13 +202,8 @@ var (
 
 func (e *editorPage) layout(r win32.Rect) {
 	s := e.m.w.theme.Scale
-	pad, gap := s.Px(pagePadding), s.Px(8)
-	width := r.Width() - 2*pad
-	low := int32(0)
-	if len(e.low.rows) > 0 {
-		low = min(e.low.height(width)+2*gap, r.Height()*2/5)
-	}
-	e.edit.Place(win32.Rect{Left: r.Left, Top: r.Top, Right: r.Right, Bottom: r.Bottom - low}, pad)
+	low := min(s.Px(belowHeight), r.Height()*2/5)
+	e.edit.Place(win32.Rect{Left: r.Left, Top: r.Top, Right: r.Right, Bottom: r.Bottom - low}, s.Px(pagePadding))
 	win32.SetWindowPos(e.below.HWND(), win32.Rect{Left: r.Left, Top: r.Bottom - low, Right: r.Right, Bottom: r.Bottom})
 	e.placeBelow()
 }

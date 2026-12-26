@@ -151,7 +151,7 @@ Change: `TextEditor` of safekit 0.4.0, with the colors for YAML. SPEC-pc §20.3.
 Acceptance: the tests of `TextEditor` in safekit; the user looks at *Edit settings…* and *Edit rules…*.
 
 **C189 The editor shows what is not saved, and saving does not close it** (asked for by the user 2026-12-26). Evidence: nothing said that there were changes that were not saved, or which; *Save* closed the editor, so each further change needed the password again; *Cancel* offered only to throw changes away. In safekit 0.4.0 the last two line numbers lay over each other when the text ended with a line end.
-Change: *Unsaved changes* and marks beside changed lines (`TextEditor` of safekit 0.5.0); *Save* stays, *Close* asks. After a save the app reads the version again, because the Mac writes the rules with its own line ends. SPEC-pc §20.3.1.
+Change: *Unsaved changes* and marks beside changed lines (`TextEditor` of safekit 0.5.0); *Save* stays, *Close* asks. *Find* highlights all places until it is cleared and has buttons; messages have a room of fixed height. After a save the app reads the version again, because the Mac writes the rules with its own line ends. SPEC-pc §20.3.1.
 Acceptance: `TestEditSavesAgain`, `TestEditorSavesAndCloses`; the user saves twice in *Edit rules…* and *Edit settings…*.
 
 ## 3. Refactoring: round 4, towards level 3
