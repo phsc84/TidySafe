@@ -1,3 +1,4 @@
+# The same in RestoreSafe, TidySafe and DeskSafe.
 root = true
 
 [*]
@@ -13,10 +14,17 @@ indent_style = tab
 indent_style = space
 indent_size = 2
 
-[*.ps1]
+[*.{ps1,bat,cmd}]
 end_of_line = crlf
 indent_style = space
 indent_size = 4
 
 [Makefile]
 indent_style = tab
+
+# Test data and files of others are kept byte for byte.
+[{**/testdata/**,third_party/**}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

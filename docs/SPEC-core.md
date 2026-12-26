@@ -207,6 +207,7 @@ tidysafe/
 ├── scripts/check-private.sh        # App. B
 ├── scripts/privacy-allowlist.txt   # App. B
 ├── scripts/ci/ci.json              # settings of the shared CI runner (safekit)
+├── scripts/apply-rulesets.ps1      # .github/rulesets → GitHub: what a merge into main needs
 ├── scripts/check.ps1               # §23.6, PC quality gate (D28)
 ├── scripts/mac-test.ps1            # §23.6, build on the PC, test on the Mac (D28)
 ├── scripts/quality.ps1            # SPEC-quality, complete measurement on PC and Mac
