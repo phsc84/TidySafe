@@ -39,7 +39,7 @@ type Terminal struct {
 // errSudo: sudo on the Mac did not let the installer run.
 var errSudo = errors.New("the Mac did not let the installer run as administrator")
 
-// ErrWrongPassword: the Mac refused the password.
+// ErrWrongPassword says that the Mac refused the password.
 var ErrWrongPassword = errors.New("the Mac refused the password")
 
 // MacLogin logs in as the admin user; tests replace it.
@@ -159,7 +159,7 @@ func (m *sshMac) Output(ctx context.Context, cmd string, stdin []byte) ([]byte, 
 	return out.Bytes(), err
 }
 
-// CommandError: a command on the Mac ran and refused; Message is what it wrote to stderr.
+// CommandError says that a command on the Mac ran and refused; Message is what it wrote to stderr.
 type CommandError struct {
 	Status  int
 	Message string

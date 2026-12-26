@@ -125,7 +125,7 @@ go get -u tool            # the tools in go.mod and what they use
 go mod tidy
 ```
 
-TidySafe's exceptions: `modernc.org/libc` must keep exactly the version that `modernc.org/sqlite` asks for (`internal/archtest` checks it), and the versions of staticcheck, govulncheck and deadcode are in `docs/quality/project.json`.
+TidySafe's exception: `modernc.org/libc` must keep exactly the version that `modernc.org/sqlite` asks for (`internal/archtest` checks it).
 
 The steps of a release, with version 1.0.0 as the example:
 

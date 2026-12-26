@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C197, RF-71.
+Next free IDs: C198, RF-71.
 
 ## 2. Changes
 
@@ -181,6 +181,10 @@ Acceptance: the job is green on GitHub, and the check refuses to run while TidyS
 **C196 The same guides as RestoreSafe and DeskSafe** (asked for by the user 2026-12-26). Evidence: TidySafe had no guide for development and none for CI, and its CONTRIBUTING had other sections than RestoreSafe's.
 Change: GUIDE-development and GUIDE-ci; the general part of the latter is in safekit. CONTRIBUTING has the same seven sections in all three.
 Acceptance: `TestDocuments`.
+
+**C197 The last differences to RestoreSafe and DeskSafe without a reason** (asked for by the user 2026-12-26). Evidence: a copy of the licence tool in each project; staticcheck left out some of its checks; its version was in `project.json`, where Dependabot doesn't see it; logs of the checks were in `bin\ci`; SECURITY.md named a way to report that was turned off at GitHub.
+Change: `go tool licences` of safekit 0.7.0 replaces `tools/licences`; all checks of staticcheck but ST1005, with 43 comments put into the usual form; the tools are pinned in `go.mod`; every benchmark runs once in CI; logs in `sandbox\ci`; private reports are turned on. The coverage floors stay on the Mac. SPEC-core §4.5, GUIDE-ci.
+Acceptance: green jobs; the licence texts of a release are the same as before.
 
 ## 3. Refactoring: round 4, towards level 3
 

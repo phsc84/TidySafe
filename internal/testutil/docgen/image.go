@@ -31,7 +31,7 @@ func (f Format) Ext() string {
 	return "." + string(f)
 }
 
-// ErrNeedsTools: the format cannot be written in pure Go; use Tools.Image.
+// ErrNeedsTools says that the format cannot be written in pure Go; use Tools.Image.
 var ErrNeedsTools = errors.New("docgen: format needs the macOS tools")
 
 // Encode writes img in format f with dpi as its resolution where the format records one.

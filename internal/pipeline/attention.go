@@ -180,7 +180,7 @@ func CountRange(db *sql.DB, mode string, after, to int64) (RangeCounts, error) {
 	return c, rows.Err()
 }
 
-// ErrNoRecord: the journal has no record with this number.
+// ErrNoRecord says that the journal has no record with this number.
 var ErrNoRecord = errors.New("pipeline: no such record")
 
 // AnchorAt returns number, hash and time of a journal record, or of the last one if seq is 0

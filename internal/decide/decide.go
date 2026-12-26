@@ -244,7 +244,7 @@ func decideArchive(in Input) Decision {
 	return Decision{Kind: File, Reason: ReasonArchiveMatch, Proposal: &p} // 17
 }
 
-// DateFromPrint: the payment date of a card payment is the date printed on the invoice.
+// DateFromPrint says that the payment date of a card payment is the date printed on the invoice.
 const DateFromPrint = "printed"
 
 // payment fills in what is known about the payment (C44). If the date or the method is open, the

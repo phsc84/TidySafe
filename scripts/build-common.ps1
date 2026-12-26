@@ -51,7 +51,7 @@ function New-Licenses([string]$Dir) {
     if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }
     New-Item -ItemType Directory -Force $Dir | Out-Null
     Copy-Item LICENSE, THIRD_PARTY_LICENSES $Dir
-    go run ./tools/licences "$Dir\Go-modules.txt"
+    go tool licences write "$Dir\Go-modules.txt"
     Assert-Native 'Writing the licence texts failed'
     Copy-AppLicenses $Dir
 }

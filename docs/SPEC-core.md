@@ -85,7 +85,7 @@ The following are out of scope for v1:
 | D22 | The system is **LLM-agnostic**: model and model server are policy settings behind a provider interface. Default server: Ollama. | Confirmed by the user; allows switching models and servers without code changes |
 | D23 | The product name is **TidySafe** (`tidysafe`). | Confirmed by the user |
 | D24 | **Superseded by D36** (C137). It said that the interface opens in an app window of Chrome only, with its own profile (C85). | – |
-| D25 | TidySafe is **aligned with DeskSafe**: look, license (GPL-3.0), Go version, repository conventions and the Windows parts of §20.8. Code is copied with an origin note, not shared as a module; a change to one copy is made to the other. DeskSafe has had a native window too since 2026-12-24, with the toolkit of `internal/pcgui`. | Confirmed by the user |
+| D25 | TidySafe is **aligned with DeskSafe**: look, license (GPL-3.0), Go version, repository conventions and the Windows parts of §20.8. The window toolkit and the tools for development are shared in the module safekit since 2026-12-25; other common code is copied with an origin note, and a change to one copy is made to the other. DeskSafe has had a native window too since 2026-12-24. | Confirmed by the user |
 | D26 | **Classification order:** explicit rules, then the archive match (latest confirmed document of the same sender), then the LLM. The system learns from approvals and corrections; rules are only needed where one sender sends several kinds of documents. | Confirmed by the user |
 | D27 | The user organizes the archive **from the PC via SMB**. TidySafe reconciles the archive with its index and treats moves and renames as corrections it learns from. | Confirmed by the user |
 | D28 | **Development happens on the Windows PC; the Mac has no source checkout.** The PC cross-compiles (`CGO_ENABLED=0`, darwin/arm64) the release binary and the test binaries (`go test -c`), copies them to the Mac with `scp` as the admin user and runs them there over `ssh` (`scripts/mac-test.ps1`, §23.6). The installed binary also comes from the PC build. | Confirmed by the user; no Go toolchain or source on the Mac, one place to build |
@@ -216,13 +216,13 @@ tidysafe/
 ├── scripts/build-release.ps1       # §4.4: ZIP, checksum and release notes in dist\ (C192)
 ├── scripts/build-common.ps1        # §4.4: shared steps, as in RestoreSafe and DeskSafe
 ├── scripts/build-app.ps1           # §4.4: what only TidySafe needs
+├── scripts/licences.json           # §4.5: the two programs, for the check of the licences
 ├── scripts/mac-kit.ps1             # copies sandbox\tidysafe with the installer to the Mac
 ├── scripts/setup-ssh.ps1           # §23.6, one-time admin SSH setup on the PC (D28)
 ├── scripts/mac/run-tests.sh        # §23.6, runs on the Mac, staged by mac-test.ps1
 ├── .gitignore                      # App. A
 ├── LICENSE                         # GPL-3.0 (as DeskSafe)
 ├── THIRD_PARTY_LICENSES            # §4.5: the modules in both programs and their licences
-├── tools/licences/                 # §4.5: writes the licence texts of the modules for a release
 ├── go.mod                          # module github.com/phsc84/tidysafe
 ├── Makefile                        # §23.6
 └── README.md
@@ -304,11 +304,11 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
 | `github.com/phsc84/safekit` | PC app: `win32`, `widget`, the window toolkit shared with RestoreSafe and DeskSafe; tests: `guitest` | GPL-3.0 |
 
-Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci`, `quality` and `winres` of safekit are tools for development (`tool` in `go.mod`), not part of the programs.
+Adding a module requires updating this table, and a module nothing uses any more leaves it (`internal/archtest`). `check.ps1` runs `govulncheck`. The programs `ci`, `quality`, `winres` and `licences` of safekit, and `staticcheck`, `govulncheck` and `deadcode`, are tools for development (`tool` in `go.mod`), not part of the programs.
 
 `modernc.org/libc` (indirect) has exactly the version in the `go.mod` of the `modernc.org/sqlite` in use, as its documentation demands; both change together. Dependabot leaves it alone, and `internal/archtest` compares the two.
 
-**Licences (C187).** `THIRD_PARTY_LICENSES` lists every module in the two programs with its licence, as in DeskSafe; a test in `tools/licences` compares it with what is built. The ZIP of a release has it, `LICENSE` and the licence texts of the modules as built (`Go-modules.txt`, written by `tools/licences`) in the folder `licenses` next to `tidysafe-pc.exe`.
+**Licences (C187).** `THIRD_PARTY_LICENSES` lists every module in the two programs with its licence, as in DeskSafe; the job `static` compares it with what is built (`go tool licences check`, C197). The ZIP of a release has it, `LICENSE` and the licence texts of the modules as built (`Go-modules.txt`, written by `go tool licences write`) in the folder `licenses` next to `tidysafe-pc.exe`.
 
 
 ---
@@ -322,7 +322,6 @@ Adding a module requires updating this table, and a module nothing uses any more
 - `rules`, `dates`, `grounding`, `decide` and `naming` are pure: no filesystem, network or clock access except via parameters. `llm` may only talk HTTP to the configured endpoint. It contains the `Provider` interface and one file per backend; no other package knows which backend is in use.
 - `api` and `control` never call `executor`. They submit commands to `pipeline` through a channel. No daemon package imports `html/template` or `text/template`: there is no web page (D36).
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
-- `tools/` holds programs for development, which are never installed. They may import `os/exec`; they import no package of the two programs, and these import none of theirs.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
 - PC side: `cmd/tidysafe-pc`, `pcapp` (with `pcapp/win`), `pcsetup` and `pcgui` (with `view`) import only the standard library, `x/sys/windows`, `x/crypto/ssh` (+ `knownhosts`), `clock`, `version`, `wire`, each other and the embedded icons (`deploy/pc/icons`); no daemon package. `pcsetup` does not import `pcgui`; `view` imports only `wire`. Only `pcgui` itself imports the toolkit (`win32`, `widget` of safekit), whose own tests make sure that it touches no files, network or other programs. No daemon package imports `pcapp`, `pcsetup`, `pcgui` or `x/crypto/ssh`. No PC package calls `ssh.Client.NewSession`, `ssh.Session.RequestPty` or opens any other channel than `direct-tcpip` (I15, I17, D30), except `pcsetup/mac.go`, the admin login of the maintenance runs (§20.3.1, C111). `go list -deps ./cmd/tidysafe-pc` contains no SQLite.
 - No PC package imports `os/exec` or calls `net.Listen` (or any other listener): the app opens no port (I17). Only `pcapp` and `pcsetup` import `golang.org/x/crypto/ssh`; only `pcsetup` opens session channels (the maintenance runs, §20.3.1). Opening `app.log` and, at the end of setup, the installed app go through `ShellExecuteW` like a double-click (§20.3 step 10, §20.7.2).
@@ -434,6 +433,28 @@ The same anchor limits the model server (user `tidysafe-llm`, C123) to connectio
 ## Appendix A — `.gitignore`
 
 ```gitignore
+# Builds and logs, and the Windows resources each build makes
+/dist/
+/sandbox/
+*.exe
+*.syso
+
+# Output of go test
+*.test
+*.prof
+cover.out
+coverage.out
+
+# Settings of the editor: only the shared ones
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+
+# Only in TidySafe: a build for the Mac and the test programs for it
+/tidysafe
+/bin/
+
 # ---------------------------------------------------------------------------
 # TidySafe — keep ALL private runtime data out of the public repository (I14).
 # Example configs are named *.example.yaml and are NOT matched below.
@@ -484,24 +505,11 @@ evalset/
 testset/
 eval-report*.json
 
-# Build and tooling output
-/bin/
-/dist/
-/sandbox/
-*.syso
-coverage.out
-*.test
-*.prof
-
-# OS / editor
+# Settings of the system and of other editors
 .DS_Store
 .env
 .env.*
 .idea/
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
-!.vscode/launch.json
 ```
 
 ## Appendix B — Privacy guard

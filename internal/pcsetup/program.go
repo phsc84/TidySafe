@@ -10,7 +10,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
-// ErrNoAdmin: the user did not give Windows the permission to change the program folder.
+// ErrNoAdmin says that the user did not give Windows the permission to change the program folder.
 var ErrNoAdmin = errors.New("no permission of an administrator")
 
 // CopyProgram copies the program self into the install folder. It needs administrator rights and is all

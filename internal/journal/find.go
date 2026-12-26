@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 )
 
-// ErrNotFound: the journal has no record with this number.
+// ErrNotFound says that the journal has no record with this number.
 var ErrNotFound = errors.New("journal: no such record")
 
 // Find returns the record with the given number. It reads only the month that holds it, from the first

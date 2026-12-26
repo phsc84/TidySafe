@@ -42,7 +42,7 @@ func (d Date) First() Date {
 	return d
 }
 
-// Last: see First.
+// Last is the last day a date stands for; see First.
 func (d Date) Last() Date {
 	if d.MonthOnly() {
 		return FromTime(time.Date(d.Y, time.Month(d.M)+1, 0, 0, 0, 0, 0, time.UTC))

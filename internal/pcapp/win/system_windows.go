@@ -432,7 +432,7 @@ func setToastProperties(link unsafe.Pointer) error {
 	return nil
 }
 
-// ErrShortcutNotForToasts: the Start menu shortcut is missing or does not carry TidySafe's app
+// ErrShortcutNotForToasts says that the Start menu shortcut is missing or does not carry TidySafe's app
 // ID and toast activator ID, so Windows would accept a toast without showing it (§20.7.4).
 var ErrShortcutNotForToasts = errors.New("the Start menu shortcut is missing or has no TidySafe app ID (run setup)")
 

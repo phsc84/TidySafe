@@ -99,7 +99,7 @@ func (d *Daemon) Resolve(reviewID, action string, values *ResolveValues, version
 	return d.resolve(reviewID, action, values, version, actorID, nil)
 }
 
-// ErrTargetChanged: the document would go to another place than the one the user saw (§18.6.3).
+// ErrTargetChanged says that the document would go to another place than the one the user saw (§18.6.3).
 var ErrTargetChanged = control.Errorf(control.CodeConflict, "The target has changed. Check it again.")
 
 // resolve is Resolve; wanted, if set, has to agree to the archive path before anything is written.

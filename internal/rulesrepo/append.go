@@ -18,7 +18,7 @@ import (
 // Appending a rule and committing it (SPEC §14.4). rules.yaml only ever grows here: the old bytes
 // stay as they are, comments included.
 
-// ErrCommit: the rule is in force, but git did not record it.
+// ErrCommit says that the rule is in force, but git did not record it.
 var ErrCommit = errors.New("rulesrepo: commit failed")
 
 // Leaf is one condition of a new rule; all of them have to apply.
@@ -81,7 +81,7 @@ func Replace(path string, old, next []byte) error {
 	return Overwrite(path, old, next)
 }
 
-// ErrChanged: the rules file is no longer the one a change was made from.
+// ErrChanged says that the rules file is no longer the one a change was made from.
 var ErrChanged = errors.New("rulesrepo: the rules file changed meanwhile")
 
 // Overwrite writes a rules file the user edited as a whole (§14.5) the way Replace writes an

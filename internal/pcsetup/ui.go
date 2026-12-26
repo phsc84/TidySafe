@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-// ErrCancelled: the user closed the page or pressed Cancel.
+// ErrCancelled says that the user closed the page or pressed Cancel.
 var ErrCancelled = errors.New("cancelled")
 
 // UI is what a maintenance run shows and asks (§20.3.1, C136): the maintenance window in the

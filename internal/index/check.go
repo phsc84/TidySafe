@@ -11,7 +11,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/journal"
 )
 
-// ErrNoIndex: the index database does not exist yet (it is built at the next start).
+// ErrNoIndex says that the index database does not exist yet (it is built at the next start).
 var ErrNoIndex = errors.New("index: no index database")
 
 // CheckReadOnly is S7 for doctor: without the journal lock and without writing, it verifies that

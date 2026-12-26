@@ -151,8 +151,7 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 	}
 	c := &fileCheck{module: module, rel: rel, dir: dir, pkg: pkg, names: map[string]string{},
 		isTest: strings.HasSuffix(rel, "_test.go"),
-		isPC:   pcPackages[pkg] || dir == "cmd/tidysafe-pc",
-		isTool: dir == "tools" || strings.HasPrefix(dir, "tools/")}
+		isPC:   pcPackages[pkg] || dir == "cmd/tidysafe-pc"}
 	for _, spec := range f.Imports {
 		p, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
@@ -200,12 +199,12 @@ func checkFile(module, rel string, f *ast.File) []Violation {
 
 // fileCheck applies the rules to one file.
 type fileCheck struct {
-	module, rel          string
-	dir                  string
-	pkg                  string // below internal/: "fsx/mutate", ...; "" for cmd/...
-	isTest, isPC, isTool bool
-	names                map[string]string // import path -> local name
-	found                []Violation
+	module, rel  string
+	dir          string
+	pkg          string // below internal/: "fsx/mutate", ...; "" for cmd/...
+	isTest, isPC bool
+	names        map[string]string // import path -> local name
+	found        []Violation
 }
 
 func (c *fileCheck) add(rule, format string, a ...any) {
@@ -242,10 +241,7 @@ func (c *fileCheck) programRules(i imported) {
 	if i.internal && i.target == "fsx/mutate" && c.pkg != "fsx/mutate" && !mutateImporters[c.pkg] {
 		c.add("mutate-importer", "only executor, rulesrepo, journal and ingest may import fsx/mutate (§5.1)")
 	}
-	if c.isTool && (i.internal || strings.HasPrefix(i.path, c.module+"/cmd/")) || !c.isTool && strings.HasPrefix(i.path, c.module+"/tools/") {
-		c.add("tools-apart", "the tools for development and the programs do not import each other (§5.1)")
-	}
-	if i.path == "os/exec" && !execImporters[c.pkg] && !c.isTool {
+	if i.path == "os/exec" && !execImporters[c.pkg] {
 		c.add("exec-importer", "only extract and rulesrepo may import os/exec; the PC app runs no program this way (§5.1)")
 	}
 	if i.path == "html/template" || i.path == "text/template" {
