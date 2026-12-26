@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C190, RF-71.
+Next free IDs: C191, RF-71.
 
 ## 2. Changes
 
@@ -153,6 +153,10 @@ Acceptance: the tests of `TextEditor` in safekit; the user looks at *Edit settin
 **C189 The editor shows what is not saved, and saving does not close it** (asked for by the user 2026-12-26). Evidence: nothing said that there were changes that were not saved, or which; *Save* closed the editor, so each further change needed the password again; *Cancel* offered only to throw changes away. In safekit 0.4.0 the last two line numbers lay over each other when the text ended with a line end.
 Change: *Unsaved changes* and marks beside changed lines (`TextEditor` of safekit 0.5.0); *Save* stays, *Close* asks. *Find* highlights all places until it is cleared and has buttons; messages have a room of fixed height. After a save the app reads the version again, because the Mac writes the rules with its own line ends. SPEC-pc §20.3.1.
 Acceptance: `TestEditSavesAgain`, `TestEditorSavesAndCloses`; the user saves twice in *Edit rules…* and *Edit settings…*.
+
+**C190 `go.mod` names the exact Go version** (asked for by the user 2026-12-26). Evidence: with `go 1.27` any 1.27 version could build a release, also an old one with known security holes in its standard library, without a warning; RestoreSafe names the exact version.
+Change: `go 1.27.5`; an older Go downloads that version by itself. The line is raised with every new Go version. DeskSafe has the same change. SPEC-core §4.4.
+Acceptance: `go tool ci fast`.
 
 ## 3. Refactoring: round 4, towards level 3
 
