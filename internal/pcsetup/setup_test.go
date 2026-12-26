@@ -446,7 +446,7 @@ func newPC(t *testing.T) *pc {
 	}
 	p.env = &Env{Files: files, ProgramDir: programDir, Self: self, Home: home, Computer: "PC1", Version: "v-test",
 		ProgramVersion: func(string) (string, error) { return "", errors.New("no version") },
-		Sys: p.sys, Out: &p.out, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond, TestTimeout: 20 * time.Millisecond}
+		Sys:            p.sys, Out: &p.out, Login: p.mac.login, Kit: fakeKit{}, Dial: p.tunnel.dial, Scan: p.tunnel.scan, QuitTimeout: time.Millisecond, TestTimeout: 20 * time.Millisecond}
 	p.script(scriptUI{})
 	return p
 }
