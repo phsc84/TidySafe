@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C200, RF-71.
+Next free IDs: C201, RF-71.
 
 ## 2. Changes
 
@@ -193,6 +193,10 @@ Acceptance: the setup test checks that it happens for the program and both short
 **C199 Three tray icons in the look of the program icon** (asked for by the user 2026-12-27). Evidence: the tray had another icon than the desktop, and nobody can tell seven state icons apart.
 Change: the folder of the program icon with a green dot (connected), an amber dot (attention, connecting) or a red cross (critical, offline, daemon down, error); the tooltip names the state as before. PC and Mac with different versions are amber, no longer the same as connected. The balloon shows the icon without a mark. This replaces the blue icons that C191 kept. SPEC-pc §20.4.4, App. I.4.
 Acceptance: `TestIconNames`, `TestAppMacVersions`, `TestIcons`; the user looks at the tray.
+
+**C200 You can create folders at the top of the disk** (found by the user 2026-12-27). Evidence: Windows refused a new folder directly on the network drive of the archive disk. The installer switches on file ownership and gives every folder on the disk to the admin user, but not the top folder of the disk, which belongs to `root`.
+Change: the installer gives the top folder, and only the folder itself, to the admin user if it has another owner; the overview before the installation counts it too. SPEC-mac §22.5, GUIDE-install A5.
+Acceptance: `TestOwnDiskTop`; the user could create a folder again after the same change by hand.
 
 ## 3. Refactoring: round 4, towards level 3
 

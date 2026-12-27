@@ -141,6 +141,14 @@ fill_settings() {
 }
 # --- fill end ---
 
+# --- disk-top begin (tested by deploy/mac/install_test.go) ---
+# macOS gives the top folder of an external disk to root. As long as the disk ignores ownership, that
+# means nothing; afterwards you could not create a folder there any more, also not from the PC (C200).
+# Only the folder itself changes, nothing in it.
+disk_top_right() { [ "$(stat -f %u "$1")" = "$ADMIN_UID" ]; }
+own_disk_top() { disk_top_right "$1" || chown "$ADMIN:staff" "$1"; }
+# --- disk-top end ---
+
 # --- retired begin (tested by deploy/mac/install_test.go) ---
 # drop_retired FILE: takes the settings of the former web pages out of policy.yaml (C150): username,
 # ssh_host and api below ui. The program refuses a setting it does not know. Prints what it took out;
@@ -329,7 +337,7 @@ user_there() { has_user tidysafe && dseditgroup -o checkmember -m "$ADMIN" tidys
 plan_if user_there "TidySafe gets a hidden user of its own, and you may read its folders" "TidySafe has a hidden user of its own"
 folders_there() { [ -d "$HOME_TS/state" ] && [ -d "$RUN" ] && [ -d "$INBOX" ] && [ -d "$REVIEW" ] && [ -d "$DUPS" ]; }
 plan_if folders_there "Folders for incoming documents are created in $WORK" "The folders for incoming documents are there"
-owned() { [ $OWNERS = on ] && [ -z "$(find -x "$ARCHIVE" -maxdepth 2 ! -name '.tidysafe-*' \( ! -user "$ADMIN" -o ! -group staff \) -print 2>/dev/null | head -1)" ]; }
+owned() { [ $OWNERS = on ] && { [ "$OWN" != "$DISK" ] || disk_top_right "$DISK"; } && [ -z "$(find -x "$ARCHIVE" -maxdepth 2 ! -name '.tidysafe-*' \( ! -user "$ADMIN" -o ! -group staff \) -print 2>/dev/null | head -1)" ]; }
 [ $OWNERS = on ] || plan new "macOS respects the owners of files on $DISK"
 plan_if owned "You are entered as the owner of the files on $OWN; content, names and dates stay as they are" "Your files belong to you; single new ones are corrected"
 acl_is() { # FOLDER: the entry for the user tidysafe that the mode needs
@@ -533,6 +541,7 @@ own() {
   [ "$(as_ts stat -f %u "$1")" = "$ADMIN_UID" ] || die "macOS does not enter you as the owner of $1."
 }
 if [ "$OWN" = "$ARCHIVE" ]; then own "$ARCHIVE"; else
+  own_disk_top "$DISK" || echo "  the top folder of $DISK could not be changed (see above)"
   for d in "$DISK"/* "$DISK"/.[!.]*; do
     [ -e "$d" ] && [ ! -L "$d" ] || continue
     case "$(basename "$d")" in   # folders of macOS itself
