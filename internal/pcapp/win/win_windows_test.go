@@ -189,6 +189,11 @@ func TestCreateShortcut(t *testing.T) {
 	}
 }
 
+// Windows reports no result, so this only shows that the calls are accepted.
+func TestRefreshIcons(t *testing.T) {
+	RefreshIcons(filepath.Join(t.TempDir(), "TidySafe.lnk"))
+}
+
 func utf16le(b []byte) []byte {
 	out := make([]byte, 0, len(b))
 	for i := 0; i+1 < len(b); i += 2 {

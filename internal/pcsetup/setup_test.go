@@ -52,6 +52,7 @@ type fakeSys struct {
 	protocols map[string]string
 	shortcuts []string
 	toastLnk  []string // shortcuts written with the app ID
+	refreshed []string // files whose icons Windows reads again
 	balloons  int
 	cleared   int
 	stays     bool // does not quit
@@ -97,6 +98,9 @@ func (s *fakeSys) RemoveProgram() error {
 	}
 	_, err := DeleteProgram(s.dir, filepath.Dir(s.dir))
 	return err
+}
+func (s *fakeSys) RefreshIcons(files ...string) {
+	s.refreshed = append(s.refreshed, files...)
 }
 func (s *fakeSys) TestNotify() (string, error) { s.balloons++; return "toast", s.notifyErr }
 func (s *fakeSys) ClearNotifications() error   { s.cleared++; return nil }
@@ -552,6 +556,10 @@ func TestSetupFreshPC(t *testing.T) {
 	// Only the Start menu shortcut carries the app ID and the toast activator ID (C79).
 	if want := []string{filepath.Join(p.sys.programs, pcapp.ShortcutName)}; !slices.Equal(p.sys.toastLnk, want) {
 		t.Errorf("toast shortcuts %v, want %v", p.sys.toastLnk, want)
+	}
+	// Windows reads the icons of the program and both shortcuts again (C198).
+	if want := append([]string{exe}, p.sys.shortcuts...); !slices.Equal(p.sys.refreshed, want) {
+		t.Errorf("icons read again %v, want %v", p.sys.refreshed, want)
 	}
 	if !slices.Equal(p.sys.started, []string{exe + " open"}) {
 		t.Errorf("started %v", p.sys.started)

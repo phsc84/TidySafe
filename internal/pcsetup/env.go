@@ -40,6 +40,8 @@ type System interface {
 	Folders() (desktop, programs string, err error)
 	// CreateShortcut writes a shortcut; with toast it carries the app ID and the toast activator ID (§20.7.4).
 	CreateShortcut(lnk, target, args, description string, toast bool) error
+	// RefreshIcons tells Windows to read the icons of the program and its shortcuts again (C198).
+	RefreshIcons(files ...string)
 	// TestNotify shows the test notification as a toast, else as a balloon, and says how.
 	TestNotify() (how string, err error)
 	// ClearNotifications removes TidySafe's notifications from the notification center.
