@@ -165,7 +165,7 @@ func (t *Tray) Run(ready func()) error {
 	t.icons = icons
 	// NIIF_LARGE_ICON needs an icon of at least SM_CXICON; with the small one Windows drops the
 	// balloon. Windows draws it larger than SM_CXICON, so the 128 px image is used (C77).
-	balloon, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], max(balloonSize, systemSize(smCXIcon, 32)))
+	balloon, err := iconFromICOFile("program", max(balloonSize, systemSize(smCXIcon, 32)))
 	if err != nil {
 		return err
 	}

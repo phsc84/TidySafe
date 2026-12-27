@@ -195,7 +195,7 @@ tidysafe/
 ├── deploy/ssh/tidysafe-sshd.conf        # App. H
 ├── deploy/pc/ssh_config.example    # App. I.6 (admin login only)
 ├── assets/icon/                    # App. I.4: application icon (SVG, .ico, PNG)
-├── deploy/pc/icons/                # App. I.4: state icons (gen.go draws them)
+├── deploy/pc/icons/                # App. I.4: tray icons (gen.go draws them)
 ├── winres/winres.json              # §4.4, App. I.4: the version; resources of tidysafe-pc.exe
 ├── deploy/mac/install.sh           # installs and updates on the Mac (docs/GUIDE-install.md)
 ├── deploy/mac/uninstall.sh         # removes it

@@ -227,14 +227,16 @@ The app's parser (`pcsetup/protocol.go`) has no I/O. It takes lines up to 4 KiB 
 
 | State | Icon | Meaning | Notification (tag, §20.7.4) |
 |---|---|---|---|
-| Connected | normal | tunnel up, last poll ok, no warning or critical item | – |
+| Connected | green dot | tunnel up, last poll ok, no warning or critical item | – |
 | Attention | amber dot | ≥ 1 `warning` item (§19.3) | once when an item appears (`attention`) |
-| Critical | red dot | ≥ 1 `critical` item, or an anchor mismatch | when it appears, then every 60 min while active (`attention`) |
-| Connecting | grey | starting, or reconnecting within 2 min | – |
-| Offline | grey, cross | no tunnel for > 2 min | once after 10 min ("Mac not reachable since HH:MM"); "Connection restored" afterwards, only if the first was shown; both `connection` |
+| Critical | red, cross | ≥ 1 `critical` item, or an anchor mismatch | when it appears, then every 60 min while active (`attention`) |
+| Connecting | amber dot | starting, or reconnecting within 2 min | – |
+| Offline | red, cross | no tunnel for > 2 min | once after 10 min ("Mac not reachable since HH:MM"); "Connection restored" afterwards, only if the first was shown; both `connection` |
 | Daemon down | red, cross | tunnel up, daemon does not answer | once after 10 min (`connection`) |
-| Mac older / newer than the app | normal | the API numbers differ (§18.3.2); the window shows what to do, notifications go on | – |
-| Blocked / Error | red, ! | host key, key, token, unreadable data | once per cause (`error`); tooltip names the fix |
+| Mac older / newer than the app | amber dot | the API numbers differ (§18.3.2); the window shows what to do, notifications go on | – |
+| Blocked / Error | red, cross | host key, key, token, unreadable data | once per cause (`error`); tooltip names the fix |
+
+The icon is the program icon with one of three marks (C199): green for all fine, amber for wait or have a look, red for does not work or needs you now. The tooltip, the menu and the window name the exact state.
 
 Priority: Blocked/Error, Offline/Daemon down, Critical, Attention, Connected. **A dead tunnel is always visible**: the icon changes within about 2 minutes and a notification follows after 10 (this was silent with the C59 notifier).
 
@@ -405,7 +407,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 
 ### I.4 Resources
 
-Embedded icons per state (`connected`, `attention`, `critical`, `connecting`, `offline`, `daemondown`, `error`), as `.ico` files with PNG images in `deploy/pc/icons/` (package `icons`, `go:embed`), at 16 to 128 px (96 and 128 for the balloon icon, §20.7.4). They are drawn by `go run deploy/pc/icons/gen.go`: a blue or grey square with a folder and a check mark, and a state mark; the generator runs by hand when the design changes. The application icon is `assets/icon/TidySafe_light.ico`, 16 to 256 px, a folder with a check mark in the style of the icons of RestoreSafe and DeskSafe; its drawing (SVG) and three pictures of it are beside it, the only PNG files in the repository (§4.3). Application icon, manifest and version information come from `winres/winres.json`, in the same form as in DeskSafe and RestoreSafe (§20.8, C192). The tool `winres` of safekit makes them; its `docs/SPEC-winres.md` says what the manifest holds. The version information has `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of fallback balloons; toasts show the Start menu shortcut's name and icon, §20.7.4). The build scripts write the resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` anew each time; Git ignores it, and a plain `go build` has no icon and no manifest.
+Embedded tray icons (`connected`, `attention`, `error`; §20.4.4 says which state has which, C199) and `program`, without a mark, for the balloon, as `.ico` files with PNG images in `deploy/pc/icons/` (package `icons`, `go:embed`), at 16 to 128 px (96 and 128 for the balloon, §20.7.4). They are drawn by `go run deploy/pc/icons/gen.go`: the program icon, from its largest picture, with a green or amber dot or a white cross on red; the generator runs by hand when the design changes. The application icon is `assets/icon/TidySafe_light.ico`, 16 to 256 px, a folder with a check mark in the style of the icons of RestoreSafe and DeskSafe; its drawing (SVG) and three pictures of it are beside it, the only PNG files in the repository (§4.3). Application icon, manifest and version information come from `winres/winres.json`, in the same form as in DeskSafe and RestoreSafe (§20.8, C192). The tool `winres` of safekit makes them; its `docs/SPEC-winres.md` says what the manifest holds. The version information has `FileDescription` "TidySafe", `ProductName` "TidySafe" and `OriginalFilename` "tidysafe-pc.exe" (Windows shows `FileDescription` as the sender of fallback balloons; toasts show the Start menu shortcut's name and icon, §20.7.4). The build scripts write the resource file `cmd/tidysafe-pc/rsrc_windows_amd64.syso` anew each time; Git ignores it, and a plain `go build` has no icon and no manifest.
 
 ### I.5 Windows APIs (verify on Windows 11)
 

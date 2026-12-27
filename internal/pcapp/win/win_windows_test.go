@@ -157,7 +157,7 @@ func TestIcons(t *testing.T) {
 			t.Errorf("%s: balloon image %d px (%v), want %d", name, c.Width, err, balloonSize)
 		}
 	}
-	if h, err := iconFromICOFile(pcapp.IconNames[pcapp.IconConnected], balloonSize); err != nil {
+	if h, err := iconFromICOFile("program", balloonSize); err != nil {
 		t.Errorf("balloon icon: %v", err)
 	} else {
 		call(procDestroyIcon, uintptr(h))

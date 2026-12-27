@@ -584,6 +584,20 @@ func TestAppDaemonDownPollsEvery15s(t *testing.T) {
 	tick(n) // back to poll_interval_seconds after a success
 }
 
+// Three pictures for all states: green, amber, and red for what does not work (C199).
+func TestIconNames(t *testing.T) {
+	want := map[Icon]string{IconConnected: "connected", IconAttention: "attention", IconConnecting: "attention",
+		IconCritical: "error", IconOffline: "error", IconDaemonDown: "error", IconError: "error"}
+	if len(IconNames) != len(want) {
+		t.Fatalf("%d names for %d states", len(IconNames), len(want))
+	}
+	for icon, name := range want {
+		if IconNames[icon] != name {
+			t.Errorf("state %d: %q, want %q", icon, IconNames[icon], name)
+		}
+	}
+}
+
 // A Mac with another version: the app stays connected and says so, asks every 15 s, and returns to normal
 // after the update, with the new token a maintenance run has fetched (§20.4.4, C137).
 func TestAppMacVersions(t *testing.T) {
@@ -592,7 +606,7 @@ func TestAppMacVersions(t *testing.T) {
 	h.daemon.set(func(d *fakeDaemon) { d.older = true })
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
-	if v := h.app.View(); v.Icon != IconConnected || v.Name != "Mac older than the app" || h.app.Link().Mac != -1 {
+	if v := h.app.View(); v.Icon != IconAttention || v.Name != "Mac older than the app" || h.app.Link().Mac != -1 {
 		t.Errorf("older %+v", v)
 	}
 	if b := h.shell.take(); len(b) != 0 {
@@ -608,7 +622,7 @@ func TestAppMacVersions(t *testing.T) {
 	h.daemon.set(func(d *fakeDaemon) { d.summary.API = wire.API + 1 })
 	h.clk.Advance(2 * time.Minute)
 	h.poll()
-	if v := h.app.View(); v.Icon != IconConnected || v.Name != "Mac newer than the app" || h.app.Link().Mac != 1 {
+	if v := h.app.View(); v.Icon != IconAttention || v.Name != "Mac newer than the app" || h.app.Link().Mac != 1 {
 		t.Errorf("newer %+v", v)
 	}
 }

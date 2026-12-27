@@ -27,8 +27,8 @@ const (
 	IconError
 )
 
-// IconNames are the embedded icon files, in Icon order.
-var IconNames = []string{"connecting", "connected", "attention", "critical", "offline", "daemondown", "error"}
+// IconNames are the embedded icon files, in Icon order; the tooltip names the state (C199).
+var IconNames = []string{"attention", "connected", "attention", "error", "error", "error", "error"}
 
 // Shell is the Windows layer the app drives (pcapp/win; a fake in tests).
 type Shell interface {
