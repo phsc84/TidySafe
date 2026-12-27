@@ -156,6 +156,7 @@ func (e *Env) integrate() (notes []string, notified bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
+	changed := []string{exe}
 	for _, dir := range []string{desktop, programs} {
 		lnk := filepath.Join(dir, pcapp.ShortcutName)
 		// Written each time, so a moved or changed shortcut is repaired. The Start menu one carries
@@ -163,7 +164,10 @@ func (e *Env) integrate() (notes []string, notified bool, err error) {
 		if err := e.Sys.CreateShortcut(lnk, exe, "open", "TidySafe: documents filed on the Mac", dir == programs); err != nil {
 			return nil, false, fmt.Errorf("the shortcut %s: %w", lnk, err)
 		}
+		changed = append(changed, lnk)
 	}
+	// Without it, Windows can go on showing the icon of the version before.
+	e.Sys.RefreshIcons(changed...)
 	_, nerr := e.Sys.TestNotify()
 	if nerr != nil {
 		notes = append(notes, "Windows shows no notifications of TidySafe. Switch them on under Settings, System, Notifications. Windows says: "+sentence(nerr.Error()))

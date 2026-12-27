@@ -42,6 +42,7 @@ var (
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
 	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
 	procShellNotifyIconW         = shell32.NewProc("Shell_NotifyIconW")
+	procSHChangeNotify           = shell32.NewProc("SHChangeNotify")
 	procAllocConsole             = kernel32.NewProc("AllocConsole")
 	procAttachConsole            = kernel32.NewProc("AttachConsole")
 	procFreeConsole              = kernel32.NewProc("FreeConsole")

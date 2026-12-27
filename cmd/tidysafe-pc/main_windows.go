@@ -309,6 +309,7 @@ func (system) DeleteProtocol(n string) error    { return win.DeleteProtocol(n) }
 func (system) CreateShortcut(l, t, a, d string, toast bool) error {
 	return win.CreateShortcut(l, t, a, d, toast)
 }
+func (system) RefreshIcons(files ...string) { win.RefreshIcons(files...) }
 func (system) SetAppEntry(a pcsetup.AppEntry) error {
 	return win.SetAppEntry(a.Version, a.Icon, a.Folder, a.Uninstall, a.SizeKB)
 }

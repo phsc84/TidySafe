@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C198, RF-71.
+Next free IDs: C199, RF-71.
 
 ## 2. Changes
 
@@ -185,6 +185,10 @@ Acceptance: `TestDocuments`.
 **C197 The last differences to RestoreSafe and DeskSafe without a reason** (asked for by the user 2026-12-26). Evidence: a copy of the licence tool in each project; staticcheck left out some of its checks; its version was in `project.json`, where Dependabot doesn't see it; logs of the checks were in `bin\ci`; SECURITY.md named a way to report that was turned off at GitHub.
 Change: `go tool licences` of safekit 0.7.0 replaces `tools/licences`; all checks of staticcheck but ST1005, with 43 comments put into the usual form; the tools are pinned in `go.mod`; every benchmark runs once in CI; logs in `sandbox\ci`; private reports are turned on. The coverage floors stay on the Mac. SPEC-core §4.5, GUIDE-ci.
 Acceptance: green jobs; the licence texts of a release are the same as before.
+
+**C198 (low) Windows shows a new program icon after an update** (found by the user 2026-12-27). Evidence: after the update with the icon of C191, the desktop still showed the old icon, also after a restart of the PC, although the installed program had the new one.
+Change: setup tells Windows to read the icons of the program and its shortcuts again, each time it writes the shortcuts. SPEC-pc §20.3 step 9, App. I.5.
+Acceptance: the setup test checks that it happens for the program and both shortcuts; whether Explorer follows shows at the next change of the icon.
 
 ## 3. Refactoring: round 4, towards level 3
 
