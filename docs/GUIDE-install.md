@@ -324,8 +324,9 @@ with one click. It works in every mode.
 
 The window opens with the *Dashboard*: what needs you, what waits for you, and the documents since
 your last visit. *Mark as seen* there, and next time only what is new is listed. Notifications
-contain numbers only, never names. The tray icon is grey while the Mac cannot be reached, amber when
-something needs you, red when TidySafe stopped itself.
+contain numbers only, never names. The tray icon has a green dot when all is
+fine, an amber dot while it connects or when something needs you, and a red cross when something does not work,
+for example when the Mac cannot be reached or TidySafe stopped itself. Point at the icon to see what it is.
 
 **Tray menu:** *Edit rules…* and *Edit settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
 the Mac and runs the installer; also repairs an installation), *Open log*, *About*.
@@ -337,7 +338,7 @@ older than the app, the window says so and offers the update too.
 | If | Then |
 |---|---|
 | no test notification | Windows *Settings → System → Notifications*: on, also for *TidySafe* |
-| grey icon (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `C:\Program Files\TidySafe`) names the cause |
+| red cross, *offline* (*Mac not reachable*) | it reconnects by itself. Mac on and user logged in? `tidysafe-pc.exe diag` (in `C:\Program Files\TidySafe`) names the cause |
 | *the key is not accepted* | on the Mac *System Settings → General → Sharing → Remote Login* ⓘ: `TidySafe tunnel` must be in the list; then double-click `tidysafe-pc.exe` again |
 | *the Mac's identity has changed* | the app stops on purpose. If the Mac was reinstalled or replaced, run `tidysafe-pc.exe setup`: it shows the old and the new fingerprint; compare with A2, 3 and press *Both are the same* only if they match. Otherwise do not connect |
 | *the Mac refused the password* | the password of `ADMIN` on the Mac; after three tries the run ends, start it again |

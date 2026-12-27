@@ -13,14 +13,14 @@
 |---|---|---|---|
 | RF-69 | The checks and the quality measurement come from the shared module [safekit](https://github.com/phsc84/safekit), and run on GitHub too (D17) | developer | done 2026-12-25 |
 | RF-70 | The window toolkit (`pcgui/win32`, `pcgui/widget`) comes from safekit too, instead of a copy, and since safekit 0.3.0 the text editor of the maintenance window (`TextEditor`), which RestoreSafe uses too; then a complete measurement again | developer | done 2026-12-25: level 3 again |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C199, RF-71.
+Next free IDs: C200, RF-71.
 
 ## 2. Changes
 
@@ -189,6 +189,10 @@ Acceptance: green jobs; the licence texts of a release are the same as before.
 **C198 (low) Windows shows a new program icon after an update** (found by the user 2026-12-27). Evidence: after the update with the icon of C191, the desktop still showed the old icon, also after a restart of the PC, although the installed program had the new one.
 Change: setup tells Windows to read the icons of the program and its shortcuts again, each time it writes the shortcuts. SPEC-pc §20.3 step 9, App. I.5.
 Acceptance: the setup test checks that it happens for the program and both shortcuts; whether Explorer follows shows at the next change of the icon.
+
+**C199 Three tray icons in the look of the program icon** (asked for by the user 2026-12-27). Evidence: the tray had another icon than the desktop, and nobody can tell seven state icons apart.
+Change: the folder of the program icon with a green dot (connected), an amber dot (attention, connecting) or a red cross (critical, offline, daemon down, error); the tooltip names the state as before. PC and Mac with different versions are amber, no longer the same as connected. The balloon shows the icon without a mark. This replaces the blue icons that C191 kept. SPEC-pc §20.4.4, App. I.4.
+Acceptance: `TestIconNames`, `TestAppMacVersions`, `TestIcons`; the user looks at the tray.
 
 ## 3. Refactoring: round 4, towards level 3
 

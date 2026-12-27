@@ -61,7 +61,7 @@ Goal: create `assets\icon\TidySafe_light.ico`, the icon of the Windows executabl
 
 The scripts `build-common.ps1`, `build-dev.ps1` and `build-release.ps1` are the same in all three programs; a change is made in all of them. What differs is in `build-app.ps1`.
 
-The icons in the tray are not part of it: they stay blue, because their color shows the state (C191).
+The icons in the tray are the same icon with a colored mark for the state (C199). After a change of the program icon, draw them again: `go run deploy/pc/icons/gen.go`.
 
 ## 3. Build
 

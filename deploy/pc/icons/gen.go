@@ -1,12 +1,12 @@
 //go:build ignore
 
-// Generates the tray icons of the PC app (SPEC App. I.4) as .ico files
-// with PNG images, drawn from these shapes (blue square, white
-// folder, check mark), plus a state mark. Run from the repository root when the design changes:
+// Generates the tray icons of the PC app (SPEC App. I.4) as .ico files with PNG images: the program
+// icon (assets/icon) with a state mark, and without one for the balloon. Run from the repository root
+// when the design changes:
 //
 //	go run deploy/pc/icons/gen.go
 //
-// Images are drawn with 4×4 supersampling.
+// Images are drawn with 16×16 supersampling.
 package main
 
 import (
@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"log"
 	"math"
@@ -22,16 +23,6 @@ import (
 )
 
 type shape func(x, y float64) bool // coordinates in the 64×64 design space
-
-func roundRect(x0, y0, x1, y1, r float64) shape {
-	return func(x, y float64) bool {
-		if x < x0 || x > x1 || y < y0 || y > y1 {
-			return false
-		}
-		cx, cy := math.Max(x0+r, math.Min(x, x1-r)), math.Max(y0+r, math.Min(y, y1-r))
-		return (x-cx)*(x-cx)+(y-cy)*(y-cy) <= r*r
-	}
-}
 
 func circle(cx, cy, r float64) shape {
 	return func(x, y float64) bool { return (x-cx)*(x-cx)+(y-cy)*(y-cy) <= r*r }
@@ -58,33 +49,21 @@ func union(s ...shape) shape {
 	}
 }
 
-// folder is a folder: body from (12,20) to (52,48) with a tab at the top left.
-var folder = union(roundRect(12, 21, 52, 48, 4), roundRect(12, 16, 30, 26, 4))
-
-var check = union(segment(23, 35, 29.5, 41.5, 5), segment(29.5, 41.5, 42, 29, 5))
-
 type layer struct {
 	s shape
 	c color.NRGBA
 }
 
 var (
-	blue   = color.NRGBA{0x0F, 0x6C, 0xBD, 0xFF}
-	grey   = color.NRGBA{0x70, 0x70, 0x70, 0xFF}
-	white  = color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
-	amber  = color.NRGBA{0xF7, 0xA4, 0x00, 0xFF}
-	red    = color.NRGBA{0xC5, 0x0F, 0x1F, 0xFF}
-	ring   = color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
-	clearC = color.NRGBA{}
+	green = color.NRGBA{0x10, 0x89, 0x3E, 0xFF}
+	amber = color.NRGBA{0xF7, 0xA4, 0x00, 0xFF}
+	red   = color.NRGBA{0xC5, 0x0F, 0x1F, 0xFF}
+	white = color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
 )
-
-func base(bg color.NRGBA) []layer {
-	return []layer{{roundRect(0, 0, 64, 64, 12), bg}, {folder, white}, {check, bg}}
-}
 
 // badge is a state mark at the lower right with a white ring.
 func badge(c color.NRGBA, mark shape) []layer {
-	l := []layer{{circle(48, 48, 16), ring}, {circle(48, 48, 13), c}}
+	l := []layer{{circle(48, 48, 16), white}, {circle(48, 48, 13), c}}
 	if mark != nil {
 		l = append(l, layer{mark, white})
 	}
@@ -92,31 +71,34 @@ func badge(c color.NRGBA, mark shape) []layer {
 }
 
 var cross = union(segment(42.5, 42.5, 53.5, 53.5, 4), segment(53.5, 42.5, 42.5, 53.5, 4))
-var bang = union(segment(48, 40, 48, 50, 4.5), circle(48, 55.5, 2.4))
 
-func icons() map[string][]layer {
-	cat := func(a ...[]layer) []layer {
-		var out []layer
-		for _, x := range a {
-			out = append(out, x...)
-		}
-		return out
-	}
-	return map[string][]layer{
-		"connected":  base(blue),
-		"attention":  cat(base(blue), badge(amber, nil)),
-		"critical":   cat(base(blue), badge(red, nil)),
-		"connecting": base(grey),
-		"offline":    cat(base(grey), badge(grey, cross)),
-		"daemondown": cat(base(blue), badge(red, cross)),
-		"error":      cat(base(blue), badge(red, bang)),
-	}
+var icons = map[string][]layer{
+	"program":   nil,
+	"connected": badge(green, nil),
+	"attention": badge(amber, nil),
+	"error":     badge(red, cross),
 }
 
-func render(ls []layer, size int) *image.NRGBA {
+// programIcon is the largest picture of the program icon.
+func programIcon() (*image.NRGBA, error) {
+	b, err := os.ReadFile(filepath.Join("assets", "icon", "TidySafe_light_1536px.png"))
+	if err != nil {
+		return nil, err
+	}
+	p, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, p.Bounds().Dx(), p.Bounds().Dy()))
+	draw.Draw(img, img.Rect, p, p.Bounds().Min, draw.Src)
+	return img, nil
+}
+
+func render(base *image.NRGBA, ls []layer, size int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	const ss = 4
+	const ss = 16
 	scale := 64 / float64(size)
+	perUnit := float64(base.Rect.Dx()) / 64
 	for py := range size {
 		for px := range size {
 			var r, g, b, a float64
@@ -124,7 +106,7 @@ func render(ls []layer, size int) *image.NRGBA {
 				for sx := range ss {
 					x := (float64(px) + (float64(sx)+0.5)/ss) * scale
 					y := (float64(py) + (float64(sy)+0.5)/ss) * scale
-					c := clearC
+					c := base.NRGBAAt(int(x*perUnit), int(y*perUnit))
 					for _, l := range ls {
 						if l.s(x, y) {
 							c = l.c
@@ -137,22 +119,21 @@ func render(ls []layer, size int) *image.NRGBA {
 					a += fa
 				}
 			}
-			n := float64(ss * ss)
 			if a == 0 {
 				continue
 			}
-			img.SetNRGBA(px, py, color.NRGBA{uint8(r / a), uint8(g / a), uint8(b / a), uint8(a / n * 255)})
+			img.SetNRGBA(px, py, color.NRGBA{uint8(r / a), uint8(g / a), uint8(b / a), uint8(a / (ss * ss) * 255)})
 		}
 	}
 	return img
 }
 
 // writeICO writes an .ico with one PNG image per size (Windows Vista and later read PNG entries).
-func writeICO(path string, ls []layer, sizes []int) error {
+func writeICO(path string, base *image.NRGBA, ls []layer, sizes []int) error {
 	var imgs [][]byte
 	for _, s := range sizes {
 		var buf bytes.Buffer
-		if err := png.Encode(&buf, render(ls, s)); err != nil {
+		if err := png.Encode(&buf, render(base, ls, s)); err != nil {
 			return err
 		}
 		imgs = append(imgs, buf.Bytes())
@@ -180,10 +161,14 @@ func writeICO(path string, ls []layer, sizes []int) error {
 
 func main() {
 	dir := filepath.Join("deploy", "pc", "icons")
-	for name, ls := range icons() {
+	base, err := programIcon()
+	if err != nil {
+		log.Fatal(err)
+	}
+	for name, ls := range icons {
 		// 96 and 128 for the balloon icon (C77), which Windows draws larger than SM_CXICON.
 		sizes := []int{16, 20, 24, 32, 40, 48, 64, 96, 128}
-		if err := writeICO(filepath.Join(dir, name+".ico"), ls, sizes); err != nil {
+		if err := writeICO(filepath.Join(dir, name+".ico"), base, ls, sizes); err != nil {
 			log.Fatal(err)
 		}
 	}

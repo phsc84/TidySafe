@@ -121,9 +121,9 @@ func (a *App) stateLocked(now time.Time) View {
 	case a.hasSeverity("warning"):
 		return View{Icon: IconAttention, Name: "Attention"}
 	case a.mac < 0:
-		return View{Icon: IconConnected, Name: "Mac older than the app"}
+		return View{Icon: IconAttention, Name: "Mac older than the app"}
 	case a.mac > 0:
-		return View{Icon: IconConnected, Name: "Mac newer than the app"}
+		return View{Icon: IconAttention, Name: "Mac newer than the app"}
 	case !a.polled:
 		return View{Icon: IconConnecting, Name: "Connecting"}
 	}
