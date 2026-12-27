@@ -272,6 +272,30 @@ func TestLLMHelpers(t *testing.T) {
 	}
 }
 
+// The top folder of an external disk goes to the admin user, and only if it is not theirs yet (C200).
+func TestOwnDiskTop(t *testing.T) {
+	sh := shell(t)
+	fn := block(t, "disk-top")
+	for _, c := range []struct{ name, owner, want string }{
+		{"root", "0", "chown admin:staff /Volumes/My Disk\n"},
+		{"no real owner", "99", "chown admin:staff /Volumes/My Disk\n"},
+		{"already right", "501", ""},
+	} {
+		// stat and chown are replaced: the test may not change an owner, and stat differs on the PC.
+		script := "ADMIN=admin; ADMIN_UID=501\nstat() { echo " + c.owner + "; }\nchown() { echo \"chown $*\"; }\n" +
+			fn + "\nown_disk_top '/Volumes/My Disk'\n"
+		cmd := exec.Command(sh)
+		cmd.Stdin = strings.NewReader(script)
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != c.want {
+			t.Errorf("%s: %q, %v, want %q", c.name, out, err, c.want)
+		}
+	}
+	if !strings.Contains(installSh, "\n  own_disk_top \"$DISK\"") {
+		t.Error("the installer does not call own_disk_top")
+	}
+}
+
 // set_digest pins the model (C119) without touching a pin the user keeps on purpose.
 func TestSetDigest(t *testing.T) {
 	file := func(model, digest string) string {

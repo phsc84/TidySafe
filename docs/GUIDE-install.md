@@ -108,7 +108,8 @@ ollama`, *Update the Mac…* starts the new version.
    setting belongs to this Mac, not to the disk: after moving the disk to another Mac, the installer
    switches it on there. Undo: `sudo diskutil disableOwnership /Volumes/Data`.
 3. Files created before that have **no real owner**; macOS then treats every user as their owner.
-   The installer (B2) enters the admin user as the owner of everything on an external disk. Names,
+   The installer (B2) enters the admin user as the owner of everything on an external disk,
+   including its top folder, so that you can still create folders there from the PC. Names,
    dates and contents stay as they are. Make a backup first (*Time Machine → Back Up Now*); the
    next backup can be larger than usual. A new owner gives each file a new change time: backup
    programs that compare it (RestoreSafe's differential backup) save every file again, so start a
