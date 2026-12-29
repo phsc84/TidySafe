@@ -375,7 +375,8 @@ type ArchiveMoved struct {
 	Learned *Learned `json:"learned"`
 }
 
-// Learned is what a move by the user teaches. Issuer, date and payment only from the name of an invoice.
+// Learned is what a move by the user teaches. Issuer and payment only from the name of an
+// invoice; the date also if the user corrected it in the name (C204).
 type Learned struct {
 	CategoryBefore string  `json:"category_before"`
 	CategoryAfter  string  `json:"category_after"`

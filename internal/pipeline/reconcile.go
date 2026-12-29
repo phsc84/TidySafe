@@ -370,6 +370,11 @@ func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 	if err != nil || cat == "" || issuer == "" {
 		return nil, nil
 	}
+	base, before := baseName(m.to.rel), baseName(m.entry.path)
+	var newDate *string
+	if shown, ok := d.correctedDate(before, base, date); ok {
+		date, newDate = shown, new(shown.String())
+	}
 	after := cat
 	// Moving last year's documents to an old folder teaches nothing (C44).
 	if dir := p.LiveDir(path.Dir(m.to.rel)); dir != p.LiveDir(path.Dir(m.entry.path)) {
@@ -378,17 +383,29 @@ func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 		}
 		dirPattern = d.dirScheme(dir, after, folderDate(d.cfg.Policy, after, d.cachedText(m.entry.fileID), date))
 	}
-	base := baseName(m.to.rel)
 	if p.HasPayment(after) { // the new name says who was paid, when and how
 		if paid, ok := naming.ParsePaid(base, p.Payments); ok {
 			return &event.Learned{CategoryBefore: cat, CategoryAfter: after, DirPattern: dirPattern,
 				Issuer: new(paid.Sender), Date: new(paid.Date.String()), Payment: new(paid.Payment)}, nil
 		}
 	}
-	if base != baseName(m.entry.path) {
-		namePattern = d.nameScheme(base, after, issuer, date, d.cachedAccountLabel(m.entry.fileID))
+	if base != before {
+		namePattern = naming.FreeDate(d.nameScheme(base, after, issuer, date, d.cachedAccountLabel(m.entry.fileID)))
 	}
-	return &event.Learned{CategoryBefore: cat, CategoryAfter: after, DirPattern: dirPattern, NamePattern: namePattern}, nil
+	return &event.Learned{CategoryBefore: cat, CategoryAfter: after, DirPattern: dirPattern, NamePattern: namePattern, Date: newDate}, nil
+}
+
+// correctedDate is the date the user put in the name in place of the document's (§12.7, C204). A name
+// that only leaves out the day corrects nothing, and a date in the future is a slip: the document
+// would stay the sender's latest reference (§10.8).
+func (d *Daemon) correctedDate(before, after string, date dates.Date) (dates.Date, bool) {
+	shown, ok := naming.DateIn(after)
+	if !ok || !strings.Contains(before, date.String()) || strings.HasPrefix(date.String(), shown.String()) {
+		return dates.Date{}, false
+	}
+	p := d.cfg.Policy
+	latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays))
+	return shown, shown.String() <= latest.String()
 }
 
 // dirScheme is the folder scheme a document at dir teaches (§12.7): "" in a folder of its
@@ -451,6 +468,7 @@ func (d *Daemon) learnedSchemes() ([]scheme, error) {
 		FROM files f WHERE `+refWhere+` AND (f.dir_pattern IS NOT NULL OR f.name_pattern IS NOT NULL)`, nil, func(scan func(...any) error) error {
 		var s scheme
 		err := scan(&s.category, &s.issuer, &s.dirPattern, &s.namePattern)
+		s.namePattern = naming.FreeDate(s.namePattern)
 		out = append(out, s)
 		return err
 	})

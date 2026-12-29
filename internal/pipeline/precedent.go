@@ -309,7 +309,7 @@ func (d *Daemon) precedentName(like []precedent, category, issuer string) string
 	for _, pr := range like {
 		s := d.nameScheme(pr.name, category, issuer, pr.date, d.cachedAccountLabel(pr.fileID))
 		if count[s]++; count[s] >= 2 && (strings.Contains(s, "{date}") || strings.Contains(s, "{year}")) {
-			return s
+			return naming.FreeDate(s)
 		}
 	}
 	return ""

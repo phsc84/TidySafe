@@ -13,6 +13,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/journal/event"
+	"github.com/phsc84/tidysafe/internal/naming"
 )
 
 // Folders by own account or client (M2.11b, §10.8, C42). One bank sends statements for several
@@ -122,7 +123,7 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date); err != nil {
 			return Scheme{}, err
 		}
-		s.Dir = yearlyDir(s.Dir, date)
+		s.Dir, s.Name = yearlyDir(s.Dir, date), naming.FreeDate(s.Name)
 		if len(latest) == 0 {
 			newest = date
 		}

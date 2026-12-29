@@ -13,6 +13,7 @@
 |---|---|---|---|
 | RF-69 | The checks and the quality measurement come from the shared module [safekit](https://github.com/phsc84/safekit), and run on GitHub too (D17) | developer | done 2026-12-25 |
 | RF-70 | The window toolkit (`pcgui/win32`, `pcgui/widget`) comes from safekit too, instead of a copy, and since safekit 0.3.0 the text editor of the maintenance window (`TextEditor`), which RestoreSafe uses too; then a complete measurement again | developer | done 2026-12-25: level 3 again |
+| RF-72 | Another full review of the critical packages: RF-71 found a serious defect (C204), and level 3 asks for a last review without one | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -20,11 +21,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C204, RF-71.
+Next free IDs: C205, RF-73.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24), each with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found (2026-12-29). Each is fixed, with a test that fails on the old code.
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -210,6 +211,10 @@ Acceptance: `TestAttentionEndsWithTheAction`, which fails on the old code; the u
 Change: the sanitizer replaces invalid UTF-8 first. SPEC-pipeline §11, step 1.
 Acceptance: `TestSanitize` and the input the fuzzer found, now a seed of `FuzzSanitize`; both fail on the old code.
 
+**C204 (serious) A corrected date in a file name is not given to the next documents.** Evidence: whoever corrected the date in the name of an archived document (`2026-10-01_…` to `2026-10-02_…`) taught TidySafe the fixed date as part of the sender's name scheme. If it was the sender's latest document, the next one, of 5 November, was called `2026-10-02_…_2`; in `live` nobody was told. Not for invoices named by payment, whose new name was read already.
+Change: another date in a name stands for that of the next document; schemes learned earlier are read so too. A corrected date also becomes the document's date in the index. SPEC-pipeline §11.1, §12.7.
+Acceptance: `TestSyncCorrectedDate` and `TestFreeDate`; the first fails on the old code.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -229,7 +234,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 0 (RF-68; before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-71: C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
@@ -264,6 +269,10 @@ Acceptance: as for RF-64.
 
 **RF-68 (P1) Sixth full review.** Done 2026-12-24: all 13 packages read, and SPEC-pipeline compared with them; no serious defect, three smaller ones (C183 to C185), all fixed. Evidence: RF-67 found three serious defects.
 Change: all 13 packages read again with the checklist; first the corrections C177 to C182 themselves, then two questions: what is checked once and relied on later (what can the user, another program or the clock change in between?), and which promise of the specification or of a text in the window does no code keep?
+Acceptance: as for RF-64.
+
+**RF-71 (P1) Seventh full review.** Done 2026-12-29: all 13 packages read, and the changes since RF-68; one serious defect (C204), fixed. Asked for by the user. Because it found one, the last full review is no longer without a serious defect: level 3 needs another one.
+Change: all 13 packages read again; the question that found it: what does a correction by the user teach about the sender's next document?
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

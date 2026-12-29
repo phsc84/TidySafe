@@ -224,8 +224,8 @@ func (d *Daemon) keptOf(it *reviewItem, action string, v ResolveValues, date dat
 		kept.DirPattern = naming.DirPattern(dir, folderDate(p, v.Category, text, date))
 	}
 	if v.LearnScheme && v.Name != "" {
-		kept.NamePattern = naming.NamePattern(v.Name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
-			Label: p.Categories[v.Category].Label, AccountLabel: accountLabel(extract.IBANs(text), p.Accounts), Payment: v.Payment})
+		kept.NamePattern = naming.FreeDate(naming.NamePattern(v.Name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
+			Label: p.Categories[v.Category].Label, AccountLabel: accountLabel(extract.IBANs(text), p.Accounts), Payment: v.Payment}))
 	}
 	return kept
 }

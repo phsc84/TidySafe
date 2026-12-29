@@ -11,6 +11,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
+	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/wire"
 )
@@ -185,6 +186,12 @@ func (s *Server) afterItem(id string) *wire.Target {
 	return &wire.Target{Page: wire.PageDashboard}
 }
 
+// showsDate: another date in the name than the document's stands for that of the next one, too (C204).
+func showsDate(name string) bool {
+	_, ok := naming.DateIn(name)
+	return ok
+}
+
 const noDateInName = " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
 
 func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
@@ -218,7 +225,7 @@ func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	text := masker(p, url.Values{})(it.Name + " was filed as " + shownDir(p, res.Target) + ".")
-	if v.LearnScheme && v.Name != "" && !strings.Contains(v.Name, v.Date) { // §11.1
+	if v.LearnScheme && v.Name != "" && !strings.Contains(v.Name, v.Date) && !showsDate(v.Name) { // §11.1
 		text += noDateInName
 	}
 	return answer(s, w, wire.Done{Message: text, Tone: wire.ToneOK, Next: next, Filed: 1})

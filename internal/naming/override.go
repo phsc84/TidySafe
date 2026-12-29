@@ -189,3 +189,43 @@ func NamePattern(name string, p SchemeParams) string {
 	}
 	return replace(name, p.Label, "{label}")
 }
+
+var fixedDateRE = regexp.MustCompile(`\d{4}-\d{2}(?:-\d{2})?`)
+
+// fixedDates finds the dates, also without a day, that stand by themselves in a name or a pattern.
+func fixedDates(s string) (at [][]int, found []dates.Date) {
+	joined := func(b byte) bool { return b == '-' || b >= '0' && b <= '9' }
+	for _, m := range fixedDateRE.FindAllStringIndex(s, -1) {
+		if m[0] > 0 && joined(s[m[0]-1]) || m[1] < len(s) && joined(s[m[1]]) {
+			continue // part of a longer number
+		}
+		if d, err := dates.Parse(s[m[0]:m[1]]); err == nil && d.Y >= 1900 && d.Y < 2100 {
+			at, found = append(at, m), append(found, d)
+		}
+	}
+	return at, found
+}
+
+// DateIn is the date a base name shows; ok is false if it shows none, or several.
+func DateIn(name string) (d dates.Date, ok bool) {
+	if _, found := fixedDates(name); len(found) == 1 {
+		return found[0], true
+	}
+	return dates.Date{}, false
+}
+
+// FreeDate reads a name scheme with a fixed date as one for every document (§11.1, C204): the date
+// belongs to the document it was learned from, and the next one has its own. If the scheme shows the
+// document's date as well, or several fixed ones, there is no scheme ("").
+func FreeDate(pattern string) string {
+	at, found := fixedDates(pattern)
+	switch {
+	case len(found) == 0:
+		return pattern
+	case len(found) > 1 || strings.Contains(pattern, "{date}") || strings.Contains(pattern, "{year}"):
+		return ""
+	case found[0].MonthOnly():
+		return pattern[:at[0][0]] + "{year}-{month}" + pattern[at[0][1]:]
+	}
+	return pattern[:at[0][0]] + "{date}" + pattern[at[0][1]:]
+}

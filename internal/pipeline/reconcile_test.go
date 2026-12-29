@@ -520,3 +520,61 @@ func TestSyncSchedule(t *testing.T) {
 		t.Error("no pass after the interval")
 	}
 }
+
+// The user corrects the date in the name of a document (§12.7, C204): TidySafe takes it over, and the
+// sender's next document is named with its own date. So it is with a fixed date learned before C204.
+func TestSyncCorrectedDate(t *testing.T) {
+	const inbox = "Rechnungen/2026/2026-10-01_Musterwerk-Energie-AG_Rechnung.pdf"
+	for _, c := range []struct{ name, renamed, date, scheme, next string }{
+		{"as the category names it", "2026-10-02_Musterwerk-Energie-AG_Rechnung", "2026-10-02", "", "2026-11-05_Musterwerk-Energie-AG_Rechnung"},
+		{"own words", "2026-10-02_Musterwerk-Energie-AG_Strom", "2026-10-02", "{date}_{issuer}_Strom", "2026-11-05_Musterwerk-Energie-AG_Strom"},
+		{"without the day", "2026-10_Strom", "2026-10-01", "{year}-{month}_Strom", "2026-11_Strom"},
+		{"in the future", "2062-10-01_Strom", "2026-10-01", "{date}_Strom", "2026-11-05_Strom"},
+		{"a second date", "2026-10-01_Strom_bis_2027-09-30", "2026-10-01", "", "2026-11-05_Musterwerk-Energie-AG_Rechnung"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.setPolicy("mode: dry_run", "mode: live")
+			d := e.startProcessing(t)
+			e.fill(5)
+			e.archive(inbox, docgen.TextPDF(fmt.Sprintf(musterLetter, 1, "01.10.2026")))
+			d.mustIndex(t, control.IndexArchiveArgs{})
+			renamed := "Rechnungen/2026/" + c.renamed + ".pdf"
+			e.userMove(inbox, renamed)
+			d.sync(t, e)
+			date := func() (s string) {
+				d.ix.DB().QueryRow(`SELECT doc_date FROM files WHERE rel_path = ?`, renamed).Scan(&s)
+				return s
+			}
+			if got := row(t, d, renamed); got != "rechnung|user||"+c.scheme || date() != c.date {
+				t.Errorf("learned: %s, date %s", got, date())
+			}
+			if _, err := d.cmd(t, "reindex"); err != nil || date() != c.date {
+				t.Errorf("after reindex: date %s, %v", date(), err)
+			}
+			if r := d.next(t, e, "b.pdf", docgen.TextPDF(fmt.Sprintf(musterLetter, 2, "05.11.2026"))); r.Counts.Filed != 1 {
+				t.Fatalf("next: %+v", r.Counts)
+			}
+			if row(t, d, "Rechnungen/2026/"+c.next+".pdf") == "not indexed" {
+				t.Errorf("the next document is not called %s: %v", c.next, e.files("archive"))
+			}
+		})
+	}
+
+	t.Run("learned before", func(t *testing.T) {
+		e := newEnv(t)
+		e.setPolicy("mode: dry_run", "mode: live")
+		d := e.startProcessing(t)
+		e.archive(inbox, docgen.TextPDF(fmt.Sprintf(musterLetter, 1, "01.10.2026")))
+		d.mustIndex(t, control.IndexArchiveArgs{})
+		if _, err := d.ix.DB().Exec(`UPDATE files SET method = 'user', name_pattern = '2026-10-02_{issuer}_Strom' WHERE rel_path = ?`, inbox); err != nil {
+			t.Fatal(err)
+		}
+		if r := d.next(t, e, "b.pdf", docgen.TextPDF(fmt.Sprintf(musterLetter, 2, "05.11.2026"))); r.Counts.Filed != 1 {
+			t.Fatalf("next: %+v", r.Counts)
+		}
+		if row(t, d, "Rechnungen/2026/2026-11-05_Musterwerk-Energie-AG_Strom.pdf") == "not indexed" {
+			t.Errorf("filed: %v", e.files("archive"))
+		}
+	})
+}

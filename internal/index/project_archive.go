@@ -34,6 +34,11 @@ func (p *projector) archiveMoved() error {
 			WHERE file_id = ?`, nullIf(d.Learned.CategoryAfter), nullIf(d.Learned.DirPattern), nullIf(d.Learned.NamePattern), id); err != nil {
 			return err
 		}
+		if d.Learned.Payment == nil && d.Learned.Date != nil { // the user corrected the date in the name (C204)
+			if err := p.exec("UPDATE files SET doc_date = ? WHERE file_id = ?", *d.Learned.Date, id); err != nil {
+				return err
+			}
+		}
 		if d.Learned.Payment != nil {
 			if err := p.exec(`UPDATE files SET issuer = COALESCE(?, issuer), doc_date = COALESCE(?, doc_date), payment = ? WHERE file_id = ?`,
 				text(d.Learned.Issuer), text(d.Learned.Date), text(d.Learned.Payment), id); err != nil {
