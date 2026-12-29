@@ -14,7 +14,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
@@ -40,10 +39,10 @@ type importTarget struct {
 func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 	p := d.cfg.Policy
 	dir, base := p.LiveDir(path.Dir(rel)), baseName(rel)
-	latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays))
+	now := d.clk.Now()
 	parse := func(category, tpl string) (naming.Parsed, bool) {
 		parsed, ok := naming.ParseName(tpl, category, p.Categories[category].Label, p.Accounts, base)
-		return parsed, ok && parsed.Date.String() <= latest.String()
+		return parsed, ok && !afterWindow(p, parsed.Date, now)
 	}
 	cats := d.categoriesOf(dir)
 	if len(cats) > 1 {
@@ -51,7 +50,7 @@ func (d *Daemon) importTarget(rel string, schemes []scheme) *importTarget {
 	}
 	if len(cats) == 1 && p.HasPayment(cats[0]) {
 		paid, ok := naming.ParsePaid(base, p.Payments)
-		if !ok || paid.Date.String() > latest.String() {
+		if !ok || afterWindow(p, paid.Date, now) {
 			return nil
 		}
 		return &importTarget{category: cats[0], parsed: naming.Parsed{Issuer: paid.Sender, Date: paid.Date}, payment: paid.Payment}

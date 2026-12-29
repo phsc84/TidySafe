@@ -385,8 +385,11 @@ func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 	}
 	if p.HasPayment(after) { // the new name says who was paid, when and how
 		if paid, ok := naming.ParsePaid(base, p.Payments); ok {
+			if newDate = new(paid.Date.String()); afterWindow(p, paid.Date, d.clk.Now()) {
+				newDate = nil // a slip, as in correctedDate (C206)
+			}
 			return &event.Learned{CategoryBefore: cat, CategoryAfter: after, DirPattern: dirPattern,
-				Issuer: new(paid.Sender), Date: new(paid.Date.String()), Payment: new(paid.Payment)}, nil
+				Issuer: new(paid.Sender), Date: newDate, Payment: new(paid.Payment)}, nil
 		}
 	}
 	if base != before {
@@ -403,9 +406,7 @@ func (d *Daemon) correctedDate(before, after string, date dates.Date) (dates.Dat
 	if !ok || !strings.Contains(before, date.String()) || strings.HasPrefix(date.String(), shown.String()) {
 		return dates.Date{}, false
 	}
-	p := d.cfg.Policy
-	latest := dates.FromTime(d.clk.Now().In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays))
-	return shown, shown.String() <= latest.String()
+	return shown, !afterWindow(d.cfg.Policy, shown, d.clk.Now())
 }
 
 // dirScheme is the folder scheme a document at dir teaches (§12.7): "" in a folder of its

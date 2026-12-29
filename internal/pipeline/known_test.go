@@ -411,3 +411,24 @@ func TestSelfTestOutcomes(t *testing.T) {
 		t.Errorf("%d calls after the first", calls)
 	}
 }
+
+// TestRenamedInvoiceInTheFuture: a slip of the pen in the payment date does not make an invoice the sender's
+// latest one for years (§12.7, C206).
+func TestRenamedInvoiceInTheFuture(t *testing.T) {
+	d := paymentsEnv(t)
+	const from = "Rechnungen/2026/Laden_2026-10-01_Karte.pdf"
+	id := d.knows(t, archived{rel: from, method: "user", category: "rechnung", issuer: "Laden", date: "2026-10-01"})[0]
+	for to, want := range map[string]string{"Laden_2062-10-01_Hausbank": "", "Laden_2026-10-02_Hausbank": "2026-10-02"} {
+		d.do(func() {
+			l, err := d.learnFromMove(syncMove{entry: knownFile{fileID: id, path: from, method: "user"}, to: archiveFile{rel: "Rechnungen/2026/" + to + ".pdf"}})
+			must(t, err)
+			got := ""
+			if l.Date != nil {
+				got = *l.Date
+			}
+			if got != want || *l.Payment != "Hausbank" || *l.Issuer != "Laden" {
+				t.Errorf("%s: %q %q %q, want the date %q", to, *l.Issuer, got, *l.Payment, want)
+			}
+		})
+	}
+}

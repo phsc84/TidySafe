@@ -125,10 +125,16 @@ func checkConfirm(p *config.Policy, v ConfirmValues, now time.Time) (dates.Date,
 	date, err := dates.Parse(v.Date)
 	if err != nil {
 		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
-	} else if latest := dates.FromTime(now.In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays)); date.String() > latest.String() {
+	} else if afterWindow(p, date, now) {
 		errs["date"] = "is in the future" // it would stay the sender's latest reference (§10.8)
 	}
 	return date, errs
+}
+
+// afterWindow: a date later than the end of the date window is a slip of the pen. It would make the document
+// the sender's latest reference for good (§10.8).
+func afterWindow(p *config.Policy, d dates.Date, now time.Time) bool {
+	return d.String() > dates.FromTime(now.In(p.Location).AddDate(0, 0, p.Extraction.DateWindow.FutureDays)).String()
 }
 
 // confirmedScheme is the folder and name scheme the confirmed file stands for: learned from where
