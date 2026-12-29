@@ -13,7 +13,8 @@
 |---|---|---|---|
 | RF-69 | The checks and the quality measurement come from the shared module [safekit](https://github.com/phsc84/safekit), and run on GitHub too (D17) | developer | done 2026-12-25 |
 | RF-70 | The window toolkit (`pcgui/win32`, `pcgui/widget`) comes from safekit too, instead of a copy, and since safekit 0.3.0 the text editor of the maintenance window (`TextEditor`), which RestoreSafe uses too; then a complete measurement again | developer | done 2026-12-25: level 3 again |
-| RF-72 | Another full review of the critical packages: RF-71 found a serious defect (C204), and level 3 asks for a last review without one | developer | open |
+| RF-72 | Another full review of the critical packages, because RF-71 found a serious defect | developer | done 2026-12-29: one serious defect (C205) |
+| RF-73 | Another full review of the critical packages: RF-72 found a serious defect (C205), and level 3 asks for a last review without one | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -21,11 +22,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C205, RF-73.
+Next free IDs: C207, RF-74.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found (2026-12-29). Each is fixed, with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code.
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -215,6 +216,14 @@ Acceptance: `TestSanitize` and the input the fuzzer found, now a seed of `FuzzSa
 Change: another date in a name stands for that of the next document; schemes learned earlier are read so too. A corrected date also becomes the document's date in the index. SPEC-pipeline §11.1, §12.7.
 Acceptance: `TestSyncCorrectedDate` and `TestFreeDate`; the first fails on the old code.
 
+**C205 (serious) A period in a learned name or folder is not given to the next documents.** Evidence: C204 covered only dates written `YYYY-MM-DD` or `YYYY-MM`. Whoever called a document `Lohnausweis_2025`, `Rechnung 01.10.2026`, `Strom Oktober 2026` or `Strom_Q3_2026`, or put it into `2026/Oktober` or, a month late, into `2026/09`, taught that period as part of the sender's scheme. The next document, of November, got the same name with `_2` or went into the folder for October; in `live` nobody was told.
+Change: a name that shows a period outside its placeholders is not learned, and the window says so after filing; a month in a folder becomes `{month}`, or the scheme ends above it. Schemes learned earlier are read so too. SPEC-pipeline §11.1.
+Acceptance: `TestSyncPeriodStays`, `TestFreeDatePeriods`, `TestDirPatternMonths`; the first fails on the old code.
+
+**C206 A payment date in the future is not taken from a new file name.** Evidence: an invoice renamed to `Laden_2062-10-01_Hausbank` got that date in the index and stayed the sender's latest document for decades, so later corrections taught nothing. *Confirm*, the import and corrected dates (C204) had the check already. No document was filed wrongly or lost.
+Change: the document keeps its date; sender and payment method are learned. SPEC-pipeline §12.7.
+Acceptance: `TestRenamedInvoiceInTheFuture`; it fails on the old code.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -234,7 +243,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-71: C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-72: C205, fixed); RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
@@ -273,6 +282,10 @@ Acceptance: as for RF-64.
 
 **RF-71 (P1) Seventh full review.** Done 2026-12-29: all 13 packages read, and the changes since RF-68; one serious defect (C204), fixed. Asked for by the user. Because it found one, the last full review is no longer without a serious defect: level 3 needs another one.
 Change: all 13 packages read again; the question that found it: what does a correction by the user teach about the sender's next document?
+Acceptance: as for RF-64.
+
+**RF-72 (P1) Eighth full review.** Done 2026-12-29: all 13 packages read; one serious defect (C205) and a smaller one (C206), both fixed. Asked for by the user. Level 3 needs another one.
+Change: all 13 packages read again; first the correction C204 itself, then the question that found both: which other forms of the same mistake does a fix not cover?
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

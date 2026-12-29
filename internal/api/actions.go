@@ -186,13 +186,27 @@ func (s *Server) afterItem(id string) *wire.Target {
 	return &wire.Target{Page: wire.PageDashboard}
 }
 
-// showsDate: another date in the name than the document's stands for that of the next one, too (C204).
-func showsDate(name string) bool {
-	_, ok := naming.DateIn(name)
-	return ok
-}
+const (
+	noDateInName = " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
+	nameNotKept  = " The name shows a period that belongs to this document only, so the next documents of this sender get the usual name."
+)
 
-const noDateInName = " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
+// learnedNameNote tells what is special about the name scheme the user's values teach (§11.1).
+func learnedNameNote(p *config.Policy, v pipeline.ResolveValues) string {
+	date, err := dates.Parse(v.Date)
+	if err != nil || !v.LearnScheme || v.Name == "" {
+		return ""
+	}
+	scheme := naming.FreeDate(naming.NamePattern(v.Name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
+		Label: p.Categories[v.Category].Label, Payment: v.Payment}))
+	switch {
+	case scheme == "":
+		return nameNotKept // C205
+	case !strings.Contains(scheme, "{date}") && !strings.Contains(scheme, "{year}"):
+		return noDateInName
+	}
+	return ""
+}
 
 func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
 	var req wire.FileRequest
@@ -225,10 +239,7 @@ func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	text := masker(p, url.Values{})(it.Name + " was filed as " + shownDir(p, res.Target) + ".")
-	if v.LearnScheme && v.Name != "" && !strings.Contains(v.Name, v.Date) && !showsDate(v.Name) { // §11.1
-		text += noDateInName
-	}
-	return answer(s, w, wire.Done{Message: text, Tone: wire.ToneOK, Next: next, Filed: 1})
+	return answer(s, w, wire.Done{Message: text + learnedNameNote(p, v), Tone: wire.ToneOK, Next: next, Filed: 1})
 }
 
 func (s *Server) v1Unfile(w http.ResponseWriter, r *http.Request) error {
