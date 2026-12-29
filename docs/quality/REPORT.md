@@ -75,6 +75,7 @@ None.
 | 2026-12-24 | Fifth full review of all critical packages (RF-67) | 3 | C177, C178, C179 |
 | 2026-12-24 | Sixth full review of all critical packages (RF-68) | 0 |  |
 | 2026-12-29 | Seventh full review of all critical packages (RF-71) | 1 | C204 |
+| 2026-12-29 | Eighth full review of all critical packages (RF-72) | 1 | C205 |
 
 ## Mutants no test noticed
 
