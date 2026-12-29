@@ -58,7 +58,7 @@ func TestSchemePatterns(t *testing.T) {
 		"Bank/11/2026":      "Bank/11/{year}",
 		"2026/2026":         "{year}/{year}",
 		"Wohnen/Strom":      "Wohnen/Strom",
-		"Bank/2026/12":      "Bank/{year}/12",
+		"Bank/2026/12":      "Bank/{year}/{month}", // filed under the next month (C205)
 		"Wohnen/Strom 2026": "Wohnen/Strom {year}",
 		"2026_Bank/Konto":   "{year}_Bank/Konto",
 		"Nr 120261/A":       "Nr 120261/A",
@@ -66,8 +66,8 @@ func TestSchemePatterns(t *testing.T) {
 		"Wohnen/Haus 2025":  "Wohnen/Haus 2025",    // part of a name: only the document year
 		"Alt/2019":          "Alt/2019",
 		"2025/Reise 2026":   "2025/Reise {year}",
-		"Strom {year}":      "Strom {year}", // a pattern stays as it is
-		"{year}/11":         "{year}/11",
+		"Strom {year}":      "Strom {year}",   // a pattern stays as it is
+		"{year}/11":         "{year}/{month}", // learned by an earlier version
 	} {
 		if got := DirPattern(in, d); got != want {
 			t.Errorf("DirPattern(%q) = %q, want %q", in, got, want)
@@ -106,15 +106,15 @@ func TestFreeDate(t *testing.T) {
 		"{issuer}_2026-11":          "{issuer}_{year}-{month}",
 		"{date}_{issuer}":           "{date}_{issuer}",
 		"Vertrag":                   "Vertrag",
-		"Modell 2025":               "Modell 2025",
+		"Modell 2025":               "",
 		"{date}_bis_2027-01-01":     "",
 		"{year}_Auszug_2026-11":     "",
 		"2026-11-30_bis_2026-12-31": "",
-		"2026-13_{issuer}":          "2026-13_{issuer}", // no month
-		"2026-11-31_{issuer}":       "2026-11-31_{issuer}",
-		"Nr-2026-11_{issuer}":       "Nr-2026-11_{issuer}", // part of a number
+		"2026-13_{issuer}":          "", // no month, but a year
+		"2026-11-31_{issuer}":       "",
+		"Nr-2026-11_{issuer}":       "",
 		"12026-11_x":                "12026-11_x",
-		"2026-11-305_x":             "2026-11-305_x",
+		"2026-11-305_x":             "",
 		"1234-10_x":                 "1234-10_x",
 		"":                          "",
 	} {

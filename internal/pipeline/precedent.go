@@ -165,8 +165,12 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 		if before != "" && (date == dates.Date{} || date.String() >= before) {
 			continue
 		}
+		pattern := naming.DirPattern(dir, date)
+		if pattern == "" {
+			continue // a folder for one month only (C205)
+		}
 		pr := precedent{fileID: r.id, category: r.category, date: date, similarity: fs.similarity(mine, fm.words),
-			name: baseName(r.rel), dirPattern: naming.DirPattern(dir, date), evidence: r.hash != "" && keys[r.hash]}
+			name: baseName(r.rel), dirPattern: pattern, evidence: r.hash != "" && keys[r.hash]}
 		for t := range tokens {
 			pr.evidence = pr.evidence || fm.tokens[t]
 		}

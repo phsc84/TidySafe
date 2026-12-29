@@ -345,6 +345,15 @@ func TestV1File(t *testing.T) {
 	if c := u.backend.calls[1]; c.action != pipeline.ActionFile || c.v.Name != "Strom" || c.v.Date != "2026-11-03" || !c.v.LearnScheme || !strings.Contains(done.Message, "has no date") {
 		t.Errorf("changed: %+v %+v", c, done)
 	}
+	// A name with a period of its own is not learned, and the answer says so (C205).
+	for name, want := range map[string]string{"Strom Oktober 2026": "get the usual name", "2026-11-03_Strom": "", "Strom 2026": ""} {
+		req.Values.File = name
+		done, _ = pageOf[wire.Done](t, u.v1("POST", path, req))
+		if note := strings.TrimSpace(done.Message[strings.LastIndex(done.Message, ".pdf.")+5:]); (note == "") != (want == "") || !strings.Contains(note, want) {
+			t.Errorf("%s: %q, want %q", name, note, want)
+		}
+	}
+	u.backend.calls = u.backend.calls[:2]
 	// Another place than the one on the screen, e.g. because the name was taken meanwhile: nothing is filed.
 	u.backend.target = "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung_2.pdf"
 	w := u.v1("POST", path, req)

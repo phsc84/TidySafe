@@ -94,27 +94,24 @@ type SchemeParams struct {
 }
 
 // DirPattern turns a user-set folder into a pattern: the document year becomes {year} wherever it
-// stands alone in a segment ("2026", "Strom 2026"); a two-digit segment equal to the month directly
-// after a year segment becomes {month}. If the document year does not occur, a segment that is the
-// year before or after it becomes {year}: a letter of January is often filed under the old year,
-// and a fixed year would send every later document of the sender there. It leaves a pattern as it is.
+// stands alone in a segment ("2026", "Strom 2026"). If the document year does not occur, a segment
+// that is the year before or after it becomes {year}: a letter of January is often filed under the
+// old year, and a fixed year would send every later document of the sender there. A month beside or
+// below the year is not fixed either (freeMonths, C205); "" if no folder is left. The pattern of a
+// pattern is the same.
 func DirPattern(dir string, d dates.Date) string {
-	month := fmt.Sprintf("%02d", d.M)
 	segs := strings.Split(dir, "/")
 	found := strings.Contains(dir, "{year}")
 	for i, s := range segs {
 		segs[i] = yearPattern(s, d.Y)
 		found = found || segs[i] != s
-		if segs[i] == "{year}" && s != "{year}" && i+1 < len(segs) && segs[i+1] == month {
-			segs[i+1] = "{month}"
-		}
 	}
 	for i, s := range segs {
 		if !found && (s == fmt.Sprintf("%04d", d.Y-1) || s == fmt.Sprintf("%04d", d.Y+1)) {
 			segs[i] = "{year}"
 		}
 	}
-	return strings.Join(segs, "/")
+	return freeMonths(segs, d)
 }
 
 // yearPattern replaces the year in a folder name where no digit stands directly beside it.
@@ -216,16 +213,21 @@ func DateIn(name string) (d dates.Date, ok bool) {
 
 // FreeDate reads a name scheme with a fixed date as one for every document (§11.1, C204): the date
 // belongs to the document it was learned from, and the next one has its own. If the scheme shows the
-// document's date as well, or several fixed ones, there is no scheme ("").
+// document's date as well, or several fixed ones, or a period in any other form (hasPeriod, C205), there is
+// no scheme ("").
 func FreeDate(pattern string) string {
 	at, found := fixedDates(pattern)
 	switch {
 	case len(found) == 0:
-		return pattern
 	case len(found) > 1 || strings.Contains(pattern, "{date}") || strings.Contains(pattern, "{year}"):
 		return ""
 	case found[0].MonthOnly():
-		return pattern[:at[0][0]] + "{year}-{month}" + pattern[at[0][1]:]
+		pattern = pattern[:at[0][0]] + "{year}-{month}" + pattern[at[0][1]:]
+	default:
+		pattern = pattern[:at[0][0]] + "{date}" + pattern[at[0][1]:]
 	}
-	return pattern[:at[0][0]] + "{date}" + pattern[at[0][1]:]
+	if hasPeriod(pattern) {
+		return ""
+	}
+	return pattern
 }
