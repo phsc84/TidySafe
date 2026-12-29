@@ -21,6 +21,7 @@ func TestSanitize(t *testing.T) {
 		{"\u202eevil\u202c", "evil", nil}, // bidi controls are not letters
 		{"___", "", ErrInvalidIssuer},
 		{"", "", ErrInvalidIssuer},
+		{"a\xf7\u0374", "a-\u02b9", nil}, // NFC also for a last character after a byte that is not UTF-8 (C203)
 		{strings.Repeat("ä", 50), strings.Repeat("ä", 40), nil},
 	}
 	for _, tc := range tests {

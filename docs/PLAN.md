@@ -20,7 +20,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C202, RF-71.
+Next free IDs: C204, RF-71.
 
 ## 2. Changes
 
@@ -201,6 +201,10 @@ Acceptance: `TestOwnDiskTop`; the user could create a folder again after the sam
 **C201 A chosen sender or date is shown in full** (found by the user 2026-12-29). Evidence: after a choice from the list or the calendar, *Sender* showed only "nsam-EUR" and *Paid on* "026-11-09", although the fields had room; the value itself was complete. The page is built anew after a choice, and the caret was set in the new field before it had its width, so Windows scrolled the text.
 Change: the window gives the new controls their places first, then the focus and the caret. SPEC-gui §18.5.
 Acceptance: `TestWindowChosenValueIsShown`, which fails on the old code; the user chooses a sender and a date.
+
+**C203 (low) A cleaned name stays the same when it is cleaned again** (found by the fuzz job on GitHub 2026-12-29). Evidence: `norm.NFC` leaves the last character of a text as it is if a byte that is not UTF-8 stands before it, so such a sender got a name that was not NFC, and cleaning it again gave another one.
+Change: the sanitizer replaces invalid UTF-8 first. SPEC-pipeline §11, step 1.
+Acceptance: `TestSanitize` and the input the fuzzer found, now a seed of `FuzzSanitize`; both fail on the old code.
 
 ## 3. Refactoring: round 4, towards level 3
 
