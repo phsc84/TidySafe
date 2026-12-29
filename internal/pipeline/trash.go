@@ -295,13 +295,13 @@ func (d *Daemon) TrashItem(ctx context.Context, reviewID string, back bool, vers
 	if back {
 		op = executor.OpReturn
 	}
-	_, err := d.submit(ctx, func() (any, error) { return nil, d.Trash(reviewID, op, version, actorID) })
+	_, err := d.submitChange(ctx, func() (any, error) { return nil, d.Trash(reviewID, op, version, actorID) })
 	return err
 }
 
 // RestoreFile runs Restore in the worker, for the interface.
 func (d *Daemon) RestoreFile(ctx context.Context, fileID string, version int64, actorID string) (UndoResult, error) {
-	v, err := d.submit(ctx, func() (any, error) { return d.Restore(fileID, version, actorID) })
+	v, err := d.submitChange(ctx, func() (any, error) { return d.Restore(fileID, version, actorID) })
 	res, _ := v.(UndoResult)
 	return res, err
 }

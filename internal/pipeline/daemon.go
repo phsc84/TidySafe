@@ -223,6 +223,18 @@ func (d *Daemon) submit(ctx context.Context, fn func() (any, error)) (any, error
 	return d.submitTo(ctx, d.queue, fn)
 }
 
+// submitChange is submit for what the user does with documents in the window. The attention items are
+// evaluated before the answer, so the next page does not show one that has just ended (C202).
+func (d *Daemon) submitChange(ctx context.Context, fn func() (any, error)) (any, error) {
+	return d.submit(ctx, func() (any, error) {
+		v, err := fn()
+		if err == nil {
+			d.attentionTick()
+		}
+		return v, err
+	})
+}
+
 // runQuick runs the ingest commands that are waiting, so the agent does not time out during a
 // long scan. They move nothing and do not depend on the scan. Worker only.
 func (d *Daemon) runQuick() {

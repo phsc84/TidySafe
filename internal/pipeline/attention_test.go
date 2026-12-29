@@ -98,6 +98,30 @@ func TestAttention(t *testing.T) {
 	}
 }
 
+// TestAttentionEndsWithTheAction: the item ends before the user has the answer, not with the next scan (C202).
+func TestAttentionEndsWithTheAction(t *testing.T) {
+	e := newEnv(t)
+	_, opt := e.withModel(t, "supervised")
+	d := e.startProcessing(t, opt)
+	e.inbox("a.pdf", docgen.TextPDF(invoiceText))
+	d.settle(t, e)
+	if got := d.attention(t); got != "review_open:info" {
+		t.Fatalf("before: %s", got)
+	}
+	if _, err := d.ResolveItem(context.Background(), d.lastItem(t).id, ActionUnfile, nil, 1, "pc:TEST"); err != nil {
+		t.Fatal(err)
+	}
+	n := -1
+	if err := d.Read(func(db *sql.DB) error {
+		return db.QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = 'review_open'`).Scan(&n)
+	}); err != nil || n != 0 {
+		t.Errorf("still active after the answer: %d, %v", n, err)
+	}
+	if n := d.View().Counts["review_open"]; n != 0 {
+		t.Errorf("count: %d", n)
+	}
+}
+
 func TestSeenAndAnchor(t *testing.T) {
 	e := newEnv(t)
 	d := e.start()

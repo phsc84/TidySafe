@@ -36,7 +36,7 @@ The windows for the Mac (C136):
 The native interface (C137):
 
 21. Uninstall Chrome or rename its *App Paths* key: nothing changes for TidySafe. `netstat -ano` shows no listening port of `tidysafe-pc.exe`.
-22. File ten documents only by keyboard. Then ten by mouse. Choose a sender from the list and a day from the calendar: both are shown from their first character (C201).
+22. File ten documents only by keyboard. Then ten by mouse. Choose a sender from the list and a day from the calendar: both are shown from their first character (C201). After the last waiting document is filed, *Needs your attention* no longer names it at once (C202).
 23. While typing in a waiting document: pull the network cable, wait for the bar, plug it in: the text is still there, *File now* works.
 24. The same document in two PCs, or corrected in the archive while it is open: *File now* refuses with a clear message.
 25. *Open folder* for a filed document: Explorer shows it selected. *Save original…*, open it in the PDF reader: protected view.
