@@ -39,7 +39,7 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 			return nil
 		}
 		if b := d.before(); b == "" || r.docDate != "" && r.docDate < b {
-			r.dirPattern = yearlyDir(r.dirPattern, r.docDate)
+			r.dirPattern, r.namePattern = yearlyDir(r.dirPattern, r.docDate), naming.FreeDate(r.namePattern)
 			out = append(out, r)
 		}
 		return nil

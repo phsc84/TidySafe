@@ -2,7 +2,7 @@
 
 Written by `go tool quality` from the files beside it; do not edit it. [SPEC-quality.md](../SPEC-quality.md) says what the measures and levels mean.
 
-**Level 3 (Proven).** The goal is level 3. Measured 2026-12-25 at `0f8af6c`.
+**Level 2 (Maintainable).** The goal is level 3. Measured 2026-12-25 at `0f8af6c`.
 
 ## Conditions
 
@@ -22,10 +22,10 @@ Written by `go tool quality` from the files beside it; do not edit it. [SPEC-qua
 | 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
 | 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 80.4 % | met |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |
-| 3 | Serious defects in the last full review | 0 | 0 (2026-12-24) | met |
-| 4 | Full reviews in a row without a serious defect | 2 | 1 | **open** |
+| 3 | Serious defects in the last full review | 0 | 1 (2026-12-29) | **open** |
+| 4 | Full reviews in a row without a serious defect | 2 | 0 | **open** |
 | 4 | Manual checklist passed | yes | no | **open** |
-| 4 | Days of real use without a serious defect | 90 | 2 | **open** |
+| 4 | Days of real use without a serious defect | 90 | 6 | **open** |
 
 ## Critical packages
 
@@ -74,6 +74,7 @@ None.
 | 2026-12-24 | Fourth full review of all critical packages (RF-66) | 1 | C174 |
 | 2026-12-24 | Fifth full review of all critical packages (RF-67) | 3 | C177, C178, C179 |
 | 2026-12-24 | Sixth full review of all critical packages (RF-68) | 0 |  |
+| 2026-12-29 | Seventh full review of all critical packages (RF-71) | 1 | C204 |
 
 ## Mutants no test noticed
 

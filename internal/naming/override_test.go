@@ -98,3 +98,36 @@ func TestSchemePatterns(t *testing.T) {
 		}
 	}
 }
+
+// A fixed date in a scheme belongs to the document it was learned from (C204).
+func TestFreeDate(t *testing.T) {
+	for in, want := range map[string]string{
+		"2026-11-30_{issuer}":       "{date}_{issuer}",
+		"{issuer}_2026-11":          "{issuer}_{year}-{month}",
+		"{date}_{issuer}":           "{date}_{issuer}",
+		"Vertrag":                   "Vertrag",
+		"Modell 2025":               "Modell 2025",
+		"{date}_bis_2027-01-01":     "",
+		"{year}_Auszug_2026-11":     "",
+		"2026-11-30_bis_2026-12-31": "",
+		"2026-13_{issuer}":          "2026-13_{issuer}", // no month
+		"2026-11-31_{issuer}":       "2026-11-31_{issuer}",
+		"Nr-2026-11_{issuer}":       "Nr-2026-11_{issuer}", // part of a number
+		"12026-11_x":                "12026-11_x",
+		"2026-11-305_x":             "2026-11-305_x",
+		"1234-10_x":                 "1234-10_x",
+		"":                          "",
+	} {
+		if got := FreeDate(in); got != want {
+			t.Errorf("FreeDate(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if d, ok := DateIn("a_2026-11-30"); !ok || d != (dates.Date{Y: 2026, M: 11, D: 30}) {
+		t.Errorf("DateIn: %v %v", d, ok)
+	}
+	for _, s := range []string{"Vertrag", "2026-11-30_2026-12-31"} {
+		if d, ok := DateIn(s); ok {
+			t.Errorf("DateIn(%q) = %v", s, d)
+		}
+	}
+}

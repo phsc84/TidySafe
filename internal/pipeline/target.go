@@ -55,7 +55,7 @@ func keptScheme(prop *decide.Proposal, category string) (dirPattern, namePattern
 	if prop == nil || prop.Category != category && prop.Category != "" {
 		return "", ""
 	}
-	return prop.DirPattern, prop.NamePattern
+	return prop.DirPattern, naming.FreeDate(prop.NamePattern)
 }
 
 // ComputedParams are the naming inputs of a resolution without folder and name set by the user:
