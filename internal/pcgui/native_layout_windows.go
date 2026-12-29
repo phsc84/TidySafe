@@ -298,6 +298,7 @@ func (n *native) renderBody(c screen, fresh bool) {
 	n.body.OnCommand, n.body.OnNotify = n.bodyB.command, n.bodyB.notify
 	n.bodyB.blocks(n.bodySt, blocks)
 	win32.SendMessage(n.body.HWND(), win32.WM_SETREDRAW, 1, 0)
+	n.layout() // before the caret is set: in a field without a width it would scroll the text out of sight (C201)
 	if !n.returnTo(was) && (was.inBody || fresh && n.focused() != n.nav.HWND()) {
 		n.focusPage()
 	}

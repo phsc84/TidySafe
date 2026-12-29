@@ -492,7 +492,7 @@ The thresholds come from the self-test (§23.7) on a real archive of 2 700 docum
 
 **Sanitizer**
 
-1. NFC.
+1. Invalid UTF-8 → U+FFFD, then NFC (C203).
 2. Every rune not in `\p{L}\p{N}` → `-`.
 3. Collapse `-+`, trim `-`.
 4. Truncate to 40 runes, then trim a trailing `-` again (a cut may end on one; keeps the sanitizer idempotent).

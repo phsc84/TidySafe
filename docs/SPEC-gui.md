@@ -297,7 +297,7 @@ Conventions:
 | Tables | `SysListView32`, report mode, full-row select. Click on a header sorts (the Mac sorts), with an arrow in the header; dragging sets the width, double-click on the edge fits it; *Reset column widths* in the header's context menu. Widths are kept per table in `state.json` (`columns`, numbers only). What is cut off has a tooltip. Double-click or Enter opens the row |
 | Row menu | right click, Shift+F10 or menu key: *Open*, *Open folder*, *Copy folder*, *Copy file name*, *Copy full path*; the same actions stand as buttons under the table for the selected row |
 | Check boxes in tables | only *Waiting for you* in `supervised`; the header box selects all that can be selected |
-| Text fields | standard edit fields with a cue text; the message of a wrong field stands below it and is its accessible description |
+| Text fields | standard edit fields with a cue text; a value is shown from its first character if the field has room for it (C201); the message of a wrong field stands below it and is its accessible description |
 | Suggestions | sender and folder: edit field with a list below that filters while typing (at most 8 visible); ↓ goes into it, Esc closes it. Free text is always possible |
 | Date | edit field, cue `YYYY-MM-DD`, with a calendar button. The Mac reads `2026-12-03` and `3.12.2026`; when the field is left, the Mac's form is shown |
 | Choice | drop-down list |
