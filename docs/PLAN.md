@@ -13,7 +13,7 @@
 |---|---|---|---|
 | RF-69 | The checks and the quality measurement come from the shared module [safekit](https://github.com/phsc84/safekit), and run on GitHub too (D17) | developer | done 2026-12-25 |
 | RF-70 | The window toolkit (`pcgui/win32`, `pcgui/widget`) comes from safekit too, instead of a copy, and since safekit 0.3.0 the text editor of the maintenance window (`TextEditor`), which RestoreSafe uses too; then a complete measurement again | developer | done 2026-12-25: level 3 again |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
@@ -201,6 +201,10 @@ Acceptance: `TestOwnDiskTop`; the user could create a folder again after the sam
 **C201 A chosen sender or date is shown in full** (found by the user 2026-12-29). Evidence: after a choice from the list or the calendar, *Sender* showed only "nsam-EUR" and *Paid on* "026-11-09", although the fields had room; the value itself was complete. The page is built anew after a choice, and the caret was set in the new field before it had its width, so Windows scrolled the text.
 Change: the window gives the new controls their places first, then the focus and the caret. SPEC-gui §18.5.
 Acceptance: `TestWindowChosenValueIsShown`, which fails on the old code; the user chooses a sender and a date.
+
+**C202 "Needs your attention" ends together with the document** (found by the user 2026-12-29). Evidence: *Waiting for you* was empty, but *Documents are waiting for your review: 1* stayed for minutes. The item was evaluated only after a scan, every 60 s, and the Dashboard loads itself again only every 60 s.
+Change: the items are also evaluated after each action in the window that changes a waiting document, before its answer. SPEC-gui §19.3.
+Acceptance: `TestAttentionEndsWithTheAction`, which fails on the old code; the user files the last waiting document and the message is gone at once.
 
 **C203 (low) A cleaned name stays the same when it is cleaned again** (found by the fuzz job on GitHub 2026-12-29). Evidence: `norm.NFC` leaves the last character of a text as it is if a byte that is not UTF-8 stands before it, so such a sender got a name that was not NFC, and cleaning it again gave another one.
 Change: the sanitizer replaces invalid UTF-8 first. SPEC-pipeline §11, step 1.

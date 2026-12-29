@@ -475,7 +475,7 @@ Look, colors, shell and the order of the keys stay like DeskSafe's pages, so bot
 | `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | Log, *Technical*, `ingest_result` |
 
 `ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. 
-Details (M4.1, C57; `pipeline/attention.go`): `file_blocked`, `review_open`, `deferred`, `icloud_not_downloaded` and `ingest_failed` are evaluated after every scan. Only transitions are journaled: active, ended, other severity. Their counts are not part of the events; pages and `/v1/summary` show the current ones. `deferred` and `icloud_not_downloaded` measure since the daemon's start. `ingest_failed` looks at the last attempt of each file within 7 days.
+Details (M4.1, C57; `pipeline/attention.go`): `file_blocked`, `review_open`, `deferred`, `icloud_not_downloaded` and `ingest_failed` are evaluated after every scan, and after each action in the window that changes a waiting document, before its answer (C202): file, leave unfiled, approve, correct, delete, move back, restore. Only transitions are journaled: active, ended, other severity. Their counts are not part of the events; pages and `/v1/summary` show the current ones. `deferred` and `icloud_not_downloaded` measure since the daemon's start. `ingest_failed` looks at the last attempt of each file within 7 days.
 
 Transitions emit `attention_changed`. The `attention` table holds the active set.
 

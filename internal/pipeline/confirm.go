@@ -206,7 +206,7 @@ func (d *Daemon) ConfirmFile(ctx context.Context, fileID string, version int64, 
 
 // CorrectFile moves an archived file back to review (§14.1 Correct), for the interface.
 func (d *Daemon) CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (UndoResult, error) {
-	r, err := d.submit(ctx, func() (any, error) {
+	r, err := d.submitChange(ctx, func() (any, error) {
 		if err := d.fileVersion(fileID, version); err != nil {
 			return nil, err
 		}
