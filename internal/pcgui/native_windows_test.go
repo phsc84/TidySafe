@@ -389,6 +389,45 @@ func TestWindowSuggestions(t *testing.T) {
 	}
 }
 
+// A value chosen from the list or the calendar is shown from its first character, also after the page was
+// built anew (C201): a caret set in a field that has no width yet scrolls the text out of it.
+func TestWindowChosenValueIsShown(t *testing.T) {
+	n, m, _ := newTestNative(t)
+	m.set(func() { m.answer["/v1/waiting/rv-000003"] = "waiting_no_date" })
+	n.s.goTo(waitingAt("rv-000003"))
+	n.shown(t)
+	n.s.page.(*waitingPage).w.Known = []string{"Musterwerk-Karte-Gemeinsam-EUR"}
+	n.renderNow()
+	for _, c := range []struct {
+		id, value string
+		open      func(*input)
+	}{
+		{"sender", "Musterwerk-Karte-Gemeinsam-EUR", n.allSuggestions},
+		{"date", "2026-11-09", n.calendar},
+	} {
+		h := n.bodyB.focus[c.id]
+		if h == 0 {
+			t.Fatalf("no field %s", c.id)
+		}
+		win32.SetFocus(h)
+		c.open(n.bodyB.fields[h])
+		if n.overlay == nil {
+			t.Fatalf("%s: nothing to choose from", c.id)
+		}
+		n.overlay.choose(c.value)
+		n.bodySig = "" // as if a message had appeared: the page is built anew
+		n.renderNow()
+		h = n.bodyB.focus[c.id]
+		if n.focused() != h || win32.Text(h) != c.value {
+			t.Errorf("%s: %q, focus kept: %t", c.id, win32.Text(h), n.focused() == h)
+		}
+		const emPosFromChar = 0x00D6
+		if x := int16(win32.SendMessage(h, emPosFromChar, 0, 0)); x < 0 {
+			t.Errorf("%s: the text begins %d px left of the field", c.id, -x)
+		}
+	}
+}
+
 // Zoom and place of the page images stay while the page is built anew; they are released when it is left.
 func TestWindowImages(t *testing.T) {
 	n, m, _ := newTestNative(t)

@@ -13,14 +13,14 @@
 |---|---|---|---|
 | RF-69 | The checks and the quality measurement come from the shared module [safekit](https://github.com/phsc84/safekit), and run on GitHub too (D17) | developer | done 2026-12-25 |
 | RF-70 | The window toolkit (`pcgui/win32`, `pcgui/widget`) comes from safekit too, instead of a copy, and since safekit 0.3.0 the text editor of the maintenance window (`TextEditor`), which RestoreSafe uses too; then a complete measurement again | developer | done 2026-12-25: level 3 again |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C201, RF-71.
+Next free IDs: C202, RF-71.
 
 ## 2. Changes
 
@@ -197,6 +197,10 @@ Acceptance: `TestIconNames`, `TestAppMacVersions`, `TestIcons`; the user looks a
 **C200 You can create folders at the top of the disk** (found by the user 2026-12-27). Evidence: Windows refused a new folder directly on the network drive of the archive disk. The installer switches on file ownership and gives every folder on the disk to the admin user, but not the top folder of the disk, which belongs to `root`.
 Change: the installer gives the top folder, and only the folder itself, to the admin user if it has another owner; the overview before the installation counts it too. SPEC-mac §22.5, GUIDE-install A5.
 Acceptance: `TestOwnDiskTop`; the user could create a folder again after the same change by hand.
+
+**C201 A chosen sender or date is shown in full** (found by the user 2026-12-29). Evidence: after a choice from the list or the calendar, *Sender* showed only "nsam-EUR" and *Paid on* "026-11-09", although the fields had room; the value itself was complete. The page is built anew after a choice, and the caret was set in the new field before it had its width, so Windows scrolled the text.
+Change: the window gives the new controls their places first, then the focus and the caret. SPEC-gui §18.5.
+Acceptance: `TestWindowChosenValueIsShown`, which fails on the old code; the user chooses a sender and a date.
 
 ## 3. Refactoring: round 4, towards level 3
 
