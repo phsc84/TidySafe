@@ -410,6 +410,8 @@ Unknown senders then wait for you without a proposal.
 | *The firewall is not active* (S16) | *Update the Mac…* loads it again. If it comes back after each restart: `ssh -t ADMIN@10.10.10.10 "sudo launchctl print system/local.tidysafe.pf"` shows why. |
 | `ingest agent not running` | Log in at the Mac's screen. If it stays: *Update the Mac…*. |
 | `cannot read the upload folder` | A7; and A2, *full disk access for remote users*, for the installation |
+| *Files or folders in the upload folder are not taken over* | TidySafe takes PDFs and images (`file_types`) directly from the upload folder, not from folders in it. The log names them; move them away, or put the documents themselves into the upload folder. |
+| *The upload agent cannot take over uploads* | `tidysafe doctor` on the Mac, S15, says why; often A7 |
 | `… not downloaded` stays above 0 | *Keep Downloaded* (A7, 3); else turn *Optimize Mac Storage* off |
 | `the disk ignores ownership` | A5, 2 (also after moving the disk to another Mac) |
 | `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories with *Edit settings…* |

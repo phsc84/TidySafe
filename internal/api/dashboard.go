@@ -301,6 +301,8 @@ var attentionTexts = map[string][2]string{
 	"deferred":              {"Documents have been waiting for more than an hour", "/documents?result=postponed"},
 	"ingest_stale":          {"The upload agent does not answer; is somebody logged in at the Mac?", ""},
 	"icloud_not_downloaded": {"Uploads are not downloaded by iCloud yet", "/log?view=technical&event=ingest_deferred"},
+	"uploads_left":          {"Files or folders in the upload folder are not taken over by TidySafe", "/log?view=technical&event=ingest_deferred"},
+	"ingest_blocked":        {"The upload agent cannot take over uploads; run tidysafe doctor on the Mac", ""},
 	"ingest_failed":         {"Uploads could not be taken over", "/log?view=technical&event=ingest_result"},
 	"rules_commit_failed":   {"A new rule is in force, but git did not record it; see the log on the Mac", "/rules"},
 	"rules_repo_has_remote": {"The rules repository has a remote; new rules are not recorded, because they could leave the Mac", "/rules"},

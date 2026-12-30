@@ -64,6 +64,7 @@ func TestDecodeRequest(t *testing.T) {
 		`{"id":"c8","cmd":"ingest_result","args":{"intent_seq":7,"status":"failed","error":"copy"}}`,
 		`{"id":"c10","cmd":"ingest_discarded","args":{"done_path":"_ingested/2026-12/a.pdf","status":"trashed"}}`,
 		`{"id":"c9","cmd":"ingest_deferred","args":{"src_name":"a.pdf","reason":"not_downloaded"}}`,
+		`{"id":"c11","cmd":"ingest_heartbeat","args":{"pending":1,"not_downloaded":0,"left":2,"blocked":true}}`,
 	}
 	for _, g := range []string{
 		`{"cmd":"ingest_intent","args":{"src_name":"../a.pdf","size":3,"file_id":"` + fid + `","dst_name":"a.pdf"}}`,
@@ -75,6 +76,7 @@ func TestDecodeRequest(t *testing.T) {
 		`{"cmd":"ingest_discarded","args":{"done_path":"_ingested/2026-12/a.pdf","status":"deleted"}}`,
 		`{"cmd":"ingest_discarded","args":{"status":"trashed"}}`,
 		`{"cmd":"ingest_heartbeat","args":{"pending":-1}}`,
+		`{"cmd":"ingest_heartbeat","args":{"left":-1}}`,
 	} {
 		if _, err := decodeRequest([]byte(g)); err == nil || err.Code != CodeBadRequest {
 			t.Errorf("accepted: %s", g)

@@ -60,10 +60,14 @@ func (a *Agent) scan(ctx context.Context) {
 			continue
 		}
 		info, err := a.opts.Lstat(filepath.Join(in.Source, name))
-		if err != nil || !info.Regular() || info.Nlink != 1 {
-			continue // gone, a folder (also _ingested), a symlink or a hard link
+		if err != nil || strings.EqualFold(name, in.DoneSubdir) {
+			continue // gone
 		}
 		present[name] = true
+		if !info.Regular() || info.Nlink != 1 {
+			a.leave(name, info, now)
+			continue
+		}
 		switch a.look(ctx, name, info, now) {
 		case uploadNotDownloaded:
 			notDownloaded++
@@ -72,6 +76,7 @@ func (a *Agent) scan(ctx context.Context) {
 		case uploadReady:
 			pending++
 			ready = append(ready, name)
+			a.files[name].queued = true
 		}
 	}
 	for name := range a.files {
@@ -80,6 +85,7 @@ func (a *Agent) scan(ctx context.Context) {
 		}
 	}
 	a.pending, a.notDownloaded = pending-a.takeAll(ctx, ready), notDownloaded
+	a.countLeft(ctx, now)
 }
 
 // uploadState is what a scan does with a file of the upload folder.
@@ -95,17 +101,18 @@ const (
 // look updates what is known of one file and says what to do with it.
 func (a *Agent) look(ctx context.Context, name string, info fsx.Info, now time.Time) uploadState {
 	f := a.files[name]
-	if f == nil || f.id != info.Identity {
+	if f == nil || f.other || f.id != info.Identity {
 		reported := map[string]bool{}
 		if f != nil {
 			reported = f.reported
 		}
-		f = &fileState{id: info.Identity, since: now, reported: reported}
+		f = &fileState{id: info.Identity, seen: now, since: now, reported: reported}
 		a.files[name] = f
 	}
+	f.queued = false
 	switch {
 	case info.Dataless:
-		f.since = now // the content is still to come
+		f.seen, f.since = now, now // the content is still to come
 		a.deferred(ctx, name, f, control.IngestNotDownloaded)
 		return uploadNotDownloaded
 	case now.Sub(f.since) < a.p.Ingest.StableAfter.D():
@@ -129,6 +136,7 @@ func (a *Agent) takeAll(ctx context.Context, ready []string) (taken int) {
 		if i >= a.p.Ingest.MaxFilesPerScan || a.needHello || ctx.Err() != nil {
 			break
 		}
+		a.files[name].queued = false
 		gone, err := a.take(ctx, name, a.files[name])
 		if gone {
 			taken++

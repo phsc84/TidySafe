@@ -142,8 +142,10 @@ func printStatus(w io.Writer, st pipeline.StatusResult) {
 			fmt.Fprintln(w, "uploads:      ingest agent not running")
 		case !in.SourceOK:
 			fmt.Fprintln(w, "uploads:      ingest agent running, but it cannot read the upload folder")
+		case in.Blocked:
+			fmt.Fprintln(w, "uploads:      ingest agent running, but it cannot take over uploads; see its log")
 		default:
-			fmt.Fprintf(w, "uploads:      ingest agent running, %d waiting, %d not downloaded\n", in.Pending, in.NotDownloaded)
+			fmt.Fprintf(w, "uploads:      ingest agent running, %d waiting, %d not downloaded, %d not taken over\n", in.Pending, in.NotDownloaded, in.Left)
 		}
 	}
 	fmt.Fprintf(w, "journal:      seq %d, %d unseen notable events\n", st.LastSeq, st.UnseenNotable)

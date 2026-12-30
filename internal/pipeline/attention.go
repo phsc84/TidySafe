@@ -20,6 +20,8 @@ const (
 	ingestFailedDays = 7 // a failed upload that was removed since is forgotten
 )
 
+const attnUploadsLeft = "uploads_left" // C223
+
 // attentionTick evaluates the items. Only transitions are journaled: an item becomes active, ends,
 // or changes its severity. The current counts go into the view.
 func (d *Daemon) attentionTick() {
@@ -40,6 +42,10 @@ func (d *Daemon) attentionTick() {
 	if in := d.cfg.Policy.Ingest; in.Enabled && d.ingest.notDownloaded > 0 && now.Sub(d.ingest.notDownloadedSince) > in.NotDownloadedAfter.D() {
 		notDownloaded = d.ingest.notDownloaded
 	}
+	left := 0
+	if d.cfg.Policy.Ingest.Enabled {
+		left = d.ingest.left
+	}
 	const open = `SELECT COUNT(*) FROM review_items WHERE status = 'open' AND virtual = 0`
 	reviewSeverity := "info"
 	if count(open+` AND created_at < ?`, stamp(now.Add(-a.ReviewOlderThan.D()))) > 0 {
@@ -53,9 +59,13 @@ func (d *Daemon) attentionTick() {
 		{"review_open", reviewSeverity, count(open)},
 		{"deferred", "info", waiting},
 		{"icloud_not_downloaded", "warning", notDownloaded},
+		{attnUploadsLeft, "warning", left},
 		{"ingest_failed", "warning", count(`SELECT COUNT(*) FROM (SELECT MAX(seq) AS last FROM events WHERE event = 'ingest_result' AND ts >= ? GROUP BY file_id)
 			JOIN events e ON e.seq = last WHERE json_extract(e.data, '$.status') = 'failed'`, stamp(now.AddDate(0, 0, -ingestFailedDays)))},
 	} {
+		if it.kind == attnUploadsLeft && d.cfg.Policy.Ingest.Enabled && !d.ingest.beat {
+			continue // the agent has not said it yet since the start
+		}
 		var severity string
 		active := d.row(`SELECT severity FROM attention WHERE kind = ?`, []any{it.kind}, &severity)
 		if d.indexBroken {

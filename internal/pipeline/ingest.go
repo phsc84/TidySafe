@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
 	"github.com/phsc84/tidysafe/internal/executor"
 	"github.com/phsc84/tidysafe/internal/fsx"
@@ -23,10 +24,17 @@ type ingestState struct {
 	sourceOK               bool
 	pending, notDownloaded int
 	notDownloadedSince     time.Time
+	left                   int  // uploads the agent does not take over (C223)
+	blocked                bool // the agent cannot take over anything
+	blockedSince           time.Time
+	beat                   bool            // a heartbeat has come since the start: the values above are known
 	deferred               map[string]bool // name + reason already journaled (§15.5)
 }
 
-const attnIngestStale = "ingest_stale"
+const (
+	attnIngestStale   = "ingest_stale"
+	attnIngestBlocked = "ingest_blocked"
+)
 
 // IngestStatus is the agent's state in the status answer.
 type IngestStatus struct {
@@ -34,6 +42,8 @@ type IngestStatus struct {
 	SourceOK      bool `json:"source_ok"`
 	Pending       int  `json:"pending"`
 	NotDownloaded int  `json:"not_downloaded"`
+	Left          int  `json:"left"`
+	Blocked       bool `json:"blocked"`
 }
 
 func (d *Daemon) ingestStatus() *IngestStatus {
@@ -41,7 +51,7 @@ func (d *Daemon) ingestStatus() *IngestStatus {
 		return nil
 	}
 	s := d.ingest
-	return &IngestStatus{Running: s.hello, SourceOK: s.sourceOK, Pending: s.pending, NotDownloaded: s.notDownloaded}
+	return &IngestStatus{Running: s.hello, SourceOK: s.sourceOK, Pending: s.pending, NotDownloaded: s.notDownloaded, Left: s.left, Blocked: s.blocked}
 }
 
 // ingestCommand returns the worker step for a command of the agent.
@@ -61,7 +71,11 @@ func (d *Daemon) ingestCommand(c control.Command) (func() (any, error), error) {
 			if a.NotDownloaded > 0 && d.ingest.notDownloaded == 0 {
 				d.ingest.notDownloadedSince = d.clk.Now()
 			}
+			if a.Blocked && !d.ingest.blocked {
+				d.ingest.blockedSince = d.clk.Now()
+			}
 			d.ingest.pending, d.ingest.notDownloaded = a.Pending, a.NotDownloaded
+			d.ingest.left, d.ingest.blocked, d.ingest.beat = a.Left, a.Blocked, true
 			return control.IngestHeartbeatResult{Hello: !d.ingest.hello, Discard: d.uploadsToDiscard()}, nil
 		}
 	case *control.IngestDiscardedArgs:
@@ -245,6 +259,7 @@ func (d *Daemon) ingestTick() {
 		return
 	}
 	now, in := d.clk.Now(), d.cfg.Policy.Ingest
+	d.ingestBlockedTick(now, in)
 	active := d.attentionActive(attnIngestStale)
 	if !in.Enabled {
 		d.ingest.lastSign, d.ingest.hello = now, false
@@ -261,4 +276,21 @@ func (d *Daemon) ingestTick() {
 	}
 	d.ingest.hello = false
 	d.setAttention(attnIngestStale, true, "warning", "")
+}
+
+// ingestBlockedTick raises ingest_blocked if the agent is there, but has not been able to take over
+// anything for longer than ingest.stale_after: it cannot read the upload folder, does not reach the inbox,
+// or works with other folders than the daemon (C223). After a start the item stays until the agent has said
+// how it is.
+func (d *Daemon) ingestBlockedTick(now time.Time, in config.Ingest) {
+	if in.Enabled && !d.ingest.beat {
+		return
+	}
+	blocked, active := in.Enabled && d.ingest.blocked, d.attentionActive(attnIngestBlocked)
+	switch {
+	case blocked && !active && now.Sub(d.ingest.blockedSince) > in.StaleAfter.D():
+		d.setAttention(attnIngestBlocked, true, "warning", "")
+	case !blocked && active:
+		d.setAttention(attnIngestBlocked, false, "warning", "")
+	}
 }

@@ -91,6 +91,8 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 - **`install.sh`:** its functions with the Mac's own bash and `tr` (`mac-test.ps1`); every `step` ID is known to the window and in its order; no question outside `ask`.
 - **Windows:** every page at 100 %, 150 % and 200 %: no text cut off, Tab reaches every control, the password field is empty after reading.
 
+**Uploads that are not taken over** (C223; `ingest/left_test.go`, `pipeline/ingestleft_test.go`, on the Mac): another type, an incomplete PDF, a file without read permission and a folder count after an hour and are named in the log once; a placeholder, an ignored name and a file that waits for its turn do not; an agent without its folders says that it is blocked; both attention items come, stay over a restart of the daemon and end.
+
 **Dates that are not read** (C222; `dates/unread_test.go`, `decide/ruledate_test.go`, `pipeline/foreigndate_test.go`): a date in another form, outside the window or misread behind a stronger keyword makes the date ambiguous; the same date in another form, and other numbers with strokes, do not. A date that a rule finds but cannot use is not replaced by another one.
 
 **Several documents approved at once** (C221; `pipeline/review_test.go`, `internal/api/review_test.go`, `pcgui/session_test.go`): the PC sends the place the list shows; a document that would go elsewhere stops the rest, and neither a move nor a decision is written for it; two documents with the same name are not both filed; the list shows the name that is free, and an invoice whose name is taken cannot be selected.
