@@ -25,6 +25,7 @@
 | RF-81 | Another full review of the critical packages, because RF-80 found a serious defect | developer | done 2026-12-30: one serious defect (C222) |
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
+| RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -32,7 +33,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C224, RF-84.
+Next free IDs: C224, RF-85.
 
 ## 2. Changes
 
@@ -409,6 +410,10 @@ Acceptance: as for RF-64.
 **RF-83 (P1) Nineteenth full review.** Done 2026-12-30: all 13 packages read, and what the agent and the PC app remember; no serious defect. Asked for by the user.
 Change: the question of this round: what does TidySafe remember, and does it notice when what that rests on has changed (settings, rules, version, key, file)? Looked at and left as it is, because nothing is lost or filed wrongly: the version of the index projection was not raised with C180, so a blocked file that was gone before stays in the count until `tidysafe retry`; if `sender.key` is lost, a new one is made without a message, and TidySafe asks about senders it knew by their IBAN until `index-archive --rekey`.
 Acceptance: as for RF-64.
+
+**RF-84 (P2) safekit 1.0.0.** Done 2026-12-30. Evidence: TidySafe used 0.7.0. The new `guitest.PointerArguments` found a small defect in the menu of the tray icon: the address of a text was kept as a number before Windows got it, and a number does not keep the text in memory. The coverage would have counted as unknown, because `cmd/tidysafe-pc/main_other.go` was in no profile.
+Change: the pointer stays a pointer until the call. `main_other.go` is gone: it was a message for systems the PC app is not built for. SPEC-quality has the text of safekit 1.0.0.
+Acceptance: `TestPointerArguments`; a measurement on the PC and the Mac without files that are in no profile.
 
 ### 3.4 Carried over
 

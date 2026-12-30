@@ -5,7 +5,7 @@
 | Status | Living |
 | Goal | **Level 3**, decided by the user 2026-12-24: a condition for 1.0 of TidySafe and DeskSafe; RestoreSafe, already past 1.0, reaches it with its next rounds. Level 4 in the long run. |
 | Current state | [quality/REPORT.md](quality/REPORT.md) |
-| Same text in | RestoreSafe, TidySafe and DeskSafe; only section 7 differs. A change is made in all three. |
+| Same text in | RestoreSafe, TidySafe, DeskSafe and MountSafe; only this table, the links to SPEC-refactoring and section 7 differ. Where section 7 says something else, it counts. |
 
 ## 1. Purpose
 
@@ -28,7 +28,7 @@ There is no overall score, because a good average would hide a weak place. The r
 
 ## 3. Conditions
 
-The numbers are the same for all three projects. They are constants in the shared module [safekit](https://github.com/phsc84/safekit) (`internal/measure`), not settings. They may be corrected once, after the first complete measurement; after that they stay, so that reports can be compared.
+The numbers are the same for all projects. They are constants in the shared module [safekit](https://github.com/phsc84/safekit) (`internal/measure`), not settings. They may be corrected once, after the first complete measurement; after that they stay, so that reports can be compared.
 
 | Level | Condition | Target |
 |---|---|---|
@@ -47,10 +47,10 @@ The numbers are the same for all three projects. They are constants in the share
 
 What the words mean:
 
-- **Complexity:** 1, and 1 more for each `if`, `for`, `case`, `&&` and `||`. It is about the number of ways through a function.
+- **Complexity:** 1, and 1 more for each `if`, `for`, `case`, `&&` and `||`. It is about the number of ways through a function. A function in the value of a package variable counts too, under the name of the variable; of several there, the largest.
 - **Critical package:** it can lose, overwrite or expose data of the user. The list is in `project.json`.
-- **Coverage:** counts only the package's own tests. Code only the tests or tools use is left out of the total.
-- **Dead code:** a function that is unreachable on every system, tests included.
+- **Coverage:** counts only the package's own tests. A profile from another system (`-profile`) must be from the same state of the code, or `check` stops. Code only the tests or tools use is left out of the total.
+- **Dead code:** a function that is unreachable on every system its file is built for, tests included.
 - **Serious defect:** data is lost or damaged, private data is exposed, or a result is wrong and nobody is told. Whether the defect was ever seen in practice does not matter.
 - **Full review:** all critical packages are read with the checklist of SPEC-refactoring. A round about something else does not count.
 - **Missing drive:** the drive or folder goes away while the operation runs, or between two of its steps.
@@ -75,21 +75,22 @@ What the words mean:
 | `results.json` | the last measurement | the tool |
 | `REPORT.md` | level, conditions, and what is open | the tool |
 
-In `evidence.json`, a failure without a test is `""`. One that cannot happen is `"n/a: "` with the reason. The tool checks that each test it names exists, but not what the test proves; a review does that.
+In `evidence.json`, a failure without a test is `""`. One that cannot happen is `"n/a: "` with the reason. The tool checks that each test it names exists, but not what the test proves; a review does that. A review without a number of serious defects, a wrong date, or an `n/a` without a reason is an error.
 
 ## 5. Deliberate bugs (mutation testing)
 
 ### 5.1 Method
 
-Coverage says that a line ran, not that a test would notice if it were wrong. So the tool changes the program in small ways and runs the package's own tests on each change (a *mutant*). A test that fails has noticed it.
+Coverage says that a line ran, not that a test would notice if it were wrong. So the tool changes the program in small ways and runs the package's own tests on each change (a *mutant*). A test that fails has noticed it. If the test program does not even start, the package has no result.
 
 The changes: a limit moved by one (`<` for `<=`), a condition turned around, `&&` for `||`, `++` for `--`, a call or an assignment left out, no error returned where there was one.
 
 - All mutants of a package are compiled into one test program and switched on one at a time. No file of the project is changed.
-- Up to 150 mutants per package are tried. Which ones depends only on the code of the package and its tests: the same state gives the same choice, and any change gives a new one. Otherwise tests written for the mutants of one choice would raise the number without saying anything about the others. A package counts by its number of mutants.
+- Up to 150 mutants per package are tried. Which ones depends only on the code of the package and its tests: the same state gives the same choice, and any change gives a new one. Otherwise tests written for the mutants of one choice would raise the number without saying anything about the others. A package counts by its number of mutants. A result of fewer (`-n`) counts as missing.
+- Only the files built for the system the mutants run on are changed. Files for another system count only when the mutants run there.
 - Each mutant runs only the tests that reach it. One that no test reaches counts as not noticed.
 - Each test must pass alone without a mutant, before and after the run, also several at once. Otherwise the package has no result.
-- A result belongs to one state of a package. If a Go file in it changes, tests included, the result is out of date.
+- A result belongs to one state of a package. If a Go file in it changes, tests and their `testdata` included, the result is out of date.
 
 Some mutants change nothing that matters, so no test can notice them. That is why the target is 80 % and not 100 %.
 
