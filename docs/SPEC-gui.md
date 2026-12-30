@@ -251,7 +251,10 @@ type Waiting struct {
 	Facts                                        []Fact
 	Masked                                       bool
 	CanRule, SeveralKinds                        bool
+	Like                                         *Like // of the similar document (C215)
 }
+
+type Like struct{ Sender, Payment, Suffix string }
 
 type Images struct {
 	Pages int // that can be shown, at most 5
@@ -339,7 +342,7 @@ Filters *From*, *To*, *Result*, *Decided by*, *Category*, *Text*; they apply whe
 
 #### 18.6.3 A document that waits for you
 
-Left the page images, right in this order: *File this document*, *What TidySafe knows*, *Always the same?*. At 1000 × 900 everything needed for the decision fits without scrolling.
+Left the page images, right in this order: *File this document*, *From the similar document*, *What TidySafe knows*, *Always the same?*. At 1000 × 900 everything needed for the decision fits without scrolling.
 
 **File this document**
 
@@ -352,6 +355,8 @@ Left the page images, right in this order: *File this document*, *What TidySafe 
 - **After filing** the next waiting document opens, after the last one the Dashboard, with the message what was filed where. A learned name without a date is mentioned (§11.1).
 - **`dry_run`:** the fields work, the result is shown; *File now* is disabled with "Dry run: nothing is filed".
 - **Input stays** in memory per document until it is filed or the window is closed, also when another page is opened. *Reset to proposal* appears once something was changed.
+
+**From the similar document** (C215), if the proposal comes from an archived document: its sender, *Paid with* (for invoices named by payment) and suffix, each with *Take over*, which puts the value into the form, and *Take over all*. A value that is in the form already says *Taken over*. Sender and payment method are those TidySafe knows, else those in the name of the invoice. Not offered: the date, which belongs to the other document, payment methods that are not in the policy any more, and values that would be masked.
 
 **What TidySafe knows:** source of the proposal (rule, similar document with link, language model, learned), facts, *Show the full IBAN*, *Who decided what, and why* (→ document page). Facts of the model as before (C54, C56): its confidence only in the technical log.
 
@@ -370,6 +375,8 @@ Left the page images, right in this order: *File this document*, *What TidySafe 
 Left *What the rule says*: conditions as sentences with check boxes, words the document contains (one field more than filled ones), category, sender, *Order* folded away. Right *What it would do*: decides this document or why not; note if the date stays open; to how many archived documents it applies; the table of those that would be treated differently. *Check* computes the right side; after any change on the left it is marked "Changed. Check again." and *Create rule* is disabled. If archived documents would be treated differently, *I have looked at them, the rule is right* has to be ticked. *Create rule r-0008* is primary only then. It creates exactly the rule that was checked.
 
 #### 18.6.5 A document
+
+While the document waits for the user, the path above the title is *Dashboard › File this document* and leads back to its form, as does the button of the same name (C214).
 
 Images and *Save original…* · *Document*: filed as / would be filed as, folder with *Open folder* and *Copy*, status, facts, how it was recognized · *Confirm this document* (files the user put into the archive, §12.7) · *Something is wrong?* with *Correct* (disabled in `dry_run`) · *Who decided what* (table) · *What happened* (steps in words, repeated checks counted) · *Technical log*, closed: file ID and events with their masked data.
 

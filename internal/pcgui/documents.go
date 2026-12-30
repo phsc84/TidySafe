@@ -245,6 +245,12 @@ func (p *waitingPage) act(s *session, a view.Act) {
 		p.changed()
 		p.ask(s)
 		s.f.render()
+	case view.ActTake:
+		for _, f := range view.Taken(*p.w, p.st) {
+			if a.Arg == "" || a.Arg == f.ID {
+				p.input(s, f.ID, f.Value, true)
+			}
+		}
 	case view.ActFold:
 		p.st.More = !p.st.More
 		s.f.render()

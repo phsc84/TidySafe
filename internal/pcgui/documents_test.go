@@ -474,3 +474,49 @@ func TestBin(t *testing.T) {
 		t.Error(m.sent())
 	}
 }
+
+// The values of a similar document are taken over one by one or all at once; the date stays open (C215).
+func TestTakeOver(t *testing.T) {
+	s, m, _, f, p := waitingShown(t, "waiting_similar")
+	m.set(func() {
+		m.answer[rv1+"/preview"] = `{"api":1,"shell":{},"page":{"place":{"full":"‹x›"},"paid":true,"open":["paid on"]}}`
+	})
+	s.act(button(t, s, "take_payment").Act)
+	if v := p.st.Values; v.Payment != "Karte-Anna" || v.Sender != "" || v.Suffix != "" {
+		t.Errorf("one field: %+v", v)
+	}
+	if b := button(t, s, "take_payment"); b.Text != "Taken over" || !b.Disabled {
+		t.Errorf("%+v", b)
+	}
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	s.input("sender", "Anders", false)
+	if button(t, s, "take_sender").Disabled {
+		t.Error("another value cannot be replaced")
+	}
+	s.act(button(t, s, "take").Act)
+	f.until(t, "the result", func() bool { return p.st.Fresh })
+	if v := p.st.Values; v.Payment != "Karte-Anna" || v.Sender != "Musteramt" || v.Suffix != "Vignette" || v.Date != "" || !p.st.More {
+		t.Errorf("all fields: %+v", v)
+	}
+	if !button(t, s, "take").Disabled {
+		t.Error("there is nothing left to take over")
+	}
+	s.act(view.Act{Name: view.ActReset})
+	if v := p.st.Values; v.Payment != "" || v.Sender != "" || v.Suffix != "" {
+		t.Errorf("after Reset: %+v", v)
+	}
+}
+
+// The page of a waiting document leads back to where it is filed (C214).
+func TestBackToFiling(t *testing.T) {
+	s, m, _, f := started(t)
+	id := strings.Repeat("a", 64)
+	m.set(func() { m.answer["/v1/documents/"+id], m.answer[rv1] = "document", "waiting" })
+	s.goTo(wire.Target{Page: wire.PageDocument, ID: id})
+	f.until(t, "the document", s.page.loaded)
+	want := wire.Target{Page: wire.PageWaiting, ID: "rv-000001"}
+	c := s.screen().page.Crumbs
+	if len(c) != 2 || c[1].To.Page != want.Page || c[1].To.ID != want.ID || c[1].Text != button(t, s, "decide").Text {
+		t.Errorf("%+v", c)
+	}
+}

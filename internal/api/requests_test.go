@@ -489,6 +489,7 @@ var examples = []struct {
 			`{"method":"archive","category":"rechnung","issuer":"Muster & Co","payment":"Hausbank","due_date":"2026-12-05"}`)
 		return u
 	}, nil},
+	{"waiting_similar", "GET", "/v1/waiting/rv-000001", new(wire.Envelope[wire.Waiting]), similarUI, nil},
 	{"waiting_dry_run", "GET", "/v1/waiting/rv-000004", new(wire.Envelope[wire.Waiting]), func(t *testing.T) *testUI {
 		u := newReviewUI(t)
 		u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
