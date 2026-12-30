@@ -134,8 +134,10 @@ type (
 		Status   string `json:"status"`
 	}
 	IngestHeartbeatArgs struct {
-		Pending       int `json:"pending"`
-		NotDownloaded int `json:"not_downloaded"`
+		Pending       int  `json:"pending"`
+		NotDownloaded int  `json:"not_downloaded"`
+		Left          int  `json:"left,omitempty"`    // uploads the agent does not take over (C223)
+		Blocked       bool `json:"blocked,omitempty"` // the agent cannot take over anything
 	}
 )
 
@@ -335,7 +337,7 @@ var commands = map[string]commandSpec{
 		return nil
 	}},
 	"ingest_heartbeat": {newArgs: func() any { return &IngestHeartbeatArgs{} }, validate: func(a any) error {
-		if r := a.(*IngestHeartbeatArgs); r.Pending < 0 || r.NotDownloaded < 0 {
+		if r := a.(*IngestHeartbeatArgs); r.Pending < 0 || r.NotDownloaded < 0 || r.Left < 0 {
 			return errors.New("counts must not be negative")
 		}
 		return nil

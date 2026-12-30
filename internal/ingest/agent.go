@@ -53,6 +53,7 @@ type Agent struct {
 	lastBeat       time.Time
 	pending        int
 	notDownloaded  int
+	left           int // uploads that are not taken over (left.go)
 
 	files    map[string]*fileState // uploads in the folder, by name
 	discards map[string]*retry     // originals that could not be moved to the Trash, by path
@@ -61,10 +62,13 @@ type Agent struct {
 // fileState is what the agent remembers about one upload.
 type fileState struct {
 	id       fsx.Identity
-	since    time.Time       // id first seen
+	seen     time.Time       // id first seen, with its content on this Mac
+	since    time.Time       // the same, but again after an attempt that found it changed or not readable
 	reported map[string]bool // ingest_deferred reasons already sent
 	attempts int             // failed attempts with this id
 	next     time.Time       // no attempt before this time
+	queued   bool            // ready, but not its turn in the last scan
+	other    bool            // no upload: a folder, a symlink or a hard link
 }
 
 // backoff after a failed attempt; the last one repeats.
@@ -137,10 +141,11 @@ func (a *Agent) Round(ctx context.Context) {
 	if a.needHello || sourceOK != a.reportedSource {
 		a.hello(ctx, sourceOK)
 	}
-	if sourceOK && !a.needHello && !a.mismatch && a.inboxOK() {
+	works := sourceOK && !a.mismatch && a.inboxOK()
+	if works && !a.needHello {
 		a.scan(ctx)
 	}
-	a.heartbeat(ctx, sourceOK && !a.mismatch)
+	a.heartbeat(ctx, sourceOK && !a.mismatch, !works)
 }
 
 // reloadPolicy follows changes of the policy file like the daemon (§7.4).
@@ -213,14 +218,14 @@ func (a *Agent) hello(ctx context.Context, sourceOK bool) {
 }
 
 // heartbeat says that the agent is there; the answer names the originals to discard. canDiscard: the
-// upload folder is there and locked by this agent.
-func (a *Agent) heartbeat(ctx context.Context, canDiscard bool) {
+// upload folder is there and locked by this agent. blocked: the agent cannot take anything over.
+func (a *Agent) heartbeat(ctx context.Context, canDiscard, blocked bool) {
 	now := a.clk.Now()
 	if !a.lastBeat.IsZero() && now.Sub(a.lastBeat) < a.p.Ingest.HeartbeatInterval.D() {
 		return
 	}
 	var res control.IngestHeartbeatResult
-	if a.call(ctx, "ingest_heartbeat", control.IngestHeartbeatArgs{Pending: a.pending, NotDownloaded: a.notDownloaded}, &res) != nil {
+	if a.call(ctx, "ingest_heartbeat", control.IngestHeartbeatArgs{Pending: a.pending, NotDownloaded: a.notDownloaded, Left: a.left, Blocked: blocked}, &res) != nil {
 		return // again in the next round
 	}
 	a.lastBeat = now

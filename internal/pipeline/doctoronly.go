@@ -284,6 +284,8 @@ func checkIngest(env DoctorEnv) (string, error) {
 		return "", fmt.Errorf("the upload agent has not reported to the daemon; check: launchctl print gui/$(id -u)/%s", IngestAgentLabel)
 	case !env.Ingest.SourceOK:
 		return "", errors.New("the upload agent cannot read ingest.source")
+	case env.Ingest.Blocked:
+		return "", errors.New("the upload agent does not reach the inbox, or works with other folders than the daemon; restart the daemon after a change of the folders")
 	}
 	return "agent running", nil
 }

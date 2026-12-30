@@ -31,7 +31,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C223, RF-83.
+Next free IDs: C224, RF-83.
 
 ## 2. Changes
 
@@ -296,6 +296,10 @@ Acceptance: `TestBulkApprovePlace`, `TestBulkApprove`, `TestWaiting`, `TestAppro
 **C222 (serious) A date that cannot be read is not replaced by a weaker one.** Evidence: the extractor skipped a date in another form (`Invoice date: 03/11/2026`, `November 3, 2026`, `3. Nov. 26`), one outside the window and one misread by OCR, and took the date behind the next weaker keyword, such as the end of a period. In `live` such an invoice was filed under that day without a question. A rule whose `date` found something it could not use did the same.
 Change: if a stronger keyword stands before a date that cannot be read, the date is ambiguous and the user is asked; so it is for the printed due date (C44), and for a rule that finds a date it cannot use. SPEC-pipeline §10.1, §10.4.
 Acceptance: `TestUnreadDates`, `TestRuleDateNotUsable`, `TestDateOfSomethingElse` (their new cases fail on the old code).
+
+**C223 (serious) The user is told of uploads that are not taken over.** Evidence: a document in a format TidySafe does not take (`.docx`), one that is too large, incomplete or not readable, and a folder with documents stayed in the iCloud folder for good. Only the technical log said so, for folders and unreadable files not even that. An agent that could not read the upload folder, or worked with other folders than the daemon, went on answering, so that nothing was taken over and no attention item came. Whoever had uploaded a document believed it was filed.
+Change: the agent counts what has been left for an hour and says when it cannot work; the attention items `uploads_left` and `ingest_blocked` show it on the Dashboard and as a notification, and doctor names the second. The log names every entry. SPEC-mac §17.1, §22.4.3, SPEC-gui §19.3.
+Acceptance: `TestUploadsLeft`, `TestQueuedIsNotLeft`, `TestBlockedAgent`, `TestUploadsNotTakenOver`.
 
 ## 3. Refactoring: round 4, towards level 3
 

@@ -164,6 +164,7 @@ func TestS15Ingest(t *testing.T) {
 	check("daemon down", s15(DoctorEnv{Home: home}), CheckOK, "did not answer")
 	check("agent silent", s15(DoctorEnv{Home: home, DaemonUp: true, Ingest: &IngestStatus{SourceOK: true}}), CheckWarn, "launchctl print")
 	check("source unreadable by agent", s15(DoctorEnv{Home: home, DaemonUp: true, Ingest: &IngestStatus{Running: true}}), CheckWarn, "cannot read")
+	check("agent blocked", s15(DoctorEnv{Home: home, DaemonUp: true, Ingest: &IngestStatus{Running: true, SourceOK: true, Blocked: true}}), CheckWarn, "other folders")
 	check("daemon has ingest off", s15(DoctorEnv{Home: home, DaemonUp: true}), CheckWarn, "reports ingest as off")
 	// The admin user's ~/Library is private: as the daemon user the plist cannot be seen (C88).
 	if os.Getuid() != 0 {

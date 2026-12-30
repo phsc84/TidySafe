@@ -479,10 +479,12 @@ Look, colors, shell and the order of the keys stay like DeskSafe's pages, so bot
 | `deferred` | info | ≥ 1 file deferred > 1 h (count, by reason) | Documents, *Postponed* |
 | `ingest_stale` | warning | no ingest heartbeat for > `ingest.stale_after` while `ingest.enabled` (typical cause: admin user logged out, Mac restarted, agent not loaded) | Log |
 | `icloud_not_downloaded` | warning | ≥ 1 upload file still a cloud placeholder for > `ingest.not_downloaded_after` (count) | Log, *Technical*, `ingest_deferred` |
+| `uploads_left` | warning | ≥ 1 file or folder in the upload folder that the agent does not take over, for more than an hour (count; §22.4.3, C223) | Log, *Technical*, `ingest_deferred` |
+| `ingest_blocked` | warning | the agent answers, but has not been able to take over anything for > `ingest.stale_after` (§22.4.3, C223) | — |
 | `ingest_failed` | warning | ≥ 1 file whose last ingest attempt failed (count) | Log, *Technical*, `ingest_result` |
 
-`ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. 
-Details (M4.1, C57; `pipeline/attention.go`): `file_blocked`, `review_open`, `deferred`, `icloud_not_downloaded` and `ingest_failed` are evaluated after every scan, and after each action in the window that changes a waiting document, before its answer (C202): file, leave unfiled, approve, correct, delete, move back, restore. Only transitions are journaled: active, ended, other severity. Their counts are not part of the events; pages and `/v1/summary` show the current ones. `deferred` and `icloud_not_downloaded` measure since the daemon's start. `ingest_failed` looks at the last attempt of each file within 7 days.
+`ingest_stale` is evaluated at every scan interval (M2.10), together with `ingest_stopped`; any command of the agent ends it. So is `ingest_blocked`. After a start of the daemon, `ingest_blocked` and `uploads_left` stay as they were until the first heartbeat.
+Details (M4.1, C57; `pipeline/attention.go`): `file_blocked`, `review_open`, `deferred`, `icloud_not_downloaded`, `uploads_left` and `ingest_failed` are evaluated after every scan, and after each action in the window that changes a waiting document, before its answer (C202): file, leave unfiled, approve, correct, delete, move back, restore. Only transitions are journaled: active, ended, other severity. Their counts are not part of the events; pages and `/v1/summary` show the current ones. `deferred` and `icloud_not_downloaded` measure since the daemon's start. `ingest_failed` looks at the last attempt of each file within 7 days.
 
 Transitions emit `attention_changed`. The `attention` table holds the active set.
 
