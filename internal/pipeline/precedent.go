@@ -105,6 +105,7 @@ func (fs *forms) similarity(a, b []int32) int {
 // precedent is an archived document similar to the one at hand.
 type precedent struct {
 	fileID, category string
+	issuer           string // "" = not known
 	date             dates.Date
 	dirPattern       string
 	name             string // without extension
@@ -120,14 +121,14 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	for _, k := range d.senderKeys(f.IBANs) {
 		keys[k.Hash] = true
 	}
-	type row struct{ id, rel, category, date, hash string }
+	type row struct{ id, rel, category, issuer, date, hash string }
 	var all []row
-	err := d.rows(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.doc_date, ''),
+	err := d.rows(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''),
 			COALESCE((SELECT GROUP_CONCAT(hash) FROM sender_keys s WHERE s.file_id = f.file_id AND s.kind = 'iban'), '')
 		FROM files f WHERE f.status = 'archived' AND f.rel_path IS NOT NULL AND f.file_id <> ?
 			AND (f.method IS NULL OR f.method IN ('rule', 'user', 'archive', 'imported'))`, []any{fileID}, func(scan func(...any) error) error {
 		var r row
-		err := scan(&r.id, &r.rel, &r.category, &r.date, &r.hash)
+		err := scan(&r.id, &r.rel, &r.category, &r.issuer, &r.date, &r.hash)
 		all = append(all, r)
 		return err
 	})
@@ -169,7 +170,7 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 		if pattern == "" {
 			continue // a folder for one month only (C205)
 		}
-		pr := precedent{fileID: r.id, category: r.category, date: date, similarity: fs.similarity(mine, fm.words),
+		pr := precedent{fileID: r.id, category: r.category, issuer: r.issuer, date: date, similarity: fs.similarity(mine, fm.words),
 			name: baseName(r.rel), dirPattern: pattern, evidence: r.hash != "" && keys[r.hash]}
 		for t := range tokens {
 			pr.evidence = pr.evidence || fm.tokens[t]
@@ -309,11 +310,16 @@ func (d *Daemon) precedentCategory(like, all []precedent) string {
 	return only(below)
 }
 
-// precedentName is the name scheme at least two of the documents share; it must show the date.
+// precedentName is the name scheme at least two of the documents share; it must show the date. The sender in
+// a name is that of its own document, not the one at hand (C209).
 func (d *Daemon) precedentName(like []precedent, category, issuer string) string {
 	count := map[string]int{}
 	for _, pr := range like {
-		s := d.nameScheme(pr.name, category, issuer, pr.date, d.cachedAccountLabel(pr.fileID))
+		sender := issuer
+		if pr.issuer != "" {
+			sender = pr.issuer
+		}
+		s := d.nameScheme(pr.name, category, sender, pr.date, d.cachedAccountLabel(pr.fileID))
 		if count[s]++; count[s] >= 2 && (strings.Contains(s, "{date}") || strings.Contains(s, "{year}")) {
 			return naming.FreeDate(s)
 		}

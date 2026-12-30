@@ -152,6 +152,13 @@ func TestNameOfSimilar(t *testing.T) {
 			t.Errorf("%v: %q, want %q", names, got, want)
 		}
 	}
+	other := like("Gaswerk 2026-01-15", "Gaswerk 2026-02-15") // of a sender TidySafe knows (C209)
+	for i := range other {
+		other[i].issuer = "Gaswerk"
+	}
+	if got := d.precedentName(other, "rechnung", "Werk"); got != "{issuer} {date}" {
+		t.Errorf("the name of another sender: %q", got)
+	}
 	if got := d.precedentName(like("Vertrag", "Vertrag"), "rechnung", "Werk"); got != "" {
 		t.Errorf("a name without a date: %q", got)
 	}
