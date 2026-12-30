@@ -210,7 +210,7 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
 	} else {
-		ref.namePattern, others = clearName(m.group), d.otherFolders(ref.category, m.group)
+		ref.namePattern, others = d.clearName(m.group, m.s.facts.Text), d.otherFolders(ref.category, m.group)
 	}
 	found := d.classification(m.s.name, "archive", ref.category, ref.issuer)
 	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)

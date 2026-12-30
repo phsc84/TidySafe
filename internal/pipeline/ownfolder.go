@@ -26,6 +26,7 @@ import (
 type Scheme struct {
 	Dir, Name string
 	Ref       string // file_id of the document it was learned from (shown in the audit trail)
+	first     string // file_id of the first document with this name (C219)
 }
 
 // docKeys are all keys of a document (§10.8): its own account, its client and the sender's IBAN,
@@ -105,13 +106,13 @@ func containsNumber(text, number string) bool {
 // OwnSchemes returns, for each category with separate_by, the scheme of the latest reference with
 // the document's own account or client. A category without an entry has none: the account or
 // client is new, or the document does not name exactly one. Only a reference whose folder was
-// learned counts, because the category's own folder says nothing about the account.
-func OwnSchemes(db *sql.DB, p *config.Policy, fileID string) (map[string]Scheme, error) {
-	return ownSchemes(db, p, fileID, "")
+// learned counts, because the category's own folder says nothing about the account. text reads the text of a document.
+func OwnSchemes(db *sql.DB, p *config.Policy, fileID string, text func(fileID string) string) (map[string]Scheme, error) {
+	return ownSchemes(db, p, fileID, "", text)
 }
 
 // ownSchemes looks only at references dated before the day, if one is given (self-test, C127).
-func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string]Scheme, error) {
+func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string, text func(string) string) (map[string]Scheme, error) {
 	out := map[string]Scheme{}
 	for id, c := range p.Categories {
 		if c.SeparateBy == "" {
@@ -120,6 +121,9 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string
 		s, err := ownScheme(db, fileID, id, c.SeparateBy, before)
 		if err != nil {
 			return nil, err
+		}
+		if s.Name != "" && naming.ForeignNumber(s.Name, text(s.first), text(fileID)) {
+			s.Name = "" // C219
 		}
 		if s.Dir != "" && p.Paths.InArchive(s.Dir) {
 			out[id] = s
@@ -133,7 +137,7 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string
 // (otherFolders), there is none, because nothing says where the next document belongs (C213, C216). If only the
 // name is not clear, because it went to and fro or two are as usual, the scheme has none (C217).
 func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error) {
-	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
+	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, ''), COALESCE(f.archived_seq, 0) FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
 			JOIN files f ON f.file_id = s.file_id
 			WHERE mine.file_id = ? AND mine.kind = ? AND f.file_id <> mine.file_id AND f.category = ?
@@ -146,14 +150,23 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 	var latest []Scheme
 	var docs, names []placed
 	newest, uses := "", map[Scheme]int{}
+	type origin struct {
+		id  string
+		seq int64
+	}
+	first := map[string]origin{}
 	for rows.Next() {
 		var s Scheme
 		var date string
-		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date); err != nil {
+		var seq int64
+		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date, &seq); err != nil {
 			return Scheme{}, err
 		}
 		s.Dir, s.Name = yearlyDir(s.Dir, date), naming.FreeDate(s.Name)
 		docs, names = append(docs, placed{date, s.Dir}), append(names, placed{date, s.Name})
+		if f, ok := first[s.Name]; !ok || seq < f.seq {
+			first[s.Name] = origin{s.Ref, seq}
+		}
 		if len(latest) == 0 {
 			newest = date
 		}
@@ -177,6 +190,7 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 	if tie || otherFolders(oneADay(names, best.Name)) != nil {
 		best.Name = ""
 	}
+	best.first = first[best.Name].id
 	return best, rows.Err()
 }
 

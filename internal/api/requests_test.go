@@ -346,7 +346,9 @@ func TestV1File(t *testing.T) {
 		t.Errorf("changed: %+v %+v", c, done)
 	}
 	// A name with a period of its own is not learned, and the answer says so (C205).
-	for name, want := range map[string]string{"Strom Oktober 2026": "get the usual name", "2026-11-03_Strom": "", "Strom 2026": ""} {
+	// The number of this document is for others only if they show it (C219).
+	u.backend.texts[fileA] += " Nr. 8123"
+	for name, want := range map[string]string{"Strom Oktober 2026": "get the usual name", "2026-11-03_Strom": "", "Strom 2026": "", "Strom 2026 4711": "", "Strom 2026 8123": "only if they show the number"} {
 		req.Values.File = name
 		done, _ = pageOf[wire.Done](t, u.v1("POST", path, req))
 		if note := strings.TrimSpace(done.Message[strings.LastIndex(done.Message, ".pdf.")+5:]); (note == "") != (want == "") || !strings.Contains(note, want) {

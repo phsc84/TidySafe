@@ -81,7 +81,7 @@ func (s *Server) loadDashboard(q url.Values) (dashboardBody, error) {
 		if b.Attention, err = loadAttention(db, v); err != nil {
 			return err
 		}
-		if items, err = loadWaiting(db, v.Policy, dry, &b.Waiting); err != nil {
+		if items, err = s.loadWaiting(db, v.Policy, dry, &b.Waiting); err != nil {
 			return err
 		}
 		if docs, times, err = loadNew(db, v, dry, to, &b.New); err != nil {
@@ -115,7 +115,7 @@ func pageParam(q url.Values, key string) int {
 }
 
 // loadWaiting reads the open review items of one page, oldest first.
-func loadWaiting(db *sql.DB, p *config.Policy, dry bool, b *waitingBody) ([]reviewItem, error) {
+func (s *Server) loadWaiting(db *sql.DB, p *config.Policy, dry bool, b *waitingBody) ([]reviewItem, error) {
 	var err error
 	if b.Total, err = count(db, openReview, dry); err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func loadWaiting(db *sql.DB, p *config.Policy, dry bool, b *waitingBody) ([]revi
 	}
 	for i := range items {
 		var err error
-		if items[i].Own, err = pipeline.OwnSchemes(db, p, items[i].FileID); err != nil {
+		if items[i].Own, err = pipeline.OwnSchemes(db, p, items[i].FileID, s.b.Text); err != nil {
 			return nil, err
 		}
 	}

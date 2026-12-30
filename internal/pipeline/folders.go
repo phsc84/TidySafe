@@ -3,6 +3,8 @@ package pipeline
 import (
 	"slices"
 	"strings"
+
+	"github.com/phsc84/tidysafe/internal/naming"
 )
 
 // Does the archive say where the next document of a sender, account or client belongs, and how it is named
@@ -70,14 +72,23 @@ func (d *Daemon) otherFolders(category string, refs []reference) []string {
 
 // clearName is the name scheme of the latest reference of one sender in a category, the latest first. It is ""
 // (the template of the category) if another name is as likely: it can say something that is not true of the
-// next document, such as the contract (C217).
-func clearName(refs []reference) string {
+// next document, such as the contract (C217) or the number of the invoice (C219). text is that of the document.
+func (d *Daemon) clearName(refs []reference, text string) string {
 	docs := make([]placed, len(refs))
 	for i, r := range refs {
 		docs[i] = placed{r.docDate, r.namePattern}
 	}
-	if len(docs) == 0 || otherFolders(docs) != nil {
+	if len(docs) == 0 || otherFolders(docs) != nil || refs[0].namePattern == "" {
 		return ""
 	}
-	return refs[0].namePattern
+	first := refs[0] // where the name comes from: the others got it, also from an older version
+	for _, r := range refs {
+		if r.namePattern == first.namePattern && r.archivedSeq < first.archivedSeq {
+			first = r
+		}
+	}
+	if naming.ForeignNumber(first.namePattern, d.cachedText(first.fileID), text) {
+		return ""
+	}
+	return first.namePattern
 }

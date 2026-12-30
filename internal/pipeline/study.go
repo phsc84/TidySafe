@@ -206,7 +206,7 @@ func (d *Daemon) applyRule(s *study, res rules.Result) {
 		own := d.ownScheme(set.Category, s.fileID)
 		in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
 		found.DirPattern, found.NamePattern, found.SchemeRef = new(own.Dir), new(own.Name), new(own.Ref)
-	} else if like, others := d.senderScheme(set.Category, set.Issuer, s.fileID); like != (Scheme{}) || others != nil {
+	} else if like, others := d.senderScheme(set.Category, set.Issuer, s.fileID, s.facts.Text); like != (Scheme{}) || others != nil {
 		in.DirPattern, in.NamePattern, in.Dirs = like.Dir, like.Name, others
 		found.DirPattern, found.NamePattern, found.SchemeRef = new(like.Dir), new(like.Name), new(like.Ref)
 	}
@@ -262,7 +262,7 @@ func (d *Daemon) hintDate(in *decide.Input, fileID string, f extract.Facts, w da
 // a rule decided (§10.8, C116): the rule says what it is, the archive where such documents are.
 // Empty if that reference follows the category's defaults, or if there is none. others are the folders that
 // are as likely (C216).
-func (d *Daemon) senderScheme(category, issuer, fileID string) (s Scheme, others []string) {
+func (d *Daemon) senderScheme(category, issuer, fileID, text string) (s Scheme, others []string) {
 	refs, err := d.queryRefs(`FROM files f WHERE f.file_id != ? AND f.category = ? AND `+refWhere+`
 		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, category)
 	if err != nil {
@@ -272,7 +272,7 @@ func (d *Daemon) senderScheme(category, issuer, fileID string) (s Scheme, others
 	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 {
 		return s, nil
 	}
-	if name := clearName(refs); refs[0].dirPattern != "" || name != "" {
+	if name := d.clearName(refs, text); refs[0].dirPattern != "" || name != "" {
 		s = Scheme{Dir: refs[0].dirPattern, Name: name, Ref: refs[0].fileID}
 	}
 	return s, d.otherFolders(category, refs)
@@ -281,7 +281,7 @@ func (d *Daemon) senderScheme(category, issuer, fileID string) (s Scheme, others
 // ownScheme is the scheme of the document's account or client in a category with separate_by;
 // empty if there is none. The keys of the document are in the index since extraction_done.
 func (d *Daemon) ownScheme(category, fileID string) Scheme {
-	own, err := ownSchemes(d.ix.DB(), d.cfg.Policy, fileID, d.before())
+	own, err := ownSchemes(d.ix.DB(), d.cfg.Policy, fileID, d.before(), d.cachedText)
 	d.readOK(err)
 	return own[category]
 }

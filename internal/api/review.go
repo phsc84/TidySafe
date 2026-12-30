@@ -77,7 +77,7 @@ func (s *Server) loadItem(id string) (reviewItem, error) {
 		if it, err = scanItem(db.QueryRow(itemColumns+`WHERE r.id = ?`, id).Scan); err != nil {
 			return err
 		}
-		it.Own, err = pipeline.OwnSchemes(db, s.b.View().Policy, it.FileID)
+		it.Own, err = pipeline.OwnSchemes(db, s.b.View().Policy, it.FileID, s.b.Text)
 		return err
 	})
 	return it, err

@@ -162,7 +162,7 @@ func (d *Daemon) resolve(reviewID, action string, values *ResolveValues, version
 // review_resolved with the learned scheme and issuer_text (§14.1, §11.1, §10.8).
 func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, actorID string, wanted func(rel string) bool) (ResolveResult, error) {
 	p := d.cfg.Policy
-	own, err := OwnSchemes(d.ix.DB(), p, it.fileID)
+	own, err := OwnSchemes(d.ix.DB(), p, it.fileID, d.cachedText)
 	if err != nil {
 		return ResolveResult{}, err
 	}
