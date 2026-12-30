@@ -111,6 +111,7 @@ func (m *archiveMatcher) findGroup() bool {
 			return false
 		}
 	}
+	m.group, m.all = d.withNames(m.group), d.withNames(m.all)
 	if m.kind == "" {
 		m.group = m.byText(nil)
 	}

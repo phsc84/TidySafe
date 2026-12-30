@@ -96,6 +96,25 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 	return issuers, kind, features
 }
 
+// withNames gives each reference the name of its sender as its document writes it. The recorded text can
+// be something else: the word a rule looked for ("Kontoauszug"), or the name of the sender that was
+// proposed before the user corrected it (C210). Such a text says nothing about the sender; the label
+// takes its place if it stands in the document.
+func (d *Daemon) withNames(refs []reference) []reference {
+	for i, r := range refs {
+		if r.issuerText != "" && !namesIssuer(r.issuerText, r.issuer) {
+			refs[i].issuerText = d.issuerIn(d.profile(r.fileID).head, r.issuer)
+		}
+	}
+	return refs
+}
+
+// namesIssuer reports whether a text from a document is a spelling of the issuer's label. In the label of
+// an imported file, other characters stand for the dots ("muster.ch", "Muster-ch").
+func namesIssuer(text, issuer string) bool {
+	return SameSender(text, issuer) || SameSender(strings.ReplaceAll(text, ".", " "), issuer)
+}
+
 // namesIn are the issuer texts of the references that stand in the document, each with the
 // issuers that write themselves so.
 func (d *Daemon) namesIn(refs []reference, head string) map[string]map[string]bool {

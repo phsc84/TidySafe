@@ -395,6 +395,8 @@ IBAN keys are `hex(HMAC-SHA256(sender_key, "iban:" + IBAN))`, so IBANs never ent
 - rule: the value of a matching `text_head contains` leaf, if any;
 - archive match: the reference's `issuer_text`.
 
+As a sender's name it counts only if it is a spelling of the issuer's label: the same words without legal forms and punctuation, or one contained in the other (C210). A rule can look for any word (`Kontoauszug`), and a proposal can name a sender that the user then corrected. In place of such a text, the label counts if it stands in the reference's `text_head`; else the reference has no name. This is decided when the references are read, so it holds for older documents too.
+
 **References.** A reference is an archived file (`files.status = archived`) whose `method` is `rule`, `user`, `archive` or `imported`. Files auto-filed by the LLM (`llm_auto`) are **not** references until the user confirms them (§14.1 *correct* or an approved review). Undone files leave the reference set automatically. Files of a category that the policy does not have any more are none either (C184).
 
 **Algorithm** (only when no rule matched):
