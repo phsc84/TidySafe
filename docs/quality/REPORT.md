@@ -85,6 +85,7 @@ None.
 | 2026-12-30 | Fifteenth full review of all critical packages (RF-79) | 1 | C220 |
 | 2026-12-30 | Sixteenth full review of all critical packages (RF-80) | 1 | C221 |
 | 2026-12-30 | Seventeenth full review of all critical packages (RF-81) | 1 | C222 |
+| 2026-12-30 | Eighteenth full review of all critical packages (RF-82) | 1 | C223 |
 
 ## Mutants no test noticed
 
