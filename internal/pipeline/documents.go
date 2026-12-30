@@ -192,8 +192,8 @@ func (d *Daemon) FileItem(ctx context.Context, reviewID, action string, values *
 }
 
 // BulkApproveItems runs BulkApprove in the worker, for the interface.
-func (d *Daemon) BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (BulkResult, error) {
-	v, err := d.submitChange(ctx, func() (any, error) { return d.BulkApprove(ids, versions, actorID) })
+func (d *Daemon) BulkApproveItems(ctx context.Context, items []BulkItem, actorID string) (BulkResult, error) {
+	v, err := d.submitChange(ctx, func() (any, error) { return d.BulkApprove(items, actorID) })
 	res, _ := v.(BulkResult)
 	return res, err
 }

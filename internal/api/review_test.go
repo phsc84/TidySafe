@@ -22,6 +22,7 @@ type call struct {
 	version           int64
 	ids               []string
 	versions          []int64
+	elsewhere         []string // of ids: not filed where the list showed
 	confirm           pipeline.ConfirmValues
 }
 
@@ -53,8 +54,15 @@ func (f *fakeBackend) ResolveItem(_ context.Context, id, action string, v *pipel
 	return pipeline.ResolveResult{ReviewID: id, Target: "Rechnungen/2026/x.pdf"}, f.err
 }
 
-func (f *fakeBackend) BulkApproveItems(_ context.Context, ids []string, versions []int64, actor string) (pipeline.BulkResult, error) {
-	f.calls = append(f.calls, call{ids: ids, versions: versions, actor: actor})
+func (f *fakeBackend) BulkApproveItems(_ context.Context, items []pipeline.BulkItem, actor string) (pipeline.BulkResult, error) {
+	c := call{actor: actor}
+	for _, i := range items {
+		c.ids, c.versions = append(c.ids, i.ID), append(c.versions, i.Version)
+		if !i.Wanted(f.target) {
+			c.elsewhere = append(c.elsewhere, i.ID)
+		}
+	}
+	f.calls = append(f.calls, c)
 	return f.bulk, f.err
 }
 
@@ -139,6 +147,25 @@ func TestWaiting(t *testing.T) {
 	if s := u.waiting(); s != "rv-000001 Rechnungen/2026 2026-11-03_Musterwerk_Rechnung.pdf *; rv-000002 Privat/Briefe/‹year› ‹date›_Anna_Steuerdokument.pdf date" {
 		t.Error(s)
 	}
+	// The name is taken: the list shows the one the document gets (C221), and an invoice named by payment
+	// needs a suffix from the user first (C48).
+	u.exec("UPDATE files SET rel_path = 'Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf' WHERE file_id = ?", fileC)
+	if s := u.waiting(); !strings.Contains(s, "2026-11-03_Musterwerk_Rechnung_2.pdf *;") {
+		t.Error(s)
+	}
+	u.exec("UPDATE files SET rel_path = 'Rechnungen/2026/Musterwerk_2026-11-03_Hausbank.pdf' WHERE file_id = ?", fileC)
+	const proposal = `{"method":"rule","rule_id":"r-0001","category":"rechnung","issuer":"Musterwerk","date":"2026-11-03"}`
+	u.exec("UPDATE review_items SET proposal_json = ? WHERE id = 'rv-000001'", strings.Replace(proposal, "}", `,"payment":"Hausbank"}`, 1))
+	p := u.backend.view.Policy
+	docs := p.Categories["rechnung"]
+	paid := docs
+	paid.Template = "paid"
+	p.Categories["rechnung"], p.NameTemplates["paid"], p.Payments = paid, "{sender}_{date}_{payment}", map[string]string{"Hausbank": ""}
+	if s := u.waiting(); !strings.Contains(s, "Musterwerk_2026-11-03_Hausbank_2.pdf;") {
+		t.Error(s)
+	}
+	p.Categories["rechnung"] = docs
+	u.exec("UPDATE files SET rel_path = 'Privat/Briefe/2026/2026-10-01_Anna_Brief.pdf' WHERE file_id = ?", fileC)
 	// A folder to choose: not together with others, unseen (C218).
 	reason := func(r string) { u.exec("UPDATE review_items SET reason = ? WHERE id = 'rv-000001'", r) }
 	reason("folder_open")
@@ -382,9 +409,13 @@ func TestReviewNextDocument(t *testing.T) {
 
 func TestBulkApprove(t *testing.T) {
 	u := newReviewUI(t)
+	u.backend.target = "A/x.pdf"
+	if w := u.v1("POST", "/v1/waiting/approve", wire.ApproveRequest{Items: []wire.ItemVersion{{ID: "rv-000001", Version: 3}}}); w.Code != 400 || len(u.backend.calls) != 0 {
+		t.Errorf("without a place: %d", w.Code)
+	}
 	u.backend.bulk = pipeline.BulkResult{Done: []pipeline.ResolveResult{{}, {}}}
-	done, _ := pageOf[wire.Done](t, u.v1("POST", "/v1/waiting/approve", wire.ApproveRequest{Items: []wire.ItemVersion{{ID: "rv-000002", Version: 1}, {ID: "rv-000001", Version: 3}}}))
-	if c := u.backend.calls[0]; fmt.Sprintf("%v %v %s", c.ids, c.versions, c.actor) != "[rv-000002 rv-000001] [1 3] pc:TEST-PC" || done.Message != "2 documents were filed." || done.Filed != 2 {
+	done, _ := pageOf[wire.Done](t, u.v1("POST", "/v1/waiting/approve", wire.ApproveRequest{Items: []wire.ItemVersion{{ID: "rv-000002", Version: 1, Expect: "/Volumes/Archiv/B/x.pdf"}, {ID: "rv-000001", Version: 3, Expect: "/Volumes/Archiv/A/x.pdf"}}}))
+	if c := u.backend.calls[0]; !slices.Equal(c.elsewhere, []string{"rv-000002"}) || fmt.Sprintf("%v %v %s", c.ids, c.versions, c.actor) != "[rv-000002 rv-000001] [1 3] pc:TEST-PC" || done.Message != "2 documents were filed." || done.Filed != 2 {
 		t.Errorf("%+v %+v", c, done)
 	}
 }

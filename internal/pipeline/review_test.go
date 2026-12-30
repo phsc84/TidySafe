@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -223,7 +224,7 @@ func TestUnfileReopenBulk(t *testing.T) {
 	var br BulkResult
 	d.Do(context.Background(), func() (any, error) {
 		var err error
-		br, err = d.BulkApprove([]string{it[0].id, it[1].id, it[2].id}, []int64{3, 7, 1}, "uid:501")
+		br, err = d.BulkApprove([]BulkItem{{ID: it[0].id, Version: 3}, {ID: it[1].id, Version: 7}, {ID: it[2].id, Version: 1}}, "uid:501")
 		return nil, err
 	})
 	if len(br.Done) != 1 || br.Failed != it[1].id {
@@ -232,7 +233,7 @@ func TestUnfileReopenBulk(t *testing.T) {
 	if got := e.files("archive"); len(got) != 1 {
 		t.Errorf("archive after bulk: %v", got)
 	}
-	if _, err := d.Do(context.Background(), func() (any, error) { return d.BulkApprove(nil, nil, "uid:501") }); code(err) != control.CodeBadRequest {
+	if _, err := d.Do(context.Background(), func() (any, error) { return d.BulkApprove(nil, "uid:501") }); code(err) != control.CodeBadRequest {
 		t.Errorf("empty bulk: %v", err)
 	}
 }
@@ -375,5 +376,48 @@ func TestFileItemPlace(t *testing.T) {
 	rr := eventsNamed(e.events(), "review_resolved")
 	if len(rr) != 1 || rr[0].ActorID == nil || *rr[0].ActorID != "pc:test" {
 		t.Errorf("review_resolved: %v", rr)
+	}
+}
+
+// Several documents approved at once go to the places the list showed, or nowhere (C221): the list stands
+// still while documents are selected.
+func TestBulkApprovePlace(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: supervised")
+	d := e.startProcessing(t)
+	e.inbox("a.pdf", docgen.TextPDF(invoiceText))
+	e.inbox("b.pdf", docgen.TextPDF(invoiceText+"\nKopie"))
+	d.settle(t, e)
+	it := d.items(t)
+	if len(it) != 2 {
+		t.Fatalf("items: %+v", it)
+	}
+	approve := func(places ...string) BulkResult {
+		t.Helper()
+		var items []BulkItem
+		for i, place := range places {
+			items = append(items, BulkItem{ID: it[i].id, Version: 1, Wanted: func(rel string) bool { return rel == place }})
+		}
+		res, err := d.BulkApproveItems(context.Background(), items, "pc:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	const place = "Rechnungen/2026/2026-11-03_Musterwerk_Rechnung.pdf"
+	if res := approve("Alt/2026/x.pdf", place); len(res.Done) != 0 || res.Failed != it[0].id || !errors.Is(res.Err, ErrTargetChanged) {
+		t.Errorf("the scheme has changed: %+v", res)
+	}
+	if recs := e.events(); len(eventsNamed(recs, "review_resolved")) != 0 || len(e.files("archive")) != 0 || slices.ContainsFunc(recs, func(r journal.Record) bool {
+		return r.Event == "action_intent" && r.Actor == journal.ActorUser
+	}) {
+		t.Error("a decision or a move was written")
+	}
+	// The list showed the same free name for both; the second one would silently get another.
+	if res := approve(place, place); len(res.Done) != 1 || res.Done[0].Target != place || res.Failed != it[1].id || !errors.Is(res.Err, ErrTargetChanged) {
+		t.Errorf("the same name: %+v", res)
+	}
+	if got := e.files("archive"); len(got) != 1 {
+		t.Errorf("archive: %v", got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
@@ -159,6 +160,42 @@ func nameTaken(db *sql.DB, fileID string, r result) (bool, error) {
 	err := db.QueryRow(`SELECT COUNT(*) FROM files WHERE root = 'archive_root' AND status = 'archived' AND rel_path = ? COLLATE NOCASE AND file_id <> ?`,
 		r.Dir+"/"+r.File, fileID).Scan(&n)
 	return n > 0, err
+}
+
+// firstFree is the first of the names that is free in the folder, as far as the index knows, and whether the
+// very first one is taken. The worker takes the same one (§12.3).
+func firstFree(db *sql.DB, fileID, dir string, names []string) (name string, taken bool, err error) {
+	for i, n := range names {
+		used, err := nameTaken(db, fileID, result{Dir: dir, File: n})
+		if err != nil {
+			return "", false, err
+		}
+		if !used {
+			return n, i > 0, nil
+		}
+	}
+	return names[0], true, nil // none is: the worker says so
+}
+
+// approved is where approving the proposal as it is files the document: the result with a name that is
+// free (C221).
+func (it reviewItem) approved(db *sql.DB, p *config.Policy, text string, now time.Time) (r result, taken bool, err error) {
+	v := it.values()
+	r = it.result(p, v, text)
+	if !r.complete() {
+		return r, false, nil
+	}
+	v, date, errs := pipeline.CheckValues(p, v, true, now)
+	if len(errs) > 0 {
+		return r, false, nil // the worker refuses it
+	}
+	dir, names, errs := pipeline.TargetNames(p, v, date, it.Proposal, it.Own, text, it.ext())
+	if len(errs) > 0 {
+		return r, false, nil
+	}
+	r.Dir = dir
+	r.File, taken, err = firstFree(db, it.FileID, dir, names)
+	return r, taken, err
 }
 
 // archiveRoot is archive_root as the user sees it, and the separator of its paths.
