@@ -27,7 +27,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C219, RF-79.
+Next free IDs: C220, RF-79.
 
 ## 2. Changes
 
@@ -276,6 +276,10 @@ Acceptance: `TestTwoNamesOfOneSender` and `TestNamesOfOneClient` (their cases wi
 **C218 A document whose folder is open is decided on its own.** Evidence: in `supervised`, a document with `folder_open` could be selected on the Dashboard and approved together with others, into the folder of the latest one. The list says *Folder open*, but the folders to choose from stand only in the form.
 Change: it cannot be selected there. SPEC-pipeline §10.8.
 Acceptance: `TestWaiting`.
+
+**C219 (serious) The number of an invoice stays with its document.** Evidence: a user who added the invoice number to a name (`… Rechnung 4711`) taught it to TidySafe, and every later invoice of the sender got the same number in its name, in `live` without a question. The specification allowed this, because a contract number cannot be told from a running one by the name alone. The texts of the documents tell. About 80 names in the user's archive have this form.
+Change: a number of at least three digits is only used for the next document if that one shows it, too, or if the document the name comes from does not show it either (the user's own filing number). Else the template of the category names the document. SPEC-pipeline §11.1.
+Acceptance: `TestNumberInLearnedName`, `TestNamesOfOneClient` (their cases with an invoice number fail on the old code), `TestForeignNumber`.
 
 ## 3. Refactoring: round 4, towards level 3
 

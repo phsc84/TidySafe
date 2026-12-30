@@ -189,10 +189,12 @@ func (s *Server) afterItem(id string) *wire.Target {
 const (
 	noDateInName = " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
 	nameNotKept  = " The name shows a period that belongs to this document only, so the next documents of this sender get the usual name."
+	numberInName = " It has a number of this document, so the next documents of this sender get this name only if they show the number, too."
 )
 
 // learnedNameNote tells what is special about the name scheme the user's values teach (§11.1).
-func learnedNameNote(p *config.Policy, v pipeline.ResolveValues) string {
+// text is that of the document.
+func learnedNameNote(p *config.Policy, v pipeline.ResolveValues, text string) string {
 	date, err := dates.Parse(v.Date)
 	if err != nil || !v.LearnScheme || v.Name == "" {
 		return ""
@@ -204,6 +206,8 @@ func learnedNameNote(p *config.Policy, v pipeline.ResolveValues) string {
 		return nameNotKept // C205
 	case !strings.Contains(scheme, "{date}") && !strings.Contains(scheme, "{year}"):
 		return noDateInName
+	case naming.ForeignNumber(scheme, text, ""):
+		return numberInName // C219
 	}
 	return ""
 }
@@ -239,7 +243,7 @@ func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	text := masker(p, url.Values{})(it.Name + " was filed as " + shownDir(p, res.Target) + ".")
-	return answer(s, w, wire.Done{Message: text + learnedNameNote(p, v), Tone: wire.ToneOK, Next: next, Filed: 1})
+	return answer(s, w, wire.Done{Message: text + learnedNameNote(p, v, s.b.Text(it.FileID)), Tone: wire.ToneOK, Next: next, Filed: 1})
 }
 
 func (s *Server) v1Unfile(w http.ResponseWriter, r *http.Request) error {

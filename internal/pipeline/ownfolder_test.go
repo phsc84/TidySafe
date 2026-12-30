@@ -356,6 +356,7 @@ func TestNamesOfOneClient(t *testing.T) {
 		want  string
 	}{
 		"to and fro":    {[][]string{{"Konto"}, {"Depot"}, {"Konto"}}, ""},
+		"its number":    {[][]string{{"Nr 4711"}}, ""}, // C219
 		"as usual":      {[][]string{{"Konto", "Anhang"}, {"Anhang", "Konto"}}, ""},
 		"with appendix": {[][]string{{"Konto"}, {"Konto", "Anhang"}, {"Konto", "Anhang"}}, "Konto"},
 	} {
@@ -380,7 +381,7 @@ func TestNamesOfOneClient(t *testing.T) {
 				t.Fatalf("not filed: %+v", r.Counts)
 			}
 			for _, f := range e.files("archive") {
-				if !slices.Contains(before, f) && (!strings.HasPrefix(f, dir) || !strings.Contains(f, c.want) || c.want == "" && (strings.Contains(f, "Konto") || strings.Contains(f, "Depot") || strings.Contains(f, "Anhang"))) {
+				if !slices.Contains(before, f) && (!strings.HasPrefix(f, dir) || !strings.Contains(f, c.want) || c.want == "" && (strings.Contains(f, "Konto") || strings.Contains(f, "Depot") || strings.Contains(f, "4711") || strings.Contains(f, "Anhang"))) {
 					t.Errorf("filed as %s", f)
 				}
 			}

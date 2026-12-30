@@ -148,3 +148,48 @@ func TestTwoNamesOfOneSender(t *testing.T) {
 		}
 	}
 }
+
+// The user adds the number of an invoice to its name. The next invoice has another number and must not get that
+// one. A number that stands in the next document, too, is that of a contract, and one that stands in neither is of
+// the user's own filing system: both stay (C219).
+func TestNumberInLearnedName(t *testing.T) {
+	for name, number := range map[string]string{"Rechnung 4711": "4711", "Vertrag 88123": "", "Ablage 555": ""} {
+		for _, method := range []string{"rule", "archive"} {
+			t.Run(name+" by "+method, func(t *testing.T) {
+				e := newEnv(t)
+				e.setPolicy("mode: dry_run", "mode: live")
+				d := e.startProcessing(t)
+				doc := func(nr int, date string) []byte {
+					if method == "archive" {
+						return letterOn(date, fmt.Sprintf("Vertrag 88.123\nRechnung %d", nr))
+					}
+					return docgen.TextPDF(fmt.Sprintf("Musterwerk Energie AG\nRechnung Nr. %d\nVertrag 88.123\nRechnungsdatum: %s\nTotal CHF 10.00", nr, date))
+				}
+				if r := d.next(t, e, "a.pdf", doc(4711, "03.01.2026")); r.Counts.Review == 1 {
+					d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-01-03"})
+				}
+				first := e.files("archive")[0]
+				renamed := path.Dir(first) + "/2026-01-03 " + name + ".pdf"
+				d.moveInArchive(t, e, first, renamed)
+				if number != "" { // an older version has given the name to another document already
+					copied := path.Dir(first) + "/2026-01-20 " + name + ".pdf"
+					e.archive(copied, doc(4700, "20.01.2026"))
+					d.sync(t, e)
+					d.do(func() {
+						if _, err := d.ix.DB().Exec("UPDATE files SET (method, category, issuer, issuer_text, doc_date, dir_pattern, name_pattern) = (SELECT 'archive', category, issuer, issuer_text, '2026-01-20', dir_pattern, name_pattern FROM files WHERE rel_path = ?) WHERE rel_path = ?", renamed, copied); err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				if r := d.next(t, e, "b.pdf", doc(4712, "03.02.2026")); r.Counts.Filed != 1 {
+					t.Fatalf("not filed: %+v", r.Counts)
+				}
+				for _, f := range e.files("archive") {
+					if !strings.Contains(f, "/2026-01") && (number != "" && strings.Contains(f, number) || number == "" && path.Base(f) != "2026-02-03 "+name+".pdf") {
+						t.Errorf("filed as %s", f)
+					}
+				}
+			})
+		}
+	}
+}
