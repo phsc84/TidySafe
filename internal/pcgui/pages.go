@@ -378,7 +378,8 @@ func (s *session) save(path, name string, untrusted bool) {
 }
 
 // openFolder shows a document in Explorer. The path comes from the Mac, so it is checked, and the user
-// agrees once to the folder it is in (§18.7).
+// agrees once to an archive on a server: opening it can make Windows log in there. A drive letter leads only
+// where the user has connected it (§18.7, C207).
 func (s *session) openFolder(root, full string) {
 	refuse := func(text string) {
 		s.message = &view.Message{Tone: wire.ToneWarning, Text: text}
@@ -389,7 +390,7 @@ func (s *session) openFolder(root, full string) {
 		refuse("This folder cannot be opened. The path from the Mac is not a path of the archive on this PC.")
 		return
 	}
-	if s.opt.App.ArchiveFolder() != root {
+	if strings.HasPrefix(root, `\\`) && s.opt.App.ArchiveFolder() != root {
 		if !s.f.ask("Open folders below “"+root+"”?", "TidySafe on the Mac says that this is your archive on this PC. Agree only if you know this folder. TidySafe asks again if the Mac names another one.", "Open") {
 			return
 		}
