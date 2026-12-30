@@ -99,3 +99,52 @@ func TestTwoFoldersOfOneSender(t *testing.T) {
 		}
 	}
 }
+
+// A sender with two contracts in one folder, told apart by a word in the name: the word of the latest
+// document must not stand in the name of the next one, which can be of the other contract (C217).
+func TestTwoNamesOfOneSender(t *testing.T) {
+	for _, method := range []string{"rule", "archive"} {
+		for name, c := range map[string]struct {
+			words []string // in the names the user gave
+			want  string
+		}{
+			"to and fro":   {[]string{"Auto", "Haushalt", "Auto"}, ""},
+			"renamed once": {[]string{"Auto", "Haushalt"}, "Haushalt"},
+			"settled":      {[]string{"Haushalt", "Auto", "Haushalt", "Haushalt", "Haushalt"}, "Haushalt"},
+		} {
+			t.Run(name+" by "+method, func(t *testing.T) {
+				e := newEnv(t)
+				e.setPolicy("mode: dry_run", "mode: live")
+				d := e.startProcessing(t)
+				doc := func(month int) []byte {
+					date := fmt.Sprintf("03.%02d.2026", month)
+					if method == "archive" {
+						return letterOn(date, fmt.Sprint("Brief ", month))
+					}
+					return docgen.TextPDF(fmt.Sprintf("Musterwerk Energie AG\nRechnung Nr. %d\nRechnungsdatum: %s\nTotal CHF 10.00", month, date))
+				}
+				for i, word := range c.words {
+					before := e.files("archive")
+					if r := d.next(t, e, fmt.Sprintf("d%d.pdf", i), doc(i+1)); r.Counts.Review == 1 {
+						d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: fmt.Sprintf("2026-%02d-03", i+1)})
+					}
+					for _, f := range e.files("archive") {
+						to := path.Dir(f) + fmt.Sprintf("/2026-%02d-03 Police %s.pdf", i+1, word)
+						if !slices.Contains(before, f) && f != to {
+							d.moveInArchive(t, e, f, to)
+						}
+					}
+				}
+				before := e.files("archive")
+				if r := d.next(t, e, "next.pdf", doc(9)); r.Counts.Filed != 1 {
+					t.Fatalf("not filed: %+v", r.Counts)
+				}
+				for _, f := range e.files("archive") {
+					if !slices.Contains(before, f) && (strings.Contains(f, "Police") != (c.want != "") || !strings.Contains(f, c.want)) {
+						t.Errorf("name %s", path.Base(f))
+					}
+				}
+			})
+		}
+	}
+}

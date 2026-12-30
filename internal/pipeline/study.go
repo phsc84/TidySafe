@@ -272,8 +272,8 @@ func (d *Daemon) senderScheme(category, issuer, fileID string) (s Scheme, others
 	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 {
 		return s, nil
 	}
-	if refs[0].dirPattern != "" || refs[0].namePattern != "" {
-		s = Scheme{Dir: refs[0].dirPattern, Name: refs[0].namePattern, Ref: refs[0].fileID}
+	if name := clearName(refs); refs[0].dirPattern != "" || name != "" {
+		s = Scheme{Dir: refs[0].dirPattern, Name: name, Ref: refs[0].fileID}
 	}
 	return s, d.otherFolders(category, refs)
 }

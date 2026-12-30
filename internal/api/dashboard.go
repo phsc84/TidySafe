@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/journal"
 	"github.com/phsc84/tidysafe/internal/pipeline"
@@ -94,8 +95,8 @@ func (s *Server) loadDashboard(q url.Values) (dashboardBody, error) {
 		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, now), Version: it.Version, Selectable: b.Waiting.Bulk && !it.Virtual && it.complete()}
 		res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
 		row.place, row.open = place(v.Policy, show, res.Dir, res.File, false), res.Open
-		if !res.complete() {
-			row.Selectable = false // nothing to approve without a target
+		if !res.complete() || it.Reason == decide.ReasonFolderOpen {
+			row.Selectable = false // nothing to approve without a target, or a folder to choose (C218)
 		}
 		b.Waiting.Rows = append(b.Waiting.Rows, row)
 	}

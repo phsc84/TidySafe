@@ -18,6 +18,7 @@ func TestOtherFolders(t *testing.T) {
 		"ABAC A":    "B C",
 		"AAAB":      "B", // three on that day do not settle it
 		"A B A":     "B", // to and fro
+		"A B C":     "",  // moved twice
 		"A B C A":   "B C",
 		"A A B A":   "B",
 		"A B a":     "B", // the same folder for the disk

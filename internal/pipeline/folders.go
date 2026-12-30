@@ -5,13 +5,13 @@ import (
 	"strings"
 )
 
-// Does the archive say where the next document of a sender, account or client belongs (§10.8, C213, C216)?
-// The latest document tells, unless those before it speak against it.
+// Does the archive say where the next document of a sender, account or client belongs, and how it is named
+// (§10.8, C213, C216, C217)? The latest document tells, unless those before it speak against it.
 
 // settledRefs: so many latest documents in one folder settle the question, as for the payment method.
 const settledRefs = 3
 
-// placed is an archived document: its date and the scheme of its folder.
+// placed is an archived document: its date and the scheme of its folder, or that of its name.
 type placed struct{ date, dir string }
 
 // otherFolders are the folders that are as likely as that of the latest document; nil if that one is clear.
@@ -66,4 +66,18 @@ func (d *Daemon) otherFolders(category string, refs []reference) []string {
 		}
 	}
 	return otherFolders(docs)
+}
+
+// clearName is the name scheme of the latest reference of one sender in a category, the latest first. It is ""
+// (the template of the category) if another name is as likely: it can say something that is not true of the
+// next document, such as the contract (C217).
+func clearName(refs []reference) string {
+	docs := make([]placed, len(refs))
+	for i, r := range refs {
+		docs[i] = placed{r.docDate, r.namePattern}
+	}
+	if len(docs) == 0 || otherFolders(docs) != nil {
+		return ""
+	}
+	return refs[0].namePattern
 }
