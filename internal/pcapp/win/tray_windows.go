@@ -332,11 +332,11 @@ func (t *Tray) menu() {
 	}
 	defer call(procDestroyMenu, m)
 	add := func(flags uint32, id int, text string) {
-		var p uintptr
+		var p *uint16 // not a number before the call: a number keeps nothing alive
 		if text != "" {
-			p = uintptr(unsafe.Pointer(ptr(text)))
+			p = ptr(text)
 		}
-		call(procAppendMenuW, m, uintptr(flags), uintptr(id), p)
+		call(procAppendMenuW, m, uintptr(flags), uintptr(id), uintptr(unsafe.Pointer(p)))
 	}
 	checked := func(on bool) uint32 {
 		if on {

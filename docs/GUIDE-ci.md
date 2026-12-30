@@ -32,7 +32,7 @@ Find the failing step, reproduce it on the PC, fix the cause and not the check: 
 - **Two systems:** every step runs for `windows/amd64` and `darwin/arm64`. The failing step names the system; a finding for macOS can be reproduced on the PC.
 - **The tools** are pinned in the `tool` block of `go.mod`. One package alone: `go tool staticcheck ./internal/<package>`; more about a vulnerability: `go tool govulncheck -show verbose ./...`.
 - **staticcheck:** the checks that are turned off, and why, are in [staticcheck.conf](../staticcheck.conf).
-- **deadcode** reports a function that no code reaches on either system.
+- **deadcode** reports a function that no code reaches on any system its file is built for.
 - **licences:** a new Go module in the program also gets its line in [THIRD_PARTY_LICENSES](../THIRD_PARTY_LICENSES), and one that is gone loses it. The programs of a release are in `scripts/licences.json`.
 - **size:** the limits are in [SPEC-quality.md](SPEC-quality.md) section 3, the exceptions with their reasons in `docs/quality/project.json`.
 - **"open internal\pcsetup\kit\…: cannot find the file":** a build ran at the same time in the same folder; it puts files there and takes them away again. Run the check alone.

@@ -25,14 +25,15 @@
 | RF-81 | Another full review of the critical packages, because RF-80 found a serious defect | developer | done 2026-12-30: one serious defect (C222) |
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C224, RF-84.
+Next free IDs: C225, RF-85.
 
 ## 2. Changes
 
@@ -302,6 +303,10 @@ Acceptance: `TestUnreadDates`, `TestRuleDateNotUsable`, `TestDateOfSomethingElse
 Change: the agent counts what has been left for an hour and says when it cannot work; the attention items `uploads_left` and `ingest_blocked` show it on the Dashboard and as a notification, and doctor names the second. The log names every entry. SPEC-mac §17.1, §22.4.3, SPEC-gui §19.3.
 Acceptance: `TestUploadsLeft`, `TestQueuedIsNotLeft`, `TestBlockedAgent`, `TestUploadsNotTakenOver`.
 
+**C224 A field says when a paste did not fit.** Evidence: text fields have a limit (the sender 40 characters, a filter 100), and Windows cuts a longer paste there without a message. The user could file under a sender whose end is missing, or filter for a text they did not mean.
+Change: a message below the field, or below the line of filters, until there is room again. SPEC-gui §18.4.
+Acceptance: `TestWindowCutPaste`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -322,7 +327,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
 | Failures without a test | 6 | 0 |
 | Serious defects in the last full review | 2 (both fixed) | 0 (RF-83); RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
-| Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` |
+| Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
 
 ### 3.3 Items
 
@@ -409,6 +414,10 @@ Acceptance: as for RF-64.
 **RF-83 (P1) Nineteenth full review.** Done 2026-12-30: all 13 packages read, and what the agent and the PC app remember; no serious defect. Asked for by the user.
 Change: the question of this round: what does TidySafe remember, and does it notice when what that rests on has changed (settings, rules, version, key, file)? Looked at and left as it is, because nothing is lost or filed wrongly: the version of the index projection was not raised with C180, so a blocked file that was gone before stays in the count until `tidysafe retry`; if `sender.key` is lost, a new one is made without a message, and TidySafe asks about senders it knew by their IBAN until `index-archive --rekey`.
 Acceptance: as for RF-64.
+
+**RF-84 (P2) safekit 1.0.0.** Done 2026-12-30. Evidence: TidySafe used 0.7.0. The new `guitest.PointerArguments` found a small defect in the menu of the tray icon: the address of a text was kept as a number before Windows got it, and a number does not keep the text in memory. The coverage would have counted as unknown, because `cmd/tidysafe-pc/main_other.go` was in no profile.
+Change: the pointer stays a pointer until the call. `main_other.go` is gone: it was a message for systems the PC app is not built for. SPEC-quality has the text of safekit 1.0.0.
+Acceptance: `TestPointerArguments`; a measurement on the PC and the Mac without files that are in no profile.
 
 ### 3.4 Carried over
 

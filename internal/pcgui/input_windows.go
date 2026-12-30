@@ -1,6 +1,7 @@
 package pcgui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
@@ -17,6 +18,7 @@ type input struct {
 	hwnd    win32.HWND
 	buttons []win32.HWND // next to it
 	v       view.Field
+	said    string // the problem that screen readers know
 }
 
 // changed sends what the control holds to the session. done: the field was left, or Enter pressed.
@@ -99,7 +101,10 @@ func (b *builder) edit(f *input) (buttons []cell) {
 	v := f.v
 	f.hwnd = f.panel.Edit(win32.ES_AUTOHSCROLL, widget.TextBody, uintptr(b.id(func(code uint16) {
 		switch code {
+		case win32.EN_MAXTEXT: // comes before the change
+			f.setCut(true)
 		case win32.EN_CHANGE:
+			f.setCut(b.n.cut[f.v.ID] && f.full())
 			f.changed(false)
 			b.n.suggest(f)
 		case win32.EN_KILLFOCUS:
@@ -118,6 +123,29 @@ func (b *builder) edit(f *input) (buttons []cell) {
 		buttons = append(buttons, b.fieldButton(f, widget.GlyphChevronDown, "Suggestions for "+v.Label, b.n.allSuggestions))
 	}
 	return buttons
+}
+
+// full reports whether the control has no room left. Half of a character that did not fit leaves room for one.
+func (f *input) full() bool {
+	const getTextLength = 0x000E // WM_GETTEXTLENGTH
+	return int(win32.SendMessage(f.hwnd, getTextLength, 0, 0))+1 >= win32.TextLimit(f.hwnd)
+}
+
+// setCut keeps whether the control had no room for all of the input. The message goes when there is room again.
+func (f *input) setCut(on bool) {
+	if f.n.cut[f.v.ID] == on {
+		return
+	}
+	f.n.cut[f.v.ID] = on
+	f.n.render()
+}
+
+// problem is what stands below the field: that some of the input is missing (C224), and what is wrong with it.
+func (f *input) problem() string {
+	if !f.n.cut[f.v.ID] {
+		return f.v.Error
+	}
+	return strings.TrimSpace(fmt.Sprintf("Only %d characters fit here. The rest was left out. %s", win32.TextLimit(f.hwnd), f.v.Error))
 }
 
 // fieldButton makes a button that belongs to f.
@@ -156,8 +184,9 @@ func (f *input) set(v view.Field) {
 			win32.Enable(h, !v.Disabled)
 		}
 	}
-	if v.Error != old.Error {
-		win32.SetAccessibleDescription(f.hwnd, v.Error)
+	if p := f.problem(); p != f.said {
+		f.said = p
+		win32.SetAccessibleDescription(f.hwnd, p)
 	}
 	f.panel.Tip(f.hwnd, v.Tip)
 }
@@ -212,8 +241,8 @@ func (b *builder) form(st *stack, gap int32, v view.Form) {
 		note := st.panel.Paragraph("", widget.TextSmall, pal.TextSecondary)
 		nr := st.add(2, 0, cell{dip: formLabel}, cell{hwnd: note, style: widget.TextSmall, wrap: true, fill: true})
 		set := func(f view.Field) {
-			setText(problem, f.Error)
-			st.show(pr, f.Error != "")
+			setText(problem, in.problem())
+			st.show(pr, in.problem() != "")
 			setText(note, f.Note)
 			st.show(nr, f.Note != "")
 		}
@@ -247,6 +276,19 @@ func (b *builder) filters(st *stack, gap int32, v view.Filters) {
 		}
 		st.add(gap, widget.EditHeight, cells...)
 	}
+	problem := st.panel.Paragraph("", widget.TextSmall, pal.Error)
+	pr := st.add(2, 0, cell{hwnd: problem, style: widget.TextSmall, wrap: true, fill: true})
+	show := func() {
+		var list []string
+		for _, f := range all {
+			if p := f.problem(); p != "" {
+				list = append(list, f.v.Label+": "+p)
+			}
+		}
+		setText(problem, strings.Join(list, " "))
+		st.show(pr, len(list) > 0)
+	}
+	show()
 	b.updates = append(b.updates, func(bl view.Block) {
 		i := 0
 		for _, line := range bl.(view.Filters).Lines {
@@ -255,5 +297,6 @@ func (b *builder) filters(st *stack, gap int32, v view.Filters) {
 				i++
 			}
 		}
+		show()
 	})
 }

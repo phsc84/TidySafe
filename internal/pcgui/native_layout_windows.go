@@ -89,6 +89,7 @@ func (n *native) renderNow() {
 		if old.key != "" {
 			n.scroll[old.key] = n.body.ScrollOffset()
 		}
+		clear(n.cut)
 		n.closeOverlay()
 	}
 	n.filling = true

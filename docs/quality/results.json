@@ -1,5 +1,5 @@
 {
-  "commit": "c38ed16",
+  "commit": "889ee30",
   "date": "2026-12-30",
   "checks": {
     "deadcode": [],
@@ -10,8 +10,8 @@
     "vet": []
   },
   "size": {
-    "files": 255,
-    "functions": 2150,
+    "files": 254,
+    "functions": 2235,
     "over": [
       {
         "name": "internal/config/validate.go validate",
@@ -97,7 +97,7 @@
     },
     "internal/control": {
       "statements": 250,
-      "reached": 212
+      "reached": 215
     },
     "internal/dates": {
       "statements": 235,
@@ -153,15 +153,15 @@
     },
     "internal/pcapp": {
       "statements": 1075,
-      "reached": 935
+      "reached": 934
     },
     "internal/pcapp/win": {
       "statements": 689,
-      "reached": 350
+      "reached": 349
     },
     "internal/pcgui": {
-      "statements": 3284,
-      "reached": 2632
+      "statements": 3308,
+      "reached": 2658
     },
     "internal/pcgui/view": {
       "statements": 716,
@@ -173,7 +173,7 @@
     },
     "internal/pipeline": {
       "statements": 4494,
-      "reached": 4243
+      "reached": 4244
     },
     "internal/rules": {
       "statements": 319,
@@ -399,28 +399,23 @@
       ]
     },
     "internal/naming": {
-      "source": "deda5ad6b0f1ded2",
+      "source": "a720707a9184e82a",
       "total": 295,
       "tried": 150,
-      "killed": 132,
+      "killed": 137,
       "survived": [
         "numbers.go:40 showsNumber: len(digits) >= spacedDigits with >",
-        "override.go:120 yearPattern: seg[i] <= '9' with <",
-        "override.go:148 datePattern: i > 1 && name[i-1] == '-' with ||",
-        "override.go:148 datePattern: i > 1 with >=",
-        "override.go:149 datePattern: end+1 < len(name) && name[end] == '-' && digit(name[end+1]) with ||",
         "override.go:149 datePattern: end+1 < len(name) && name[end] == '-' with ||",
+        "override.go:194 fixedDates: b <= '9' with <",
         "override.go:199 fixedDates: d.Y < 2100 with <=",
-        "override.go:199 fixedDates: d.Y >= 1900 with >",
-        "override.go:59 CheckNameOverride: without name = norm.NFC.String(name)",
-        "paid.go:50 ParsePaid: i > 0 && i == len(parts)-1 with ||",
+        "paid.go:50 ParsePaid: i > 0 with >=",
         "parse.go:126 compiled: len(compiledRE) >= maxCompiled with >",
+        "parse.go:126 compiled: not (len(compiledRE) >= maxCompiled)",
         "parse.go:127 compiled: without clear(compiledRE) (no test gets there)",
-        "parse.go:63 ParseName: not (v != m[i]) (no test gets there)",
-        "period.go:138 monthFolder: m.besideYear || afterYear && !m.short with &&",
-        "render.go:167 ReviewName: len(s) > room with >=",
-        "render.go:56 Target: without in[\"{year}\"] = fmt.Sprintf(\"%04d\", p.Year) (no test gets there)",
-        "render.go:90 Target: len(r) <= 1 with <",
+        "parse.go:90 templateRE: without tpl = norm.NFC.String(tpl)",
+        "render.go:169 ReviewName: without s = strings.TrimRight(string(r[:len(r)-1]), \"-\") (no test gets there)",
+        "render.go:85 Target: len(base) <= MaxBaseBytes with <",
+        "render.go:90 Target: len(r) <= 1 || !strings.Contains(p.NameTemplate, \"{issuer}\") with &&",
         "sanitize.go:42 Sanitize: len(out) > MaxSanitizedRunes with >="
       ]
     },
@@ -462,22 +457,29 @@
       ]
     },
     "internal/rules": {
-      "source": "5057a1cd57bf5f13",
+      "source": "b5a94737cd77bed6",
       "total": 249,
       "tried": 150,
-      "killed": 139,
+      "killed": 132,
       "survived": [
-        "eval.go:185 Rule.Dates: without sort.Slice(out, func(i, j int) bool { return out[i].String() < out[...",
+        "eval.go:106 Node.match: n.Field == \"text_head\" && *hit == \"\" with ||",
+        "eval.go:185 Rule.Dates: out[i].String() < out[j].String() with <=",
+        "eval.go:192 Rule.ShowsDate: not (r.Date != nil) (no test gets there)",
+        "eval.go:192 Rule.ShowsDate: not (r.Date.re != nil) (no test gets there)",
+        "eval.go:192 Rule.ShowsDate: r.Date != nil && r.Date.re != nil with || (no test gets there)",
+        "eval.go:48 prepare: name == \"filename\" || name == \"qr_iban\" with &&",
         "eval.go:48 prepare: name == \"filename\" || name == \"qr_iban\" || name == \"qr_creditor\" with &&",
-        "eval.go:48 prepare: not (name == \"qr_creditor\")",
-        "eval.go:48 prepare: not (name == \"qr_iban\")",
-        "plain.go:52 yamlFields: tag != \"\" && tag != \"-\" with ||",
+        "eval.go:48 prepare: not (name == \"filename\")",
+        "eval.go:49 prepare: without raw = collapse(raw)",
+        "rules.go:113 Node.UnmarshalYAML: i+1 < len(v.Content) with <=",
+        "rules.go:188 Parse: len(f.Rules) > MaxRules with >=",
         "rules.go:211 Parse: *a.Priority < *b.Priority with <=",
-        "rules.go:213 Parse: a.ID < b.ID with <=",
         "rules.go:232 compileRule: *r.Priority < 0 with <=",
+        "rules.go:232 compileRule: *r.Priority > MaxPriority with >=",
         "rules.go:316 compileCondition: len(n.Value) > MaxAnyItems with >=",
-        "rules.go:332 compileCondition: len(n.Value[0]) > MaxRegexBytes with >=",
-        "rules.go:364 compileDate: d.Format == \"\" || err != nil with &&"
+        "rules.go:320 compileCondition: utf8.RuneCountInString(v) > MaxItemChars with >=",
+        "rules.go:396 Node.describe: len(kids) > 1 with >=",
+        "rules.go:399 Node.describe: len(kids) > 1 with >="
       ]
     },
     "internal/rulesrepo": {
@@ -532,9 +534,9 @@
     "internal/index": "55592e94436234f2",
     "internal/ingest": "ac10c34a0b64d9c3",
     "internal/journal": "6d4612d39c4c087b",
-    "internal/naming": "deda5ad6b0f1ded2",
+    "internal/naming": "a720707a9184e82a",
     "internal/pipeline": "01836a8ebf6b76ca",
-    "internal/rules": "5057a1cd57bf5f13",
+    "internal/rules": "b5a94737cd77bed6",
     "internal/rulesrepo": "67afa446ea6ae8b9",
     "internal/secrets": "e9c77cbc26e4d941"
   },
