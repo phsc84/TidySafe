@@ -144,7 +144,7 @@ func (d *Daemon) confirmedScheme(fileID, rel, text string, v ConfirmValues, date
 	switch {
 	case v.LearnScheme:
 		return Scheme{Dir: d.dirScheme(path.Dir(rel), v.Category, folderDate(p, v.Category, text, date)),
-			Name: naming.FreeDate(d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(extract.IBANs(text), p.Accounts)))}, nil
+			Name: naming.FreeDate(d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(text, p.Accounts)))}, nil
 	case p.Categories[v.Category].SeparateBy != "":
 		return d.ownScheme(v.Category, fileID), nil // not that of the sender's other accounts (C42)
 	}

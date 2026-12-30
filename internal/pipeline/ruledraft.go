@@ -200,11 +200,9 @@ func (d *Daemon) severalKinds(fileID string) bool {
 func (d *Daemon) ruleConditions(dr RuleDraft, doc rules.Doc, pr *decide.Proposal) []RuleCondition {
 	p := d.cfg.Policy
 	var out []RuleCondition
-	var foreign, own []string
+	var foreign []string
 	for _, i := range doc.IBANs {
-		if _, mine := p.Accounts[i]; mine {
-			own = append(own, i)
-		} else {
+		if _, mine := p.Accounts[i]; !mine {
 			foreign = append(foreign, i)
 		}
 	}
@@ -232,8 +230,9 @@ func (d *Daemon) ruleConditions(dr RuleDraft, doc rules.Doc, pr *decide.Proposal
 		}
 	}
 	cat := p.Categories[dr.Category]
-	if cat.Template == "statement" && cat.SeparateBy != config.SeparateByAccount && len(own) == 1 {
-		out = append(out, RuleCondition{Key: CondOwn, Value: own[0], Used: true, leaf: rulesrepo.Leaf{Field: "ibans", Op: "contains", Value: own[0]}})
+	own := extract.OwnIBAN(doc.Text, p.Accounts)
+	if cat.Template == "statement" && cat.SeparateBy != config.SeparateByAccount && own != "" {
+		out = append(out, RuleCondition{Key: CondOwn, Value: own, Used: true, leaf: rulesrepo.Leaf{Field: "ibans", Op: "contains", Value: own}})
 	}
 	for _, t := range append([]string{cat.Label}, cat.SignalTerms...) { // what tells the kinds apart
 		if f := foldCase.String(t); t != "" && strings.Contains(head, f) {

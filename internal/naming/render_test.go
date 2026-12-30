@@ -10,15 +10,12 @@ import (
 
 const (
 	ownA = "LI7899999000000123456" // allowlisted fixtures (bank code 99999)
-	ownB = "LI2199999000000777001"
-	thir = "CH1299999000000654321"
 )
 
 func params() Params {
 	return Params{
 		DirTemplate: "Rechnungen/{year}", NameTemplate: "{date}_{issuer}_{label}", Category: "rechnung", Label: "Rechnung",
 		Issuer: "Musterwerk Energie AG", Date: dates.Date{Y: 2026, M: 11, D: 3}, Ext: "pdf",
-		Accounts: map[string]string{ownA: "Privat", ownB: "Geschaeft"},
 	}
 }
 
@@ -33,15 +30,10 @@ func TestTarget(t *testing.T) {
 		{"all placeholders", func(p *Params) { p.NameTemplate = "{year}-{month}_{category}_{issuer}" }, "Rechnungen/2026", "2026-11_rechnung_Musterwerk-Energie-AG.pdf"},
 		{"statement, one own account", func(p *Params) {
 			p.NameTemplate = "{date}_{issuer}_{label}{account?}"
-			p.IBANs = []string{thir, ownA}
+			p.Account = "Privat"
 		}, "Rechnungen/2026", "2026-11-03_Musterwerk-Energie-AG_Rechnung_Privat.pdf"},
-		{"statement, two own accounts", func(p *Params) {
-			p.NameTemplate = "{date}_{issuer}_{label}{account?}"
-			p.IBANs = []string{ownA, ownB}
-		}, "Rechnungen/2026", "2026-11-03_Musterwerk-Energie-AG_Rechnung.pdf"},
 		{"statement, no own account", func(p *Params) {
 			p.NameTemplate = "{date}_{issuer}_{label}{account?}"
-			p.IBANs = []string{thir}
 		}, "Rechnungen/2026", "2026-11-03_Musterwerk-Energie-AG_Rechnung.pdf"},
 		{"suffix", func(p *Params) { p.Suffix = "_2" }, "Rechnungen/2026", "2026-11-03_Musterwerk-Energie-AG_Rechnung_2.pdf"},
 		{"jpg", func(p *Params) { p.Ext = "jpg" }, "Rechnungen/2026", "2026-11-03_Musterwerk-Energie-AG_Rechnung.jpg"},

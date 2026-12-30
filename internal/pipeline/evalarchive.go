@@ -117,7 +117,7 @@ func (d *Daemon) evalOutcome(e evalDoc, text string, date dates.Date) string {
 	defer func() { d.run.asOf = nil }()
 	facts := d.factsOf(extract.FileType(e.ftype), text)
 	dec := d.study(&study{fileID: e.id, name: e.name, facts: facts, in: decide.Input{Stable: true, TypeOK: true, Mode: config.ModeLive}}, true)
-	dir := d.evalDir(dec.Proposal, text, facts.IBANs, date)
+	dir := d.evalDir(dec.Proposal, text, date)
 	if pr := dec.Proposal; dec.Kind == decide.Review && pr != nil && pr.Method == "precedent" && pr.DirPattern != "" {
 		dir = pr.DirPattern // the category may still be open
 	}
@@ -136,7 +136,7 @@ func (d *Daemon) evalOutcome(e evalDoc, text string, date dates.Date) string {
 }
 
 // evalDir is the folder a proposal leads to; what the user still has to add does not matter for it.
-func (d *Daemon) evalDir(pr *decide.Proposal, text string, ibans []string, date dates.Date) string {
+func (d *Daemon) evalDir(pr *decide.Proposal, text string, date dates.Date) string {
 	p := d.cfg.Policy
 	if pr == nil || pr.Category == "" || p.Categories[pr.Category].SeparateBy != "" && pr.DirPattern == "" {
 		return ""
@@ -151,7 +151,7 @@ func (d *Daemon) evalDir(pr *decide.Proposal, text string, ibans []string, date 
 		return s
 	}
 	dir, _, err := naming.Target(withScheme(p, naming.Params{Category: pr.Category, Issuer: or(pr.Issuer, "x"), Date: date,
-		Year: folderYear(p, pr.Category, text, date), IBANs: ibans, Payment: or(pr.Payment, "x"), Ext: "pdf"}, pr.DirPattern, pr.NamePattern))
+		Year: folderYear(p, pr.Category, text, date), Account: accountLabel(text, p.Accounts), Payment: or(pr.Payment, "x"), Ext: "pdf"}, pr.DirPattern, pr.NamePattern))
 	if err != nil {
 		return ""
 	}

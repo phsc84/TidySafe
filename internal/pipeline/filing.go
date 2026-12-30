@@ -28,7 +28,7 @@ func (d *Daemon) logDecision(fileID string, dec decide.Decision, f extract.Facts
 	data := event.Decision{Decision: dec.Kind, Reason: dec.Reason, Detail: dec.Detail, Fields: nonNil(dec.Fields), Mode: mode}
 	if p := dec.Proposal; p != nil {
 		data.Date, data.DateSource, data.IssuerText, data.Payment = p.Date, p.DateSource, p.IssuerText, p.Payment
-		data.Account = strings.TrimPrefix(accountLabel(f.IBANs, d.cfg.Policy.Accounts), "_")
+		data.Account = strings.TrimPrefix(accountLabel(f.Text, d.cfg.Policy.Accounts), "_")
 	}
 	_, err := d.runEvent(fileID, data)
 	return err
@@ -41,17 +41,9 @@ func nonNil(s []string) []string {
 	return s
 }
 
-func accountLabel(ibans []string, accounts map[string]string) string {
-	label, n := "", 0
-	for _, i := range ibans {
-		if l, ok := accounts[i]; ok {
-			label, n = l, n+1
-		}
-	}
-	if n != 1 {
-		return ""
-	}
-	return label
+// accountLabel is the label of the own account a document belongs to; "" if there is none.
+func accountLabel(text string, accounts map[string]string) string {
+	return accounts[extract.OwnIBAN(text, accounts)]
 }
 
 // execute hands the decision to the executor (§12.1, §13): file → archive, review → review/,
@@ -110,7 +102,7 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 	case decide.File:
 		pr := dec.Proposal
 		date, _ := dates.Parse(pr.Date)
-		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, Year: folderYear(p, pr.Category, f.Text, date), IBANs: f.IBANs, Payment: pr.Payment, Ext: ext},
+		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, Year: folderYear(p, pr.Category, f.Text, date), Account: accountLabel(f.Text, p.Accounts), Payment: pr.Payment, Ext: ext},
 			pr.DirPattern, pr.NamePattern)
 		names, err := executor.Names(func(suffix string) (string, error) {
 			q := params

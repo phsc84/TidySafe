@@ -24,11 +24,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C212, RF-76.
+Next free IDs: C213, RF-76.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found (2026-12-30).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30).
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -245,6 +245,10 @@ Acceptance: `TestRuleWordIsNotTheSender`, `TestCorrectedSenderKeepsItsOwnName`; 
 **C211 (serious) The IBAN of a sender in somebody else's letter does not decide.** Evidence: a document with exactly one foreign IBAN was taken for one of the sender with that IBAN, whatever else it said. In `live`, a bank's confirmation of a payment to a known company was filed as an invoice of that company and nobody was told. For the match by text this was already prevented (C117), for the IBAN not.
 Change: if the text points to another sender, or lacks the name or web address that all documents of the IBAN's sender have, the IBAN does not decide. A reminder that shows only the IBAN and no name is therefore asked about. SPEC-pipeline §10.8.
 Acceptance: `TestForeignIBANIsNotTheSender`, `TestKnownSenderNamesForeignIBAN`; they fail on the old code.
+
+**C212 (serious) A statement belongs to the account it is of, not to one it only mentions.** Evidence: the own account of a statement was the only own IBAN in its text. The statement of a new account that is not in the settings yet can show a transfer to a known one. In `live` it was filed into the folder of the known account, under its name, and nobody was told. Once the user had filed it elsewhere, the next statement of the known account followed it there.
+Change: an own IBAN counts only if no other IBAN stands before it, for folder, file name and proposed rules; otherwise TidySafe asks for the folder. Documents read before are put right at the next start. SPEC-pipeline §10.8.
+Acceptance: `TestStatementOfUnlistedAccount`, `TestOwnIBAN`; the first one fails on the old code.
 
 ## 3. Refactoring: round 4, towards level 3
 

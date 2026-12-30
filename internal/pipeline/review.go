@@ -225,7 +225,7 @@ func (d *Daemon) keptOf(it *reviewItem, action string, v ResolveValues, date dat
 	}
 	if v.LearnScheme && v.Name != "" {
 		kept.NamePattern = naming.FreeDate(naming.NamePattern(v.Name, naming.SchemeParams{Date: date, Issuer: v.Issuer,
-			Label: p.Categories[v.Category].Label, AccountLabel: accountLabel(extract.IBANs(text), p.Accounts), Payment: v.Payment}))
+			Label: p.Categories[v.Category].Label, AccountLabel: accountLabel(text, p.Accounts), Payment: v.Payment}))
 	}
 	return kept
 }
@@ -281,7 +281,7 @@ func (d *Daemon) checkedIdentity(loc executor.Loc, fileID string) (fsx.Identity,
 
 // cachedAccountLabel is the own account a document names, from its cached text ("" if none).
 func (d *Daemon) cachedAccountLabel(fileID string) string {
-	return accountLabel(extract.IBANs(d.cachedText(fileID)), d.cfg.Policy.Accounts)
+	return accountLabel(d.cachedText(fileID), d.cfg.Policy.Accounts)
 }
 
 // cachedText reads the normalized text from the cache (§8.3); "" if there is none.

@@ -6,7 +6,6 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
-	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
 
@@ -14,7 +13,7 @@ import (
 // patterns (§10.8 step 6, §11.1). A pattern that no longer renders safely is ignored.
 func withScheme(p *config.Policy, params naming.Params, dirPattern, namePattern string) naming.Params {
 	cat := p.Categories[params.Category]
-	params.DirTemplate, params.NameTemplate, params.Label, params.Accounts = cat.Dir, p.NameTemplates[cat.Template], cat.Label, p.Accounts
+	params.DirTemplate, params.NameTemplate, params.Label = cat.Dir, p.NameTemplates[cat.Template], cat.Label
 	if dirPattern != "" {
 		q := params
 		q.DirTemplate = dirPattern
@@ -64,5 +63,5 @@ func keptScheme(prop *decide.Proposal, category string) (dirPattern, namePattern
 // folder of the document's account or client is not known: the user must enter it (C42).
 func ComputedParams(p *config.Policy, v ResolveValues, date dates.Date, prop *decide.Proposal, own map[string]Scheme, text, ext string) (params naming.Params, known bool) {
 	s, known := schemeOf(p, v.Category, prop, own)
-	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, Year: folderYear(p, v.Category, text, date), IBANs: extract.IBANs(text), Payment: v.Payment, Note: strings.Trim(v.Suffix, "_ "), Ext: ext}, s.Dir, s.Name), known
+	return withScheme(p, naming.Params{Category: v.Category, Issuer: v.Issuer, Date: date, Year: folderYear(p, v.Category, text, date), Account: accountLabel(text, p.Accounts), Payment: v.Payment, Note: strings.Trim(v.Suffix, "_ "), Ext: ext}, s.Dir, s.Name), known
 }

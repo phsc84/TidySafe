@@ -156,3 +156,21 @@ func FuzzIBANs(f *testing.F) {
 		}
 	})
 }
+
+// The own account of a document is its only own IBAN, and no other IBAN stands before it (§10.8, C212).
+func TestOwnIBAN(t *testing.T) {
+	a, b, other := validIBANs[0], validIBANs[1], validIBANs[2]
+	accounts := map[string]string{a: "Anna", b: "Bruno"}
+	for text, want := range map[string]string{
+		"IBAN " + a: a,
+		"IBAN " + a + "\nan " + other + "\nIBAN " + a: a,
+		"IBAN " + other + "\nvon " + a:                "", // the other side of a transfer
+		"IBAN " + a + "\nan " + b:                     "", // two own accounts
+		"IBAN " + other:                               "",
+		"no account":                                  "",
+	} {
+		if got := OwnIBAN(text, accounts); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}

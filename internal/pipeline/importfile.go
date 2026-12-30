@@ -264,13 +264,10 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 		return err
 	}
 	if text := d.cachedText(fileID); text != "" {
-		ibans := extract.IBANs(text)
-		keys := d.docKeys(ibans, text)
-		if keysText(keys) == before {
+		if keysText(d.docKeys(extract.IBANs(text), text)) == before {
 			return nil
 		}
-		if _, err := d.appendEvent(fileID, event.KeysRenewed{Rekey: true, TextChars: utf8.RuneCountInString(text),
-			IBANCount: len(ibans), SenderKeys: keys}); err != nil {
+		if err := d.renewKeys(fileID, text); err != nil {
 			return err
 		}
 	} else {
@@ -295,6 +292,14 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 	if err == nil && after != before {
 		res.Rekeyed++
 	}
+	return err
+}
+
+// renewKeys journals the keys the text gives now.
+func (d *Daemon) renewKeys(fileID, text string) error {
+	ibans := extract.IBANs(text)
+	_, err := d.appendEvent(fileID, event.KeysRenewed{Rekey: true, TextChars: utf8.RuneCountInString(text),
+		IBANCount: len(ibans), SenderKeys: d.docKeys(ibans, text)})
 	return err
 }
 

@@ -440,9 +440,9 @@ The files are only read. `classification` (`imported`) carries `payment`.
 **Folders by own account or client** (C42, M2.11b). One bank sends statements for several own accounts and tax certificates for several clients (members of the household), and each account and client has its own folder. The sender alone does not tell them apart: the latest reference would give every statement the folder of whichever account came last.
 
 - **Category setting** `separate_by: account` (account statements) or `separate_by: client` (documents on client level, e.g. tax certificates, which name no IBAN). Own accounts are those of `policy.accounts`, own client numbers those of `policy.clients`.
-- **Keys:** a document that contains **exactly one** own IBAN gets the key `account`, one that contains **exactly one** own client number the key `client`: `hex(HMAC-SHA256(sender_key, kind + ":" + value))`, journaled and stored like the sender keys. They never identify a sender. A client number is found with or without its separators (`.`, `-`, space), with its leading zeros, not inside a longer number or word; a part after a separator may follow (`0012345.020`). First names are not used: certificates of children name their parents too.
+- **Keys:** a document that contains **exactly one** own IBAN, **with no other IBAN before it**, gets the key `account`, one that contains **exactly one** own client number the key `client`: `hex(HMAC-SHA256(sender_key, kind + ":" + value))`, journaled and stored like the sender keys. They never identify a sender. An own IBAN after another one is the other side of a transfer: the statement is then of an account that is not in `policy.accounts` (C212). If such a statement does not print its own IBAN, or an unknown client number stands next to a known one, TidySafe cannot see that. At every start, a document that got the key `account` before C212 and does not fulfil this loses it, by its cached text. A client number is found with or without its separators (`.`, `-`, space), with its leading zeros, not inside a longer number or word; a part after a separator may follow (`0012345.020`). First names are not used: certificates of children name their parents too.
 - **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document or from a similar one (§10.9). If several references have that date, the more usual scheme counts. Only references with a learned folder count. The review form is filled in the same way for the chosen category.
-- **Unknown account or client:** without such a reference, or if the document does not name exactly one, it goes to review (`new_account`) and cannot be filed or approved without a folder entered by the user. Nothing is ever filed into the category's own `dir`, which is only required by the policy format. With *Use this folder and name scheme …* the account or client is known from then on. The folder may have any name and depth allowed by §11.1.
+- **Unknown account or client:** without such a reference, or if the document is not clearly of one, it goes to review (`new_account`) and cannot be filed or approved without a folder entered by the user. Nothing is ever filed into the category's own `dir`, which is only required by the policy format. With *Use this folder and name scheme …* the account or client is known from then on. The folder may have any name and depth allowed by §11.1.
 - **After undo or Correct** the document keeps its folder in the proposal.
 - **Telling the categories apart:** statements and certificates of the same bank are different categories, so the sender is ambiguous for the archive match (step 4). Two short rules per bank decide it (e.g. `Kontoauszug` and `Steuerauszug` in `text_head`); the folder then comes from the account or client.
 - **Existing archive:** *Confirm* (§12.7) with the scheme teaches the folder of an account or client from one archived document. After changing `accounts` or `clients`, `index-archive --rekey` adds the keys to documents that are already references.
@@ -491,7 +491,7 @@ The thresholds come from the self-test (§23.7) on a real archive of 2 700 docum
 | `{payment}` | payment method (`policy.payments`); a template with it needs `{date}`, which is then the payment date (§10.8, C44) |
 | `{category}` | category ID |
 | `{label}` | category label |
-| `{account?}` | `"_" + sanitize(label)` if exactly one IBAN in the facts is a key of `policy.accounts`, else `""` |
+| `{account?}` | `"_" + sanitize(label)` of the document's own account in `policy.accounts` (as for the key `account`, §10.8), else `""` |
 
 **Sanitizer**
 
@@ -755,7 +755,7 @@ Input: the item's facts and the resolved category C and issuer I.
    - If `qr_iban` exists and is not an own account → leaf `{field: qr_iban, equals: <qr_iban>}`.
    - Else, if `|X| == 1` → `{field: ibans, contains: <x>}`.
 2. If `casefold(N(I))` occurs in `text_head` and is not a stopword → `{field: text_head, contains: <exact text>}`.
-3. If C's template is `statement` and exactly one own IBAN is present → add `{field: ibans, contains: <own iban>}`.
+3. If C's template is `statement` and the document has an own account (as for the key `account`, §10.8) → add `{field: ibans, contains: <own iban>}`.
 4. `match = {all: [...]}`. With no leaves there is no draft; the user can add conditions manually.
 5. Defaults: priority 100, `set {category: C, issuer: I}`, no `date`, `meta.created_by: review`, `meta.origin: <rv-id>`.
 

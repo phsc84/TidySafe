@@ -12,6 +12,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/naming"
 )
@@ -40,13 +41,9 @@ func (d *Daemon) docKeys(ibans []string, text string) []event.SenderKey {
 		m.Write([]byte(kind + ":" + found[0]))
 		keys = append(keys, event.SenderKey{Kind: kind, Hash: hex.EncodeToString(m.Sum(nil))})
 	}
-	var own []string
-	for _, i := range ibans {
-		if _, ok := p.Accounts[i]; ok {
-			own = append(own, i)
-		}
+	if own := extract.OwnIBAN(text, p.Accounts); own != "" {
+		add(config.SeparateByAccount, []string{own})
 	}
-	add(config.SeparateByAccount, own)
 	var clients []string
 	for number := range p.Clients {
 		if containsNumber(text, number) {
@@ -55,6 +52,35 @@ func (d *Daemon) docKeys(ibans []string, text string) []event.SenderKey {
 	}
 	add(config.SeparateByClient, clients)
 	return append(keys, d.senderKeys(ibans)...)
+}
+
+// dropWrongAccounts renews the keys of the documents read before C212 that have the key of an own account
+// which only received or sent a transfer in them. Without it they would go on teaching their folder for it.
+func (d *Daemon) dropWrongAccounts() error {
+	var ids []string
+	if err := d.rows(`SELECT file_id FROM sender_keys WHERE kind = ? ORDER BY file_id`, []any{config.SeparateByAccount}, func(scan func(...any) error) error {
+		var id string
+		err := scan(&id)
+		ids = append(ids, id)
+		return err
+	}); err != nil {
+		return err
+	}
+	renewed := 0
+	for _, id := range ids {
+		text := d.cachedText(id)
+		if text == "" || extract.OwnIBAN(text, d.cfg.Policy.Accounts) != "" {
+			continue
+		}
+		if err := d.renewKeys(id, text); err != nil {
+			return err
+		}
+		renewed++
+	}
+	if renewed > 0 {
+		d.log.Info("documents that are not clearly of one own account", "count", renewed)
+	}
+	return nil
 }
 
 // containsNumber reports whether text contains the number, with or without the separators
