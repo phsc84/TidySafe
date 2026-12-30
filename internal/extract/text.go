@@ -130,23 +130,47 @@ var ibanCandidateRE = regexp.MustCompile(`(?:^|[^A-Z0-9])([A-Z]{2}\d{2}(?: ?[A-Z
 // removed, country length and mod-97 checked; sorted and unique. If a candidate of a country with
 // a fixed length runs into following characters (OCR), its prefix of that length is tried.
 func IBANs(text string) []string {
+	out := ibansInOrder(text)
+	sort.Strings(out)
+	return out
+}
+
+// OwnIBAN is the own account a document belongs to (§10.8): the only IBAN of accounts in the text, with no
+// other IBAN before it. After another one it is the other side of a transfer: the statement is then of an
+// account that is not in the policy (C212). "" if there is none, or not clearly one.
+func OwnIBAN(text string, accounts map[string]string) string {
+	own := ""
+	for n, iban := range ibansInOrder(text) {
+		switch _, mine := accounts[iban]; {
+		case mine && n > 0:
+			return ""
+		case mine:
+			own = iban
+		}
+	}
+	return own
+}
+
+// ibansInOrder are the valid IBANs of a text, each once, in the order they stand in it.
+func ibansInOrder(text string) []string {
 	upper := strings.ToUpper(text)
-	seen := map[string]bool{}
+	seen, out := map[string]bool{}, []string{}
+	add := func(iban string) {
+		if !seen[iban] {
+			seen[iban] = true
+			out = append(out, iban)
+		}
+	}
 	for _, m := range ibanCandidateRE.FindAllStringSubmatch(upper, -1) {
 		c := strings.ReplaceAll(m[1], " ", "")
 		switch {
 		case ValidIBAN(c):
-			seen[c] = true
+			add(c)
 		case len(c) > 4:
 			if n, ok := ibanLengths[c[:2]]; ok && len(c) > n && ValidIBAN(c[:n]) {
-				seen[c[:n]] = true
+				add(c[:n])
 			}
 		}
 	}
-	out := make([]string, 0, len(seen))
-	for iban := range seen {
-		out = append(out, iban)
-	}
-	sort.Strings(out)
 	return out
 }

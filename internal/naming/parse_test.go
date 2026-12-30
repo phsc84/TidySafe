@@ -72,12 +72,12 @@ func TestParseNameInvertsTarget(t *testing.T) {
 		for _, issuer := range []string{"Musterwerk Energie AG", "Müller & Co.", "4711", "Gemeinde St. Muster"} {
 			for _, suffix := range []string{"", "_2", "_42"} {
 				p := params()
-				p.NameTemplate, p.Issuer, p.Suffix, p.IBANs = tpl, issuer, suffix, []string{ownA}
+				p.NameTemplate, p.Issuer, p.Suffix, p.Account = tpl, issuer, suffix, "Privat"
 				dir, name, err := Target(p)
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, ok := ParseName(tpl, p.Category, p.Label, p.Accounts, name[:len(name)-len(".pdf")])
+				got, ok := ParseName(tpl, p.Category, p.Label, map[string]string{ownA: "Privat"}, name[:len(name)-len(".pdf")])
 				want, _ := Sanitize(issuer)
 				if !ok || got.Issuer != want || got.Date != (dates.Date{Y: 2026, M: 11, D: 3}) || !DirMatches(p.DirTemplate, dir) {
 					t.Errorf("%s/%s: %+v %v", dir, name, got, ok)

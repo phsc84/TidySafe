@@ -64,7 +64,7 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 	if err != nil {
 		return nil
 	}
-	pattern := naming.NamePattern(base, naming.SchemeParams{Date: date, Issuer: res.Winner.Set.Issuer, Label: c.Label, AccountLabel: accountLabel(ibans, p.Accounts)})
+	pattern := naming.NamePattern(base, naming.SchemeParams{Date: date, Issuer: res.Winner.Set.Issuer, Label: c.Label, AccountLabel: accountLabel(text, p.Accounts)})
 	if !strings.Contains(pattern, "{date}") && !strings.Contains(pattern, "{year}") {
 		return nil // the name speaks of another date
 	}

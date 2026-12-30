@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/journal/event"
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
@@ -255,5 +256,59 @@ func TestOwnFolderByArchiveMatch(t *testing.T) {
 	it := d.items(t)[2]
 	if res, err := d.resolve(t, it.id, ActionApprove, nil, it.version); err != nil || !strings.HasPrefix(res.Target, folderB+"/") {
 		t.Errorf("approve after undo: %+v %v", res, err)
+	}
+}
+
+// The statement of an own account that the policy does not have yet can show a transfer to one it has. It is
+// not a statement of that account (§10.8, C212), and nothing learned from it counts for that account.
+func TestStatementOfUnlistedAccount(t *testing.T) {
+	const unlisted = "CH12 9999 9000 0006 5432 1"
+	e, d := bankEnv(t)
+	teach := func(date, dir string) {
+		t.Helper()
+		its := d.items(t)
+		it := its[len(its)-1]
+		if _, err := d.resolve(t, it.id, ActionFile, &ResolveValues{Category: "kontoauszug", Issuer: "Musterbank", Date: date, Dir: dir, LearnScheme: true}, it.version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.next(t, e, "a1.pdf", bankStatement(ibanA, "30.09.2026"))
+	teach("2026-09-30", folderA)
+	other := docgen.TextPDF("Musterbank\nKontoauszug\nIBAN " + unlisted + "\nDatum: 31.10.2026\nÜbertrag von " + ibanA)
+	if r := d.next(t, e, "c1.pdf", other); r.Counts.Filed != 0 || r.Counts.Review != 1 {
+		t.Fatalf("filed as a statement of the other account: %v", e.files("archive"))
+	}
+	teach("2026-10-31", folderB)
+
+	// The same document read by an older version, which took it for one of the known account: the next start
+	// puts that right, once.
+	const keys = "SELECT COUNT(*) FROM sender_keys WHERE kind = 'account'"
+	if n := d.queryInt(t, keys); n != 1 {
+		t.Fatalf("keys of own accounts: %d, want that of the first statement only", n)
+	}
+	d.do(func() {
+		id := one[string](d.Daemon, "SELECT file_id FROM files WHERE original_name = 'c1.pdf'")
+		hash := one[string](d.Daemon, "SELECT hash FROM sender_keys WHERE kind = 'account'")
+		if _, err := d.appendEvent(id, event.KeysRenewed{SenderKeys: []event.SenderKey{{Kind: "account", Hash: hash}}}); err != nil {
+			t.Error(err)
+		}
+	})
+	if n := d.queryInt(t, keys); n != 2 {
+		t.Fatalf("the key of the older version is not there: %d", n)
+	}
+	const read = "SELECT COUNT(*) FROM events WHERE event = 'extraction_done'"
+	before := d.queryInt(t, read)
+	for range 2 {
+		d.stop()
+		d = e.startProcessing(t)
+		if n, r := d.queryInt(t, keys), d.queryInt(t, read); n != 1 || r != before+1 {
+			t.Fatalf("after a start: %d keys of own accounts, %d records more", n, r-before)
+		}
+	}
+	if r := d.next(t, e, "a2.pdf", bankStatement(ibanA, "30.11.2026")); r.Counts.Filed != 1 {
+		t.Fatalf("the known account is no longer recognized: %+v", r.Counts)
+	}
+	if got := strings.Join(e.files("archive"), "\n"); !strings.Contains(got, folderA+"/2026-11-30") {
+		t.Errorf("filed into the folder of the unlisted account:\n%s", got)
 	}
 }

@@ -35,19 +35,18 @@ var placeholderRE = regexp.MustCompile(`\{[^{}]*\}`)
 
 // Params are the inputs of one archive target (§11).
 type Params struct {
-	DirTemplate  string            // categories.<id>.dir, e.g. "Rechnungen/{year}"
-	NameTemplate string            // name_templates.<category.template>
-	Category     string            // category ID
-	Label        string            // category label (passes the sanitizer unchanged, §7.1)
-	Issuer       string            // issuer label from the proposal
-	Date         dates.Date        // document date
-	Year         int               // {year} of the folder if it is not that of the date (C58); 0 = the date's
-	IBANs        []string          // IBANs of the document (normalized)
-	Accounts     map[string]string // policy.accounts: IBAN → label
-	Payment      string            // payment method of an invoice ({payment}, C44)
-	Ext          string            // pdf, jpg, png, tif, heic (§11)
-	Note         string            // free suffix of the user, e.g. "bezahlt-CHF-99.00" (§11.1, C48)
-	Suffix       string            // "" or "_2" … "_99" (collisions, M2)
+	DirTemplate  string     // categories.<id>.dir, e.g. "Rechnungen/{year}"
+	NameTemplate string     // name_templates.<category.template>
+	Category     string     // category ID
+	Label        string     // category label (passes the sanitizer unchanged, §7.1)
+	Issuer       string     // issuer label from the proposal
+	Date         dates.Date // document date
+	Year         int        // {year} of the folder if it is not that of the date (C58); 0 = the date's
+	Account      string     // label of the own account the document belongs to; "" = none
+	Payment      string     // payment method of an invoice ({payment}, C44)
+	Ext          string     // pdf, jpg, png, tif, heic (§11)
+	Note         string     // free suffix of the user, e.g. "bezahlt-CHF-99.00" (§11.1, C48)
+	Suffix       string     // "" or "_2" … "_99" (collisions, M2)
 }
 
 // Target returns the folder (relative to archive_root, "/"-separated) and the file name.
@@ -111,20 +110,13 @@ func nameValues(p Params, issuer string) map[string]string {
 	v["{payment}"] = p.Payment
 	v["{category}"] = p.Category
 	v["{label}"] = p.Label
-	v["{account?}"] = AccountPart(p.IBANs, p.Accounts)
+	v["{account?}"] = AccountPart(p.Account)
 	return v
 }
 
-// AccountPart is "_" + sanitize(label) if exactly one IBAN of the document is an own account
-// (policy.accounts), else "" (§11).
-func AccountPart(ibans []string, accounts map[string]string) string {
-	label, n := "", 0
-	for _, i := range ibans {
-		if l, ok := accounts[i]; ok {
-			label, n = l, n+1
-		}
-	}
-	if n != 1 {
+// AccountPart is "_" + sanitize(label) of the document's own account, "" without one (§11).
+func AccountPart(label string) string {
+	if label == "" {
 		return ""
 	}
 	s, err := Sanitize(label)

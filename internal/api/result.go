@@ -72,7 +72,7 @@ func (it reviewItem) unfinished(p *config.Policy, v pipeline.ResolveValues, date
 	// With values that let learned patterns be checked.
 	params, known := pipeline.ComputedParams(p, pipeline.ResolveValues{Category: v.Category, Issuer: "X", Payment: "X"},
 		dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, text, it.ext())
-	values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.IBANs, p.Accounts)}
+	values := map[string]string{"{label}": c.Label, "{category}": v.Category, "{account?}": naming.AccountPart(params.Account)}
 	if hasDate {
 		values["{date}"], values["{year}"], values["{month}"] = v.Date, fmt.Sprintf("%04d", date.Y), fmt.Sprintf("%02d", date.M)
 	}
