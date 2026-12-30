@@ -332,6 +332,7 @@ The first matching row wins.
 | 11 | rule + no date | review | `no_date` |
 | 12 | rule + issuer sanitizes to empty | review | `invalid_issuer` |
 | 12a | rule + category with `separate_by`, no folder known for the account or client (§10.8) | review | `new_account` |
+| 12b | rule, the sender's folder is not clear (§10.8, C216) | review | `folder_open` |
 | 13 | rule matched | file | `rule_match` |
 | 14 | archive match rejected by a signal term (§10.8 step 5) | — | continue with row 18 (noted as `archive_signal_conflict` in the classification event) |
 | 9a, 15a | rule or archive match + category named by payment, payment date or method not known (instead of rows 10, 11 and 15, 16; §10.8) | review | `payment_open` |
@@ -340,6 +341,7 @@ The first matching row wins.
 | 15 | archive match + ambiguous date | review | `date_ambiguous` |
 | 16 | archive match + no date | review | `no_date` |
 | 16a | archive match + category with `separate_by`, no folder known for the account or client | review | `new_account` |
+| 16b | archive match, the sender's folder is not clear (§10.8, C216) | review | `folder_open` |
 | 17 | archive match | file | `archive_match` |
 | 17b | similar archived documents (§10.9) | review | `like_archived` |
 | 18 | no rule, no archive match, no precedent, LLM disabled | review | `no_rule` |
@@ -408,6 +410,13 @@ As a sender's name it counts only if it is a spelling of the issuer's label: the
 5. **Signal terms:** if `text_head` contains a `signal_terms` entry (§7.5) of another category and none of the reference's category → no archive match (`archive_signal_conflict`), continue with the LLM. Example: the first tax statement from a bank that so far only sent account statements.
 6. Otherwise the **reference** is the latest document in G (highest `doc_date`, then highest archive `seq`). The proposal takes its category and issuer label (`files.issuer`), and its `dir_pattern`/`name_pattern` if set (§11.1); the date comes from §10.4; placeholders are rendered for the new document (§11). A pattern that no longer validates (e.g. after a policy change) is ignored and the category defaults are used.
 
+**Is the folder clear?** (C216) The latest reference tells the folder of the next document, unless the others speak against it. Of the sender's references of the category (in step 6 those of G), the folder is **not clear** if
+
+- those of the latest date are in different folders, or
+- the documents went from the folder of the latest one to another and back, and the latest three are not all in it. A sender with two contracts, each with its own folder, is the usual case.
+
+Documents that moved to a new folder once are there from now on: one correction is enough. If the folder is not clear, a document that a rule or the archive decides goes to review (`folder_open`). The folder of the latest reference is filled in, and the others are offered (`dirs`). A proposal of the model offers them too and is never filed on its own (§10.7). Two or three documents in a row in the same folder make it clear again, except for those of one day.
+
 **Documents decided by a rule** (C116): the rule gives category and issuer, and folder and name scheme come from the sender's latest reference of that category, as in step 6 (`scheme_ref` in `classification`). Without such a reference the category defaults apply. Categories with `separate_by` keep their own scheme (below).
 
 The match is journaled in `classification` (`method: archive`, `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`).
@@ -441,7 +450,7 @@ The files are only read. `classification` (`imported`) carries `payment`.
 
 - **Category setting** `separate_by: account` (account statements) or `separate_by: client` (documents on client level, e.g. tax certificates, which name no IBAN). Own accounts are those of `policy.accounts`, own client numbers those of `policy.clients`.
 - **Keys:** a document that contains **exactly one** own IBAN, **with no other IBAN before it**, gets the key `account`, one that contains **exactly one** own client number the key `client`: `hex(HMAC-SHA256(sender_key, kind + ":" + value))`, journaled and stored like the sender keys. They never identify a sender. An own IBAN after another one is the other side of a transfer: the statement is then of an account that is not in `policy.accounts` (C212). If such a statement does not print its own IBAN, or an unknown client number stands next to a known one, TidySafe cannot see that. At every start, a document that got the key `account` before C212 and does not fulfil this loses it, by its cached text. A client number is found with or without its separators (`.`, `-`, space), with its leading zeros, not inside a longer number or word; a part after a separator may follow (`0012345.020`). First names are not used: certificates of children name their parents too.
-- **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document or from a similar one (§10.9). If several references have that date, the more usual scheme counts; if they are in different folders, none counts, and the document goes to review (`new_account`, C213). Only references with a learned folder count. The review form is filled in the same way for the chosen category.
+- **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document or from a similar one (§10.9). If several references have that date, the more usual scheme counts; if the folder is not clear (as for a sender, above), none counts, and the document goes to review (`new_account`, C213, C216). Only references with a learned folder count. The review form is filled in the same way for the chosen category.
 - **Unknown account or client:** without such a reference, or if the document is not clearly of one, it goes to review (`new_account`) and cannot be filed or approved without a folder entered by the user. Nothing is ever filed into the category's own `dir`, which is only required by the policy format. With *Use this folder and name scheme …* the account or client is known from then on. The folder may have any name and depth allowed by §11.1.
 - **After undo or Correct** the document keeps its folder in the proposal.
 - **Telling the categories apart:** statements and certificates of the same bank are different categories, so the sender is ambiguous for the archive match (step 4). Two short rules per bank decide it (e.g. `Kontoauszug` and `Steuerauszug` in `text_head`); the folder then comes from the account or client.

@@ -261,7 +261,7 @@ var shortReasons = map[string]string{
 	"no_rule": "Unknown sender", "like_archived": "Similar document", "rule_conflict": "Rules disagree", "no_date": "No date", "date_ambiguous": "Date unclear",
 	"invalid_issuer": "Sender unusable", "too_large": "Too large", "unsupported_type": "Type not supported", "extraction_failed": "Not readable",
 	"supervised": "Your approval", "undone": "Taken back", "name_exhausted": "Names used up", "action_failed": "Moving failed",
-	"name_taken": "Name taken", "new_account": "New account", "payment_open": "Payment open", "sender_open": "Several senders", "llm_proposal": "Model proposal",
+	"name_taken": "Name taken", "new_account": "New account", "folder_open": "Folder open", "payment_open": "Payment open", "sender_open": "Several senders", "llm_proposal": "Model proposal",
 	"llm_ungrounded_field": "Sender unsure", "unknown_category": "No category", "llm_context_overflow": "Too long", "llm_invalid_output": "No proposal",
 }
 

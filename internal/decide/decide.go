@@ -45,6 +45,7 @@ const (
 	ReasonPaymentOpen      = "payment_open" // payment date or method of an invoice not known (C44)
 	ReasonNameTaken        = "name_taken"   // an invoice of this name is already filed (C48)
 	ReasonNewAccount       = "new_account"  // no folder known for this account or client (§10.8, C42)
+	ReasonFolderOpen       = "folder_open"  // the sender's documents are in several folders (§10.8, C216)
 )
 
 // Date sources (§5.3).
@@ -73,7 +74,7 @@ type Proposal struct {
 	DirPattern  string   `json:"dir_pattern,omitempty"`
 	NamePattern string   `json:"name_pattern,omitempty"`
 	Issuers     []string `json:"issuers,omitempty"` // possible senders, if Issuer is open
-	Dirs        []string `json:"dirs,omitempty"`    // other folders of similar documents (method precedent, C125)
+	Dirs        []string `json:"dirs,omitempty"`    // other folders that are possible: of similar documents (method precedent, C125) or of the sender (C216)
 	// Invoices named by payment (C44): Date is then the payment date.
 	Payment     string `json:"payment,omitempty"`
 	Suffix      string `json:"suffix,omitempty"`       // the user's free suffix, after undo (C48)
@@ -136,6 +137,7 @@ type Input struct {
 	// (§10.8). NewAccount: no folder is known for the account or client of the proposal.
 	DirPattern, NamePattern string
 	NewAccount              bool
+	Dirs                    []string // other folders that are as likely for a rule's proposal (C216)
 }
 
 // hintDate pre-fills an open date; it stays among the fields to check.
@@ -181,7 +183,7 @@ func Decide(in Input) Decision {
 func decideRule(in Input) Decision {
 	w := in.Rules.Winner
 	p := &Proposal{Method: "rule", RuleID: w.ID, Category: w.Set.Category, Issuer: w.Set.Issuer, IssuerText: in.Rules.ContainsHit,
-		DirPattern: in.DirPattern, NamePattern: in.NamePattern}
+		DirPattern: in.DirPattern, NamePattern: in.NamePattern, Dirs: in.Dirs}
 	date, src, ambiguous := ResolveDate(in.RuleDates, in.Generic)
 	if in.Payment != nil { // 9a, instead of 10 and 11
 		if d := payment(in.Payment, p); d != nil {
@@ -200,6 +202,9 @@ func decideRule(in Input) Decision {
 	}
 	if in.NewAccount { // 12a
 		return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: p, Fields: []string{"dir"}}
+	}
+	if len(p.Dirs) > 0 { // 12b
+		return Decision{Kind: Review, Reason: ReasonFolderOpen, Proposal: p, Fields: []string{"dir"}}
 	}
 	if in.Mode == "supervised" { // 13 in supervised: review with the full proposal (§13)
 		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: p}
@@ -237,6 +242,9 @@ func decideArchive(in Input) Decision {
 	}
 	if in.NewAccount { // 16a, also for an invoice named by payment (C179)
 		return Decision{Kind: Review, Reason: ReasonNewAccount, Proposal: &p, Fields: []string{"dir"}}
+	}
+	if len(p.Dirs) > 0 { // 16b
+		return Decision{Kind: Review, Reason: ReasonFolderOpen, Proposal: &p, Fields: []string{"dir"}}
 	}
 	if in.Mode == "supervised" {
 		return Decision{Kind: Review, Reason: ReasonSupervised, Proposal: &p}

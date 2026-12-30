@@ -203,12 +203,14 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 	}
 	catList := slices.Sorted(maps.Keys(cats))
 	ref := m.group[0] // step 6: the latest document of the group
-	schemeRef := ref.fileID
+	schemeRef, others := ref.fileID, []string(nil)
 	hint := &senderHint{issuer: ref.issuer, issuerText: ref.issuerText, categories: catList, refs: m.group}
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
 		own := d.ownScheme(ref.category, m.s.fileID)
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
+	} else {
+		others = d.otherFolders(ref.category, m.group)
 	}
 	found := d.classification(m.s.name, "archive", ref.category, ref.issuer)
 	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)
@@ -226,7 +228,7 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 	}
 	m.s.note(found)
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
-		DirPattern: ref.dirPattern, NamePattern: ref.namePattern}, nil
+		DirPattern: ref.dirPattern, NamePattern: ref.namePattern, Dirs: others}, nil
 }
 
 // latestSender restricts a group (latest first) to the issuer of its latest three references, e.g.

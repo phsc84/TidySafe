@@ -206,8 +206,8 @@ func (d *Daemon) applyRule(s *study, res rules.Result) {
 		own := d.ownScheme(set.Category, s.fileID)
 		in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
 		found.DirPattern, found.NamePattern, found.SchemeRef = new(own.Dir), new(own.Name), new(own.Ref)
-	} else if like := d.senderScheme(set.Category, set.Issuer, s.fileID); like != (Scheme{}) {
-		in.DirPattern, in.NamePattern = like.Dir, like.Name
+	} else if like, others := d.senderScheme(set.Category, set.Issuer, s.fileID); like != (Scheme{}) || others != nil {
+		in.DirPattern, in.NamePattern, in.Dirs = like.Dir, like.Name, others
 		found.DirPattern, found.NamePattern, found.SchemeRef = new(like.Dir), new(like.Name), new(like.Ref)
 	}
 	s.note(found)
@@ -260,18 +260,22 @@ func (d *Daemon) hintDate(in *decide.Input, fileID string, f extract.Facts, w da
 
 // senderScheme is the learned scheme of the sender's latest reference of the category, for a document
 // a rule decided (§10.8, C116): the rule says what it is, the archive where such documents are.
-// Empty if that reference follows the category's defaults, or if there is none.
-func (d *Daemon) senderScheme(category, issuer, fileID string) Scheme {
+// Empty if that reference follows the category's defaults, or if there is none. others are the folders that
+// are as likely (C216).
+func (d *Daemon) senderScheme(category, issuer, fileID string) (s Scheme, others []string) {
 	refs, err := d.queryRefs(`FROM files f WHERE f.file_id != ? AND f.category = ? AND `+refWhere+`
 		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, category)
 	if err != nil {
 		d.log.Warn("scheme of the sender not looked up", "file_id", fileID, "error", errorCode(err))
-		return Scheme{}
+		return s, nil
 	}
-	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 || refs[0].dirPattern == "" && refs[0].namePattern == "" {
-		return Scheme{}
+	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 {
+		return s, nil
 	}
-	return Scheme{Dir: refs[0].dirPattern, Name: refs[0].namePattern, Ref: refs[0].fileID}
+	if refs[0].dirPattern != "" || refs[0].namePattern != "" {
+		s = Scheme{Dir: refs[0].dirPattern, Name: refs[0].namePattern, Ref: refs[0].fileID}
+	}
+	return s, d.otherFolders(category, refs)
 }
 
 // ownScheme is the scheme of the document's account or client in a category with separate_by;
