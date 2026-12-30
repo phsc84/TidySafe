@@ -246,12 +246,14 @@ func (d *Daemon) finishPrecedent(s *study, out *foundPrecedent, model *decide.LL
 		fromModel = append(fromModel, "sender")
 	}
 	if c, ok := p.Categories[out.Category]; ok {
-		if c.SeparateBy != "" { // the folder of the account or client is certain (C42)
-			if own := d.ownScheme(out.Category, s.fileID); own.Dir != "" {
-				out.DirPattern, out.NamePattern = own.Dir, own.Name
+		own := Scheme{}
+		if c.SeparateBy != "" { // the folder of the account or client is certain (C42), or the user enters it (C208)
+			if own = d.ownScheme(out.Category, s.fileID); own.Dir == "" {
+				out.Dirs = append([]string{out.DirPattern}, out.Dirs...) // to choose from
 			}
+			out.DirPattern, out.NamePattern = own.Dir, own.Name
 		}
-		if out.NamePattern == "" && !p.HasPayment(out.Category) {
+		if out.NamePattern == "" && !p.HasPayment(out.Category) && (c.SeparateBy == "" || own.Dir != "") {
 			out.NamePattern = d.precedentName(out.like, out.Category, out.Issuer)
 		}
 		if slices.Contains(d.categoriesOf(out.DirPattern), out.Category) {

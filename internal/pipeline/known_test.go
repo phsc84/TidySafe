@@ -172,7 +172,7 @@ func TestSchemeOfSimilar(t *testing.T) {
 		wantDir, wantName                 string
 	}{
 		{"of the account", ids[2], "kontoauszug", "Bank/X", "", "Bank/A", "A {date}"},
-		{"of an account without documents", ids[3], "kontoauszug", "Bank/X", "", "Bank/X", "Strom {date}"},
+		{"of an account without documents", ids[3], "kontoauszug", "Bank/X", "", "", ""}, // C208
 		{"the category's own folder", ids[2], "rechnung", "Rechnungen/{year}", "", "", "Strom {date}"},
 		{"another folder", ids[2], "rechnung", "Wohnen/{year}", "", "Wohnen/{year}", "Strom {date}"},
 		{"a name that is known", ids[2], "rechnung", "Wohnen/{year}", "Meins {date}", "Wohnen/{year}", "Meins {date}"},

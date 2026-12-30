@@ -153,5 +153,8 @@ func schemeOf(p *config.Policy, category string, prop *decide.Proposal, own map[
 	if s, found := own[category]; found {
 		return s, true
 	}
+	if prop != nil && prop.Method == "precedent" { // the folder of a similar document, not of this account (C208)
+		return Scheme{}, false
+	}
 	return Scheme{Dir: dir, Name: name}, dir != "" // e.g. after undo: the folder it was in
 }
