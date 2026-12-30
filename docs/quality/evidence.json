@@ -9,7 +9,8 @@
     {"date": "2026-12-24", "what": "Fifth full review of all critical packages (RF-67)", "serious": 3, "items": "C177, C178, C179"},
     {"date": "2026-12-24", "what": "Sixth full review of all critical packages (RF-68)", "serious": 0, "items": ""},
     {"date": "2026-12-29", "what": "Seventh full review of all critical packages (RF-71)", "serious": 1, "items": "C204"},
-    {"date": "2026-12-29", "what": "Eighth full review of all critical packages (RF-72)", "serious": 1, "items": "C205"}
+    {"date": "2026-12-29", "what": "Eighth full review of all critical packages (RF-72)", "serious": 1, "items": "C205"},
+    {"date": "2026-12-30", "what": "Ninth full review of all critical packages (RF-73)", "serious": 1, "items": "C208"}
   ],
   "realUseSince": "2026-12-23",
   "defects": [],
