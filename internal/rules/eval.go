@@ -2,6 +2,7 @@ package rules
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -183,6 +184,14 @@ func (r *Rule) Dates(text string) []dates.Date {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out
+}
+
+// ShowsDate reports whether the winner's date spec finds something with a digit in the text, also if that is no
+// date it can read. Then no other date stands in for it (C222).
+func (r *Rule) ShowsDate(text string) bool {
+	return r.Date != nil && r.Date.re != nil && slices.ContainsFunc(r.Date.re.FindAllStringSubmatch(text, -1), func(m []string) bool {
+		return strings.ContainsAny(m[1], "0123456789")
+	})
 }
 
 var wordRE = regexp.MustCompile(`\p{L}+`)

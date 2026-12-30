@@ -188,9 +188,7 @@ func (d *Daemon) classify(s *study) {
 			in.NewAccount = p.Categories[category].SeparateBy != "" && pr.DirPattern == ""
 		}
 	}
-	if res.Winner == nil || !res.Winner.MonthOnly() {
-		in.Generic = dates.Generic(f.Text, w, p.Categories[category].Template == "statement")
-	}
+	in.Generic = decide.GenericFor(res.Winner, f.Text, w, p.Categories[category].Template == "statement")
 	if known {
 		in.Payment = d.payment(category, issuer, f.Text, w)
 	}

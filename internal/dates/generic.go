@@ -33,7 +33,7 @@ var dueKeywords = []keyword{
 // Printed finds the dates printed on an invoice that say something about its payment: the date
 // it is due or charged, and the invoice date.
 func Printed(text string, w Window) (due, invoice Result) {
-	return pick(candidates(text, w, 0, dueKeywords)), Generic(text, w, false)
+	return certain(text, w, dueKeywords, pick(candidates(text, w, 0, dueKeywords))), Generic(text, w, false)
 }
 
 // MaxKeywordDistance is how many runes before the date a keyword must end at most (§10.4).
@@ -226,12 +226,29 @@ func boundary(r []rune, i int) bool { return i < 0 || i >= len(r) || !unicode.Is
 
 // Generic is the generic extractor (§10.4): only candidates with a keyword count; the top score
 // wins; several top-scored candidates with different dates are ambiguous, and so is a date that the
-// letterhead contradicts (C220).
+// letterhead contradicts (C220) or that has a weaker keyword than one that was not read (C222).
 func Generic(text string, w Window, statement bool) Result {
 	res := pick(Candidates(text, w, statement))
 	if res.Found && contradicted(text, res) {
-		res.Date, res.Found, res.Ambiguous = Date{}, false, true
+		return unclear(res)
 	}
+	return certain(text, w, keywords, res)
+}
+
+// certain makes a date ambiguous if a stronger keyword stands in front of one that was not read (C222).
+func certain(text string, w Window, keywords []keyword, res Result) Result {
+	top := 0
+	for _, c := range res.Candidates {
+		top = max(top, c.Score)
+	}
+	if res.Found && unread(text, w, keywords, res.Date, top) {
+		return unclear(res)
+	}
+	return res
+}
+
+func unclear(res Result) Result {
+	res.Date, res.Found, res.Ambiguous = Date{}, false, true
 	return res
 }
 

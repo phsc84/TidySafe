@@ -14,6 +14,7 @@ func TestDateOfSomethingElse(t *testing.T) {
 		"another letter":  {"Musterdorf, 3. Februar 2026\nIhr Schreiben vom 12.01.2025", "no_date"},
 		"payment":         {"03.02.2026\nzahlbar per 02.03.2026", "no_date"},
 		"date in a table": {"Musterdorf, 3. Februar 2026\nLeistungen\nDatum 07.01.2026", "date_ambiguous"},
+		"not readable":    {"Rechnungsdatum: 03/02/2026\nLeistungen vom 01.01.2026 bis 31.01.2026", "date_ambiguous"}, // C222
 		"its own":         {"Musterdorf, 3. Februar 2026\nIhr Schreiben vom 12.01.2025\nRechnungsdatum: 03.02.2026", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

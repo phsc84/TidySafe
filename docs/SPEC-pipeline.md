@@ -186,7 +186,7 @@ Every document is classified in up to four steps; the first step that produces a
 - **Rule date:** apply `date.regex` to `text` and parse all captures with `format` (0-padded variant allowed).
   - More than 1 distinct date → `date_ambiguous`.
   - Exactly 1 → that date.
-  - 0 → generic extractor; with a `format` without a day (C133) no date (review), because the other dates in such a document, e.g. of a training course on a payslip, are not its date.
+  - 0 → generic extractor. If a capture has a digit, but gives no date inside the window, → `date_ambiguous` (C222). With a `format` without a day (C133) no date (review), because the other dates in such a document, e.g. of a training course on a payslip, are not its date.
 
 ### 10.2 LLM providers
 
@@ -291,6 +291,12 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 - They do not count if the words before the date name another letter, contract or order (`Ihr Schreiben vom`, `Mietvertrag vom`, `Bestellung vom`), a payment (`zahlbar per`, `fällig per`, `due date`), a delivery or a birth (`date of birth`).
 - If the date chosen by one of them differs from that of a letterhead (`<Place>, [den] <date>`, not a weekday, in the first 2000 characters), the date is ambiguous. A letterhead date more than 400 days older than the chosen one is ignored, because it is probably a date of birth.
 - The other keywords, such as `rechnungsdatum`, and the end of a period are not affected.
+
+**Dates that are not read** (C222). A date in another form (`03/11/2026`, `November 3, 2026`, `3. Nov. 26`, `3 novembre 2026`), outside the window or misread by OCR is never the document's date, but a weaker keyword does not decide in its place.
+
+- If a keyword with a higher score than that of the chosen date stands before such a date, the date is ambiguous. If three numbers can also mean the chosen date, they do not contradict it.
+- A date outside the window or misread counts only behind a keyword other than `datum`, `date`, `per` and `vom`.
+- The same holds for the printed due date (C44), and for a rule that finds a date it cannot use (§10.1).
 
 **Date hints** (C126). If no source has a date and none is ambiguous, the review form is pre-filled with a hint, marked as such; the date stays among the fields to check, the reason stays (`no_date`, `like_archived`), and nothing is ever filed by it. `date_source` is `letterhead` or `llm`:
 

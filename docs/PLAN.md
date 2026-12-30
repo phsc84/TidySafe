@@ -30,7 +30,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C222, RF-82.
+Next free IDs: C223, RF-82.
 
 ## 2. Changes
 
@@ -291,6 +291,10 @@ Acceptance: `TestForeignDates`, `TestDateOfSomethingElse` (fail on the old code)
 **C221 (serious) Approve selected files a document where the list showed it, or not at all.** Evidence: the list on the Dashboard does not refresh while documents are selected. If the folder scheme of an account, a learned scheme or the policy changed meanwhile, the document went to the new place, and the message only said that it was filed. Two selected documents with the same name both showed it, and the second one got `_2`; for two invoices of the same sender, day and method that is the case in which the user is asked for a suffix (C48).
 Change: the PC sends the place of each selected document, as *File now* does (C137). If it differs, nothing is moved, the rest waits, and the window opens that document. The list shows the first name that is free; an invoice whose name is taken cannot be selected. SPEC-pipeline §12.3, §14.1, SPEC-gui §18.3.3.
 Acceptance: `TestBulkApprovePlace`, `TestBulkApprove`, `TestWaiting`, `TestApprove` (their new cases fail on the old code).
+
+**C222 (serious) A date that cannot be read is not replaced by a weaker one.** Evidence: the extractor skipped a date in another form (`Invoice date: 03/11/2026`, `November 3, 2026`, `3. Nov. 26`), one outside the window and one misread by OCR, and took the date behind the next weaker keyword, such as the end of a period. In `live` such an invoice was filed under that day without a question. A rule whose `date` found something it could not use did the same.
+Change: if a stronger keyword stands before a date that cannot be read, the date is ambiguous and the user is asked; so it is for the printed due date (C44), and for a rule that finds a date it cannot use. SPEC-pipeline §10.1, §10.4.
+Acceptance: `TestUnreadDates`, `TestRuleDateNotUsable`, `TestDateOfSomethingElse` (their new cases fail on the old code).
 
 ## 3. Refactoring: round 4, towards level 3
 
