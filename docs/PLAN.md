@@ -16,7 +16,8 @@
 | RF-72 | Another full review of the critical packages, because RF-71 found a serious defect | developer | done 2026-12-29: one serious defect (C205) |
 | RF-73 | Another full review of the critical packages: RF-72 found a serious defect (C205), and level 3 asks for a last review without one | developer | done 2026-12-30: one serious defect (C208) |
 | RF-74 | Another full review of the critical packages, because RF-73 found a serious defect | developer | done 2026-12-30: two serious defects (C210, C211) |
-| RF-75 | Another full review of the critical packages, because RF-74 found serious defects | developer | open |
+| RF-75 | Another full review of the critical packages, because RF-74 found serious defects | developer | done 2026-12-30: one serious defect (C212) |
+| RF-76 | Another full review of the critical packages, because RF-75 found a serious defect | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -24,7 +25,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C213, RF-76.
+Next free IDs: C213, RF-77.
 
 ## 2. Changes
 
@@ -269,7 +270,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 2 (RF-74: C210, C211, both fixed); RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-75: C212, fixed); RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
@@ -320,6 +321,10 @@ Acceptance: as for RF-64.
 
 **RF-74 (P1) Tenth full review.** Done 2026-12-30: all 13 packages read; two serious defects (C210, C211), both fixed. Asked for by the user. Level 3 needs another one (RF-75).
 Change: all 13 packages read again; first the changes of RF-73, then the question that found both: by what does TidySafe take a document for one of a known sender, and can somebody else's document have that too?
+Acceptance: as for RF-64.
+
+**RF-75 (P1) Eleventh full review.** Done 2026-12-30: all 13 packages read; one serious defect (C212), fixed. Asked for by the user. Level 3 needs another one (RF-76).
+Change: all 13 packages read again; first the changes of RF-74, then the question that found it: what does TidySafe take for the user's own, and can it stand in a document of something else?
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

@@ -22,7 +22,7 @@ Written by `go tool quality` from the files beside it; do not edit it. [SPEC-qua
 | 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
 | 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 80.4 % | met |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |
-| 3 | Serious defects in the last full review | 0 | 2 (2026-12-30) | **open** |
+| 3 | Serious defects in the last full review | 0 | 1 (2026-12-30) | **open** |
 | 4 | Full reviews in a row without a serious defect | 2 | 0 | **open** |
 | 4 | Manual checklist passed | yes | no | **open** |
 | 4 | Days of real use without a serious defect | 90 | 7 | **open** |
@@ -78,6 +78,7 @@ None.
 | 2026-12-29 | Eighth full review of all critical packages (RF-72) | 1 | C205 |
 | 2026-12-30 | Ninth full review of all critical packages (RF-73) | 1 | C208 |
 | 2026-12-30 | Tenth full review of all critical packages (RF-74) | 2 | C210, C211 |
+| 2026-12-30 | Eleventh full review of all critical packages (RF-75) | 1 | C212 |
 
 ## Mutants no test noticed
 
