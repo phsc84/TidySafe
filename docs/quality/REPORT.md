@@ -79,6 +79,7 @@ None.
 | 2026-12-30 | Ninth full review of all critical packages (RF-73) | 1 | C208 |
 | 2026-12-30 | Tenth full review of all critical packages (RF-74) | 2 | C210, C211 |
 | 2026-12-30 | Eleventh full review of all critical packages (RF-75) | 1 | C212 |
+| 2026-12-30 | Twelfth full review of all critical packages (RF-76) | 1 | C216 |
 
 ## Mutants no test noticed
 
