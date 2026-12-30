@@ -26,7 +26,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C218, RF-78.
+Next free IDs: C219, RF-78.
 
 ## 2. Changes
 
@@ -271,6 +271,10 @@ Acceptance: `TestTwoFoldersOfOneSender` (its cases with a question fail on the o
 **C217 (serious) Two names for one sender: TidySafe uses the neutral one.** Evidence: C216 asked its question for the folder only. The name was still that of the latest document. A sender with two contracts in one folder, told apart by a word in the name, got the word of the wrong contract in the name of the next document, without a question in `live`, however often the user renamed them, and nobody was told.
 Change: if the names of the latest documents went to and fro, or differ on one day, the document gets the template of its category: date, sender and kind. One renamed document still teaches its name. The same holds for accounts and clients, where the more usual name of a day counts. SPEC-pipeline §10.8.
 Acceptance: `TestTwoNamesOfOneSender` and `TestNamesOfOneClient` (their cases with the neutral name fail on the old code).
+
+**C218 A document whose folder is open is decided on its own.** Evidence: in `supervised`, a document with `folder_open` could be selected on the Dashboard and approved together with others, into the folder of the latest one. The list says *Folder open*, but the folders to choose from stand only in the form.
+Change: it cannot be selected there. SPEC-pipeline §10.8.
+Acceptance: `TestWaiting`.
 
 ## 3. Refactoring: round 4, towards level 3
 

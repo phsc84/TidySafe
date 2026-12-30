@@ -139,6 +139,13 @@ func TestWaiting(t *testing.T) {
 	if s := u.waiting(); s != "rv-000001 Rechnungen/2026 2026-11-03_Musterwerk_Rechnung.pdf *; rv-000002 Privat/Briefe/‹year› ‹date›_Anna_Steuerdokument.pdf date" {
 		t.Error(s)
 	}
+	// A folder to choose: not together with others, unseen (C218).
+	reason := func(r string) { u.exec("UPDATE review_items SET reason = ? WHERE id = 'rv-000001'", r) }
+	reason("folder_open")
+	if s := u.waiting(); strings.Contains(s, "*") {
+		t.Errorf("can be approved with others: %s", s)
+	}
+	reason("supervised")
 	// Live: no bulk approve. Dry run: the virtual item, until a later decision replaces it.
 	u.backend.view.Policy.Runtime.Mode = config.ModeLive
 	if b := get[wire.Dashboard](u, "/v1/dashboard"); b.Bulk {
