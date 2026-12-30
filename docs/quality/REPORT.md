@@ -2,7 +2,7 @@
 
 Written by `go tool quality` from the files beside it; do not edit it. [SPEC-quality.md](../SPEC-quality.md) says what the measures and levels mean.
 
-**Level 3 (Proven).** The goal is level 3. Measured 2026-12-30 at `c38ed16`.
+**Level 3 (Proven).** The goal is level 3. Measured 2026-12-30 at `889ee30`.
 
 ## Conditions
 
@@ -18,7 +18,7 @@ Written by `go tool quality` from the files beside it; do not edit it. [SPEC-qua
 | 2 | Functions with a complexity over 20 | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Functions over 100 lines | 0 without a reason | 0, and 3 with a reason | met |
 | 2 | Files over 500 lines | 0 without a reason | 0, and 5 with a reason | met |
-| 2 | Test coverage of the program | 75 % | 83.1 % | met |
+| 2 | Test coverage of the program | 75 % | 83.2 % | met |
 | 2 | Critical packages with 90 % coverage | all | 13 of 13 | met |
 | 3 | Deliberate bugs that the tests of the critical packages notice | 80 % | 83.2 % | met |
 | 3 | Failures with a test, for each operation that changes files | all | 16 of 16 | met |
@@ -41,15 +41,15 @@ Only a package's own tests count. A mutant is a deliberate bug.
 | `internal/index` | 94.9 % | 81 % | 150 of 521 |
 | `internal/ingest` | 94.3 % | 90 % | 150 of 365 |
 | `internal/journal` | 95.3 % | 85 % | 150 of 403 |
-| `internal/naming` | 96.6 % | 88 % | 150 of 295 |
+| `internal/naming` | 96.6 % | 91 % | 150 of 295 |
 | `internal/pipeline` | 94.4 % | 81 % | 150 of 3366 |
-| `internal/rules` | 99.1 % | 93 % | 150 of 249 |
+| `internal/rules` | 99.1 % | 88 % | 150 of 249 |
 | `internal/rulesrepo` | 99.2 % | 84 % | 86 of 86 |
 | `internal/secrets` | 90.1 % | 88 % | 101 of 101 |
 
 ## Above a size limit, without a reason
 
-Measured: 255 files, 2150 functions.
+Measured: 254 files, 2235 functions.
 
 None.
 
@@ -250,25 +250,20 @@ After each of these changes all tests of the package still passed. Some change n
 
 </details>
 
-<details><summary>internal/naming: 18</summary>
+<details><summary>internal/naming: 13</summary>
 
 - `numbers.go:40 showsNumber: len(digits) >= spacedDigits with >`
-- `override.go:120 yearPattern: seg[i] <= '9' with <`
-- `override.go:148 datePattern: i > 1 && name[i-1] == '-' with ||`
-- `override.go:148 datePattern: i > 1 with >=`
-- `override.go:149 datePattern: end+1 < len(name) && name[end] == '-' && digit(name[end+1]) with ||`
 - `override.go:149 datePattern: end+1 < len(name) && name[end] == '-' with ||`
+- `override.go:194 fixedDates: b <= '9' with <`
 - `override.go:199 fixedDates: d.Y < 2100 with <=`
-- `override.go:199 fixedDates: d.Y >= 1900 with >`
-- `override.go:59 CheckNameOverride: without name = norm.NFC.String(name)`
-- `paid.go:50 ParsePaid: i > 0 && i == len(parts)-1 with ||`
+- `paid.go:50 ParsePaid: i > 0 with >=`
 - `parse.go:126 compiled: len(compiledRE) >= maxCompiled with >`
+- `parse.go:126 compiled: not (len(compiledRE) >= maxCompiled)`
 - `parse.go:127 compiled: without clear(compiledRE) (no test gets there)`
-- `parse.go:63 ParseName: not (v != m[i]) (no test gets there)`
-- `period.go:138 monthFolder: m.besideYear || afterYear && !m.short with &&`
-- `render.go:167 ReviewName: len(s) > room with >=`
-- `render.go:56 Target: without in["{year}"] = fmt.Sprintf("%04d", p.Year) (no test gets there)`
-- `render.go:90 Target: len(r) <= 1 with <`
+- `parse.go:90 templateRE: without tpl = norm.NFC.String(tpl)`
+- `render.go:169 ReviewName: without s = strings.TrimRight(string(r[:len(r)-1]), "-") (no test gets there)`
+- `render.go:85 Target: len(base) <= MaxBaseBytes with <`
+- `render.go:90 Target: len(r) <= 1 || !strings.Contains(p.NameTemplate, "{issuer}") with &&`
 - `sanitize.go:42 Sanitize: len(out) > MaxSanitizedRunes with >=`
 
 </details>
@@ -307,19 +302,26 @@ After each of these changes all tests of the package still passed. Some change n
 
 </details>
 
-<details><summary>internal/rules: 11</summary>
+<details><summary>internal/rules: 18</summary>
 
-- `eval.go:185 Rule.Dates: without sort.Slice(out, func(i, j int) bool { return out[i].String() < out[...`
+- `eval.go:106 Node.match: n.Field == "text_head" && *hit == "" with ||`
+- `eval.go:185 Rule.Dates: out[i].String() < out[j].String() with <=`
+- `eval.go:192 Rule.ShowsDate: not (r.Date != nil) (no test gets there)`
+- `eval.go:192 Rule.ShowsDate: not (r.Date.re != nil) (no test gets there)`
+- `eval.go:192 Rule.ShowsDate: r.Date != nil && r.Date.re != nil with || (no test gets there)`
+- `eval.go:48 prepare: name == "filename" || name == "qr_iban" with &&`
 - `eval.go:48 prepare: name == "filename" || name == "qr_iban" || name == "qr_creditor" with &&`
-- `eval.go:48 prepare: not (name == "qr_creditor")`
-- `eval.go:48 prepare: not (name == "qr_iban")`
-- `plain.go:52 yamlFields: tag != "" && tag != "-" with ||`
+- `eval.go:48 prepare: not (name == "filename")`
+- `eval.go:49 prepare: without raw = collapse(raw)`
+- `rules.go:113 Node.UnmarshalYAML: i+1 < len(v.Content) with <=`
+- `rules.go:188 Parse: len(f.Rules) > MaxRules with >=`
 - `rules.go:211 Parse: *a.Priority < *b.Priority with <=`
-- `rules.go:213 Parse: a.ID < b.ID with <=`
 - `rules.go:232 compileRule: *r.Priority < 0 with <=`
+- `rules.go:232 compileRule: *r.Priority > MaxPriority with >=`
 - `rules.go:316 compileCondition: len(n.Value) > MaxAnyItems with >=`
-- `rules.go:332 compileCondition: len(n.Value[0]) > MaxRegexBytes with >=`
-- `rules.go:364 compileDate: d.Format == "" || err != nil with &&`
+- `rules.go:320 compileCondition: utf8.RuneCountInString(v) > MaxItemChars with >=`
+- `rules.go:396 Node.describe: len(kids) > 1 with >=`
+- `rules.go:399 Node.describe: len(kids) > 1 with >=`
 
 </details>
 
