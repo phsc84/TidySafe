@@ -22,7 +22,8 @@
 | RF-78 | Another full review of the critical packages, because RF-77 found a serious defect | developer | done 2026-12-30: one serious defect (C219) |
 | RF-79 | Another full review of the critical packages, because RF-78 found a serious defect | developer | done 2026-12-30: one serious defect (C220) |
 | RF-80 | Another full review of the critical packages, because RF-79 found a serious defect | developer | done 2026-12-30: one serious defect (C221) |
-| RF-81 | Another full review of the critical packages, because RF-80 found a serious defect | developer | open |
+| RF-81 | Another full review of the critical packages, because RF-80 found a serious defect | developer | done 2026-12-30: one serious defect (C222) |
+| RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -30,11 +31,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C222, RF-82.
+Next free IDs: C223, RF-83.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found (2026-12-30).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found (2026-12-30).
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -292,6 +293,10 @@ Acceptance: `TestForeignDates`, `TestDateOfSomethingElse` (fail on the old code)
 Change: the PC sends the place of each selected document, as *File now* does (C137). If it differs, nothing is moved, the rest waits, and the window opens that document. The list shows the first name that is free; an invoice whose name is taken cannot be selected. SPEC-pipeline §12.3, §14.1, SPEC-gui §18.3.3.
 Acceptance: `TestBulkApprovePlace`, `TestBulkApprove`, `TestWaiting`, `TestApprove` (their new cases fail on the old code).
 
+**C222 (serious) A date that cannot be read is not replaced by a weaker one.** Evidence: the extractor skipped a date in another form (`Invoice date: 03/11/2026`, `November 3, 2026`, `3. Nov. 26`), one outside the window and one misread by OCR, and took the date behind the next weaker keyword, such as the end of a period. In `live` such an invoice was filed under that day without a question. A rule whose `date` found something it could not use did the same.
+Change: if a stronger keyword stands before a date that cannot be read, the date is ambiguous and the user is asked; so it is for the printed due date (C44), and for a rule that finds a date it cannot use. SPEC-pipeline §10.1, §10.4.
+Acceptance: `TestUnreadDates`, `TestRuleDateNotUsable`, `TestDateOfSomethingElse` (their new cases fail on the old code).
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -311,7 +316,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-80: C221, fixed); RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-81: C222, fixed); RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
@@ -386,6 +391,10 @@ Acceptance: as for RF-64.
 
 **RF-80 (P1) Sixteenth full review.** Done 2026-12-30: all 13 packages read, and the actions of `api`; one serious defect (C221), fixed. Asked for by the user. Level 3 needs another one (RF-81).
 Change: the question that found the defect: what if two things happen at once, and does the user get what they saw? One worker does everything that changes something, and each command names the version the user saw; only the place was missing in one of them. Looked at and left as it is: the proposal of a waiting document stays as it was when a correction of another document teaches something new, because the user sees it before approving.
+Acceptance: as for RF-64.
+
+**RF-81 (P1) Seventeenth full review.** Done 2026-12-30: all 13 packages read, and `dates` and `extract`, on which they depend; one serious defect (C222), fixed. Asked for by the user. Level 3 needs another one (RF-82).
+Change: the question that found the defect: what happens at the edges of a value, such as limits of numbers, time zones, upper and lower case, forms of Unicode, sizes and forms of dates? Looked at and left as it is: a rule that finds several dates, of which only one is in the window, takes that one.
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

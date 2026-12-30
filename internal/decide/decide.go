@@ -303,6 +303,20 @@ func ResolveDate(ruleDates []dates.Date, generic dates.Result) (dates.Date, stri
 	return dates.Date{}, "", false
 }
 
+// GenericFor is the generic extractor for a document with the winning rule w, nil if there is none. The dates of
+// a document with a date for the month are not its date (C133). If the rule found a date that it cannot read, or
+// that is outside the window, another date does not stand in for it (C222).
+func GenericFor(w *rules.Rule, text string, win dates.Window, statement bool) dates.Result {
+	switch {
+	case w == nil:
+	case w.MonthOnly():
+		return dates.Result{}
+	case w.ShowsDate(text) && len(InWindow(w.Dates(text), win)) == 0:
+		return dates.Result{Ambiguous: true}
+	}
+	return dates.Generic(text, win, statement)
+}
+
 // InWindow filters dates to the window (rule dates, §10.4: discarded at every stage).
 func InWindow(ds []dates.Date, w dates.Window) []dates.Date {
 	var out []dates.Date
