@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -342,5 +343,47 @@ func TestLatestInDifferentFolders(t *testing.T) {
 	file(2, "2026-10-31", own)
 	if r := d.next(t, e, "t4.pdf", certificate("0012345", "15.11.2026")); r.Counts.Filed != 1 {
 		t.Errorf("the folder is clear again: %+v", r.Counts)
+	}
+}
+
+// TestNamesOfOneClient: the certificates of a client are in one folder, and their names say what they are.
+// The next one does not get a name that went to and fro (C217); an appendix of the same day counts less than the
+// usual name.
+func TestNamesOfOneClient(t *testing.T) {
+	const dir = "Bank/Bank - Muster/Anna - Steuerausweis"
+	for name, c := range map[string]struct {
+		years [][]string // the names the user gave, by year
+		want  string
+	}{
+		"to and fro":    {[][]string{{"Konto"}, {"Depot"}, {"Konto"}}, ""},
+		"as usual":      {[][]string{{"Konto", "Anhang"}, {"Anhang", "Konto"}}, ""},
+		"with appendix": {[][]string{{"Konto"}, {"Konto", "Anhang"}, {"Konto", "Anhang"}}, "Konto"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, d := bankEnv(t)
+			for i, words := range c.years {
+				date := fmt.Sprintf("%d-12-31", 2021+i)
+				for _, word := range words {
+					before := e.files("archive")
+					if r := d.next(t, e, word+date+".pdf", certificate("0012345 "+word, fmt.Sprintf("31.12.%d", 2021+i))); r.Counts.Review == 1 {
+						d.fileLast(t, &ResolveValues{Category: "bankausweis", Issuer: "Musterbank", Date: date, Dir: dir, LearnScheme: true})
+					}
+					for _, f := range e.files("archive") {
+						if to := dir + "/" + date + " " + word + ".pdf"; !slices.Contains(before, f) && f != to {
+							d.moveInArchive(t, e, f, to)
+						}
+					}
+				}
+			}
+			before := e.files("archive")
+			if r := d.next(t, e, "next.pdf", certificate("0012345", "30.06.2026")); r.Counts.Filed != 1 {
+				t.Fatalf("not filed: %+v", r.Counts)
+			}
+			for _, f := range e.files("archive") {
+				if !slices.Contains(before, f) && (!strings.HasPrefix(f, dir) || !strings.Contains(f, c.want) || c.want == "" && (strings.Contains(f, "Konto") || strings.Contains(f, "Depot") || strings.Contains(f, "Anhang"))) {
+					t.Errorf("filed as %s", f)
+				}
+			}
+		})
 	}
 }

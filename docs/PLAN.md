@@ -26,7 +26,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C217, RF-78.
+Next free IDs: C218, RF-78.
 
 ## 2. Changes
 
@@ -267,6 +267,10 @@ Acceptance: `TestSimilarValues`, `TestTakeOver`, `TestWindowPagesWaiting`.
 **C216 (serious) Two folders for one sender: TidySafe asks.** Evidence: C213 asked the question for accounts and clients only. For every other sender, the folder of the latest document was taken without a question. A sender with two contracts, each with its own folder, got a document filed into the wrong one in `live` each time it followed one of the other contract, however often the user moved them, and nobody was told.
 Change: if the latest documents are in different folders, or went to and fro between two, the document goes to review with both folders to choose from. A sender that moved to a new folder once is not asked about. The same rule now holds for accounts and clients. SPEC-pipeline §10.6, §10.8.
 Acceptance: `TestTwoFoldersOfOneSender` (its cases with a question fail on the old code), `TestOtherFolders`, `TestModelAutoFile`.
+
+**C217 (serious) Two names for one sender: TidySafe uses the neutral one.** Evidence: C216 asked its question for the folder only. The name was still that of the latest document. A sender with two contracts in one folder, told apart by a word in the name, got the word of the wrong contract in the name of the next document, without a question in `live`, however often the user renamed them, and nobody was told.
+Change: if the names of the latest documents went to and fro, or differ on one day, the document gets the template of its category: date, sender and kind. One renamed document still teaches its name. The same holds for accounts and clients, where the more usual name of a day counts. SPEC-pipeline §10.8.
+Acceptance: `TestTwoNamesOfOneSender` and `TestNamesOfOneClient` (their cases with the neutral name fail on the old code).
 
 ## 3. Refactoring: round 4, towards level 3
 

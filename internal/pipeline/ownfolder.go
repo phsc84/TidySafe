@@ -130,7 +130,8 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string
 
 // ownScheme is the scheme of the latest reference with the same own account or client. If several
 // have that date (a certificate and its appendix), the more usual name counts. If another folder is as likely
-// (otherFolders), there is none, because nothing says where the next document belongs (C213, C216).
+// (otherFolders), there is none, because nothing says where the next document belongs (C213, C216). If only the
+// name is not clear, because it went to and fro or two are as usual, the scheme has none (C217).
 func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error) {
 	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
@@ -143,7 +144,7 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 	}
 	defer rows.Close()
 	var latest []Scheme
-	var docs []placed
+	var docs, names []placed
 	newest, uses := "", map[Scheme]int{}
 	for rows.Next() {
 		var s Scheme
@@ -152,7 +153,7 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 			return Scheme{}, err
 		}
 		s.Dir, s.Name = yearlyDir(s.Dir, date), naming.FreeDate(s.Name)
-		docs = append(docs, placed{date, s.Dir})
+		docs, names = append(docs, placed{date, s.Dir}), append(names, placed{date, s.Name})
 		if len(latest) == 0 {
 			newest = date
 		}
@@ -164,13 +165,31 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 	if otherFolders(docs) != nil {
 		return Scheme{}, rows.Err()
 	}
-	best := Scheme{}
-	for _, s := range latest { // the first one wins a tie
-		if uses[Scheme{Dir: s.Dir, Name: s.Name}] > uses[Scheme{Dir: best.Dir, Name: best.Name}] {
-			best = s
+	best, most, tie := Scheme{}, 0, false
+	for _, s := range latest {
+		switch n := uses[Scheme{Dir: s.Dir, Name: s.Name}]; {
+		case n > most:
+			best, most, tie = s, n, false
+		case n == most && s.Name != best.Name:
+			tie = true
 		}
 	}
+	if tie || otherFolders(oneADay(names, best.Name)) != nil {
+		best.Name = ""
+	}
 	return best, rows.Err()
+}
+
+// oneADay keeps one name of each day: the wanted one if a document of that day has it.
+func oneADay(names []placed, wanted string) (out []placed) {
+	for _, n := range names {
+		if len(out) == 0 || out[len(out)-1].date != n.date {
+			out = append(out, n)
+		} else if n.dir == wanted {
+			out[len(out)-1] = n
+		}
+	}
+	return out
 }
 
 // schemeOf is the learned scheme for a document of the category: for a category with separate_by
