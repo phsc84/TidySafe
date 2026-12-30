@@ -64,8 +64,8 @@ func Default() Policy {
 		Ingest: Ingest{
 			Enabled:            true,
 			DoneSubdir:         "_ingested",
-			ScanInterval:       Duration(30 * time.Second),
-			StableAfter:        Duration(60 * time.Second),
+			ScanInterval:       Duration(10 * time.Second),
+			StableAfter:        Duration(20 * time.Second),
 			MaxFilesPerScan:    50,
 			NotDownloadedAfter: Duration(2 * time.Hour),
 			HeartbeatInterval:  Duration(5 * time.Minute),

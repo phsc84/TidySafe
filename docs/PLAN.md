@@ -26,14 +26,14 @@
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C228), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C225, RF-85.
+Next free IDs: C229, RF-85.
 
 ## 2. Changes
 
@@ -306,6 +306,23 @@ Acceptance: `TestUploadsLeft`, `TestQueuedIsNotLeft`, `TestBlockedAgent`, `TestU
 **C224 A field says when a paste did not fit.** Evidence: text fields have a limit (the sender 40 characters, a filter 100), and Windows cuts a longer paste there without a message. The user could file under a sender whose end is missing, or filter for a text they did not mean.
 Change: a message below the field, or below the line of filters, until there is room again. SPEC-gui §18.4.
 Acceptance: `TestWindowCutPaste`.
+
+C225 to C228 are a wish of the user (2026-12-30): a new upload showed up in the notification, in *New since your last visit* and in *Waiting for you* one after the other, up to minutes apart.
+
+**C225 A document appears with its result.** Evidence: the notification came when the upload was in the inbox ("activity") and used up the one allowed in 10 minutes, so "1 to review" came 10 minutes later (`app.log`, 2026-12-30, 10:21 and 10:32). *New* listed the document while it was still being read.
+Change: *New* lists an upload once it has a result or the run has ended; an upload alone shows no notification, and the first results wait up to 2 minutes for the rest of the batch. SPEC-gui §18.6.1, SPEC-pc §20.7.4.
+Acceptance: `TestNewWhileReading`, `TestAppUploadsWithoutResult`.
+
+**C226 A file of the ingest agent is read at once.** Evidence: it waited 60 to 120 s in the inbox for `stable_after`, although the agent had checked its copy.
+Change: the result of the agent starts a scan, and its file counts as stable. SPEC-pipeline §8.1, §8.2.
+Acceptance: `TestTrackerTrust`, `TestDeliveredIsReadAtOnce`.
+
+**C227 The PC asks every 10 seconds.** Evidence: it asked every 2 minutes, and the open window reloaded every 60 s.
+Change: default 10 s, minimum 5; the old default in an existing `config.json` counts as the new one. SPEC-pc §20.7.4, App. I.1.
+Acceptance: `TestConfigOldPollInterval`, `TestAppPollsSlowlyWhenRefused`, `TestAppPollFailureLoggedOnce`.
+
+**C228 Uploads wait 20 seconds instead of 60.** Change: `ingest.stable_after` 20 s and `ingest.scan_interval` 10 s by default. A policy that names the old values keeps them. SPEC-mac §22.4.2.
+Acceptance: `TestIngestDefaults`.
 
 ## 3. Refactoring: round 4, towards level 3
 

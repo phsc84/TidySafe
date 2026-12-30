@@ -331,7 +331,7 @@ Wireframes: Appendix J.2.
 
 1. **Needs your attention:** active items (§19.3) by severity, with *Open*. Only if there are any.
 2. **Waiting for you:** every open item, oldest first (in `dry_run` the virtual ones too): original name, to check, folder, file name, please add, age. In `supervised`: check boxes and *Approve n selected*. If none is complete: "Nothing can be approved from the list: every document here still lacks something." Empty: "Nothing is waiting for you."
-3. **New since your last visit:** one row per document (§19.2), newest first: time, original name, result, sender, folder, file name. More than 20 files found in the archive are only counted. Changes that are not about a document: "3 changes in the Log". *Mark as seen* moves the cursor to the end of the range shown; what arrives later stays new.
+3. **New since your last visit:** one row per document (§19.2), newest first: time, original name, result, sender, folder, file name. More than 20 files found in the archive are only counted. Changes that are not about a document: "3 changes in the Log". *Mark as seen* moves the cursor to the end of the range shown; what arrives later stays new. An upload appears with its result, so together with its row in *Waiting for you*, and not while it is still being read; if a run ends without a result, it appears then (C225).
 4. The anchor stands at the bottom in small type.
 
 *Mark as seen* is primary only if nothing is waiting. **Refresh:** every `ui.since.refresh_seconds` while the window is visible, and when a poll finds something new; not while rows are checked, a menu is open or a column is dragged. Selection and scroll position stay.

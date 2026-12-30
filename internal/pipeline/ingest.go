@@ -198,8 +198,9 @@ func (d *Daemon) ingestResult(a *control.IngestResultArgs, peer control.Peer) (a
 		return nil, control.Errorf(control.CodeHalted, "the index is not available; the intent stays open")
 	}
 	var fileID, src string
-	found, err := d.find(`SELECT COALESCE(file_id, ''), json_extract(data, '$.src_name') FROM events
-		WHERE seq = ? AND event = 'ingest_intent'`, []any{a.IntentSeq}, &fileID, &src)
+	var size int64
+	found, err := d.find(`SELECT COALESCE(file_id, ''), json_extract(data, '$.src_name'), json_extract(data, '$.size') FROM events
+		WHERE seq = ? AND event = 'ingest_intent'`, []any{a.IntentSeq}, &fileID, &src, &size)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +230,25 @@ func (d *Daemon) ingestResult(a *control.IngestResultArgs, peer control.Peer) (a
 			}
 		}
 	}
+	if a.Status == control.IngestOK && a.DstName != "" {
+		d.delivered(a.DstName, size)
+	}
 	return map[string]any{"seq": rec.Seq}, nil
+}
+
+// delivered lets the worker read a file of the agent at once (C226): the agent has compared its copy with the
+// upload and given it its name in one step, so there is nothing to wait for. During a scan the next one
+// follows it.
+func (d *Daemon) delivered(name string, size int64) {
+	info, err := fsx.Lstat(filepath.Join(d.cfg.Policy.Paths.Inbox, name))
+	if err != nil || !info.Regular() || info.Identity.Size != size {
+		return // it waits like any other file
+	}
+	d.run.tracker.Trust(name, info.Identity)
+	select {
+	case d.again <- struct{}{}:
+	default: // one is due already
+	}
 }
 
 func orNull(s string) *string {

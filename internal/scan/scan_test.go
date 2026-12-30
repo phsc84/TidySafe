@@ -48,6 +48,20 @@ func TestTracker(t *testing.T) {
 	}
 }
 
+// A file whose writer has checked it does not wait, unless it is another one by then (C226).
+func TestTrackerTrust(t *testing.T) {
+	tr, now := NewTracker(30*time.Second), time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	id := fsx.Identity{Ino: 1, Size: 10}
+	tr.Trust("a.pdf", id)
+	tr.Trust("b.pdf", id)
+	if !tr.Observe("a.pdf", id, now) {
+		t.Error("a trusted file waits")
+	}
+	if tr.Observe("b.pdf", fsx.Identity{Ino: 1, Size: 11}, now) {
+		t.Error("a changed file does not wait")
+	}
+}
+
 func TestSkipLog(t *testing.T) {
 	s := NewSkipLog()
 	l1 := Skip{Name: ".DS_Store", Reason: ReasonIgnored, Identity: fsx.Identity{Ino: 1}}

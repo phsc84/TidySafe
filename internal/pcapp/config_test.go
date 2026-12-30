@@ -46,7 +46,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	}
 	// Missing keys get the defaults; a BOM (Notepad) is fine.
 	got, err = ParseConfig([]byte("\ufeff{\"host\":\"mac.example.org\",\"host_key\":\"" + c.HostKey + "\"}"))
-	if err != nil || got.UIPort != 8484 || got.PollIntervalSeconds != 120 || !got.OpenAtLogon {
+	if err != nil || got.UIPort != 8484 || got.PollIntervalSeconds != 10 || !got.OpenAtLogon {
 		t.Fatalf("defaults: %+v, %v", got, err)
 	}
 }
@@ -63,7 +63,7 @@ func TestConfigErrorsNameTheKey(t *testing.T) {
 		{`{"host":"h","host_key":"` + base.HostKey + `","ui_port":"8484"}`, "ui_port"},
 		{`{"host":"h","host_key":"` + base.HostKey + `","ui_port":50000}`, "ui_port"},
 		{`{"host":"h","host_key":"` + base.HostKey + `","ui_port":80}`, "ui_port"},
-		{`{"host":"h","host_key":"` + base.HostKey + `","poll_interval_seconds":60}`, "poll_interval_seconds"},
+		{`{"host":"h","host_key":"` + base.HostKey + `","poll_interval_seconds":4}`, "poll_interval_seconds"},
 		{`{"host":"h","host_key":"` + base.HostKey + `","ssh_port":0}`, "ssh_port"},
 		{`{"host":"h","host_key":"` + base.HostKey + `","v":2}`, "v"},
 		{`{"host":"h","host_key":"` + base.HostKey + `","admin_host":"-oProxyCommand=x"}`, "admin_host"},
@@ -190,5 +190,20 @@ func TestRotatingLog(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".2"); err == nil {
 		t.Error("more than two files")
+	}
+}
+
+// The old default that setup wrote into every file counts as the new one; another value is a choice (C227).
+func TestConfigOldPollInterval(t *testing.T) {
+	for have, want := range map[int]int{120: 10, 90: 90, 5: 5} {
+		c := DefaultConfig()
+		c.Host, c.HostKey, c.PollIntervalSeconds = "h", testHostKeyLine(t), have
+		path := t.TempDir() + "/config.json"
+		if err := SaveConfig(path, c); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadConfig(path); err != nil || got.PollIntervalSeconds != want {
+			t.Errorf("%d: %d %v, want %d", have, got.PollIntervalSeconds, err, want)
+		}
 	}
 }

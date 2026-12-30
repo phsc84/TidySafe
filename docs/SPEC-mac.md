@@ -442,8 +442,8 @@ Documents can still be dropped directly into the inbox on the Mac (Finder, admin
 | `ingest.enabled` | `true` | |
 | `ingest.source` | — | absolute, canonical; inside `~admin/Library/Mobile Documents/com~apple~CloudDocs/`; not inside any root |
 | `ingest.done_subdir` | `_ingested` | single path segment |
-| `ingest.scan_interval` | `30s` | 10s–10m |
-| `ingest.stable_after` | `60s` | 10s–30m |
+| `ingest.scan_interval` | `10s` | 10s–10m |
+| `ingest.stable_after` | `20s` | 10s–30m |
 | `ingest.max_files_per_scan` | `50` | 1–500 |
 | `ingest.not_downloaded_after` | `2h` | attention threshold |
 | `ingest.heartbeat_interval` | `5m` | |
@@ -705,8 +705,8 @@ ingest:                            # iCloud upload folder -> inbox (SPEC §22.4)
   enabled: true
   source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
   done_subdir: _ingested
-  scan_interval: 30s
-  stable_after: 60s
+  scan_interval: 10s
+  stable_after: 20s
   max_files_per_scan: 50
   not_downloaded_after: 2h
   heartbeat_interval: 5m

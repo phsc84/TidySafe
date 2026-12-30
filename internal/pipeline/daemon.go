@@ -100,7 +100,7 @@ type Daemon struct {
 
 	queue   chan job
 	quick   chan job        // ingest commands and page images: also served between two files of a scan (§8.1)
-	again   chan struct{}   // a scan made way for the user's commands and has to go on
+	again   chan struct{}   // a scan is due at once: one made way for the user's commands, or the agent has brought a file
 	ctx     context.Context // ends with Run
 	srv     *control.Server
 	stopped chan struct{}

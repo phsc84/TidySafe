@@ -88,6 +88,37 @@ func TestNewUploadNotDetected(t *testing.T) {
 	}
 }
 
+// An upload appears with its result, not while it is read; without a result, when the run ends (C225).
+func TestNewWhileReading(t *testing.T) {
+	u := newReviewUI(t)
+	n := func() int {
+		b := get[wire.Dashboard](u, "/v1/dashboard")
+		if s := u.shellNow(); s.New != len(b.New) {
+			t.Errorf("count %d, rows %d", s.New, len(b.New))
+		}
+		return len(b.New)
+	}
+	u.event(100, "2026-12-07T08:00:00.000Z", "run_finished", "", `{}`) // an earlier run
+	u.event(101, "2026-12-07T08:00:00.000Z", "ingest_result", fileD, `{"status":"ok","dst_name":"neu.pdf"}`)
+	u.event(102, "2026-12-07T08:00:01.000Z", "file_detected", fileD, `{"original_name":"neu.pdf"}`)
+	u.meta("last_seq", "200")
+	if n() != 0 {
+		t.Error("shown while it is read")
+	}
+	u.event(103, "2026-12-07T08:00:20.000Z", "run_finished", "", `{}`)
+	if n() != 1 {
+		t.Error("not shown although the run has ended")
+	}
+	u.event(104, "2026-12-07T08:01:00.000Z", "file_detected", fileD, `{"original_name":"neu.pdf"}`)
+	if n() != 0 {
+		t.Error("shown while it is read again")
+	}
+	u.exec(`UPDATE files SET status = 'review' WHERE file_id = ?`, fileD)
+	if n() != 1 {
+		t.Error("not shown with its result")
+	}
+}
+
 // Many files found in the archive are only counted; a document decided again in dry run is one row.
 func TestNewDryRun(t *testing.T) {
 	u := newReviewUI(t)

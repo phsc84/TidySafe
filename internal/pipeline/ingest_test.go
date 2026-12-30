@@ -70,9 +70,7 @@ func TestIngestToDecision(t *testing.T) {
 	if got := strings.Join(e.files("inbox"), " "); got != "rechnung.pdf" {
 		t.Fatalf("inbox: %s", got)
 	}
-	if r := d.settle(t, e); r.Counts.Filed != 1 {
-		t.Fatalf("not decided: %+v", r)
-	}
+	d.waitDecided(t, 1)
 
 	e.upload("nochmal.pdf", doc)
 	a.Round(ctx)
@@ -114,6 +112,53 @@ func TestIngestToDecision(t *testing.T) {
 		if r.Event == "ingest_result" && (r.FileID == nil || *r.FileID != fileID) {
 			t.Errorf("ingest_result without file_id")
 		}
+	}
+}
+
+// waitDecided waits until n decisions are journaled, without a tick, a command or time going by.
+func (r *running) waitDecided(t *testing.T, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		got := 0
+		r.do(func() { got = one[int](r.Daemon, `SELECT COUNT(*) FROM events WHERE event = 'decision'`) })
+		if got == n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d decisions, want %d", got, n)
+		}
+	}
+}
+
+// What the agent has brought is read at once; a file that is not the one it has announced waits (C226).
+func TestDeliveredIsReadAtOnce(t *testing.T) {
+	requireMac(t)
+	e := newEnv(t)
+	d := e.startProcessing(t, e.withIngest(t))
+	if _, err := d.ingestCmd("ingest_hello", &control.IngestHelloArgs{SourceOK: true}); err != nil {
+		t.Fatal(err)
+	}
+	bring := func(name string, data []byte, size int64) {
+		t.Helper()
+		sum, _ := executor.FileSHA256(writeTemp(t, data))
+		v, err := d.ingestCmd("ingest_intent", &control.IngestIntentArgs{SrcName: name, DstName: name, Size: size, FileID: sum})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.inbox(name, data)
+		if _, err := d.ingestCmd("ingest_result", &control.IngestResultArgs{IntentSeq: v.(control.IngestIntentResult).IntentSeq,
+			Status: control.IngestOK, DstName: name, DonePath: "_ingested/2026-12/" + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := docgen.TextPDF(invoiceText + "\nZwei")
+	bring("other.pdf", other, int64(len(other))+1)
+	doc := docgen.TextPDF(invoiceText)
+	bring("rechnung.pdf", doc, int64(len(doc)))
+	d.waitDecided(t, 1)
+	d.stop()
+	if e.count("file_detected", dataIs("original_name", "rechnung.pdf")) != 1 || e.count("file_detected", dataIs("original_name", "other.pdf")) != 0 {
+		t.Errorf("events: %v", eventNames(e.events()))
 	}
 }
 

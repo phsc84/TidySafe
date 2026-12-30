@@ -548,6 +548,7 @@ func TestAppToastKindsAndFallback(t *testing.T) {
 // (§20.4.3, C80).
 func TestAppDaemonDownPollsEvery15s(t *testing.T) {
 	h := newHarness(t)
+	h.app.Cfg.PollIntervalSeconds = 90
 	h.up()
 	h.daemon.set(func(d *fakeDaemon) { d.status = 500 })
 	for range 3 {

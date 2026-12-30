@@ -210,8 +210,8 @@ func TestConstraints(t *testing.T) {
 		{"ingest source outside iCloud", `  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"`, `  source: "/Users/ADMIN/Downloads"`, "ingest.source"},
 		{"ingest source in root", `  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"`, `  source: "/Volumes/Data/tidysafe/inbox/x"`, "ingest.source"},
 		{"ingest done subdir", "  done_subdir: _ingested", "  done_subdir: a/b", "ingest.done_subdir"},
-		{"ingest scan interval", "  scan_interval: 30s", "  scan_interval: 5s", "ingest.scan_interval"},
-		{"ingest stable", "  stable_after: 60s", "  stable_after: 31m", "ingest.stable_after"},
+		{"ingest scan interval", "  scan_interval: 10s", "  scan_interval: 5s", "ingest.scan_interval"},
+		{"ingest stable", "  stable_after: 20s", "  stable_after: 31m", "ingest.stable_after"},
 		{"ingest max files", "  max_files_per_scan: 50", "  max_files_per_scan: 0", "ingest.max_files_per_scan"},
 		{"ingest stale", "  stale_after: 15m", "  stale_after: 5m", "ingest.stale_after"},
 		{"secrets relative", "  file: /Users/tidysafe/state/secrets.yaml", "  file: secrets.yaml", "secrets.file"},
@@ -338,5 +338,12 @@ func TestLiveDir(t *testing.T) {
 		if got := p.LiveDir(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// An upload waits 20 to 30 seconds in the upload folder (C228).
+func TestIngestDefaults(t *testing.T) {
+	if in := Default().Ingest; in.ScanInterval.D() != 10*time.Second || in.StableAfter.D() != 20*time.Second {
+		t.Errorf("%+v", in)
 	}
 }

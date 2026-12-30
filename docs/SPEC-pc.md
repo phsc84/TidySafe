@@ -218,7 +218,7 @@ The app's parser (`pcsetup/protocol.go`) has no I/O. It takes lines up to 4 KiB 
 | Mac off, asleep, unreachable | dial timeout, refused, no route | *Offline*; backoff |
 | Host key differs | host key callback | *Blocked*, **no retry**; one notification: "The Mac's identity has changed. If the Mac was reinstalled or replaced, run setup. Otherwise do not connect: someone may be between this PC and the Mac." Only `setup` clears it, after the user confirmed the new key (§20.3 step 3, C81) |
 | Key not authorized | authentication failure | *Error*; retry every 5 min; one notification |
-| Daemon down | `direct-tcpip` refused, or 3 failed polls in a row | tunnel stays up; *Daemon down*; while it lasts, the poller asks every 15 s instead of every `poll_interval_seconds`, so the state ends within 15 s after the daemon is back (after a Mac restart it took up to 2 minutes, C80) |
+| Daemon down | `direct-tcpip` refused, or 3 failed polls in a row | tunnel stays up; *Daemon down*; while it lasts, the poller asks every 15 s if `poll_interval_seconds` is longer, so the state ends within 15 s after the daemon is back (after a Mac restart it took up to 2 minutes, C80) |
 | Token rejected | HTTP 401 | *Error*; one notification after the second refusal in a row, then none until a poll succeeds (while the installer runs, the Mac can know the new token before the PC) |
 | Mac older than the app | HTTP 404; a lower API number | *Mac older than the app*; the poller asks every 15 s |
 | Mac newer than the app | a higher API number | *Mac newer than the app*; the poller asks every 15 s |
@@ -311,9 +311,10 @@ Query `after` (optional, integer ≥ 0). Without `after`, the range is empty and
 
 #### 20.7.4 Poller and notifications
 
-- `GET /v1/summary?after=<last_seq>` every `poll_interval_seconds` (default 120, minimum 90), and at once after each (re)connect and each *Open*.
+- `GET /v1/summary?after=<last_seq>` every `poll_interval_seconds` (default 10, minimum 5; C227), and at once after each (re)connect and each *Open*.
 - **First run** (no `state.json`): one call without `after`; store `last_seq = tail_seq` and the active kinds; show nothing.
-- **Summary notification** (tag `summary`): non-zero counts → "TidySafe: 3 filed · 1 to review", body with the split by rule, archive, model and user; in `dry_run` "3 would be filed · 1 would need you" and "Dry run: nothing was moved". At most one per `notify_min_interval_seconds` (default 600); counts accumulate until shown.
+- **Summary notification** (tag `summary`): non-zero counts → "TidySafe: 3 filed · 1 to review", body with the split by rule, archive, model and user; in `dry_run` "3 would be filed · 1 would need you" and "Dry run: nothing was moved". At most one per `notify_min_interval_seconds` (default 600); counts accumulate until shown. An upload without a result shows nothing yet, and the first results wait up to 2 minutes while other uploads are still being read, so that one notification names them all (C225).
+- While the Mac refuses the token, the poller asks every 2 minutes only. The same failure is logged once, and `state.json` is written only if it changes.
 - **Attention** (tag `attention`): `critical` → when it appears and every 60 min while active; `warning` not active at the previous poll → once; `info` → none.
 - Connection notifications: §20.4.4 (tags `connection` and `error`). HTTP 401: §20.4.3. Other errors: `app.log`, and they feed *Daemon down*.
 - Notifications carry counts and kinds only (title ≤ 63, text ≤ 255 characters). *Show notifications* off: none, states stay. Do not disturb (focus assist) holds them back, because Windows applies it to every notification. Each one is logged in `app.log` with Windows' answer (*shown as toast*, *shown as balloon*, or a warning with the error), because a dropped notification leaves no other trace (C78).
@@ -374,7 +375,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `host_key` | from `known_hosts` | pinned Mac host key |
 | `admin_host` | `tidysafe-admin` | the `Host` block of `~/.ssh/config` whose values setup offers as defaults (before C112: the SSH host of setup) |
 | `admin_user` | asked by setup | the admin's short name on the Mac, for the maintenance runs (§20.3.1, C111, C112) |
-| `poll_interval_seconds` | `120` | 90–3600 |
+| `poll_interval_seconds` | `10` | 5–3600; `120`, the default before C227 that setup wrote into every file, counts as `10` |
 | `notify_min_interval_seconds` | `600` | summary notifications |
 | `offline_notify_after_seconds` | `600` | §20.4.4 |
 | `show_notifications` | `true` | |

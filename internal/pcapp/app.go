@@ -1,12 +1,12 @@
 package pcapp
 
 import (
-	"cmp"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -54,6 +54,11 @@ const (
 	// soonPoll is the poll interval while *Daemon down* (§20.4.3, C80) and while the Mac has another
 	// version: the state ends within 15 s after the daemon is back, not after poll_interval_seconds.
 	soonPoll = 15 * time.Second
+	// refusedPoll is the poll interval while the Mac refuses the token: every wrong one counts there, and
+	// a maintenance run that fetches a new one has this long before the user is told.
+	refusedPoll = 2 * time.Minute
+	// moreWithin is how long a notification waits for uploads that are still being read (C225).
+	moreWithin = 2 * time.Minute
 )
 
 // App is the resident app: it keeps the inputs of the state machine and derives the tray state,
@@ -100,6 +105,9 @@ type App struct {
 	state           State
 	stateKnown      bool
 	pending         wire.Counts
+	pendingSince    time.Time // when the first result of pending came; zero: none yet
+	pollFailure     string    // the last failure in the log; the same one is not logged at every poll
+	saved           []byte    // state.json as written last
 	offlineShown    bool
 	daemonShown     bool
 	warnedCauses    map[string]bool
@@ -208,6 +216,9 @@ func (a *App) Tick(ctx context.Context) {
 	if (a.daemonDown || a.mac != 0) && interval > soonPoll {
 		interval = soonPoll
 	}
+	if a.tokenRejected {
+		interval = max(interval, refusedPoll)
+	}
 	due := a.api != nil && !a.polling && now.Sub(a.lastPollAt) >= interval
 	a.mu.Unlock()
 	if due {
@@ -216,143 +227,16 @@ func (a *App) Tick(ctx context.Context) {
 	a.refresh()
 }
 
-// Poll asks for the summary once (§20.7.4).
-func (a *App) Poll(ctx context.Context) {
-	a.mu.Lock()
-	now := a.Clock.Now()
-	if a.polling || a.api == nil {
-		a.mu.Unlock()
-		return
-	}
-	a.polling, a.lastPollAt = true, now
-	api, known, after := a.api, a.stateKnown, a.state.LastSeq
-	a.mu.Unlock()
-
-	var afterp *int64
-	if known {
-		afterp = &after
-	}
-	s, err := api.Summary(ctx, afterp)
-
-	a.mu.Lock()
-	a.polling = false
-	var notes []note
-	switch {
-	case err == nil:
-		notes = a.summaryLocked(s)
-	case errors.Is(err, ErrTokenRejected):
-		// The first refusal is silent: while the installer runs, the Mac may know the new token before this PC.
-		again := a.tokenRejected
-		a.tokenRejected, a.mac = true, 0
-		if again && !a.state.AuthWarned {
-			a.state.AuthWarned = true
-			notes = append(notes, note{KindError, "TidySafe: notifications stopped", "The Mac does not know this PC any more. Run setup.", false})
-			a.saveStateLocked()
-		}
-	case errors.Is(err, ErrMacOlder): // it answers, but not to this app
-		a.mac, a.failedPolls, a.daemonDown, a.daemonShown = -1, 0, false, false
-	case errors.Is(err, errBadRange):
-		a.stateKnown = false // the journal is behind state.json (restored Mac): start again
-	default:
-		a.failedPolls++
-		if errors.Is(err, ErrDaemonDown) || a.failedPolls >= failedPollsLimit {
-			a.setDaemonDown()
-		}
-	}
-	a.mu.Unlock()
-	if err != nil {
-		a.Log.Warn("poll failed", "error", err.Error())
-	}
-	for _, n := range notes {
-		a.notify(n)
-	}
-	a.refresh()
-}
-
-// summaryLocked applies a successful poll and returns the notifications to show.
-func (a *App) summaryLocked(s wire.Summary) []note {
-	now := a.Clock.Now()
-	a.sum, a.polled, a.failedPolls = &s, true, 0
-	a.daemonDown, a.daemonShown, a.tokenRejected = false, false, false
-	a.mac = cmp.Compare(s.API, wire.API)
-	a.state.AuthWarned = false
-	active := activeAttention(s)
-	kinds := make([]string, 0, len(active))
-	for _, it := range active {
-		kinds = append(kinds, it.Kind)
-	}
-	if !a.stateKnown { // first run: remember and show nothing (§20.7.4)
-		a.state.LastSeq, a.state.Attention, a.stateKnown = s.Tail, kinds, true
-		a.saveStateLocked()
-		return nil
-	}
-	var out []note
-	a.state.LastSeq = s.Tail
-	if a.Cfg.ShowNotifications {
-		a.pending = sum(a.pending, s.Counts)
-	} else {
-		a.pending = wire.Counts{} // no flood when they are switched on again
-	}
-	if a.pending != (wire.Counts{}) && now.Sub(a.state.LastSummaryBalloon) >= time.Duration(a.Cfg.NotifyMinIntervalSeconds)*time.Second {
-		t, b := SummaryText(a.pending, s.Mode == "dry_run")
-		out = append(out, note{kind: KindSummary, title: t, text: b, waiting: a.pending.Review > 0})
-		a.pending, a.state.LastSummaryBalloon = wire.Counts{}, now
-	}
-	prev := map[string]bool{}
-	for _, k := range a.state.Attention {
-		prev[k] = true
-	}
-	if a.state.LastCriticalBalloon == nil {
-		a.state.LastCriticalBalloon = map[string]time.Time{}
-	}
-	var crit, warn []wire.SummaryAttention
-	for _, it := range active {
-		switch it.Severity {
-		case "critical":
-			if last, ok := a.state.LastCriticalBalloon[it.Kind]; !prev[it.Kind] || !ok || now.Sub(last) >= criticalRepeat {
-				crit = append(crit, it)
-				a.state.LastCriticalBalloon[it.Kind] = now
-			}
-		case "warning":
-			if !prev[it.Kind] {
-				warn = append(warn, it)
-			}
-		}
-	}
-	for k := range a.state.LastCriticalBalloon {
-		if !slices.Contains(kinds, k) {
-			delete(a.state.LastCriticalBalloon, k)
-		}
-	}
-	if len(crit) > 0 {
-		out = append(out, note{KindAttention, "TidySafe: needs you now", AttentionText(crit), hasWaiting(crit)})
-	}
-	if len(warn) > 0 {
-		out = append(out, note{KindAttention, "TidySafe: needs attention", AttentionText(warn), hasWaiting(warn)})
-	}
-	a.state.Attention = kinds
-	a.saveStateLocked()
-	return out
-}
-
-func hasWaiting(items []wire.SummaryAttention) bool {
-	return slices.ContainsFunc(items, func(a wire.SummaryAttention) bool { return a.Kind == "review_open" })
-}
-
-// activeAttention is the attention list of a summary; halted counts as critical even if the
-// daemon has not listed it yet.
-func activeAttention(s wire.Summary) []wire.SummaryAttention {
-	out := slices.Clone(s.Attention)
-	if s.Halted && !slices.ContainsFunc(out, func(a wire.SummaryAttention) bool { return a.Kind == "halted" }) {
-		out = append(out, wire.SummaryAttention{Kind: "halted", Severity: "critical"})
-	}
-	return out
-}
-
 func (a *App) saveStateLocked() {
+	b, err := json.Marshal(a.state)
+	if err == nil && bytes.Equal(b, a.saved) {
+		return // most polls bring nothing new
+	}
 	if err := SaveState(a.Files.State(), a.state); err != nil {
 		a.Log.Warn("state.json not written", "error", err.Error())
+		return
 	}
+	a.saved = b
 }
 
 // checkAnchor runs the anchor check (§20.5) and reports whether it got through.
@@ -408,7 +292,7 @@ func (a *App) open(ctx context.Context, dashboard bool) {
 	}
 	if r := a.checkAnchor(ctx); r.Outcome != AnchorMismatch && r.Tail.Seq > 0 {
 		a.mu.Lock()
-		a.state.LastSeq, a.stateKnown, a.pending = r.Tail.Seq, true, wire.Counts{}
+		a.state.LastSeq, a.stateKnown, a.pending, a.pendingSince = r.Tail.Seq, true, wire.Counts{}, time.Time{}
 		a.saveStateLocked()
 		a.mu.Unlock()
 	}
