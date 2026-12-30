@@ -28,7 +28,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C220, RF-80.
+Next free IDs: C221, RF-80.
 
 ## 2. Changes
 
@@ -281,6 +281,10 @@ Acceptance: `TestWaiting`.
 **C219 (serious) The number of an invoice stays with its document.** Evidence: a user who added the invoice number to a name (`… Rechnung 4711`) taught it to TidySafe, and every later invoice of the sender got the same number in its name, in `live` without a question. The specification allowed this, because a contract number cannot be told from a running one by the name alone. The texts of the documents tell. About 80 names in the user's archive have this form.
 Change: a number of at least three digits is only used for the next document if that one shows it, too, or if the document the name comes from does not show it either (the user's own filing number). Else the template of the category names the document. SPEC-pipeline §11.1.
 Acceptance: `TestNumberInLearnedName`, `TestNamesOfOneClient` (their cases with an invoice number fail on the old code), `TestForeignNumber`.
+
+**C220 (serious) The date of something else is not the document's.** Evidence: the generic extractor takes the date with the best keyword, and `vom`, `per`, `datum` and `date` also stand in front of other dates. A letter of a known sender with `Musterdorf, 3. Februar 2026` and `Ihr Schreiben vom 12.01.2025` was filed in `live` under 2025-01-12, one with `zahlbar per 02.03.2026` under the day of the payment, without a question.
+Change: such dates do not count, and a letterhead that says something else makes the date ambiguous; the user is asked. SPEC-pipeline §10.4. A cached text that can only be read in part counts as missing, not as the whole text.
+Acceptance: `TestForeignDates`, `TestDateOfSomethingElse` (fail on the old code).
 
 ## 3. Refactoring: round 4, towards level 3
 

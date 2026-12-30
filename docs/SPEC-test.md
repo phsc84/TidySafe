@@ -79,6 +79,8 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 
 **M4 tests** (implemented): attention items and their transitions, seen cursor, anchor (`pipeline/attention_test.go`); Since, anchor, summary (nothing of a document in it; `api/since_test.go`); tax year from text to learned folder (`dates/about_test.go`, `pipeline/taxyear_test.go`); `eval` (`cmd/tidysafe/eval_test.go`).
 
+**Dates of something else** (C220; `dates/foreign_test.go`, `pipeline/foreigndate_test.go`): the date of another letter, a payment, a delivery or a birth is not the document's; a letterhead that contradicts a general keyword makes the date ambiguous; a known sender's letter is then not filed in `live`.
+
 **M5b tests** (C103–C113, implemented): Dashboard sections and the seen cursor; *Documents* only lists inbox documents, every sort key and direction, filters (422 for a bad one), CSV (separator, BOM, masked IBANs, formula prefix for `=+-@`, tab, CR); *Log* categories; edited rules (C107, C132): `rules_save` answers a faulty text with its problems, refuses a changed file and a stopped daemon, writes, commits and logs `rules_edited`; the I1 test allows exactly this write. PC (C111–C113, fake Mac over the in-process SSH server): a maintenance run sends the password only to the login and to `sudo -k -S`, never to a file or `app.log`; only the fixed commands run; a wrong host key stops before the password is asked; the kit is written, `policy.yaml` and `rules.yaml` only if missing; *Edit settings* without a change runs no installer; `archtest`: only `pcsetup` opens session channels.
 
 **M6 tests** (C136, D35):

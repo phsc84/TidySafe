@@ -286,6 +286,12 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 - Candidates without a keyword are never chosen. Several top-scored candidates with different dates → `date_ambiguous`.
 - Keywords match as whole words (no letter directly before or after), so `per` does not match in "Super" and `datum` not inside `rechnungsdatum`, where the longer keyword applies with its own weight. Distance is counted in runes between the end of the keyword and the start of the date (M1.6).
 
+**Dates of something else** (C220). The general keywords `datum`, `date`, `per` and `vom` also stand in front of dates that are not the document's.
+
+- They do not count if the words before the date name another letter, contract or order (`Ihr Schreiben vom`, `Mietvertrag vom`, `Bestellung vom`), a payment (`zahlbar per`, `fällig per`, `due date`), a delivery or a birth (`date of birth`).
+- If the date chosen by one of them differs from that of a letterhead (`<Place>, [den] <date>`, not a weekday, in the first 2000 characters), the date is ambiguous. A letterhead date more than 400 days older than the chosen one is ignored, because it is probably a date of birth.
+- The other keywords, such as `rechnungsdatum`, and the end of a period are not affected.
+
 **Date hints** (C126). If no source has a date and none is ambiguous, the review form is pre-filled with a hint, marked as such; the date stays among the fields to check, the reason stays (`no_date`, `like_archived`), and nothing is ever filed by it. `date_source` is `letterhead` or `llm`:
 
 - **Letterhead:** `<Place>, [den] <date>` in `text_head`, if that is the only such date, `text_head` has no date with a keyword, and it lies within the last 400 days and not in the future. The limits matter: `Name, 05.06.2013` on a medical bill is a date of birth.
