@@ -129,7 +129,8 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string
 }
 
 // ownScheme is the scheme of the latest reference with the same own account or client. If several
-// have that date (a certificate and its appendix), the more usual name counts.
+// have that date (a certificate and its appendix), the more usual name counts; if they are in different
+// folders, there is none, because nothing says where the next document belongs (C213).
 func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error) {
 	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
@@ -160,6 +161,9 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 	}
 	best := Scheme{}
 	for _, s := range latest { // the first one wins a tie
+		if s.Dir != latest[0].Dir {
+			return Scheme{}, rows.Err()
+		}
 		if uses[Scheme{Dir: s.Dir, Name: s.Name}] > uses[Scheme{Dir: best.Dir, Name: best.Name}] {
 			best = s
 		}

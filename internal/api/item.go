@@ -44,7 +44,7 @@ var reasonTexts = map[string]string{
 	"sender_open":          "Several senders you know could have sent this. Please choose the right one.",
 	"payment_open":         "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
 	"name_taken":           "An invoice of this sender, day and payment method is already filed. Please add a suffix to tell them apart.",
-	"new_account":          "The folder of this account or client is not known yet. Enter it once; later documents go there.",
+	"new_account":          "The folder of this account or client is not known yet, or its latest documents are in different folders. Enter it once; later documents go there.",
 	"unknown_category":     "The language model found no matching category.",
 }
 
