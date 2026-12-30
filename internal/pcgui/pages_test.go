@@ -139,15 +139,17 @@ func TestOpenFolder(t *testing.T) {
 	open := func(root, full string) { s.act(view.Act{Name: view.ActOpenFolder, Arg: full, Root: root}) }
 	opened := func(n int) func() bool { return func() bool { return len(f.shown()) == n } }
 	f.yes = false
-	open(`M:\Archiv`, `M:\Archiv\a.pdf`)
-	if len(f.asked) != 1 || a.archive != "" {
+	open(`M:\Archiv`, `M:\Archiv\a.pdf`) // a drive letter needs no question (C207)
+	f.until(t, "a folder on a drive", opened(1))
+	open(`\\nas\Archiv`, `\\nas\Archiv\a.pdf`)
+	if len(f.asked) != 1 || a.archive != "" || len(f.shown()) != 1 {
 		t.Fatalf("%v %q", f.asked, a.archive)
 	}
 	f.yes = true
-	open(`M:\Archiv`, `M:\Archiv\a.pdf`)
-	open(`M:\Archiv`, `M:\Archiv\b.pdf`)
-	f.until(t, "two folders", opened(2))
-	if len(f.asked) != 2 || a.archive != `M:\Archiv` {
+	open(`\\nas\Archiv`, `\\nas\Archiv\a.pdf`)
+	open(`\\nas\Archiv`, `\\nas\Archiv\b.pdf`)
+	f.until(t, "three folders", opened(3))
+	if len(f.asked) != 2 || a.archive != `\\nas\Archiv` {
 		t.Errorf("%v %q", f.asked, a.archive)
 	}
 	for _, p := range []string{`\\evil\x\a.pdf`, `M:\Archiv\..\a.pdf`, `M:\Archiv\a.pdf:x`} {

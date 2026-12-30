@@ -22,11 +22,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C207, RF-74.
+Next free IDs: C208, RF-74.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code.
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30).
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -223,6 +223,10 @@ Acceptance: `TestSyncPeriodStays`, `TestFreeDatePeriods`, `TestDirPatternMonths`
 **C206 A payment date in the future is not taken from a new file name.** Evidence: an invoice renamed to `Laden_2062-10-01_Hausbank` got that date in the index and stayed the sender's latest document for decades, so later corrections taught nothing. *Confirm*, the import and corrected dates (C204) had the check already. No document was filed wrongly or lost.
 Change: the document keeps its date; sender and payment method are learned. SPEC-pipeline §12.7.
 Acceptance: `TestRenamedInvoiceInTheFuture`; it fails on the old code.
+
+**C207 *Open folder* asks only for an archive on a server.** Done 2026-12-30. Evidence: the first *Open folder* asked whether folders below `M:\…` may be opened. The question protects against a manipulated Mac that makes Windows log in to a foreign server; a drive letter cannot do that.
+Change: with a drive letter the folder opens at once; for `\\server\…` the question stays. Every path is still checked. SPEC-gui §18.7, SPEC-pc App. I.1.
+Acceptance: `TestOpenFolder`; it fails on the old code.
 
 ## 3. Refactoring: round 4, towards level 3
 
