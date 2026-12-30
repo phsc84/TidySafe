@@ -2,6 +2,7 @@ package pcgui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -223,7 +224,8 @@ func TestApprove(t *testing.T) {
 	if n := count(m.called(), "POST"); n != 1 || !strings.Contains(bar(s), "1 document was filed.") {
 		t.Errorf("%d actions, %q", n, bar(s))
 	}
-	if i := slices.Index(m.called(), "POST /v1/waiting/approve"); i < 0 || m.sent()[i] != `{"items":[{"id":"rv-000001","version":3}]}` {
+	place, _ := json.Marshal(s.page.(*dashboardPage).d.Waiting[0].Place.Full) // as the list shows it (C221)
+	if i := slices.Index(m.called(), "POST /v1/waiting/approve"); i < 0 || m.sent()[i] != `{"items":[{"id":"rv-000001","version":3,"expect":`+string(place)+`}]}` {
 		t.Errorf("%v", m.sent())
 	}
 }

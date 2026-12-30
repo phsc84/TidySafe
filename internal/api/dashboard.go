@@ -74,6 +74,8 @@ func (s *Server) loadDashboard(q url.Values) (dashboardBody, error) {
 	b.New = newBody{Page: pageParam(q, "page")}
 	to, _ := strconv.ParseInt(q.Get("to"), 10, 64) // a later page shows the same range as the first one
 	var items []reviewItem
+	var results []result
+	var taken []bool // an invoice of the same name is filed already
 	var docs []docState
 	var times []string
 	if err := s.b.Read(func(db *sql.DB) error {
@@ -84,6 +86,13 @@ func (s *Server) loadDashboard(q url.Values) (dashboardBody, error) {
 		if items, err = s.loadWaiting(db, v.Policy, dry, &b.Waiting); err != nil {
 			return err
 		}
+		for _, it := range items {
+			res, used, err := it.approved(db, v.Policy, s.b.Text(it.FileID), now)
+			if err != nil {
+				return err
+			}
+			results, taken = append(results, res), append(taken, used && v.Policy.HasPayment(it.Proposal.Category))
+		}
 		if docs, times, err = loadNew(db, v, dry, to, &b.New); err != nil {
 			return err
 		}
@@ -91,12 +100,12 @@ func (s *Server) loadDashboard(q url.Values) (dashboardBody, error) {
 	}); err != nil {
 		return b, err
 	}
-	for _, it := range items {
+	for i, it := range items {
 		row := queueRow{ID: it.ID, Name: show(it.Name), Reason: shortReason(it.Reason), Why: reasonTexts[it.Reason], Age: age(it.Created, now), Version: it.Version, Selectable: b.Waiting.Bulk && !it.Virtual && it.complete()}
-		res := it.result(v.Policy, it.values(), s.b.Text(it.FileID))
+		res := results[i]
 		row.place, row.open = place(v.Policy, show, res.Dir, res.File, false), res.Open
-		if !res.complete() || it.Reason == decide.ReasonFolderOpen {
-			row.Selectable = false // nothing to approve without a target, or a folder to choose (C218)
+		if !res.complete() || it.Reason == decide.ReasonFolderOpen || taken[i] {
+			row.Selectable = false // no target, or a folder (C218) or a suffix (C48) to choose
 		}
 		b.Waiting.Rows = append(b.Waiting.Rows, row)
 	}

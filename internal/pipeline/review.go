@@ -310,17 +310,24 @@ type BulkResult struct {
 	Err    error           `json:"-"` // the same for the UI
 }
 
+// BulkItem is an item to approve as the user saw it: its version, and the place (Wanted as for FileItem).
+type BulkItem struct {
+	ID      string
+	Version int64
+	Wanted  func(rel string) bool
+}
+
 // BulkApprove approves up to 50 items one by one, each logged individually; it stops at the
-// first error (§14.1).
-func (d *Daemon) BulkApprove(ids []string, versions []int64, actorID string) (BulkResult, error) {
-	if len(ids) == 0 || len(ids) > MaxBulkApprove || len(ids) != len(versions) {
-		return BulkResult{}, control.Errorf(control.CodeBadRequest, "1–%d ids with one version each", MaxBulkApprove)
+// first error, also if a document would go to another place than the user saw (§14.1, C221).
+func (d *Daemon) BulkApprove(items []BulkItem, actorID string) (BulkResult, error) {
+	if len(items) == 0 || len(items) > MaxBulkApprove {
+		return BulkResult{}, control.Errorf(control.CodeBadRequest, "1–%d items", MaxBulkApprove)
 	}
 	var out BulkResult
-	for i, id := range ids {
-		r, err := d.Resolve(id, ActionApprove, nil, versions[i], actorID)
+	for _, it := range items {
+		r, err := d.resolve(it.ID, ActionApprove, nil, it.Version, actorID, it.Wanted)
 		if err != nil {
-			out.Failed, out.Error, out.Err = id, err.Error(), err
+			out.Failed, out.Error, out.Err = it.ID, err.Error(), err
 			return out, nil
 		}
 		out.Done = append(out.Done, r)

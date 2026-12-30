@@ -76,7 +76,7 @@ func TestDocumentsForUI(t *testing.T) {
 	if _, err := d.ResolveItem(ctx, it.id, ActionApprove, nil, 9, "ui:admin"); code(err) != control.CodeConflict {
 		t.Errorf("stale version: %v", err)
 	}
-	res, err := d.BulkApproveItems(ctx, []string{it.id}, []int64{1}, "ui:admin")
+	res, err := d.BulkApproveItems(ctx, []BulkItem{{ID: it.id, Version: 1}}, "ui:admin")
 	if err != nil || len(res.Done) != 1 || res.Failed != "" {
 		t.Fatalf("bulk: %+v %v", res, err)
 	}

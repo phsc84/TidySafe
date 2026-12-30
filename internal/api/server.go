@@ -38,7 +38,7 @@ type Backend interface {
 	EmptyTrash(ctx context.Context, upTo int64, actorID string) (pipeline.EmptyResult, error)
 	CorrectFile(ctx context.Context, fileID string, version int64, actorID string) (pipeline.UndoResult, error)
 	ConfirmFile(ctx context.Context, fileID string, version int64, v pipeline.ConfirmValues, actorID string) (pipeline.ConfirmResult, error)
-	BulkApproveItems(ctx context.Context, ids []string, versions []int64, actorID string) (pipeline.BulkResult, error)
+	BulkApproveItems(ctx context.Context, items []pipeline.BulkItem, actorID string) (pipeline.BulkResult, error)
 	DraftRule(ctx context.Context, reviewID string, in pipeline.RuleInput) (pipeline.RuleDraft, error)
 	CreateRule(ctx context.Context, reviewID string, in pipeline.RuleInput, accept bool, actorID string) (pipeline.RuleDraft, error)
 	MarkSeen(ctx context.Context, to int64, actorID string) error

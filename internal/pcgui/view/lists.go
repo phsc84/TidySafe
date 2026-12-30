@@ -252,7 +252,7 @@ func CheckedItems(d wire.Dashboard, checked map[string]bool) []wire.ItemVersion 
 	var out []wire.ItemVersion
 	for _, w := range d.Waiting {
 		if w.Selectable && checked[w.ID] {
-			out = append(out, wire.ItemVersion{ID: w.ID, Version: w.Version})
+			out = append(out, wire.ItemVersion{ID: w.ID, Version: w.Version, Expect: w.Place.Full})
 		}
 	}
 	return slices.Clip(out)

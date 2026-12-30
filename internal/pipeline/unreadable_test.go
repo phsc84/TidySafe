@@ -54,7 +54,7 @@ func TestRequestsWithoutIndex(t *testing.T) {
 		{"leave unfiled", 1, resolve(s.open, ActionUnfile, nil)},
 		{"open again", 1, resolve(itemRow{id: s.unfiled.id, version: unfiledVersion}, ActionReopen, nil)},
 		{"approve several", 1, func() error {
-			res, err := s.BulkApproveItems(ctx, []string{s.unfiled.id}, []int64{unfiledVersion + 1}, "pc:TEST")
+			res, err := s.BulkApproveItems(ctx, []BulkItem{{ID: s.unfiled.id, Version: unfiledVersion + 1}}, "pc:TEST")
 			return errors.Join(err, res.Err)
 		}},
 		{"undo", 3, func() error { _, err := s.undo(t, s.archived.fileID); return err }},

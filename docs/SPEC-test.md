@@ -91,6 +91,8 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 - **`install.sh`:** its functions with the Mac's own bash and `tr` (`mac-test.ps1`); every `step` ID is known to the window and in its order; no question outside `ask`.
 - **Windows:** every page at 100 %, 150 % and 200 %: no text cut off, Tab reaches every control, the password field is empty after reading.
 
+**Several documents approved at once** (C221; `pipeline/review_test.go`, `internal/api/review_test.go`, `pcgui/session_test.go`): the PC sends the place the list shows; a document that would go elsewhere stops the rest, and neither a move nor a decision is written for it; two documents with the same name are not both filed; the list shows the name that is free, and an invoice whose name is taken cannot be selected.
+
 **Native interface tests** (C137, D36). `internal/wire/testdata/` holds one JSON file per page and state, from generated data (I14). The Mac's tests build each page from the synthetic index and compare it with the file; the PC's tests read the same file and check what the window shows. A change that only one side knows breaks a test.
 - **API** (`internal/api`): the cases of I11 and I13; five wrong tokens slow the next ones down; unknown field → 400; halted → 423 for every action except `seen`; no answer has the content type HTML, and no address of the old web pages answers; no name, IBAN or amount unmasked without `reveal`.
 - **`/preview`:** the same results as `file` for every case of the result and review tests; journal, index and worker untouched.

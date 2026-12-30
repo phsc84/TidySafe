@@ -126,13 +126,9 @@ func TestRequestsRefused(t *testing.T) {
 			_, err := s.CorrectFile(ctx, none, 1, "pc:TEST")
 			return err
 		}},
-		{"approve nothing", badRequest, "1–50 ids", func() error { _, err := s.BulkApproveItems(ctx, nil, nil, "pc:TEST"); return err }},
-		{"approve too many", badRequest, "1–50 ids", func() error {
-			_, err := s.BulkApproveItems(ctx, make([]string, MaxBulkApprove+1), make([]int64, MaxBulkApprove+1), "pc:TEST")
-			return err
-		}},
-		{"approve without versions", badRequest, "one version each", func() error {
-			_, err := s.BulkApproveItems(ctx, []string{s.open.id}, nil, "pc:TEST")
+		{"approve nothing", badRequest, "1–50 items", func() error { _, err := s.BulkApproveItems(ctx, nil, "pc:TEST"); return err }},
+		{"approve too many", badRequest, "1–50 items", func() error {
+			_, err := s.BulkApproveItems(ctx, make([]BulkItem, MaxBulkApprove+1), "pc:TEST")
 			return err
 		}},
 	} {

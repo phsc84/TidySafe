@@ -29,7 +29,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C221, RF-81.
+Next free IDs: C222, RF-81.
 
 ## 2. Changes
 
@@ -286,6 +286,10 @@ Acceptance: `TestNumberInLearnedName`, `TestNamesOfOneClient` (their cases with 
 **C220 (serious) The date of something else is not the document's.** Evidence: the generic extractor takes the date with the best keyword, and `vom`, `per`, `datum` and `date` also stand in front of other dates. A letter of a known sender with `Musterdorf, 3. Februar 2026` and `Ihr Schreiben vom 12.01.2025` was filed in `live` under 2025-01-12, one with `zahlbar per 02.03.2026` under the day of the payment, without a question.
 Change: such dates do not count, and a letterhead that says something else makes the date ambiguous; the user is asked. SPEC-pipeline §10.4. A cached text that can only be read in part counts as missing, not as the whole text.
 Acceptance: `TestForeignDates`, `TestDateOfSomethingElse` (fail on the old code).
+
+**C221 (serious) Approve selected files a document where the list showed it, or not at all.** Evidence: the list on the Dashboard does not refresh while documents are selected. If the folder scheme of an account, a learned scheme or the policy changed meanwhile, the document went to the new place, and the message only said that it was filed. Two selected documents with the same name both showed it, and the second one got `_2`; for two invoices of the same sender, day and method that is the case in which the user is asked for a suffix (C48).
+Change: the PC sends the place of each selected document, as *File now* does (C137). If it differs, nothing is moved, the rest waits, and the window opens that document. The list shows the first name that is free; an invoice whose name is taken cannot be selected. SPEC-pipeline §12.3, §14.1, SPEC-gui §18.3.3.
+Acceptance: `TestBulkApprovePlace`, `TestBulkApprove`, `TestWaiting`, `TestApprove` (their new cases fail on the old code).
 
 ## 3. Refactoring: round 4, towards level 3
 

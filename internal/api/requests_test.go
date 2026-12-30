@@ -387,7 +387,7 @@ func TestV1Actions(t *testing.T) {
 	}
 
 	u.backend.bulk = pipeline.BulkResult{Done: []pipeline.ResolveResult{{}}, Failed: "rv-000002", Err: control.Errorf(control.CodeConflict, "This item changed. Review again.")}
-	items := wire.ApproveRequest{Items: []wire.ItemVersion{{ID: "rv-000001", Version: 3}, {ID: "rv-000002", Version: 1}}}
+	items := wire.ApproveRequest{Items: []wire.ItemVersion{{ID: "rv-000001", Version: 3, Expect: "x"}, {ID: "rv-000002", Version: 1, Expect: "x"}}}
 	done, _ = pageOf[wire.Done](t, u.v1("POST", "/v1/waiting/approve", items))
 	if c := last(); !reflect.DeepEqual(c.ids, []string{"rv-000001", "rv-000002"}) || !reflect.DeepEqual(c.versions, []int64{3, 1}) ||
 		done.Message != "1 document was filed. Stopped at rv-000002: This item changed. Review again." || done.Tone != wire.ToneWarning || done.Filed != 1 {

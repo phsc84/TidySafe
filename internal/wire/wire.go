@@ -542,10 +542,12 @@ type VersionRequest struct {
 	Version int64 `json:"version"`
 }
 
-// ItemVersion names a waiting document as it was shown.
+// ItemVersion names a waiting document as it was shown. Expect is the full path in the list, as in
+// FileRequest.
 type ItemVersion struct {
 	ID      string `json:"id"`
 	Version int64  `json:"version"`
+	Expect  string `json:"expect"`
 }
 
 // ApproveRequest is POST /v1/waiting/approve.

@@ -81,7 +81,7 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | POST | `/v1/waiting/{id}/unfile`, `/reopen` | `{version}` |
 | POST | `/v1/waiting/{id}/delete` | `{version}` → into the trash (§12.8) |
 | POST | `/v1/waiting/{id}/return` | `{version}`; the same, after the app has saved and checked the document in Downloads (§18.7) |
-| POST | `/v1/waiting/approve` | `{items: [{id, version}]}`, at most 50; `supervised` only |
+| POST | `/v1/waiting/approve` | `{items: [{id, version, expect}]}`, at most 50; `supervised` only. `expect` is the path in the list, as for `file` (C221) |
 | GET | `/v1/waiting/{id}/rule?reveal=` | TidySafe's proposal for a rule |
 | POST | `/v1/waiting/{id}/rule/check` | `{rule}` → what it would do; stores nothing |
 | POST | `/v1/waiting/{id}/rule` | `{rule, accept}` → creates it |

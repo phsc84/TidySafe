@@ -123,18 +123,10 @@ func (s *Server) previewValues(it reviewItem, v pipeline.ResolveValues, show fun
 			errs = terrs
 			return nil
 		}
-		for i, n := range names { // the first one that is free, as far as the index knows
-			taken, err := nameTaken(db, it.FileID, result{Dir: dir, File: n})
-			if err != nil {
-				return err
-			}
-			out.Taken = out.Taken || taken && i == 0
-			if !taken {
-				toDir, toFile = dir, n
-				break
-			}
-		}
-		return nil
+		toDir = dir
+		var err error
+		toFile, out.Taken, err = firstFree(db, it.FileID, dir, names)
+		return err
 	}); err != nil {
 		return out, err
 	}
@@ -187,6 +179,7 @@ func (s *Server) afterItem(id string) *wire.Target {
 }
 
 const (
+	noPlaceText  = "The request does not say where the document goes."
 	noDateInName = " The learned name has no date, so the next documents of this sender differ only by _2, _3 and so on."
 	nameNotKept  = " The name shows a period that belongs to this document only, so the next documents of this sender get the usual name."
 	numberInName = " It has a number of this document, so the next documents of this sender get this name only if they show the number, too."
@@ -212,13 +205,21 @@ func learnedNameNote(p *config.Policy, v pipeline.ResolveValues, text string) st
 	return ""
 }
 
+// shownAs reports whether a path in the archive is the one the window showed (§18.8).
+func shownAs(p *config.Policy, expect string) func(rel string) bool {
+	return func(rel string) bool {
+		full := fullPath(p, rel)
+		return expect == full || expect == maskIBANs(full)
+	}
+}
+
 func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
 	var req wire.FileRequest
 	if err := readBody(w, r, &req); err != nil {
 		return err
 	}
 	if req.Expect == "" {
-		return badRequest("The request does not say where the document goes.")
+		return badRequest(noPlaceText)
 	}
 	it, err := s.loadItem(r.PathValue("id"))
 	if err != nil {
@@ -235,10 +236,7 @@ func (s *Server) v1File(w http.ResponseWriter, r *http.Request) error {
 	next := s.afterItem(it.ID)
 	ctx, cancel := commandContext(r)
 	defer cancel()
-	res, err := s.b.FileItem(ctx, it.ID, action, &v, req.Version, actorOf(r), func(rel string) bool {
-		full := fullPath(p, rel)
-		return req.Expect == full || req.Expect == maskIBANs(full) // as the window shows it (§18.8)
-	})
+	res, err := s.b.FileItem(ctx, it.ID, action, &v, req.Version, actorOf(r), shownAs(p, req.Expect))
 	if err != nil {
 		return err
 	}
@@ -335,17 +333,20 @@ func (s *Server) v1Approve(w http.ResponseWriter, r *http.Request) error {
 	if len(req.Items) == 0 || len(req.Items) > pipeline.MaxBulkApprove {
 		return refuse(http.StatusUnprocessableEntity, wire.CodeFields, fmt.Sprintf("Select 1 to %d documents. Nothing was moved.", pipeline.MaxBulkApprove))
 	}
-	var ids []string
-	var versions []int64
+	p := s.b.View().Policy
+	var items []pipeline.BulkItem
 	for _, i := range req.Items {
 		if !wire.ReviewID(i.ID) {
 			return badRequest("The selection is not valid. Nothing was moved.")
 		}
-		ids, versions = append(ids, i.ID), append(versions, i.Version)
+		if i.Expect == "" {
+			return badRequest(noPlaceText)
+		}
+		items = append(items, pipeline.BulkItem{ID: i.ID, Version: i.Version, Wanted: shownAs(p, i.Expect)})
 	}
 	ctx, cancel := commandContext(r)
 	defer cancel()
-	res, err := s.b.BulkApproveItems(ctx, ids, versions, actorOf(r))
+	res, err := s.b.BulkApproveItems(ctx, items, actorOf(r))
 	if err != nil {
 		return err
 	}

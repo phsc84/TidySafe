@@ -608,7 +608,7 @@ Details (M1.9):
 - A failed precondition (step 1) or source check (step 2) writes nothing to the journal; the caller defers the file or sends it to review.
 - In `dry_run` no folder is created: step 3 only checks the folder chain, and the name of step 4 is chosen against the existing folder (a missing folder is empty). Dry runs do not count against the rate limit.
 - Step 4 takes the first of the candidates `name`, `name_2` … `name_99` whose case-folded NFC key is not in the folder; none free → `name_exhausted`. A taken candidate in an archive folder that holds a file with the same hash is the duplicate flow (status `duplicate`, nothing written; M2.1). A folder that exists but cannot be listed is not an empty one: `action_failed`, nothing written (C151).
-- **The place the user saw** (C137): *File now* of the PC app says which path stood in the window. If the path chosen in step 4 differs, nothing is written, not even a folder (it is compared before step 3 and again before step 5), and the command answers "The target has changed. Check it again."
+- **The place the user saw** (C137, C221): *File now* and *Approve selected* of the PC app say which path stood in the window. If the path chosen in step 4 differs, nothing is written, not even a folder (it is compared before step 3 and again before step 5), and the command answers "The target has changed. Check it again."
 - A verification failure in step 9 records `action_result{status: failed, error.code: verify_failed}` and halts the daemon (`recovery_conflict`); the file stays where it is for inspection. (Moving it on would be an archive→review move outside I1.)
 - `expect.dev` and `expect.ino` are journal integers and must be below 2^53 (§15.2); APFS inode numbers are counters far below that. A larger value fails the journal write, which halts the daemon.
 
@@ -754,7 +754,7 @@ Rollout: `dry_run` ≥ 1 week → `supervised` ≥ 2 weeks → `live` (§23.7). 
 | `reopen` | `unfiled` → `open` |
 | delete, move back to Downloads | `open` or `unfiled` → `trashed`; restoring makes it `open` (§12.8). No `review_resolved`: the `action_result` says it all |
 
-- **Bulk approve:** ≤ 50 IDs, each processed and logged individually; stops at the first error.
+- **Bulk approve:** ≤ 50 items, each processed and logged individually; stops at the first error. Each document goes to the place the list showed, or nowhere (C221): the list stands still while documents are selected, and meanwhile a scheme or the policy can change, or a document selected with it can take the name. The list shows the first name that is free. An invoice whose name is taken cannot be selected; the user gives it a suffix (C48).
 - **Learning:** both actions make the file a confirmed reference for its sender (§10.8). A correction therefore changes the outcome for the next document from that sender. The issuer label entered by the user becomes the sender's label for future file names, and a learned folder and name scheme (§11.1) is reused for the sender's next documents.
 - **Correcting a filed document:** the action *Correct* on an archived file (§18.6.5) moves it back to review (`undo`, I1(c)) and opens its review item with the current values pre-filled. After the user files it again, the corrected values are the latest reference. Blocked while halted or the kill switch is present.
 - **Approvals:** `+1` for (issuer_cf, category) when a resolution equals a proposal of method `llm`, or a rule or archive proposal in `supervised`.
