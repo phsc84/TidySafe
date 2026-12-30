@@ -26,14 +26,14 @@
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C224, RF-85.
+Next free IDs: C225, RF-85.
 
 ## 2. Changes
 
@@ -302,6 +302,10 @@ Acceptance: `TestUnreadDates`, `TestRuleDateNotUsable`, `TestDateOfSomethingElse
 **C223 (serious) The user is told of uploads that are not taken over.** Evidence: a document in a format TidySafe does not take (`.docx`), one that is too large, incomplete or not readable, and a folder with documents stayed in the iCloud folder for good. Only the technical log said so, for folders and unreadable files not even that. An agent that could not read the upload folder, or worked with other folders than the daemon, went on answering, so that nothing was taken over and no attention item came. Whoever had uploaded a document believed it was filed.
 Change: the agent counts what has been left for an hour and says when it cannot work; the attention items `uploads_left` and `ingest_blocked` show it on the Dashboard and as a notification, and doctor names the second. The log names every entry. SPEC-mac §17.1, §22.4.3, SPEC-gui §19.3.
 Acceptance: `TestUploadsLeft`, `TestQueuedIsNotLeft`, `TestBlockedAgent`, `TestUploadsNotTakenOver`.
+
+**C224 A field says when a paste did not fit.** Evidence: text fields have a limit (the sender 40 characters, a filter 100), and Windows cuts a longer paste there without a message. The user could file under a sender whose end is missing, or filter for a text they did not mean.
+Change: a message below the field, or below the line of filters, until there is room again. SPEC-gui §18.4.
+Acceptance: `TestWindowCutPaste`.
 
 ## 3. Refactoring: round 4, towards level 3
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
@@ -465,5 +466,64 @@ func TestWindowImages(t *testing.T) {
 	n.shown(t)
 	if n.pics != nil || pics.Loaded() != 0 {
 		t.Error("the images are not released")
+	}
+}
+
+// A field that has no room for all of a paste says so below it, also after the page was made anew, until
+// there is room again or the page is left (C224).
+func TestWindowCutPaste(t *testing.T) {
+	n, m, _ := newTestNative(t)
+	m.set(func() { m.answer["/v1/waiting/rv-000003"] = "waiting_no_date" })
+	n.s.goTo(waitingAt("rv-000003"))
+	n.shown(t)
+	// paste puts text in place of what the field holds, as the user does: with the limit.
+	paste := func(id, text string) {
+		t.Helper()
+		h := n.bodyB.focus[id]
+		if h == 0 {
+			t.Fatalf("no field %s", id)
+		}
+		win32.SetSelection(h, 0, -1)
+		win32.SendMessage(h, win32.EM_REPLACESEL, 1, uintptr(unsafe.Pointer(win32.UTF16(text))))
+	}
+	var shows func(h win32.HWND, text string) bool
+	shows = func(h win32.HWND, text string) bool {
+		return win32.IsWindowVisible(h) && (win32.Text(h) == text ||
+			slices.ContainsFunc(win32.ChildWindows(h), func(c win32.HWND) bool { return shows(c, text) }))
+	}
+	said := func(text string) bool { return shows(n.body.HWND(), text) }
+	const sender = "Only 40 characters fit here. The rest was left out."
+	long := strings.Repeat("a", 45)
+	paste("sender", long)
+	n.until(t, "the message", func() bool { return said(sender) })
+	if v := n.s.page.(*waitingPage).st.Values.Sender; v != long[:40] {
+		t.Errorf("sender %q", v)
+	}
+	n.bodySig = "" // the page is built anew
+	n.renderNow()
+	if !said(sender) {
+		t.Error("the message is gone after the page was made anew")
+	}
+	checkLayout(t, n, "cut")
+	guitest.Shot(t, n.w.hwnd, "cut-paste")
+	paste("sender", "Anna")
+	n.until(t, "room again", func() bool { return !said(sender) })
+	paste("sender", long[:40]) // fits exactly
+	n.renderNow()
+	if said(sender) {
+		t.Error("a message although everything fits")
+	}
+
+	n.s.goTo(wire.Target{Page: wire.PageDocuments})
+	n.shown(t)
+	paste("q", strings.Repeat("b", 101))
+	const filter = "Text: Only 100 characters fit here. The rest was left out."
+	n.until(t, "the message of a filter", func() bool { return said(filter) })
+	n.s.goTo(wire.Target{Page: wire.PageDashboard})
+	n.shown(t)
+	n.s.goTo(wire.Target{Page: wire.PageDocuments})
+	n.shown(t)
+	if said(filter) {
+		t.Error("the message came along to another page")
 	}
 }

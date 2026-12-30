@@ -123,7 +123,8 @@ type native struct {
 	away      bool       // another window is active
 	kept      win32.HWND // the control that gets the focus back then
 	filling   bool
-	scrolls   bool // the page is higher than the window
+	cut       map[string]bool // fields of the page that had no room for all of the input, by ID (C224)
+	scrolls   bool            // the page is higher than the window
 	overlay   *overlay
 	place     *pcapp.WindowPlace
 
@@ -137,7 +138,7 @@ func newNative(opt Options) (*native, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &native{w: w, scroll: map[string]int32{}, navHover: -1}
+	n := &native{w: w, scroll: map[string]int32{}, cut: map[string]bool{}, navHover: -1}
 	n.s = newSession(opt, n)
 	n.place = opt.App.Place()
 	if err := n.panels(); err != nil {
