@@ -284,7 +284,7 @@ func (d *Daemon) cachedAccountLabel(fileID string) string {
 	return accountLabel(d.cachedText(fileID), d.cfg.Policy.Accounts)
 }
 
-// cachedText reads the normalized text from the cache (§8.3); "" if there is none.
+// cachedText reads the normalized text from the cache (§8.3); "" if there is none that can be read.
 func (d *Daemon) cachedText(fileID string) string {
 	f, err := os.Open(d.textFile(fileID))
 	if err != nil {
@@ -295,7 +295,10 @@ func (d *Daemon) cachedText(fileID string) string {
 	if err != nil {
 		return ""
 	}
-	b, _ := io.ReadAll(io.LimitReader(zr, extract.MaxTextBytes))
+	b, err := io.ReadAll(io.LimitReader(zr, extract.MaxTextBytes))
+	if err != nil { // damaged: a part of a text would look like all of it (C220)
+		return ""
+	}
 	return string(b)
 }
 

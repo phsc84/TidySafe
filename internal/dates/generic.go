@@ -102,18 +102,16 @@ type Result struct {
 // keyword rules of §10.4, in text order. statement selects the period-end score for statement
 // templates.
 func Candidates(text string, w Window, statement bool) []Candidate {
+	score := PeriodEndOther
 	if statement {
-		return candidates(text, w, PeriodEndStatement, keywords)
+		score = PeriodEndStatement
 	}
-	return candidates(text, w, PeriodEndOther, keywords)
+	return dropForeign(text, candidates(text, w, score, keywords))
 }
 
 func candidates(text string, w Window, periodScore int, keywords []keyword) []Candidate {
 	runes := []rune(text)
-	lower := make([]rune, len(runes))
-	for i, r := range runes {
-		lower[i] = unicode.ToLower(r)
-	}
+	lower := []rune(lowerRunes(runes))
 	// Byte offset → rune offset, for the regexp positions.
 	byteToRune := make(map[int]int, len(text)+1)
 	ri := 0
@@ -170,6 +168,15 @@ func candidates(text string, w Window, periodScore int, keywords []keyword) []Ca
 	return cs
 }
 
+// lowerRunes is the text in lower case, rune by rune, so that the positions stay.
+func lowerRunes(runes []rune) string {
+	lower := make([]rune, len(runes))
+	for i, r := range runes {
+		lower[i] = unicode.ToLower(r)
+	}
+	return string(lower)
+}
+
 // expandYear maps a two-digit year: yy ≤ current yy + 1 → 2000+yy, else 1900+yy (§10.4).
 func expandYear(yy, currentYear int) int {
 	if yy <= currentYear%100+1 {
@@ -218,9 +225,14 @@ func equalRunes(a, b []rune) bool {
 func boundary(r []rune, i int) bool { return i < 0 || i >= len(r) || !unicode.IsLetter(r[i]) }
 
 // Generic is the generic extractor (§10.4): only candidates with a keyword count; the top score
-// wins; several top-scored candidates with different dates are ambiguous.
+// wins; several top-scored candidates with different dates are ambiguous, and so is a date that the
+// letterhead contradicts (C220).
 func Generic(text string, w Window, statement bool) Result {
-	return pick(Candidates(text, w, statement))
+	res := pick(Candidates(text, w, statement))
+	if res.Found && contradicted(text, res) {
+		res.Date, res.Found, res.Ambiguous = Date{}, false, true
+	}
+	return res
 }
 
 func pick(cs []Candidate) Result {
