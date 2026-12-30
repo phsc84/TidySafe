@@ -284,6 +284,14 @@ func TestReviewFolderOfAccount(t *testing.T) {
 	if s := u.waiting(); strings.Contains(s, "*") {
 		t.Errorf("an item without a folder can be approved: %s", s)
 	}
+	// The folder of a similar document is not that of this account, also in an item from an earlier version (C208).
+	u.exec("UPDATE review_items SET reason = 'like_archived', proposal_json = json_set(proposal_json, '$.method', 'precedent', '$.dir_pattern', 'Bank/Bruno 002/{year}') WHERE id = 'rv-000001'")
+	if b := u.item("rv-000001").Preview; b.Place.Folder != "‹folder of this account›" || !b.OnlyUserKnows {
+		t.Errorf("folder of a similar document: %+v", b)
+	}
+	if s := u.waiting(); strings.Contains(s, "*") {
+		t.Errorf("an item with the folder of another account can be approved: %s", s)
+	}
 	u.exec(`UPDATE files SET category = 'rechnung', dir_pattern = 'Bank/Anna 001/{year}' WHERE file_id = ?`, fileC)
 	for _, id := range []string{fileA, fileC} {
 		u.exec(`INSERT INTO sender_keys(file_id, kind, hash) VALUES (?, 'account', 'h')`, id)

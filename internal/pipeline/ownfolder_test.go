@@ -170,6 +170,51 @@ func TestFoldersByAccountAndClient(t *testing.T) {
 	}
 }
 
+// An archive that is only tracked: the statement of an account nobody has filed yet looks like those of
+// another account. Their folder must not become its own (C208).
+func TestNoFolderOfAnotherAccount(t *testing.T) {
+	for _, category := range []string{"", "kontoauszug"} { // open, or known from a similar document
+		t.Run("category "+category, func(t *testing.T) {
+			e, d := bankEnv(t)
+			d.stop()
+			os.WriteFile(filepath.Join(e.root, "rules", RulesFile), []byte("version: 1\nrules: []\n"), 0o640)
+			d = e.start(func(o *Options) { o.SkipChecks = true; o.Self = os.Args[0] })
+			for _, month := range []string{"06", "07"} {
+				e.archive(folderA+"/Auszug 2026-"+month+".pdf", bankStatement(ibanA, "30."+month+".2026"))
+			}
+			d.mustIndex(t, control.IndexArchiveArgs{})
+			if category != "" { // references of a sender this statement does not match
+				d.do(func() { d.ix.DB().Exec("UPDATE files SET method = 'user', issuer = 'Andere', category = ?", category) })
+			}
+
+			d.next(t, e, "b1.pdf", bankStatement(ibanB, "31.08.2026"))
+			if reason, dir := d.proposed(t); reason != "like_archived" || category != "" && dir != "" {
+				t.Errorf("proposal: %s %q", reason, dir)
+			}
+			it := d.lastItem(t)
+			v := &ResolveValues{Category: "kontoauszug", Issuer: "Musterbank", Date: "2026-08-31", LearnScheme: true}
+			_, err := d.resolve(t, it.id, ActionFile, v, it.version)
+			var fe FieldErrors
+			if !errors.As(err, &fe) || fe["dir"] == "" {
+				t.Errorf("filed without a folder: %v", err)
+			} else {
+				v.Dir = folderB
+				d.fileLast(t, v)
+			}
+			// Now the account is known: filed, or asked with its own folder if the sender is not certain.
+			if r := d.next(t, e, "b2.pdf", bankStatement(ibanB, "30.09.2026")); r.Counts.Filed == 0 {
+				if _, dir := d.proposed(t); dir != folderB {
+					t.Errorf("folder of the next one: %q", dir)
+				}
+				d.fileLast(t, &ResolveValues{Category: "kontoauszug", Issuer: "Musterbank", Date: "2026-09-30"}) // the sender is open
+			}
+			if a, b := e.files("archive/"+folderA), e.files("archive/"+folderB); len(a) != 2 || len(b) != 2 {
+				t.Errorf("folder of the other account: %v, its own: %v", a, b)
+			}
+		})
+	}
+}
+
 // Without rules, the archive match recognizes the bank, and the account decides the folder.
 func TestOwnFolderByArchiveMatch(t *testing.T) {
 	e, d := bankEnv(t)

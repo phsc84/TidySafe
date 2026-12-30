@@ -152,6 +152,13 @@ func TestNameOfSimilar(t *testing.T) {
 			t.Errorf("%v: %q, want %q", names, got, want)
 		}
 	}
+	other := like("Gaswerk 2026-01-15", "Gaswerk 2026-02-15") // of a sender TidySafe knows (C209)
+	for i := range other {
+		other[i].issuer = "Gaswerk"
+	}
+	if got := d.precedentName(other, "rechnung", "Werk"); got != "{issuer} {date}" {
+		t.Errorf("the name of another sender: %q", got)
+	}
 	if got := d.precedentName(like("Vertrag", "Vertrag"), "rechnung", "Werk"); got != "" {
 		t.Errorf("a name without a date: %q", got)
 	}
@@ -172,7 +179,7 @@ func TestSchemeOfSimilar(t *testing.T) {
 		wantDir, wantName                 string
 	}{
 		{"of the account", ids[2], "kontoauszug", "Bank/X", "", "Bank/A", "A {date}"},
-		{"of an account without documents", ids[3], "kontoauszug", "Bank/X", "", "Bank/X", "Strom {date}"},
+		{"of an account without documents", ids[3], "kontoauszug", "Bank/X", "", "", ""}, // C208
 		{"the category's own folder", ids[2], "rechnung", "Rechnungen/{year}", "", "", "Strom {date}"},
 		{"another folder", ids[2], "rechnung", "Wohnen/{year}", "", "Wohnen/{year}", "Strom {date}"},
 		{"a name that is known", ids[2], "rechnung", "Wohnen/{year}", "Meins {date}", "Wohnen/{year}", "Meins {date}"},
