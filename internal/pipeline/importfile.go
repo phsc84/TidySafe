@@ -319,7 +319,11 @@ func keysText(keys []event.SenderKey) string {
 // the sanitized label, so "Muster-Co-AG" finds "Muster & Co. AG" in text_head. It is "" if the
 // issuer does not occur there or is shorter than min_issuer_chars; then only an IBAN key matches.
 func (d *Daemon) importedIssuerText(issuer, text string) string {
-	p := d.cfg.Policy
+	return d.issuerIn(foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars)), issuer)
+}
+
+// issuerIn is importedIssuerText for a text_head that is case-folded already.
+func (d *Daemon) issuerIn(head, issuer string) string {
 	words := strings.FieldsFunc(foldCase.String(issuer), func(r rune) bool { return !isWordRune(r) })
 	if len(words) == 0 {
 		return ""
@@ -331,9 +335,8 @@ func (d *Daemon) importedIssuerText(issuer, text string) string {
 	if err != nil {
 		return ""
 	}
-	head := foldCase.String(extract.TextHead(text, p.Extraction.TextHeadChars))
 	for _, m := range re.FindAllString(head, -1) {
-		if utf8.RuneCountInString(m) >= p.Classification.ArchiveMatch.MinIssuerChars && containsWord(head, m) {
+		if utf8.RuneCountInString(m) >= d.cfg.Policy.Classification.ArchiveMatch.MinIssuerChars && containsWord(head, m) {
 			return m
 		}
 	}

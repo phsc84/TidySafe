@@ -96,6 +96,25 @@ func (d *Daemon) sendersByText(refs []reference, text, head string) (issuers []s
 	return issuers, kind, features
 }
 
+// withNames gives each reference the name of its sender as its document writes it. The recorded text can
+// be something else: the word a rule looked for ("Kontoauszug"), or the name of the sender that was
+// proposed before the user corrected it (C210). Such a text says nothing about the sender; the label
+// takes its place if it stands in the document.
+func (d *Daemon) withNames(refs []reference) []reference {
+	for i, r := range refs {
+		if r.issuerText != "" && !namesIssuer(r.issuerText, r.issuer) {
+			refs[i].issuerText = d.issuerIn(d.profile(r.fileID).head, r.issuer)
+		}
+	}
+	return refs
+}
+
+// namesIssuer reports whether a text from a document is a spelling of the issuer's label. In the label of
+// an imported file, other characters stand for the dots ("muster.ch", "Muster-ch").
+func namesIssuer(text, issuer string) bool {
+	return SameSender(text, issuer) || SameSender(strings.ReplaceAll(text, ".", " "), issuer)
+}
+
 // namesIn are the issuer texts of the references that stand in the document, each with the
 // issuers that write themselves so.
 func (d *Daemon) namesIn(refs []reference, head string) map[string]map[string]bool {
@@ -140,10 +159,10 @@ func (d *Daemon) featureHolders(refs []reference, tokens map[string]bool, names 
 // contradicts reports whether a document that points to an issuer by its text lacks what the issuer's
 // documents always have (C117). An address or a name can also stand in the document of a sender
 // TidySafe does not know yet: the user's own e-mail address, or a company that is only mentioned.
-//   - The issuer's references (at least 2) all name it at the beginning, and the document does not.
+//   - The issuer's references (at least minRefs) all name it at the beginning, and the document does not.
 //   - The issuer's references have a company number or web address in common, and the document has
 //     others, but none of these.
-func (d *Daemon) contradicts(refs []reference, issuer, text, head string) bool {
+func (d *Daemon) contradicts(refs []reference, issuer, text, head string, minRefs int) bool {
 	refs = ofIssuer(refs, issuer)
 	names, named, here := map[string]bool{}, 0, false
 	count := map[string]int{}
@@ -160,7 +179,7 @@ func (d *Daemon) contradicts(refs []reference, issuer, text, head string) bool {
 	for n := range names {
 		here = here || containsWord(head, n)
 	}
-	if len(refs) >= minTokenRefs && named == len(refs) && !here {
+	if len(refs) >= minRefs && named == len(refs) && !here {
 		return true
 	}
 	tokens := textTokens(text)

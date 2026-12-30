@@ -395,6 +395,8 @@ IBAN keys are `hex(HMAC-SHA256(sender_key, "iban:" + IBAN))`, so IBANs never ent
 - rule: the value of a matching `text_head contains` leaf, if any;
 - archive match: the reference's `issuer_text`.
 
+As a sender's name it counts only if it is a spelling of the issuer's label: the same words without legal forms and punctuation, or one contained in the other (C210). A rule can look for any word (`Kontoauszug`), and a proposal can name a sender that the user then corrected. In place of such a text, the label counts if it stands in the reference's `text_head`; else the reference has no name. This is decided when the references are read, so it holds for older documents too.
+
 **References.** A reference is an archived file (`files.status = archived`) whose `method` is `rule`, `user`, `archive` or `imported`. Files auto-filed by the LLM (`llm_auto`) are **not** references until the user confirms them (§14.1 *correct* or an approved review). Undone files leave the reference set automatically. Files of a category that the policy does not have any more are none either (C184).
 
 **Algorithm** (only when no rule matched):
@@ -418,7 +420,7 @@ Details (M2.8): a learned scheme belongs to the sender until the user changes it
 
 **Recognizing the sender** (C44, M2.11d; replaces step 2 for `issuer_text` and adds step 3b):
 
-- **By IBAN** as before. If the references with that IBAN have **several issuers**, the text decides between them, else the issuer of the latest three references (a changed label). If neither does, the proposal has the category and the possible senders (`issuers`), and the document goes to review (`sender_open`).
+- **By IBAN**, unless the text speaks against it (C211): it points to another known sender (below), or it contradicts all senders with this IBAN as in C117, here from the first reference on. A letter can also show the IBAN a payment went to. The text then decides alone. If the references with that IBAN have **several issuers**, the text decides between them, else the issuer of the latest three references (a changed label). If neither does, or the text contradicts that issuer, the proposal has the category and the possible senders (`issuers`), and the document goes to review (`sender_open`).
 - **By text**, if no IBAN is known. Features of the document are compared with the cached texts of all references: company numbers (`CHE-…`, EU VAT numbers), web domains (also of e-mail addresses), and issuer texts in `text_head`. A feature counts only if at least 90 % of the references that have it belong to **one** issuer (numbers and domains: at least 2 references; a name: the issuer that writes itself so). A name that also stands in the invoices of others, such as a bank's, says nothing. If the features point to several issuers, there is no match. `key_kind` is `text`, or `issuer_text` if only names decided. **An unknown sender must not pass for a known one** (C117): there is no match if all references of the issuer (at least 2) name it in `text_head` and the document does not, or if at least 90 % of them share a company number or web domain and the document has others but none of these. The document then goes on to the LLM. Labels that differ only in legal form and punctuation (`Muster`, `Muster AG`) are one sender, with the label of its latest reference (C118).
 
 **Invoices named by payment** (C44). A category whose name template contains `{payment}` is named by how and when a document was paid; its document date is the **payment date**.
