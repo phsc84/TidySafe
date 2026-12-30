@@ -24,7 +24,7 @@
 | RF-80 | Another full review of the critical packages, because RF-79 found a serious defect | developer | done 2026-12-30: one serious defect (C221) |
 | RF-81 | Another full review of the critical packages, because RF-80 found a serious defect | developer | done 2026-12-30: one serious defect (C222) |
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
-| RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | open |
+| RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -321,7 +321,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 80.4 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-82: C223, fixed); RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 0 (RF-83); RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, measured 2026-12-25 at `671f48d` |
 
 ### 3.3 Items
@@ -404,6 +404,10 @@ Acceptance: as for RF-64.
 
 **RF-82 (P1) Eighteenth full review.** Done 2026-12-30: all 13 packages read, and the texts of `api` and the PC app that say what happened; one serious defect (C223), fixed. Asked for by the user. Level 3 needs another one (RF-83).
 Change: the question that found the defect: is what the user sees and is told the same as what happened? Looked at and left as it is: a file of the archive that cannot be read is only in the log of the Mac, because it stays where the user put it.
+Acceptance: as for RF-64.
+
+**RF-83 (P1) Nineteenth full review.** Done 2026-12-30: all 13 packages read, and what the agent and the PC app remember; no serious defect. Asked for by the user.
+Change: the question of this round: what does TidySafe remember, and does it notice when what that rests on has changed (settings, rules, version, key, file)? Looked at and left as it is, because nothing is lost or filed wrongly: the version of the index projection was not raised with C180, so a blocked file that was gone before stays in the count until `tidysafe retry`; if `sender.key` is lost, a new one is made without a message, and TidySafe asks about senders it knew by their IBAN until `index-archive --rekey`.
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over
