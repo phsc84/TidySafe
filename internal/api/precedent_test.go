@@ -1,10 +1,12 @@
 package api
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // The folders of other similar documents are offered for the date of this one (§10.9, C125).
@@ -17,4 +19,39 @@ func TestSimilarFolders(t *testing.T) {
 	if got := similarFolders(pr); !slices.Equal(got, []string{"Wohnen/‹year›/‹month›", "Ferienhaus"}) {
 		t.Errorf("without a date: %v", got)
 	}
+}
+
+// similarUI has an invoice like one in the archive that TidySafe only tracks.
+func similarUI(t *testing.T) *testUI {
+	u := newReviewUI(t)
+	invoices(u).UI.ArchiveShownAs = `M:\Archiv`
+	u.exec(`UPDATE review_items SET reason = 'like_archived', fields = '["date","issuer"]', proposal_json = '{"method":"precedent","category":"rechnung"}' WHERE id = 'rv-000001'`)
+	u.exec(`UPDATE files SET method = NULL, doc_date = NULL, rel_path = 'Rechnungen/2025/Musteramt_2025-12-23_Karte-Anna_Vignette.pdf' WHERE file_id = ?`, fileC)
+	u.event(3, "2026-12-07T07:30:00.000Z", "classification", fileA, `{"method":"precedent","ref_file_id":"`+fileC+`"}`)
+	return u
+}
+
+// The values of the similar document are offered, those TidySafe knows before those in its name (C215).
+func TestSimilarValues(t *testing.T) {
+	u := similarUI(t)
+	check := func(what string, want *wire.Like) {
+		t.Helper()
+		if got := u.item("rv-000001").Like; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+	}
+	check("tracked file", &wire.Like{Sender: "Musteramt", Payment: "Karte-Anna", Suffix: "Vignette"})
+	u.exec(`UPDATE files SET category = 'rechnung', issuer = 'Muster-Amt', payment = 'Hausbank' WHERE file_id = ?`, fileC)
+	check("known document", &wire.Like{Sender: "Muster-Amt", Payment: "Hausbank", Suffix: "Vignette"})
+	u.exec(`UPDATE files SET payment = 'Alte Karte' WHERE file_id = ?`, fileC)
+	check("a method that is not in the policy any more", &wire.Like{Sender: "Muster-Amt", Suffix: "Vignette"})
+
+	u.exec(`UPDATE files SET category = 'steuern', payment = NULL WHERE file_id = ?`, fileC)
+	check("no invoice", &wire.Like{Sender: "Muster-Amt"})
+	u.event(4, "2026-12-07T07:40:00.000Z", "review_resolved", fileC, `{"action":"file","values":{"suffix":"Kopie"}}`)
+	check("the suffix the user entered", &wire.Like{Sender: "Muster-Amt", Suffix: "Kopie"})
+	u.exec(`UPDATE files SET issuer = 'LI78 9999 9000 0001 2345 6' WHERE file_id = ?`, fileC)
+	check("masked", &wire.Like{Suffix: "Kopie"})
+	u.exec(`UPDATE files SET status = 'gone' WHERE file_id = ?`, fileC)
+	check("not in the archive any more", nil)
 }

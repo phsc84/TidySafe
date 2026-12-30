@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -169,14 +170,13 @@ func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide
 		own := d.ownScheme(pr.Category, fileID)
 		pr.DirPattern, pr.NamePattern, schemeRef = own.Dir, own.Name, own.Ref
 	} else {
-		for _, r := range known { // the sender's latest document of this category
-			if r.category == pr.Category {
-				pr.DirPattern, pr.NamePattern, schemeRef = r.dirPattern, r.namePattern, r.fileID
-				break
-			}
+		known = slices.DeleteFunc(slices.Clone(known), func(r reference) bool { return r.category != pr.Category })
+		if len(known) > 0 { // the sender's latest document of this category
+			pr.DirPattern, pr.NamePattern, schemeRef = known[0].dirPattern, known[0].namePattern, known[0].fileID
+			pr.Dirs = d.otherFolders(pr.Category, known)
 		}
 	}
-	out.Auto = allGrounded && d.autoFile(pr)
+	out.Auto = allGrounded && len(pr.Dirs) == 0 && d.autoFile(pr)
 	senderCategories := in.SenderCategories
 	if senderCategories == nil {
 		senderCategories = []string{}

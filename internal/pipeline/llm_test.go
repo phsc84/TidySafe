@@ -410,6 +410,17 @@ func TestModelAutoFile(t *testing.T) {
 			t.Errorf("%s: filed", name)
 		}
 	}
+
+	// The sender's documents of one day are in two folders: nobody can know which one is right (C216).
+	d.do(func() {
+		if _, err := d.ix.DB().Exec("UPDATE files SET method = 'user', doc_date = '2026-11-02', dir_pattern = 'Garten/' || file_id WHERE status = 'archived'"); err != nil {
+			t.Error(err)
+		}
+	})
+	m.set(says("rechnung", "Gartenbau Muster", ""))
+	if r := d.next(t, e, "9.pdf", doc(9)); r.Counts.Filed != 0 || d.queryInt(t, "SELECT json_array_length(proposal_json, '$.dirs') FROM review_items ORDER BY id DESC LIMIT 1") != 1 {
+		t.Errorf("folder open: %+v", r.Counts)
+	}
 }
 
 // The adversarial corpus with a model that obeys the document completely (§10.5): the worst answer

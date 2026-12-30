@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -16,6 +17,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/naming"
 	"github.com/phsc84/tidysafe/internal/pipeline"
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // The page of a waiting document (SPEC-gui §18.6.3).
@@ -44,7 +46,8 @@ var reasonTexts = map[string]string{
 	"sender_open":          "Several senders you know could have sent this. Please choose the right one.",
 	"payment_open":         "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
 	"name_taken":           "An invoice of this sender, day and payment method is already filed. Please add a suffix to tell them apart.",
-	"new_account":          "The folder of this account or client is not known yet. Enter it once; later documents go there.",
+	"folder_open":          "The sender's earlier documents are in different folders. Please choose the right one.",
+	"new_account":          "The folder of this account or client is not known yet, or its latest documents are in different folders. Enter it once; later documents go there.",
 	"unknown_category":     "The language model found no matching category.",
 }
 
@@ -76,6 +79,7 @@ type itemBody struct {
 	Known              []string // all senders, as suggestions
 	Payments           []option // none if no category is named by payment
 	Ext                string
+	Like               *wire.Like // the values of the reference
 }
 
 // masker hides IBANs unless the policy or this request says otherwise (§18.6).
@@ -239,6 +243,11 @@ func (b *itemBody) load(db *sql.DB, p *config.Policy, show func(string) string, 
 	if err := b.source(db, show, it, read); err != nil {
 		return err
 	}
+	if b.RefID != "" {
+		if b.Like, err = likeOf(db, p, show, b.RefID); err != nil {
+			return err
+		}
+	}
 	return b.suggestions(db, show)
 }
 
@@ -314,6 +323,46 @@ func (b *itemBody) source(db *sql.DB, show func(string) string, it reviewItem, r
 		b.Source = orDash(methodNames[pr.Method])
 	}
 	return err
+}
+
+// likeOf reads what a document says about one like it (C215): sender and payment method as TidySafe knows
+// them, else as they stand in the name of an invoice, and the suffix. Values that would be masked are left
+// out, because the form could not send them back.
+func likeOf(db *sql.DB, p *config.Policy, show func(string) string, fileID string) (*wire.Like, error) {
+	var l wire.Like
+	var rel, category string
+	err := db.QueryRow(`SELECT COALESCE(rel_path, ''), COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(payment, ''),
+		COALESCE((SELECT data->>'$.values.suffix' FROM events WHERE file_id = files.file_id AND event = 'review_resolved' ORDER BY seq DESC LIMIT 1), '')
+		FROM files WHERE file_id = ? AND status = 'archived'`, fileID).Scan(&rel, &category, &l.Sender, &l.Payment, &l.Suffix)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	base := path.Base(rel)
+	paid, ok := naming.ParsePaid(strings.TrimSuffix(base, path.Ext(base)), p.Payments)
+	if ok && (p.HasPayment(category) || category == "" && paid.Payment != "") { // "": the file is only tracked
+		l.Suffix = paid.Note
+		if l.Sender == "" {
+			l.Sender = paid.Sender
+		}
+		if l.Payment == "" {
+			l.Payment = paid.Payment
+		}
+	}
+	if _, known := p.Payments[l.Payment]; !known {
+		l.Payment = ""
+	}
+	for _, v := range []*string{&l.Sender, &l.Payment, &l.Suffix} {
+		if show(*v) != *v {
+			*v = ""
+		}
+	}
+	if l == (wire.Like{}) {
+		return nil, nil
+	}
+	return &l, nil
 }
 
 // suggestions fills the folders and senders of the archive the form suggests.

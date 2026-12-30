@@ -120,7 +120,7 @@ func TestWindowPages(t *testing.T) {
 }
 
 func TestWindowPagesWaiting(t *testing.T) {
-	testPages(t, map[string]wire.Target{"waiting": waitingAt("rv-000001"), "waiting_payment": waitingAt("rv-000002"),
+	testPages(t, map[string]wire.Target{"waiting": waitingAt("rv-000001"), "waiting_payment": waitingAt("rv-000002"), "waiting_similar": waitingAt("rv-000006"),
 		"waiting_no_date": waitingAt("rv-000003")})
 }
 

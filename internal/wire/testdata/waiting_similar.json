@@ -1,0 +1,126 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 3
+  },
+  "page": {
+    "id": "rv-000001",
+    "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "scan LI78 •••• 3456.pdf",
+    "status": "In review since 2026-12-07 09:00.",
+    "reason": "Similar document",
+    "reason_text": "TidySafe does not know this sender, or not this kind of document of it, but similar documents are in your archive. Please check the proposal.",
+    "version": 3,
+    "next": "rv-000002",
+    "position": 1,
+    "total": 2,
+    "can_file": true,
+    "can_try": false,
+    "can_reopen": false,
+    "can_delete": true,
+    "images": {
+      "pages": 5,
+      "more": "First 5 of 7 pages"
+    },
+    "values": {
+      "category": "rechnung",
+      "sender": "",
+      "date": "",
+      "month_only": false,
+      "payment": "",
+      "folder": "",
+      "file": "",
+      "suffix": "",
+      "learn": true
+    },
+    "ext": "pdf",
+    "preview": {
+      "place": {
+        "folder": "Rechnungen\\‹year›",
+        "file": "‹sender›_‹paid on›_‹paid with›.pdf",
+        "full": "M:\\Archiv\\Rechnungen\\‹year›\\‹sender›_‹paid on›_‹paid with›.pdf",
+        "exists": false,
+        "root": "M:\\Archiv"
+      },
+      "folder": "",
+      "file": "",
+      "open": [
+        "paid on",
+        "sender",
+        "paid with"
+      ],
+      "taken": false,
+      "paid": true,
+      "payment": "",
+      "only_user_knows": false
+    },
+    "categories": [
+      {
+        "id": "steuern",
+        "label": "Steuerdokument"
+      },
+      {
+        "id": "konto",
+        "label": "Kontoauszug"
+      },
+      {
+        "id": "rechnung",
+        "label": "Rechnung"
+      }
+    ],
+    "payments": [
+      {
+        "id": "Hausbank",
+        "label": "Hausbank"
+      },
+      {
+        "id": "Karte-Anna",
+        "label": "Karte-Anna"
+      }
+    ],
+    "folders": [
+      "Rechnungen\\2025"
+    ],
+    "source": {
+      "name": "Proposal",
+      "text": "Like a similar document in your archive",
+      "link": "Musteramt_2025-12-23_Karte-Anna_Vignette.pdf",
+      "to": {
+        "page": "document",
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "facts": [
+      {
+        "name": "Type",
+        "text": "pdf"
+      },
+      {
+        "name": "Pages",
+        "text": "7"
+      },
+      {
+        "name": "Text",
+        "text": "read by OCR"
+      },
+      {
+        "name": "IBAN",
+        "text": "CH12 •••• 4321, LI78 •••• 3456 (Privat)"
+      }
+    ],
+    "masked": true,
+    "can_rule": true,
+    "several_kinds": false,
+    "like": {
+      "sender": "Musteramt",
+      "payment": "Karte-Anna",
+      "suffix": "Vignette"
+    }
+  }
+}

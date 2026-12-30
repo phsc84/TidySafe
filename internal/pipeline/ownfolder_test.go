@@ -312,3 +312,35 @@ func TestStatementOfUnlistedAccount(t *testing.T) {
 		t.Errorf("filed into the folder of the unlisted account:\n%s", got)
 	}
 }
+
+// A certificate and its appendix of the same day are in different folders: nothing says where the next one
+// belongs, so TidySafe asks, once (C213).
+func TestLatestInDifferentFolders(t *testing.T) {
+	const own, other = "Bank/Bank - Muster/Anna - Steuerausweis", "Bank/Bank - Muster/Anna - 001 - Hypothek"
+	e, d := bankEnv(t)
+	put := func(name, client, date string) {
+		t.Helper()
+		if r := d.next(t, e, name, certificate(client, date)); r.Counts.Review != 1 {
+			t.Fatalf("%s: %+v %v", name, r.Counts, e.files("archive"))
+		}
+	}
+	file := func(n int, date, dir string) {
+		t.Helper()
+		it := d.items(t)[n]
+		if it.reason != "new_account" {
+			t.Errorf("reason %s", it.reason)
+		}
+		if _, err := d.resolve(t, it.id, ActionFile, &ResolveValues{Category: "bankausweis", Issuer: "Musterbank", Date: date, Dir: dir, LearnScheme: true}, it.version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("t1.pdf", "0012345", "31.10.2025")
+	put("t2.pdf", "0012345 Anhang", "31.10.2025")
+	file(0, "2025-10-31", own)
+	file(1, "2025-10-31", other)
+	put("t3.pdf", "0012345", "31.10.2026")
+	file(2, "2026-10-31", own)
+	if r := d.next(t, e, "t4.pdf", certificate("0012345", "15.11.2026")); r.Counts.Filed != 1 {
+		t.Errorf("the folder is clear again: %+v", r.Counts)
+	}
+}

@@ -21,6 +21,7 @@ const (
 	ActDelete  = "delete"
 	ActReturn  = "return"
 	ActRestore = "restore"
+	ActTake    = "take" // Arg: a field of wire.Like; "" = all of them
 )
 
 // WaitingState is what the window keeps for a waiting document.
@@ -35,6 +36,9 @@ type WaitingState struct {
 }
 
 const nothingFiled = "Dry run: nothing is filed"
+
+// decideText leads from the page of a document to where the user files it.
+const decideText = "File this document"
 
 // NeedsMore reports whether one of the folded fields matters, so the fold opens by itself.
 func (s WaitingState) NeedsMore() bool {
@@ -108,7 +112,11 @@ func Waiting(w wire.Waiting, sh wire.Shell, s WaitingState) Page {
 			}
 		}
 	}
-	right := []Block{fileCard(w, sh, s), knownCard(w)}
+	right := []Block{fileCard(w, sh, s)}
+	if c := likeCard(w, s); c != nil {
+		right = append(right, *c)
+	}
+	right = append(right, knownCard(w))
 	if w.CanDelete {
 		right = append(right, removeCard(sh, s))
 	}
@@ -176,6 +184,45 @@ func fileCard(w wire.Waiting, sh wire.Shell, s WaitingState) Card {
 			Disabled: s.Running != "" || sh.Stopped != nil}}})
 	}
 	return c
+}
+
+// Taken returns the values of the similar document the form can take over, by field in the order of the form.
+func Taken(w wire.Waiting, s WaitingState) (out []Field) {
+	if w.Like == nil {
+		return nil
+	}
+	v := s.Values
+	add := func(id, label, like, now string) {
+		if like != "" {
+			out = append(out, Field{ID: id, Label: label, Value: like, Cue: now})
+		}
+	}
+	add("sender", "Sender", w.Like.Sender, v.Sender)
+	if s.Preview.Paid {
+		add("payment", "Paid with", w.Like.Payment, v.Payment)
+	}
+	add("suffix", "Suffix", w.Like.Suffix, v.Suffix)
+	return out
+}
+
+// likeCard offers the values of the similar document one by one (C215). nil if it has none.
+func likeCard(w wire.Waiting, s WaitingState) *Card {
+	values := Taken(w, s)
+	if len(values) == 0 || !w.CanFile && !w.CanTry {
+		return nil
+	}
+	f, open := Facts{ID: "like"}, false
+	for _, v := range values {
+		b := Button{ID: "take_" + v.ID, Text: "Take over", Link: true, Act: Act{Name: ActTake, Arg: v.ID}, Disabled: s.Running != ""}
+		if v.Value == v.Cue {
+			b.Text, b.Disabled = "Taken over", true
+		} else {
+			open = true
+		}
+		f.Rows = append(f.Rows, Fact{Name: v.Label, Text: v.Value, Buttons: []Button{b}})
+	}
+	return &Card{ID: "like", Title: "From the similar document", Blocks: []Block{f,
+		Row{ID: "like", Items: []Button{{ID: "take", Text: "Take over all", Act: Act{Name: ActTake}, Disabled: !open || s.Running != ""}}}}}
 }
 
 // removeCard is for a document that should not have been taken in (C143).
@@ -305,6 +352,9 @@ type DocumentState struct {
 // Document is §18.6.5.
 func Document(d wire.Document, sh wire.Shell, s DocumentState) Page {
 	p := Page{Title: d.Name, Desc: d.Status, Crumbs: []Crumb{{Text: "Documents", To: wire.Target{Page: wire.PageDocuments}}}}
+	if d.Waiting != "" && wire.ReviewID(d.Waiting) { // the way back to where it is filed (C214)
+		p.Crumbs = []Crumb{{Text: "Dashboard", To: wire.Target{Page: wire.PageDashboard}}, {Text: decideText, To: wire.Target{Page: wire.PageWaiting, ID: d.Waiting}}}
+	}
 	right := []Block{documentCard(d)}
 	busy := s.Running != "" || sh.Stopped != nil
 	if d.Trash != nil {
@@ -353,7 +403,7 @@ func documentCard(d wire.Document) Card {
 	var do Row
 	do.ID = "place"
 	if d.Waiting != "" && wire.ReviewID(d.Waiting) {
-		do.Items = append(do.Items, Button{ID: "decide", Text: "Open it to decide", Primary: true, Act: Go(wire.Target{Page: wire.PageWaiting, ID: d.Waiting})})
+		do.Items = append(do.Items, Button{ID: "decide", Text: decideText, Primary: true, Act: Go(wire.Target{Page: wire.PageWaiting, ID: d.Waiting})})
 	}
 	if pl := d.Place; pl != nil {
 		rows = append(rows, Fact{Name: d.Label, Text: pl.Full, Tone: open(pl.Full), Strong: true})

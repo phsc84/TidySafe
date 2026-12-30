@@ -129,7 +129,8 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string) (map[string
 }
 
 // ownScheme is the scheme of the latest reference with the same own account or client. If several
-// have that date (a certificate and its appendix), the more usual name counts.
+// have that date (a certificate and its appendix), the more usual name counts. If another folder is as likely
+// (otherFolders), there is none, because nothing says where the next document belongs (C213, C216).
 func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error) {
 	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
@@ -142,6 +143,7 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 	}
 	defer rows.Close()
 	var latest []Scheme
+	var docs []placed
 	newest, uses := "", map[Scheme]int{}
 	for rows.Next() {
 		var s Scheme
@@ -150,6 +152,7 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 			return Scheme{}, err
 		}
 		s.Dir, s.Name = yearlyDir(s.Dir, date), naming.FreeDate(s.Name)
+		docs = append(docs, placed{date, s.Dir})
 		if len(latest) == 0 {
 			newest = date
 		}
@@ -157,6 +160,9 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 			latest = append(latest, s)
 		}
 		uses[Scheme{Dir: s.Dir, Name: s.Name}]++
+	}
+	if otherFolders(docs) != nil {
+		return Scheme{}, rows.Err()
 	}
 	best := Scheme{}
 	for _, s := range latest { // the first one wins a tie
