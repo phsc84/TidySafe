@@ -159,10 +159,10 @@ func (d *Daemon) featureHolders(refs []reference, tokens map[string]bool, names 
 // contradicts reports whether a document that points to an issuer by its text lacks what the issuer's
 // documents always have (C117). An address or a name can also stand in the document of a sender
 // TidySafe does not know yet: the user's own e-mail address, or a company that is only mentioned.
-//   - The issuer's references (at least 2) all name it at the beginning, and the document does not.
+//   - The issuer's references (at least minRefs) all name it at the beginning, and the document does not.
 //   - The issuer's references have a company number or web address in common, and the document has
 //     others, but none of these.
-func (d *Daemon) contradicts(refs []reference, issuer, text, head string) bool {
+func (d *Daemon) contradicts(refs []reference, issuer, text, head string, minRefs int) bool {
 	refs = ofIssuer(refs, issuer)
 	names, named, here := map[string]bool{}, 0, false
 	count := map[string]int{}
@@ -179,7 +179,7 @@ func (d *Daemon) contradicts(refs []reference, issuer, text, head string) bool {
 	for n := range names {
 		here = here || containsWord(head, n)
 	}
-	if len(refs) >= minTokenRefs && named == len(refs) && !here {
+	if len(refs) >= minRefs && named == len(refs) && !here {
 		return true
 	}
 	tokens := textTokens(text)

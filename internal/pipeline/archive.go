@@ -75,7 +75,7 @@ func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
 		if one == nil {
 			one = latestSender(m.group)
 		}
-		if one == nil {
+		if one == nil || m.contradicted(one) {
 			return d.severalSenders(s, m.kind, m.group, issuers), nil
 		}
 		m.group = one
@@ -90,11 +90,12 @@ type archiveMatcher struct {
 	head     string // of the text, folded
 	kind     string // of the key that led to the group
 	group    []reference
-	all      []reference // loaded when the text has to decide
+	all      []reference // every reference, to compare the text with
 	features []string    // of the text, that led to the group
 }
 
-// findGroup runs steps 1–2: the strongest key kind with a matching reference, else the text.
+// findGroup runs steps 1–2: the strongest key kind with a matching reference, unless the text speaks
+// of another sender (C211), else the text.
 func (m *archiveMatcher) findGroup() bool {
 	d, fileID := m.d, m.s.fileID
 	for _, k := range d.senderKeys(m.s.facts.IBANs) {
@@ -105,17 +106,40 @@ func (m *archiveMatcher) findGroup() bool {
 			break
 		}
 	}
-	if m.kind == "" || len(issuersOf(m.group)) > 1 {
-		var err error
-		if m.all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
+	var err error
+	if m.all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
+		return false
+	}
+	m.group, m.all = d.withNames(m.group), d.withNames(m.all)
+	if m.kind != "" && !m.ofAnother() {
+		return true
+	}
+	m.kind = ""
+	m.group = m.byText(nil)
+	return len(m.group) > 0
+}
+
+// ofAnother reports whether the text speaks against the senders with the document's IBAN (C211): it
+// points to another known sender, or it lacks what the documents of each of them have. The IBAN can also
+// be the one a payment went to, in a letter of somebody else.
+func (m *archiveMatcher) ofAnother() bool {
+	issuers, _, _ := m.d.sendersByText(m.all, m.s.facts.Text, m.head)
+	for _, i := range issuers {
+		if len(ofIssuer(m.group, i)) == 0 {
+			return true
+		}
+	}
+	for _, label := range issuersOf(m.group) {
+		if !m.contradicted(ofIssuer(m.group, issuerKey(label))) {
 			return false
 		}
 	}
-	m.group, m.all = d.withNames(m.group), d.withNames(m.all)
-	if m.kind == "" {
-		m.group = m.byText(nil)
-	}
-	return len(m.group) > 0
+	return true
+}
+
+// contradicted reports whether the text lacks what the documents of this sender with an IBAN have.
+func (m *archiveMatcher) contradicted(sender []reference) bool {
+	return m.d.contradicts(m.all, issuerKey(sender[0].issuer), m.s.facts.Text, m.head, 1)
 }
 
 // byText returns the references of the one sender the text points to: of all of them, or only
@@ -139,7 +163,7 @@ func (m *archiveMatcher) byText(among []reference) []reference {
 	if among != nil {
 		return ofIssuer(among, issuers[0])
 	}
-	if m.d.contradicts(m.all, issuers[0], text, m.head) {
+	if m.d.contradicts(m.all, issuers[0], text, m.head, minTokenRefs) {
 		return nil
 	}
 	m.kind = kind

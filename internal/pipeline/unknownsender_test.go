@@ -97,6 +97,54 @@ rules:
 	}
 }
 
+// An IBAN of another sender in a document does not make it one of that sender (§10.8, C211): the letter
+// can speak of a payment to it.
+func TestForeignIBANIsNotTheSender(t *testing.T) {
+	const iban = "LI21 9999 9000 0007 7700 1"
+	for _, c := range []struct{ name, known, other string }{
+		{"another web address", "Gartenbau Muster GmbH www.gartenbau.example",
+			"Sparkasse Beispiel www.sparkasse.example\nIhre Zahlung an Gartenbau Muster GmbH"},
+		{"the sender is not named", "Gartenbau Muster GmbH", "Sparkasse Beispiel\nIhre Zahlung"},
+	} {
+		e := newEnv(t)
+		e.setPolicy("mode: dry_run", "mode: live")
+		d := e.startProcessing(t)
+		doc := func(text string, day int) []byte {
+			return docgen.TextPDF(fmt.Sprintf("%s\nBeleg %d\nIBAN %s\nDatum: %02d.11.2026", text, day, iban, day))
+		}
+		d.next(t, e, "a1.pdf", doc(c.known, 1))
+		d.fileLast(t, &ResolveValues{Category: "rechnung", Issuer: "Gartenbau Muster", Date: "2026-11-01"})
+		for i, day := range []int{5, 6} { // with one and with several documents of the sender
+			if r := d.next(t, e, fmt.Sprintf("b%d.pdf", i), doc(c.other, day)); r.Counts.Filed != 0 || r.Counts.Review != 1 {
+				t.Errorf("%s: filed as the owner of the IBAN: %v", c.name, e.files("archive"))
+			}
+			if r := d.next(t, e, fmt.Sprintf("a%d.pdf", i+2), doc(c.known, i+2)); r.Counts.Filed != 1 {
+				t.Errorf("%s: the known sender is no longer recognized: %+v", c.name, r.Counts)
+			}
+		}
+		d.stop()
+	}
+}
+
+// A known sender's letter about a payment to another one is not one of the other (§10.8, C211).
+func TestKnownSenderNamesForeignIBAN(t *testing.T) {
+	const iban = "LI21 9999 9000 0007 7700 1"
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	doc := func(text string, day int) []byte {
+		return docgen.TextPDF(fmt.Sprintf("%s\nBeleg %d\nDatum: %02d.11.2026", text, day, day))
+	}
+	d.next(t, e, "a1.pdf", doc("Gartenbau Muster GmbH\nIBAN "+iban, 1))
+	d.fileLast(t, &ResolveValues{Category: "rechnung", Issuer: "Gartenbau Muster", Date: "2026-11-01"})
+	d.next(t, e, "b1.pdf", doc("Telemuster AG", 2))
+	d.fileLast(t, &ResolveValues{Category: "rechnung", Issuer: "Telemuster", Date: "2026-11-02"})
+	d.next(t, e, "b2.pdf", doc("Telemuster AG\nZahlung an Gartenbau Muster GmbH\nIBAN "+iban, 5))
+	if got := strings.Join(e.files("archive"), " "); strings.Contains(got, "2026-11-05_Gartenbau") {
+		t.Errorf("filed as the owner of the IBAN: %s", got)
+	}
+}
+
 // A corrected sender does not take over the name of the one that was proposed (§10.8, C210).
 func TestCorrectedSenderKeepsItsOwnName(t *testing.T) {
 	e := newEnv(t)

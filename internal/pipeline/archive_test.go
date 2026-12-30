@@ -107,8 +107,8 @@ func TestArchiveMatchByIBAN(t *testing.T) {
 	iban := "CH12 9999 9000 0006 5432 1"
 	d.next(t, e, "h1.pdf", docgen.TextPDF("Beispiel Handwerk GmbH\nRechnung 1\nDatum: 02.11.2026\nIBAN "+iban))
 	d.fileLast(t, &ResolveValues{Category: "rechnung", Issuer: "Handwerk", Date: "2026-11-02"})
-	// No issuer words, only the same single foreign IBAN.
-	if r := d.next(t, e, "h2.pdf", docgen.TextPDF("Zahlungserinnerung\nDatum: 09.11.2026\nBitte auf IBAN "+iban)); r.Counts.Filed != 1 {
+	// The IBAN decides, the text names the sender, too (C211).
+	if r := d.next(t, e, "h2.pdf", docgen.TextPDF("Handwerk\nZahlungserinnerung\nDatum: 09.11.2026\nBitte auf IBAN "+iban)); r.Counts.Filed != 1 {
 		t.Fatalf("iban match: %+v", r.Counts)
 	}
 	cls := eventsNamed(e.events(), "classification")

@@ -23,7 +23,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C211, RF-75.
+Next free IDs: C212, RF-75.
 
 ## 2. Changes
 
@@ -240,6 +240,10 @@ Acceptance: `TestNameOfSimilar`; it fails on the old code.
 **C210 (serious) A word in a document is a sender's name only if it names the sender.** Evidence: TidySafe remembers under which name a sender stands in its documents. For a document filed by a rule it took the word the rule looks for, e.g. `Depotauszug`; for a corrected sender it kept the name of the sender proposed before. In `live`, the next `Depotauszug` of another bank, or the next document of the sender proposed before, was filed under the wrong sender and nobody was told.
 Change: such a text counts only if it is a spelling of the sender's label; otherwise the label, if it stands in the document. This is checked when TidySafe reads its references, so documents filed before are covered. A sender whose label does not stand in its documents is recognized by IBAN, company number or web address only. SPEC-pipeline §10.8.
 Acceptance: `TestRuleWordIsNotTheSender`, `TestCorrectedSenderKeepsItsOwnName`; they fail on the old code.
+
+**C211 (serious) The IBAN of a sender in somebody else's letter does not decide.** Evidence: a document with exactly one foreign IBAN was taken for one of the sender with that IBAN, whatever else it said. In `live`, a bank's confirmation of a payment to a known company was filed as an invoice of that company and nobody was told. For the match by text this was already prevented (C117), for the IBAN not.
+Change: if the text points to another sender, or lacks the name or web address that all documents of the IBAN's sender have, the IBAN does not decide. A reminder that shows only the IBAN and no name is therefore asked about. SPEC-pipeline §10.8.
+Acceptance: `TestForeignIBANIsNotTheSender`, `TestKnownSenderNamesForeignIBAN`; they fail on the old code.
 
 ## 3. Refactoring: round 4, towards level 3
 
