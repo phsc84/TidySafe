@@ -200,6 +200,7 @@ func (g *grid) size(int32) int32 {
 func (g *grid) place(r win32.Rect) {
 	win32.SetWindowPos(g.hwnd, r)
 	g.fit()
+	g.fit() // again if the new widths made a scroll bar go, else the columns stay too narrow (C233)
 }
 
 // fit shares the width among the columns that fill, unless the user has set widths.
