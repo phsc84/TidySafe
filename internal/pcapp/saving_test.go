@@ -115,3 +115,28 @@ func TestSaveNew(t *testing.T) {
 		t.Errorf("left behind: %v", e)
 	}
 }
+
+// The folder for documents moved back is kept in config.json, and only a full path counts (C231).
+func TestMoveBackFolder(t *testing.T) {
+	cfg := validConfig(t)
+	a := &App{Files: Files{Dir: t.TempDir()}, Cfg: cfg}
+	for _, p := range []string{`C:\Users\me\iCloudDrive\Downloads`, `D:\`, `\\server\share`, ""} {
+		if err := a.SetMoveBackFolder(p); err != nil {
+			t.Errorf("%q: %v", p, err)
+		}
+		if c, err := LoadConfig(a.Files.Config()); err != nil || c.MoveBackFolder != p || a.MoveBackFolder() != p {
+			t.Errorf("%q: %q %v", p, c.MoveBackFolder, err)
+		}
+	}
+	for _, p := range []string{"D:", "Downloads", `D:Downloads`, `C:\a\..\b`, `\\?\C:\a`} {
+		if err := a.SetMoveBackFolder(p); !errors.Is(err, ErrPath) || a.MoveBackFolder() != "" {
+			t.Errorf("%q: %v", p, err)
+		}
+		c := cfg
+		c.MoveBackFolder = p
+		var bad *ConfigError
+		if err := c.Validate(); !errors.As(err, &bad) || bad.Key != "move_back_folder" {
+			t.Errorf("%q in config.json: %v", p, err)
+		}
+	}
+}

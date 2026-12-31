@@ -18,6 +18,9 @@ const (
 	ActEditRules    = "edit_rules"
 	ActEditSettings = "edit_settings"
 	ActRemove       = "remove"
+	// The folder for documents moved back (C231).
+	ActMoveBackTo      = "move_back_to"
+	ActMoveBackDefault = "move_back_default"
 )
 
 // Inputs of a new rule beside category, sender and order.
@@ -250,8 +253,9 @@ func Rule(d wire.Rule, s ListState) Page {
 }
 
 // Settings are the settings in force, read only (§18.6.6, I6).
-func Settings(d wire.Settings) Page {
-	p := Page{Title: "Settings", Desc: "The settings in force on the Mac. They can only be changed with the Mac password."}
+// moveBack is the folder of this PC for documents moved back, chosen by the user or Downloads.
+func Settings(d wire.Settings, moveBack string, chosen bool) Page {
+	p := Page{Title: "Settings", Desc: "The settings in force on the Mac. They can only be changed with the Mac password. Those of this PC are at the end."}
 	modes := Facts{ID: "modes"}
 	for _, m := range d.Modes {
 		f := Fact{Name: m.ID, Text: m.What + " Archive: " + m.Access + "."}
@@ -291,6 +295,13 @@ func Settings(d wire.Settings) Page {
 	if d.Masked {
 		p.Blocks = append(p.Blocks, Row{ID: "reveal", Items: []Button{{ID: "reveal", Text: "Show the full IBANs", Link: true, Act: Act{Name: ActReveal}}}})
 	}
+	pc := []Button{{ID: "move_back", Text: "Change folder…", Offline: true, Act: Act{Name: ActMoveBackTo}}}
+	if chosen {
+		pc = append(pc, Button{ID: "move_back_default", Text: "Use the Downloads folder of Windows", Link: true, Offline: true, Act: Act{Name: ActMoveBackDefault}})
+	}
+	p.Blocks = append(p.Blocks, Card{ID: "pc", Title: "This PC", Blocks: []Block{
+		Facts{ID: "pc", Rows: []Fact{{Name: "Move back to", Text: moveBack}}},
+		Text{ID: "pc", Text: "Documents you move back out of TidySafe are saved in this folder.", Quiet: true}, Row{ID: "pc", Items: pc}}})
 	p.Blocks = append(p.Blocks, Card{ID: "remove", Title: "Remove TidySafe", Blocks: []Block{
 		Text{ID: "remove", Text: "From this PC, or from the Mac and this PC. Another window says what goes and what stays, and asks before anything is removed. Your documents are not deleted.", Quiet: true},
 		Row{ID: "remove", Items: []Button{{ID: "remove", Text: "Remove TidySafe…", Offline: true, Act: Act{Name: ActRemove}}}}}})

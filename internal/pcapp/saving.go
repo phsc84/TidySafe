@@ -84,6 +84,24 @@ func (a *App) SetArchiveFolder(root string) error {
 	return a.updateConfig(func(c *Config) { c.ArchiveFolder = root })
 }
 
+// moveBackOK reports whether path is a full path; M: alone would mean the current folder of that drive.
+func moveBackOK(path string) bool { return ArchiveRootOK(path) && len(path) > len("M:") }
+
+// MoveBackFolder is the folder the user has chosen for documents moved back, "" for Downloads (C231).
+func (a *App) MoveBackFolder() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.Cfg.MoveBackFolder
+}
+
+// SetMoveBackFolder keeps it; "" goes back to Downloads.
+func (a *App) SetMoveBackFolder(path string) error {
+	if path != "" && !moveBackOK(path) {
+		return ErrPath
+	}
+	return a.updateConfig(func(c *Config) { c.MoveBackFolder = path })
+}
+
 // FileName makes a name from the Mac usable for a new file on this PC.
 func FileName(name string) string {
 	s := strings.Map(func(r rune) rune {
