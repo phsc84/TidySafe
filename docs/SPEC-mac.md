@@ -315,6 +315,7 @@ Precedence is applied in three places:
 | `ingest_deferred` | `src_name`, `reason` | — (deduplicated by the daemon) |
 | `ingest_heartbeat` | `pending`, `not_downloaded`, `left?` (counts), `blocked?` (bool), §22.4.3 | `hello` (bool: say hello again), `discard[]` (`done_path`, `file_id`; at most 100, §22.4.7); not journaled, kept in memory |
 | `ingest_discarded` | `done_path`, `status` (`trashed`, `missing`, `changed`, `failed`) | — |
+| `ingest_wait` | `max_ms` (1–30000) | `look` (bool); answered when the time is up, or at once if the user asks for a look (§22.4.3, C236); beside the worker, not journaled |
 
 Errors: `bad_request`, `forbidden`, `not_found`, `conflict`, `halted`, `kill_switch`, `busy`, `timeout`, `internal`, `not_implemented` (a command this version does not know).
 
@@ -466,6 +467,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
     if r.known: move original → done; ingest_result(duplicate_skipped); continue
     copy to inbox/.tidysafe-ingest-<ulid>.part (O_EXCL, 0640), fsync; re-hash copy
       mismatch → remove own temp; ingest_result(content_changed); continue (retried later)
+    give the copy the modification time of the upload (C235)
     no-replace rename temp → inbox/<name>; EEXIST → inbox/<file_id[:8]>_<name>
     fsync inbox dir
     no-replace rename original → source/_ingested/YYYY-MM/<name> (suffix " (2)" … on EEXIST)
@@ -484,6 +486,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
   - **The original is moved only if it is unchanged** since it was hashed. If a newer version has arrived meanwhile, it stays and is taken as an upload of its own (`ok` without `done_path`). The month folder uses `ui.timezone`.
   - **Failures** (`copy`, `name_exhausted`, `move_original`) are retried after 1 min, 5 min, 30 min, then every 2 h. Changed content waits for `stable_after` again. A PDF without `%%EOF` that does not change any more is reported once as `not_stable`.
   - **Uploads that are left** (C223, `ingest/left.go`): an entry of the upload folder that has not changed for an hour and is still there is one the agent cannot take over: another file type, too large, incomplete, not readable, a hard link, a symlink or a folder (except `done_subdir`). Dotfiles and `ignore_patterns` do not count, placeholders of iCloud have their own count, and a file that only waits for its turn is not left. The heartbeat has the number (`left`); an entry the journal does not name yet is reported with `ingest_deferred` (`unsupported` for what is not a regular file, else `not_stable`). The hour starts again with the agent.
+  - **A look at once** (C236, `ingest/pause.go`): between two rounds the agent waits at the daemon with `ingest_wait` instead of sleeping. If the user has clicked *Check for uploads*, the answer comes at once; for 20 s the agent then looks every second and takes an upload that has not changed for 2 s instead of `runtime.stable_after`. iCloud puts a file into the folder as a whole; `%%EOF`, the hash and the identity are checked as always. Without an answer (daemon down, older version) the usual interval counts.
   - **`blocked`** in the heartbeat: the agent is there, but cannot take over anything, because it cannot read the upload folder, does not reach the inbox or works with other folders than the daemon (C223).
   - **One agent per upload folder:** each round holds an flock on the folder (no lock file). A second agent does nothing.
   - SIGTERM: the file in progress is finished. The log (stderr) contains no file names.

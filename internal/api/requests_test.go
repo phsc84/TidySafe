@@ -438,6 +438,10 @@ func TestV1Files(t *testing.T) {
 	if err := os.WriteFile(u.backend.document, []byte("%PDF"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	os.Chtimes(u.backend.document, time.Time{}, time.Date(2024, 3, 5, 9, 30, 0, 0, time.UTC))
+	if w := u.v1("GET", "/v1/documents/"+fileA+"/original", nil); w.Header().Get("Last-Modified") != "Tue, 05 Mar 2024 09:30:00 GMT" { // C235
+		t.Errorf("the time of the document: %v", w.Header())
+	}
 	if w := u.v1("GET", "/v1/documents/"+fileA+"/original", nil); w.Code != 200 || w.Body.String() != "%PDF" || w.Header().Get("Content-Type") != "application/octet-stream" || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") {
 		t.Errorf("original: %d %v", w.Code, w.Header())
 	}

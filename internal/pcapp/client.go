@@ -288,21 +288,23 @@ func DecodePage(b []byte) (image.Image, error) {
 	return img, nil
 }
 
-// Download copies a file of the Mac to w, without a limit on its size.
-func (c *Client) Download(ctx context.Context, path string, w io.Writer) error {
+// Download copies a file of the Mac to w, without a limit on its size. It returns when the file was last
+// changed, zero if the Mac does not say (C235).
+func (c *Client) Download(ctx context.Context, path string, w io.Writer) (time.Time, error) {
 	if err := c.greet(ctx); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	resp, _, err := c.send(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return c.refused(resp)
+		return time.Time{}, c.refused(resp)
 	}
+	changed, _ := http.ParseTime(resp.Header.Get("Last-Modified")) // zero without one
 	_, err = io.Copy(w, resp.Body)
-	return err
+	return changed, err
 }
 
 // Clean makes every text in v, a pointer to an answer, safe to show (§18.9): control characters and

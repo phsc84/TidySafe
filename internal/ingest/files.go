@@ -3,7 +3,6 @@ package ingest
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oklog/ulid/v2"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/phsc84/tidysafe/internal/control"
@@ -115,7 +113,7 @@ func (a *Agent) look(ctx context.Context, name string, info fsx.Info, now time.T
 		f.seen, f.since = now, now // the content is still to come
 		a.deferred(ctx, name, f, control.IngestNotDownloaded)
 		return uploadNotDownloaded
-	case now.Sub(f.since) < a.p.Runtime.StableAfter.D():
+	case now.Sub(f.since) < a.stableAfter():
 		return uploadWaits
 	case f.id.Size > int64(a.p.Runtime.MaxFileSizeMB)<<20:
 		a.deferred(ctx, name, f, control.IngestTooLarge)
@@ -311,75 +309,6 @@ func hashFile(f *os.File) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// copyToInbox copies the open upload to a temp file, checks the copy against hash and gives it
-// its name with a no-replace rename. On any error the own temp file is removed again.
-func (a *Agent) copyToInbox(src *os.File, hash, name string) (dst string, err error) {
-	inbox := a.p.Paths.Inbox
-	temp := fsx.IngestTempPrefix + ulid.MustNew(ulid.Timestamp(a.clk.Now()), rand.Reader).String() + fsx.IngestTempSuffix
-	tf, err := os.OpenFile(filepath.Join(inbox, temp), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o640)
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		tf.Close()
-		if err != nil {
-			a.removeTemp(temp)
-		}
-	}()
-	if err := ownGroup(tf); err != nil {
-		return "", err
-	}
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(tf, src); err != nil {
-		return "", err
-	}
-	if err := tf.Sync(); err != nil {
-		return "", err
-	}
-	got, err := hashFile(tf)
-	if err != nil {
-		return "", err
-	}
-	if got != hash {
-		return "", errChanged
-	}
-	for _, dst := range []string{name, prefixed(hash, name)} {
-		err = mutate.RenameNoReplace(filepath.Join(inbox, temp), filepath.Join(inbox, dst))
-		if errors.Is(err, mutate.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if serr := mutate.SyncDir(inbox); serr != nil { // the file is there; only its durability is in doubt
-			a.log.Warn("inbox not synced", "error", reason(serr))
-		}
-		return dst, nil
-	}
-	return "", err
-}
-
-// prefixed is the name after a collision in the inbox: <file_id[:8]>_<name>.
-func prefixed(hash, name string) string {
-	if p := hash[:8] + "_" + name; len(p) <= maxNameBytes {
-		return p
-	}
-	return hash[:8] + filepath.Ext(name)
-}
-
-// removeTemp removes a temp file of the agent, and nothing else (I16 c).
-func (a *Agent) removeTemp(name string) {
-	path := filepath.Join(a.p.Paths.Inbox, name)
-	if info, err := fsx.Lstat(path); !tempRE.MatchString(name) || err != nil || !info.Regular() {
-		return
-	}
-	if err := os.Remove(path); err != nil {
-		a.log.Warn("temp file not removed", "error", reason(err))
-	}
 }
 
 // moveDone renames the original into <done_subdir>/YYYY-MM/ (I16 b) and returns its path

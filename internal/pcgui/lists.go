@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/wire"
@@ -73,6 +74,10 @@ func (p *dashboardPage) act(s *session, a view.Act) {
 				_, err := s.opt.Mac.Get(ctx, "/v1/dashboard", &d)
 				return d.From >= to, "", err
 			}})
+	case view.ActLook:
+		s.run(action{name: view.ActLook, path: "/v1/uploads/look", body: struct{}{},
+			done:  func(wire.Done) { p.Looking = true; p.follow(s, p.d.NewAt.Total, s.opt.Now().Add(followFor)) },
+			probe: func(context.Context) (bool, string, error) { return true, "", nil }})
 	case view.ActApprove:
 		items := view.CheckedItems(*p.d, p.Checked)
 		if len(items) == 0 {
@@ -87,6 +92,31 @@ func (p *dashboardPage) act(s *session, a view.Act) {
 				return w.Version != last.Version, "The selected documents were filed.", err
 			}})
 	}
+}
+
+// After *Check for uploads* the page looks more often than usual (C236).
+const (
+	followEvery = 2 * time.Second
+	followFor   = 90 * time.Second
+)
+
+// follow loads the page until there is a new document, or the time is up.
+func (p *dashboardPage) follow(s *session, had int, until time.Time) {
+	if p.d.NewAt.Total != had {
+		p.Looking, s.message = false, nil
+		s.f.render()
+		return
+	}
+	if s.page != sheet(p) || !s.opt.Now().Before(until) {
+		p.Looking = false
+		if s.page == sheet(p) {
+			s.message = &view.Message{Tone: wire.ToneInfo, Text: "No new document yet. iCloud may still be uploading it; it will appear here by itself."}
+		}
+		s.f.render()
+		return
+	}
+	s.refresh()
+	s.after(followEvery, func() { p.follow(s, had, until) })
 }
 
 func (p *dashboardPage) input(s *session, field, value string, _ bool) {

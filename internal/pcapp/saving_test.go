@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/wire"
 )
@@ -57,12 +58,16 @@ func TestFileName(t *testing.T) {
 }
 
 func TestSaveFile(t *testing.T) {
+	changed := time.Date(2024, 3, 5, 9, 30, 0, 0, time.UTC)
 	dst := filepath.Join(t.TempDir(), "a.pdf")
-	if err := SaveFile(dst, true, func(w io.Writer) error { _, err := io.WriteString(w, "content"); return err }); err != nil {
+	if err := SaveFile(dst, true, func(w io.Writer) (time.Time, error) { _, err := io.WriteString(w, "content"); return changed, err }); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "content" {
 		t.Errorf("%q", b)
+	}
+	if fi, err := os.Stat(dst); err != nil || !fi.ModTime().Equal(changed) { // C235
+		t.Errorf("the file has another time: %v %v", fi.ModTime(), err)
 	}
 	if runtime.GOOS == "windows" {
 		if b, err := os.ReadFile(dst + ":Zone.Identifier"); err != nil || !strings.Contains(string(b), "ZoneId=3") {
@@ -70,7 +75,7 @@ func TestSaveFile(t *testing.T) {
 		}
 	}
 	lost := errors.New("lost")
-	if err := SaveFile(dst, true, func(w io.Writer) error { io.WriteString(w, "ha"); return lost }); !errors.Is(err, lost) { //nolint:errcheck // half a file
+	if err := SaveFile(dst, true, func(w io.Writer) (time.Time, error) { io.WriteString(w, "ha"); return time.Time{}, lost }); !errors.Is(err, lost) { //nolint:errcheck // half a file
 		t.Error(err)
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "content" {
@@ -93,8 +98,8 @@ func TestCleanSection(t *testing.T) {
 func TestSaveNew(t *testing.T) {
 	dir := t.TempDir()
 	const sum = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73" // "content"
-	write := func(s string) func(io.Writer) error {
-		return func(w io.Writer) error { _, err := io.WriteString(w, s); return err }
+	write := func(s string) Source {
+		return func(w io.Writer) (time.Time, error) { _, err := io.WriteString(w, s); return time.Time{}, err }
 	}
 	for _, want := range []string{"a.b.pdf", "a.b (2).pdf", "a.b (3).pdf"} {
 		dst, err := SaveNew(dir, "a.b.pdf", sum, write("content"))
@@ -105,7 +110,7 @@ func TestSaveNew(t *testing.T) {
 	if _, err := SaveNew(dir, "x.pdf", sum, write("conten")); !errors.Is(err, ErrContent) {
 		t.Errorf("half a document: %v", err)
 	}
-	if _, err := SaveNew(dir, "x.pdf", sum, func(io.Writer) error { return io.ErrUnexpectedEOF }); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := SaveNew(dir, "x.pdf", sum, func(io.Writer) (time.Time, error) { return time.Time{}, io.ErrUnexpectedEOF }); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("broken off: %v", err)
 	}
 	if _, err := SaveNew(filepath.Join(dir, "missing"), "x.pdf", sum, write("content")); err == nil {

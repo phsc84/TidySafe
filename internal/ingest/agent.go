@@ -57,6 +57,8 @@ type Agent struct {
 
 	files    map[string]*fileState // uploads in the folder, by name
 	discards map[string]*retry     // originals that could not be moved to the Trash, by path
+
+	hurry time.Time // until then the user waits for an upload (C236)
 }
 
 // fileState is what the agent remembers about one upload.
@@ -106,12 +108,8 @@ func New(o Options) *Agent {
 func (a *Agent) Run(ctx context.Context) {
 	for {
 		a.Round(ctx)
-		t := time.NewTimer(a.p.Runtime.ScanInterval.D())
-		select {
-		case <-ctx.Done():
-			t.Stop()
+		if !a.pause(ctx) {
 			return
-		case <-t.C:
 		}
 	}
 }
@@ -241,13 +239,7 @@ func (a *Agent) heartbeat(ctx context.Context, canDiscard, blocked bool) {
 func (a *Agent) call(ctx context.Context, cmd string, args, res any) error {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
 	defer cancel()
-	send := a.opts.Call
-	if send == nil {
-		send = func(ctx context.Context, cmd string, args any) (json.RawMessage, error) {
-			return control.Call(ctx, a.p.Control.Socket, cmd, args)
-		}
-	}
-	raw, err := send(cctx, cmd, args)
+	raw, err := a.sender()(cctx, cmd, args)
 	if err == nil && res != nil {
 		err = json.Unmarshal(raw, res)
 	}
@@ -257,6 +249,17 @@ func (a *Agent) call(ctx context.Context, cmd string, args, res any) error {
 	}
 	a.say("daemon", "daemon answers")
 	return nil
+}
+
+// sender is how a command gets to the daemon.
+func (a *Agent) sender() func(ctx context.Context, cmd string, args any) (json.RawMessage, error) {
+	if a.opts.Call != nil {
+		return a.opts.Call
+	}
+	socket := a.p.Control.Socket
+	return func(ctx context.Context, cmd string, args any) (json.RawMessage, error) {
+		return control.Call(ctx, socket, cmd, args)
+	}
 }
 
 // result reports the outcome of an intent. If that fails, the intent stays open in the journal

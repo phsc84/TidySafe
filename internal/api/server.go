@@ -42,6 +42,8 @@ type Backend interface {
 	DraftRule(ctx context.Context, reviewID string, in pipeline.RuleInput) (pipeline.RuleDraft, error)
 	CreateRule(ctx context.Context, reviewID string, in pipeline.RuleInput, accept bool, actorID string) (pipeline.RuleDraft, error)
 	MarkSeen(ctx context.Context, to int64, actorID string) error
+	// LookForUploads asks the ingest agent for a look now; false: uploads are switched off (C236).
+	LookForUploads() bool
 	// AnchorAt reads the journal; 0 is its last record (§20.5).
 	AnchorAt(seq int64) (number int64, hash, ts string, err error)
 }

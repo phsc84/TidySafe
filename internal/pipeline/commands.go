@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
@@ -26,6 +27,13 @@ func (d *Daemon) Handle(ctx context.Context, c control.Command) (any, error) {
 			return nil, err
 		}
 		return d.submitTo(ctx, d.quick, fn)
+	}
+	if c.Name == "ingest_wait" { // beside the worker: it only waits
+		a, err := neededArgs[control.IngestWaitArgs](c, "arguments")
+		if err != nil {
+			return nil, err
+		}
+		return d.ingestWait(ctx, time.Duration(a.MaxMS)*time.Millisecond), nil
 	}
 	fn, err := d.command(ctx, c)
 	if err != nil {

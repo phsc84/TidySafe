@@ -113,10 +113,10 @@ func (m *fakeMac) Image(_ context.Context, path string) (image.Image, error) {
 	}
 	return img, nil
 }
-func (m *fakeMac) Download(_ context.Context, path string, w io.Writer) error {
+func (m *fakeMac) Download(_ context.Context, path string, w io.Writer) (time.Time, error) {
 	m.set(func() { m.calls = append(m.calls, "FILE "+path) })
 	_, err := io.WriteString(w, "content")
-	return err
+	return time.Date(2024, 3, 5, 9, 30, 0, 0, time.UTC), err
 }
 
 // fakeApp is the resident app.

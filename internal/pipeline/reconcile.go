@@ -242,11 +242,11 @@ func (d *Daemon) recordSync(plan syncPlan, res *IndexArchiveResult) error {
 	return nil
 }
 
-// userWaits: a command is in the queue. The reconciliation then stops and goes on at the next scan
-// interval (§5.2, C153).
-func (d *Daemon) userWaits() bool { return len(d.queue) > 0 }
+// userWaits: a command is in the queue, or the agent has brought an upload. The reconciliation then stops and
+// goes on at the next scan interval (§5.2, C153, C234).
+func (d *Daemon) userWaits() bool { return len(d.queue) > 0 || len(d.again) > 0 }
 
-// untilUserWaits is over as soon as a command is in the queue: text recognition of one long scan can
+// untilUserWaits is over as soon as the user waits: text recognition of one long scan can
 // take minutes. stop has to be called.
 func (d *Daemon) untilUserWaits() (ctx context.Context, stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
