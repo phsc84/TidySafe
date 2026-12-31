@@ -12,6 +12,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -139,7 +140,14 @@ type (
 		Left          int  `json:"left,omitempty"`    // uploads the agent does not take over (C223)
 		Blocked       bool `json:"blocked,omitempty"` // the agent cannot take over anything
 	}
+	// IngestWaitArgs: the agent waits for its next look, or until the user asks for one (C236).
+	IngestWaitArgs struct {
+		MaxMS int64 `json:"max_ms"`
+	}
 )
+
+// MaxIngestWait is the longest wait of one ingest_wait, well below HandlerTimeout.
+const MaxIngestWait = 30 * time.Second
 
 // Statuses of ingest_result (§15.5).
 const (
@@ -199,6 +207,9 @@ type (
 		Hello bool `json:"hello"` // the daemon does not know the agent (restart, changed policy): say hello
 		// Discard are the originals of documents the user has deleted or taken back (C143).
 		Discard []IngestDiscard `json:"discard,omitempty"`
+	}
+	IngestWaitResult struct {
+		Look bool `json:"look"` // the user asks for a look now
 	}
 	// IngestDiscard is one original, relative to ingest.source, with the content it must have.
 	IngestDiscard struct {
@@ -309,6 +320,12 @@ var commands = map[string]commandSpec{
 			return errors.New("invalid done_path")
 		case !errorCodeRE.MatchString(r.Error):
 			return errors.New("error must be a short code")
+		}
+		return nil
+	}},
+	"ingest_wait": {newArgs: func() any { return &IngestWaitArgs{} }, validate: func(a any) error {
+		if ms := a.(*IngestWaitArgs).MaxMS; ms < 1 || ms > MaxIngestWait.Milliseconds() {
+			return errors.New("max_ms must be from 1 to 30000")
 		}
 		return nil
 	}},

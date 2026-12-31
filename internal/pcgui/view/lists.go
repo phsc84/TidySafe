@@ -10,6 +10,7 @@ import (
 // Actions of the Dashboard and the lists.
 const (
 	ActSeen    = "seen"    // Arg: the seq
+	ActLook    = "look"    // the Mac looks into the upload folder now (C236)
 	ActApprove = "approve" // the checked documents
 	ActClear   = "clear"   // the filters
 	ActCSV     = "csv"
@@ -17,6 +18,7 @@ const (
 
 // ListState is what the user has chosen in the tables of a page.
 type ListState struct {
+	Looking  bool              // the Dashboard waits for an upload (C236)
 	Selected map[string]string // table → key
 	Checked  map[string]bool   // review ID
 	Running  string            // the action that runs
@@ -50,7 +52,7 @@ func Dashboard(d wire.Dashboard, sh wire.Shell, s ListState) Page {
 func waitingCard(d wire.Dashboard, sh wire.Shell, s ListState) Card {
 	c := Card{ID: "waiting", Title: "Waiting for you", Count: d.WaitingAt.Total}
 	if len(d.Waiting) == 0 {
-		c.Blocks = []Block{Text{ID: "waiting_none", Text: "Nothing is waiting for you.", Quiet: true}}
+		c.Blocks = []Block{Text{ID: "waiting_none", Text: "Nothing is waiting for you.", Quiet: true}, lookRow(s)}
 		return c
 	}
 	t := Table{ID: "waiting", Name: "Waiting for you", Checks: d.Bulk, Max: 12, Selected: s.Selected["waiting"], Columns: []Column{
@@ -89,7 +91,17 @@ func waitingCard(d wire.Dashboard, sh wire.Shell, s ListState) Card {
 	}
 	c.Blocks = append(c.Blocks, t, rowButtons("waiting", s.selected("waiting", t.Rows), first...))
 	c.Blocks = append(c.Blocks, pager("waiting_page", d.WaitingAt, "")...)
+	c.Blocks = append(c.Blocks, lookRow(s))
 	return c
+}
+
+// lookRow is for a user who waits for an upload (C236).
+func lookRow(s ListState) Row {
+	b := Button{ID: "look", Text: "Check for uploads", Tip: "The Mac looks into the upload folder of iCloud Drive now", Act: Act{Name: ActLook}, Disabled: s.Running != "" || s.Looking}
+	if s.Looking {
+		b.Text = "Checking…"
+	}
+	return Row{ID: "look", Items: []Button{b}}
 }
 
 func newCard(d wire.Dashboard, s ListState) Card {

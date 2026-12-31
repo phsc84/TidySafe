@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"strings"
@@ -312,4 +313,32 @@ func (d *Daemon) ingestBlockedTick(now time.Time, in config.Ingest) {
 	case !blocked && active:
 		d.setAttention(attnIngestBlocked, false, "warning", "")
 	}
+}
+
+// ingestWait answers the agent, which has nothing to do until its next look: at the latest after max, at once
+// if the user asks for a look (C236).
+func (d *Daemon) ingestWait(ctx context.Context, max time.Duration) control.IngestWaitResult {
+	t := time.NewTimer(max)
+	defer t.Stop()
+	select {
+	case <-d.look:
+		return control.IngestWaitResult{Look: true}
+	case <-t.C:
+	case <-ctx.Done():
+	case <-d.ctx.Done():
+	}
+	return control.IngestWaitResult{}
+}
+
+// LookForUploads asks the ingest agent to look into the upload folder now (C236). It moves nothing. false:
+// uploads are switched off. Any goroutine may call it.
+func (d *Daemon) LookForUploads() bool {
+	if !d.policyInForce().Ingest.Enabled {
+		return false
+	}
+	select {
+	case d.look <- struct{}{}:
+	default: // the agent has not come for the last one yet
+	}
+	return true
 }

@@ -319,3 +319,28 @@ func TestTick(t *testing.T) {
 	s.tick()
 	f.until(t, "the page again", func() bool { return len(m.called()) == n+1 })
 }
+
+// *Check for uploads*: the page looks more often until there is a new document (C236).
+func TestCheckForUploads(t *testing.T) {
+	s, m, _, f := started(t)
+	m.set(func() { m.posted = `{"api":1,"shell":{},"page":{"message":"The Mac is looking."}}` })
+	s.act(button(t, s, "look").Act)
+	f.until(t, "the look", func() bool { return s.running == "" })
+	if b := button(t, s, "look"); !b.Disabled || b.Text != "Checking…" || !strings.Contains(bar(s), "looking") {
+		t.Errorf("%+v %q", b, bar(s))
+	}
+	p := s.page.(*dashboardPage)
+	loads := count(m.called(), "GET /v1/dashboard")
+	f.until(t, "the page again", func() bool { return count(m.called(), "GET /v1/dashboard") > loads })
+	f.until(t, "the answer", func() bool { return p.d != nil })
+	p.d.NewAt.Total++
+	p.follow(s, p.d.NewAt.Total-1, s.opt.Now().Add(followFor))
+	if button(t, s, "look").Disabled || s.message != nil {
+		t.Errorf("after the document has come: %+v %q", button(t, s, "look"), bar(s))
+	}
+	p.Looking = true
+	p.follow(s, p.d.NewAt.Total, s.opt.Now())
+	if button(t, s, "look").Disabled || !strings.Contains(bar(s), "No new document yet.") {
+		t.Errorf("after the time is up: %q", bar(s))
+	}
+}

@@ -101,6 +101,7 @@ type Daemon struct {
 	queue   chan job
 	quick   chan job        // ingest commands and page images: also served between two files of a scan (§8.1)
 	probes  chan job        // health results: nobody waits for them, so they interrupt nothing (C234)
+	look    chan struct{}   // the user asks the ingest agent to look into the upload folder now (C236)
 	again   chan struct{}   // a scan is due at once: one made way for the user's commands, or the agent has brought a file
 	ctx     context.Context // ends with Run
 	srv     *control.Server

@@ -42,6 +42,7 @@ func (s *Server) v1Actions(handle func(string, v1Handler)) {
 	action("POST /v1/documents/{file_id}/confirm", s.v1Confirm)
 	action("POST /v1/documents/{file_id}/restore", s.v1Restore)
 	action("POST /v1/bin/empty", s.v1EmptyBin)
+	action("POST /v1/uploads/look", s.v1Look)
 }
 
 // wireValues are the values as the form of the window shows them.
@@ -168,6 +169,17 @@ func (s *Server) v1Seen(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusConflict, wire.CodeConflict, "That did not work. Please try again.")
 	}
 	return answer(s, w, wire.Done{Message: "Marked as seen.", Next: &wire.Target{Page: wire.PageDashboard}})
+}
+
+// v1Look asks the ingest agent to look into the upload folder now (C236).
+func (s *Server) v1Look(w http.ResponseWriter, r *http.Request) error {
+	if err := readBody(w, r, &struct{}{}); err != nil {
+		return err
+	}
+	if !s.b.LookForUploads() {
+		return refuse(http.StatusConflict, wire.CodeConflict, "Uploads from iCloud are switched off on the Mac.")
+	}
+	return answer(s, w, wire.Done{Message: "The Mac is looking into the upload folder."})
 }
 
 // afterItem is where the window goes when an item is done: the next one, after the last one the Dashboard.

@@ -32,7 +32,7 @@ func Start(opts Options) (*Daemon, error) {
 		stateDir: stateDir, auditDir: filepath.Join(stateDir, "audit"),
 		dbPath: filepath.Join(stateDir, "tidysafe.db"),
 		health: map[string]componentState{}, queue: make(chan job, 64), quick: make(chan job, 64), stopped: make(chan struct{}),
-		again: make(chan struct{}, 1), probes: make(chan job, 1), ctx: context.Background(), attentionCounts: map[string]int{},
+		again: make(chan struct{}, 1), probes: make(chan job, 1), look: make(chan struct{}, 1), ctx: context.Background(), attentionCounts: map[string]int{},
 	}
 	if d.prober == nil {
 		d.prober = defaultProber{policy: d.policyInForce}
