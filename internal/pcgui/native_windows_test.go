@@ -573,3 +573,63 @@ func TestWindowCardWithoutNumber(t *testing.T) {
 	checkLayout(t, n, "nothing new")
 	guitest.Shot(t, n.w.hwnd, "nothing-new")
 }
+
+// Scrolling moves a page as a whole (C233): a control that stays in view is not painted again, which was
+// seen as flicker, and the screen shows what a new painting shows.
+func TestWindowScrollsWithoutFlicker(t *testing.T) {
+	n, _, _ := newTestNative(t)
+	n.s.goTo(wire.Target{Page: wire.PageSettings})
+	n.shown(t)
+	s := n.w.theme.Scale
+	win32.SetWindowPos(n.w.hwnd, win32.Rect{Left: 30, Top: 40, Right: 30 + s.Px(1000), Bottom: 40 + s.Px(600)})
+	win32.RedrawAll(n.w.hwnd)
+	body, painted := n.body.HWND(), map[win32.HWND]int{}
+	var all []win32.HWND
+	var walk func(h win32.HWND)
+	walk = func(h win32.HWND) {
+		for _, c := range win32.ChildWindows(h) {
+			all = append(all, c)
+			win32.Subclass(c, func(h win32.HWND, msg uint32, _, _ uintptr, def func() uintptr) uintptr {
+				if msg == win32.WM_PAINT {
+					painted[h]++
+				}
+				return def()
+			})
+			walk(c)
+		}
+	}
+	walk(body)
+	view := win32.WindowRect(body)
+	inView := func(h win32.HWND) bool {
+		r := win32.WindowRect(h)
+		return win32.IsWindowVisible(h) && r.Top >= view.Top && r.Bottom <= view.Bottom
+	}
+	stayed, last := 0, int32(0)
+	for _, to := range []int32{60, 64, 124, 184, 400, 396, 336, 0} {
+		before := map[win32.HWND]bool{}
+		for _, h := range all {
+			before[h] = inView(h)
+		}
+		clear(painted)
+		n.body.ScrollTo(s.Px(to))
+		if n.body.ScrollOffset() == last {
+			t.Fatalf("scrolled to %d: the page did not move", to)
+		}
+		last = n.body.ScrollOffset()
+		for _, h := range all {
+			if before[h] && inView(h) {
+				if stayed++; painted[h] > 0 {
+					t.Errorf("scrolled to %d: %s %q stayed in view and was painted", to, win32.Class(h), win32.Text(h))
+				}
+			}
+		}
+		got, _ := guitest.Screen(body)
+		win32.RedrawAll(body)
+		if want, _ := guitest.Screen(body); !slices.Equal(got, want) {
+			t.Errorf("scrolled to %d: the screen differs from a new painting", to)
+		}
+	}
+	if stayed == 0 {
+		t.Error("nothing stayed in view")
+	}
+}

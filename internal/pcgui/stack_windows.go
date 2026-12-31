@@ -1,8 +1,6 @@
 package pcgui
 
 import (
-	"slices"
-
 	"github.com/phsc84/safekit/widget"
 	"github.com/phsc84/safekit/win32"
 )
@@ -20,8 +18,6 @@ type stack struct {
 	t     *widget.Theme
 	panel *widget.Panel
 	rows  []*row
-	// placed is where the last place has put the cells.
-	placed []win32.Rect
 }
 
 // row is a line of cells at least min DIPs high, with a gap above it.
@@ -175,12 +171,14 @@ func (s *stack) height(width int32) int32 {
 	return h
 }
 
-// place lays the rows out from (left, top) at width and returns the height. When a control has moved,
-// the panel is painted anew: Windows copies the old pixels of a control that moves, and while the rows
-// move one after the other they overlap, so parts of a neighbor would stay on the screen.
+// place lays the rows out from (left, top) at width and returns the height. When a control was not there
+// yet, the panel is painted anew: Windows copies the old pixels of a control that moves, and while the rows
+// move one after the other they overlap, so parts of a neighbor would stay on the screen. After scrolling
+// they are there already, because the panel moves its content as a whole (C233).
 func (s *stack) place(left, top, width int32) int32 {
 	sc, y := s.t.Scale, top
-	var placed []win32.Rect
+	moved := false
+	origin := win32.ClientToScreen(s.panel.HWND(), win32.Point{})
 	for _, r := range s.rows {
 		if r.hidden {
 			continue
@@ -197,7 +195,10 @@ func (s *stack) place(left, top, width int32) int32 {
 				}
 				cr.Bottom = cr.Top + ch
 			}
-			placed = append(placed, cr)
+			if c.hwnd != 0 {
+				at := win32.WindowRect(c.hwnd)
+				moved = moved || at != win32.Rect{Left: origin.X + cr.Left, Top: origin.Y + cr.Top, Right: origin.X + cr.Right, Bottom: origin.Y + cr.Bottom}
+			}
 			switch {
 			case c.place != nil:
 				c.place(cr)
@@ -210,8 +211,7 @@ func (s *stack) place(left, top, width int32) int32 {
 		}
 		y += h
 	}
-	if !slices.Equal(placed, s.placed) {
-		s.placed = placed
+	if moved {
 		win32.InvalidateAll(s.panel.HWND())
 	}
 	return y - top
