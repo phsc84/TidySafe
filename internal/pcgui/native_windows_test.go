@@ -557,12 +557,15 @@ func TestWindowCardWithoutNumber(t *testing.T) {
 	if g := gap(); g <= 2*one {
 		t.Errorf("with a number: %d px between title and time", g)
 	}
+	old := n.s.page.(*dashboardPage).d
 	m.set(func() {
 		m.answer["/v1/dashboard"] = `{"api":1,"shell":{},"page":{"since":"2026-12-31 12:10","from":9894,"to":9895,"hash":"e4be1b7f"}}`
 	})
 	n.s.goTo(wire.Target{Page: wire.PageDocuments})
 	n.shown(t)
 	n.s.goTo(wire.Target{Page: wire.PageDashboard})
+	// The page shows what it had until the answer is there.
+	n.until(t, "the new answer", func() bool { return n.s.page.(*dashboardPage).d != old })
 	n.shown(t)
 	if g := gap(); g != one {
 		t.Errorf("without a number: %d px between title and time, not %d", g, one)
