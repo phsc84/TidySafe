@@ -386,7 +386,15 @@ A document in the bin has the card *In the bin*: when it was deleted or moved ba
 #### 18.6.6 Rules, Settings, Log
 
 - **Rules:** *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. Every column sorts (C139); it opens in the order of evaluation, and rows that are equal in the chosen column stay in it. A rule's page: conditions, date rule, note, origin, last 10 documents.
-- **Settings:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*. Then *This PC*: the folder for documents moved back (§18.7), *Change folder…* with the folder dialog of Windows and, once one is chosen, *Use the Downloads folder of Windows* (C231). It counts at once, without a password. Last, *Remove TidySafe…* starts the maintenance window (§20.3.3).
+- **Settings** has two views, *TidySafe on the Mac* (as it opens) and *This PC* (C232). **On the Mac:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit Mac settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*.
+- **Settings, This PC** (C232): everything in `config.json` (SPEC-pc App. I.1), so that nobody has to open the file. It needs no password and no connection, and counts at once; the way to it is there even before the Mac has answered. Cards:
+  - *Move back:* the folder for documents moved back (§18.7), *Change folder…* with the folder dialog of Windows and, once one is chosen, *Use the Downloads folder of Windows* (C231).
+  - *Window and notifications:* the two switches of the tray menu, and three times as lists: how often the Mac is asked, how often a notification may sum up, and how long the Mac may be out of reach before a notification says so. A time set by hand in the file is in its list too.
+  - *Open folder:* the archive folder on a server that the user has agreed to (§18.7); *Ask again* takes that back. A drive letter needs no agreement and is not shown.
+  - *Connection:* address, admin user, port and the fingerprint of the Mac's key, read-only: a wrong value would cut this PC off. Setup sets them.
+  - *Remove TidySafe…* starts the maintenance window (§20.3.3).
+
+  If the settings could not be read at the start, nothing is saved, so that the damaged file is not replaced by defaults; the message says to run setup.
 - **Log:** *Overview* and *Technical*. Overview: *Health now*, *Last check of the inbox*, then the list with filters *From*, *To*, *Category*, *Text* (C106). Technical: every event with number, filters *Event* and *Document*.
 
 #### 18.6.7 Bin

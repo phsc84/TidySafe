@@ -26,14 +26,14 @@
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C231), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C232), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C232, RF-85.
+Next free IDs: C233, RF-85.
 
 ## 2. Changes
 
@@ -335,6 +335,10 @@ Acceptance: `TestIngestDefaults`, `TestConstraints`, `TestDropRetired`, `TestSta
 **C231 The folder for documents moved back is a setting.** Evidence (user, 2026-12-31): *Move back to Downloads* saved in the Downloads folder of Windows, which OneDrive had taken over; the user works with iCloud Drive, and that can change again.
 Change: *Settings → This PC* shows the folder and changes it (`move_back_folder` in `config.json`); without a choice it stays the Downloads folder of Windows. The messages name the real folder. The button keeps its name. SPEC-gui §18.6.6, §18.7, SPEC-pc App. I.1.
 Acceptance: `TestMoveBackFolder` (`pcapp` and `pcgui`), `TestMoveBackToChosenFolder`.
+
+**C232 All settings of the PC in one place.** Evidence (user, 2026-12-31): the settings of the Mac, one setting of the PC below them, two in the tray menu and the rest only in `config.json` were confusing.
+Change: *Settings* has the views *TidySafe on the Mac* and *This PC*; the second shows everything in `config.json` and changes what is safe to change, at once and without the Mac. *Edit settings…* is now *Edit Mac settings…*. The Mac keeps its own settings: they need its password (I6) and count for every PC. Settings that could not be read are never saved over. SPEC-gui §18.6.6, SPEC-pc App. I.1.
+Acceptance: `TestPCSettings`, `TestSettingsOfThisPC`, `TestSettingsNotRead`, `TestIntervals`, `TestWindowPagesLog`.
 
 ## 3. Refactoring: round 4, towards level 3
 

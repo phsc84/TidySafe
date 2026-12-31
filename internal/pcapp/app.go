@@ -116,6 +116,7 @@ type App struct {
 	shownOnce       bool
 	notifyOffLogged bool // ErrNotificationsOff was logged; reset by any other answer
 	watch           func()
+	saveMu          sync.Mutex // held while config.json is written
 	shownLink       Link
 	waitingNote     bool // the last notification was about a document that waits
 }
@@ -323,7 +324,7 @@ func (a *App) newToken() {
 	}
 }
 
-// SetShowNotifications and SetOpenAtLogon are the tray menu's switches; they save config.json.
+// SetShowNotifications and SetOpenAtLogon are the switches of the tray menu and the window; they save config.json.
 func (a *App) SetShowNotifications(on bool) error {
 	return a.updateConfig(func(c *Config) { c.ShowNotifications = on })
 }
@@ -332,19 +333,39 @@ func (a *App) SetOpenAtLogon(on bool) error {
 	return a.updateConfig(func(c *Config) { c.OpenAtLogon = on })
 }
 
+// SetInterval keeps one of the times; it counts from the next tick.
+func (a *App) SetInterval(i Interval, seconds int) error {
+	if err := i.check(seconds); err != nil {
+		return err
+	}
+	return a.updateConfig(func(c *Config) { *i.of(c) = seconds })
+}
+
+// ErrNotRead says that the app runs without its settings: saving would replace the damaged file, with
+// the address and key of the Mac, by defaults.
+var ErrNotRead = errors.New("the settings were not read at the start")
+
 func (a *App) updateConfig(f func(*Config)) error {
+	if a.DataErr != nil {
+		return ErrNotRead
+	}
+	a.saveMu.Lock() // the tray menu and the window may save at the same time
+	defer a.saveMu.Unlock()
 	a.mu.Lock()
 	f(&a.Cfg)
-	c := a.Cfg
+	c, watch := a.Cfg, a.watch
 	a.mu.Unlock()
+	if watch != nil {
+		watch() // the window shows what the tray menu changed
+	}
 	return SaveConfig(a.Files.Config(), c)
 }
 
-// Settings returns the switches for the menu.
-func (a *App) Settings() (showNotifications, openAtLogon bool) {
+// Settings are the settings of this PC in force.
+func (a *App) Settings() Config {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.Cfg.ShowNotifications, a.Cfg.OpenAtLogon
+	return a.Cfg
 }
 
 // MacVersion is the daemon's version from the last summary ("" if unknown).

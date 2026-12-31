@@ -9,7 +9,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
-// Edit settings… and Edit rules… with a scripted editor and a fake Mac (§20.3.1, C136).
+// Edit Mac settings… and Edit rules… with a scripted editor and a fake Mac (§20.3.1, C136).
 
 const liveSettings = "version: 3\nruntime:\n  mode: supervised\n  scan_interval: 60s\n"
 

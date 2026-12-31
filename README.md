@@ -13,7 +13,7 @@ In use on the target Mac in the mode `supervised`; release 1.0 waits for the las
 
 [`docs/GUIDE-install.md`](docs/GUIDE-install.md) describes every step on the Mac: preparation, installation,
 updates, backup and removal. Installing and updating are done by the PC app `tidysafe-pc.exe`, which carries
-the Mac program (double-click it; then *Update the Mac…* and *Edit settings…* in its tray menu).
+the Mac program (double-click it; then *Update the Mac…* and *Edit Mac settings…* in its tray menu).
 
 ## Development setup
 

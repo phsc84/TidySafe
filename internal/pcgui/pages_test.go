@@ -142,15 +142,15 @@ func TestOpenFolder(t *testing.T) {
 	open(`M:\Archiv`, `M:\Archiv\a.pdf`) // a drive letter needs no question (C207)
 	f.until(t, "a folder on a drive", opened(1))
 	open(`\\nas\Archiv`, `\\nas\Archiv\a.pdf`)
-	if len(f.asked) != 1 || a.archive != "" || len(f.shown()) != 1 {
-		t.Fatalf("%v %q", f.asked, a.archive)
+	if len(f.asked) != 1 || a.settings.ArchiveFolder != "" || len(f.shown()) != 1 {
+		t.Fatalf("%v %q", f.asked, a.settings.ArchiveFolder)
 	}
 	f.yes = true
 	open(`\\nas\Archiv`, `\\nas\Archiv\a.pdf`)
 	open(`\\nas\Archiv`, `\\nas\Archiv\b.pdf`)
 	f.until(t, "three folders", opened(3))
-	if len(f.asked) != 2 || a.archive != `\\nas\Archiv` {
-		t.Errorf("%v %q", f.asked, a.archive)
+	if len(f.asked) != 2 || a.settings.ArchiveFolder != `\\nas\Archiv` {
+		t.Errorf("%v %q", f.asked, a.settings.ArchiveFolder)
 	}
 	for _, p := range []string{`\\evil\x\a.pdf`, `M:\Archiv\..\a.pdf`, `M:\Archiv\a.pdf:x`} {
 		s.message = nil
@@ -160,7 +160,7 @@ func TestOpenFolder(t *testing.T) {
 		}
 	}
 	open(`\\other\share`, `\\other\share\a.pdf`)
-	if len(f.asked) != 3 || a.archive != `\\other\share` {
+	if len(f.asked) != 3 || a.settings.ArchiveFolder != `\\other\share` {
 		t.Errorf("another root is not asked for: %v", f.asked)
 	}
 	f.failOpen(errors.New("not found"))
@@ -207,8 +207,7 @@ func TestSortPlainPages(t *testing.T) {
 func TestMoveBackFolder(t *testing.T) {
 	s, _, a, f := started(t)
 	f.down = `C:\Users\me\Downloads`
-	s.goTo(wire.Target{Page: wire.PageSettings})
-	f.until(t, "Settings", s.page.loaded)
+	s.goTo(wire.Target{Page: view.PagePC})
 	shown := func(want string, chosen bool) {
 		t.Helper()
 		var text string
@@ -224,8 +223,8 @@ func TestMoveBackFolder(t *testing.T) {
 	}
 	shown(f.down, false)
 	s.act(button(t, s, "move_back").Act) // cancelled
-	if a.moveBack != "" || f.start != f.down {
-		t.Errorf("%q, began in %q", a.moveBack, f.start)
+	if a.settings.MoveBackFolder != "" || f.start != f.down {
+		t.Errorf("%q, began in %q", a.settings.MoveBackFolder, f.start)
 	}
 	f.picked = `C:\Users\me\iCloudDrive\Downloads`
 	s.act(button(t, s, "move_back").Act)
@@ -244,5 +243,51 @@ func TestMoveBackFolder(t *testing.T) {
 	shown(f.picked, true)
 	if s.message == nil || !strings.Contains(s.message.Text, "until TidySafe is closed") {
 		t.Errorf("%+v", s.message)
+	}
+}
+
+// The settings of this PC are changed in the window, without the Mac (C232).
+func TestPCSettings(t *testing.T) {
+	s, m, a, _ := started(t)
+	s.link = pcapp.Link{State: pcapp.LinkOffline}
+	s.goTo(wire.Target{Page: wire.PageSettings})
+	calls := len(m.called())
+	if s.page.loaded() || s.screen().middle == "" {
+		t.Fatal("the way to this PC has to be there before the Mac has answered")
+	}
+	s.act(button(t, s, "pc").Act)
+	c := s.screen()
+	if s.at.Page != view.PagePC || c.nav != 4 || c.middle != "" || len(c.page.Blocks) < 5 {
+		t.Fatalf("%+v: entry %d, %q, %d blocks", s.at, c.nav, c.middle, len(c.page.Blocks))
+	}
+	for _, b := range view.ButtonsOf(c.page.Blocks) {
+		if !b.Offline {
+			t.Errorf("%s needs the Mac", b.ID)
+		}
+	}
+	for field, value := range map[string]string{view.InputNotifications: "", view.InputAtLogon: "", view.InputPoll: "30", view.InputSummary: "0", view.InputOffline: "3600"} {
+		s.input(field, value, true)
+	}
+	if g := a.settings; g.ShowNotifications || g.OpenAtLogon || g.PollIntervalSeconds != 30 || g.NotifyMinIntervalSeconds != 0 || g.OfflineNotifyAfterSeconds != 3600 {
+		t.Errorf("%+v", g)
+	}
+	a.settings.ArchiveFolder = `M:\Archiv` // from before C207: no agreement
+	if slices.ContainsFunc(view.ButtonsOf(s.screen().page.Blocks), func(b view.Button) bool { return b.ID == "forget_archive" }) {
+		t.Error("a drive letter is shown as an agreement")
+	}
+	a.settings.ArchiveFolder = `\\nas\Archiv`
+	s.act(button(t, s, "forget_archive").Act)
+	if a.settings.ArchiveFolder != "" || len(m.called()) != calls {
+		t.Errorf("%q, %v", a.settings.ArchiveFolder, m.called())
+	}
+	for _, err := range []error{pcapp.ErrNotRead, &pcapp.ConfigError{Key: "x"}} {
+		a.saveErr, s.message = err, nil
+		s.input(view.InputPoll, "60", true)
+		if a.settings.PollIntervalSeconds != 30 || s.message == nil || !strings.HasPrefix(s.message.Text, "Nothing was changed.") {
+			t.Errorf("%v: %+v", err, s.message)
+		}
+	}
+	if known(wire.Target{Page: view.PagePC, ID: "x"}) || (wire.Target{Page: view.PagePC}).Valid() {
+		t.Error("the Mac can name the page")
 	}
 }

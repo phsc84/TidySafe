@@ -124,12 +124,12 @@ func TestMoveBackFolder(t *testing.T) {
 		if err := a.SetMoveBackFolder(p); err != nil {
 			t.Errorf("%q: %v", p, err)
 		}
-		if c, err := LoadConfig(a.Files.Config()); err != nil || c.MoveBackFolder != p || a.MoveBackFolder() != p {
+		if c, err := LoadConfig(a.Files.Config()); err != nil || c.MoveBackFolder != p || a.Settings().MoveBackFolder != p {
 			t.Errorf("%q: %q %v", p, c.MoveBackFolder, err)
 		}
 	}
 	for _, p := range []string{"D:", "Downloads", `D:Downloads`, `C:\a\..\b`, `\\?\C:\a`} {
-		if err := a.SetMoveBackFolder(p); !errors.Is(err, ErrPath) || a.MoveBackFolder() != "" {
+		if err := a.SetMoveBackFolder(p); !errors.Is(err, ErrPath) || a.Settings().MoveBackFolder != "" {
 			t.Errorf("%q: %v", p, err)
 		}
 		c := cfg
@@ -138,5 +138,43 @@ func TestMoveBackFolder(t *testing.T) {
 		if err := c.Validate(); !errors.As(err, &bad) || bad.Key != "move_back_folder" {
 			t.Errorf("%q in config.json: %v", p, err)
 		}
+	}
+}
+
+// The settings of this PC count at once, are kept, and the window hears of each change (C232).
+func TestSettingsOfThisPC(t *testing.T) {
+	a := &App{Files: Files{Dir: t.TempDir()}, Cfg: validConfig(t)}
+	told := 0
+	a.Watch(func() { told++ })
+	for _, err := range []error{a.SetInterval(PollEvery, 30), a.SetInterval(SummaryEvery, 0), a.SetInterval(OfflineAfter, 3600),
+		a.SetShowNotifications(false), a.SetOpenAtLogon(false), a.SetArchiveFolder(`\\nas\Archiv`), a.SetArchiveFolder("")} {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	c, err := LoadConfig(a.Files.Config())
+	if err != nil || c != a.Settings() || told != 7 || c.PollIntervalSeconds != 30 || c.NotifyMinIntervalSeconds != 0 ||
+		c.OfflineNotifyAfterSeconds != 3600 || c.ShowNotifications || c.OpenAtLogon || c.ArchiveFolder != "" {
+		t.Errorf("%+v %v, told %d times", c, err, told)
+	}
+	for i, n := range map[Interval]int{PollEvery: 4, SummaryEvery: -1, OfflineAfter: 86401} {
+		var bad *ConfigError
+		if err := a.SetInterval(i, n); !errors.As(err, &bad) || a.Settings() != c {
+			t.Errorf("%d: %v", n, err)
+		}
+	}
+}
+
+// A config.json that could not be read is not replaced by defaults (C232).
+func TestSettingsNotRead(t *testing.T) {
+	a := &App{Files: Files{Dir: t.TempDir()}, Cfg: DefaultConfig(), DataErr: errors.New("damaged")}
+	if err := os.WriteFile(a.Files.Config(), []byte("{damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetShowNotifications(false); !errors.Is(err, ErrNotRead) || !a.Settings().ShowNotifications {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(a.Files.Config()); string(b) != "{damaged" {
+		t.Errorf("%q", b)
 	}
 }

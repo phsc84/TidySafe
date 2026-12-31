@@ -68,7 +68,7 @@ type Handlers struct {
 	OpenLog              func()
 	// EditRules starts the maintenance run Edit rules… in the maintenance window (§20.3.1, C132).
 	EditRules func()
-	// EditSettings starts the maintenance run Edit settings… in the maintenance window (§20.3.1, C113).
+	// EditSettings starts the maintenance run Edit Mac settings… in the maintenance window (§20.3.1, C113).
 	EditSettings func()
 	// UpdateMac starts the maintenance run Update the Mac… in the maintenance window (§20.3.1).
 	UpdateMac func()
@@ -352,7 +352,7 @@ func (t *Tray) menu() {
 	add(mfString|checked(show), menuShowNotifications, "Show notifications")
 	add(mfSeparator, 0, "")
 	add(mfString, menuEditRules, "Edit rules…")
-	add(mfString, menuEditSettings, "Edit settings…")
+	add(mfString, menuEditSettings, "Edit Mac settings…")
 	add(mfString, menuUpdateMac, "Update the Mac…")
 	add(mfString, menuOpenLog, "Open log")
 	add(mfString, menuAbout, "About")

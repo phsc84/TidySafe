@@ -159,7 +159,7 @@ The installer fills in what the Mac knows, as long as the file still holds the e
 user number) and `ADMIN` in `ingest.source`. Leave `runtime.mode: dry_run`, `paths.state_dir`,
 `paths.rules_repo` and `secrets.file` as they are. Every key is described in SPEC-mac.md §7.1. The
 installer checks the file before it changes anything; if something is wrong, it stops and says what.
-Later changes: *Edit settings…* (part C). The rules are changed the same way with *Edit rules…*, or
+Later changes: *Edit Mac settings…* (part C). The rules are changed the same way with *Edit rules…*, or
 made from a document (*Create a rule*).
 
 ### A9 Certificate for the signature
@@ -219,7 +219,7 @@ is done already is skipped.
 | *Check again* after allowing the disk (B3) | the first time, and once more when the certificate is new |
 
 The Mac password for `sudo` comes from the app; you typed it there once. Which settings to use the
-app answers itself: the ones in force (after *Edit settings…*: the new ones). The rules are always
+app answers itself: the ones in force (after *Edit Mac settings…*: the new ones). The rules are always
 the ones in force. The window shows each step with its state; *Details* has the full output of the
 installer, for looking up or copying.
 
@@ -290,7 +290,7 @@ left out. `dry_run` is the default, and an update never changes the mode.
 
 **The switch** (the page *Settings* lists the same steps)
 
-1. **Edit settings…** on the page *Settings* or in the tray menu, then the Mac password.
+1. **Edit Mac settings…** on the page *Settings* or in the tray menu, then the Mac password.
 2. In the editor change `mode: dry_run` to `mode: supervised`, then *Save*. The next page says that
    the installer is needed: *Go on*, and the Mac password again.
 3. The overview must name the write access and the mode `supervised`. *Install*. At the end the page says
@@ -315,7 +315,7 @@ A filed document can still be changed: *Correct* on its page puts it back under 
 be filed. Then the steps 1 to 3 with `mode: dry_run`; the installer takes the write access away
 again. To stop all filing at once, use the kill switch instead (part C).
 
-**Later to `live`:** *Edit settings…* with `mode: live`, after some weeks in `supervised` without
+**Later to `live`:** *Edit Mac settings…* with `mode: live`, after some weeks in `supervised` without
 corrections, and after A7, 3.
 
 ### B6 The app: tray, window, notifications, update
@@ -329,7 +329,7 @@ contain numbers only, never names. The tray icon has a green dot when all is
 fine, an amber dot while it connects or when something needs you, and a red cross when something does not work,
 for example when the Mac cannot be reached or TidySafe stopped itself. Point at the icon to see what it is.
 
-**Tray menu:** *Edit rules…* and *Edit settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
+**Tray menu:** *Edit rules…* and *Edit Mac settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
 the Mac and runs the installer; also repairs an installation), *Open log*, *About*.
 
 **Update:** double-click the new `tidysafe-pc.exe`. It replaces the installed app and offers to
@@ -370,7 +370,10 @@ drive: switch **File Sharing** off (System Settings → General → Sharing) for
 
 ## Part C — later
 
-**Change settings:** in the window, *Settings →* **Edit settings…** (also in the tray menu): the Mac
+**Change settings of this PC** (folder for documents moved back, notifications, how often the Mac is
+asked): in the window, *Settings → This PC*. They count at once, without a password, and only on this PC.
+
+**Change settings of the Mac:** in the window, *Settings →* **Edit Mac settings…** (also in the tray menu): the Mac
 password, then the editor with the settings in force. *Check* lists mistakes with their line; *Save*
 puts the settings in force at once. Only a few need the installer, for example the folders or the
 language model; the app says so and goes on after you agree. As long as something is wrong, nothing is
@@ -393,7 +396,7 @@ for you* and choose *Create a rule*; the page shows what the rule would do befor
 | Which PCs have access | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets list"` |
 | Shut out one PC | `ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh --scope pc --pc NAME"` |
 | Check the journal | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe verify-log"` |
-| Read the keys again after changing `accounts` or `clients` (after *Edit settings…*) | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe index-archive --rekey"` |
+| Read the keys again after changing `accounts` or `clients` (after *Edit Mac settings…*) | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe index-archive --rekey"` |
 | Update the reading tools | `ssh -t ADMIN@10.10.10.10 "/opt/homebrew/bin/brew upgrade"` |
 
 **The language model** is asked only about documents that neither a rule nor the archive decides. It
@@ -414,8 +417,8 @@ Unknown senders then wait for you without a proposal.
 | *The upload agent cannot take over uploads* | `tidysafe doctor` on the Mac, S15, says why; often A7 |
 | `… not downloaded` stays above 0 | *Keep Downloaded* (A7, 3); else turn *Optimize Mac Storage* off |
 | `the disk ignores ownership` | A5, 2 (also after moving the disk to another Mac) |
-| `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories with *Edit settings…* |
-| `mode … needs write access to the archive` | B5: *Edit settings…* runs the installer, which gives it |
+| `folder missing` after renaming an archive folder | adjust `archive_folders` and the categories with *Edit Mac settings…* |
+| `mode … needs write access to the archive` | B5: *Edit Mac settings…* runs the installer, which gives it |
 | Documents stay *Postponed* with `llm_unavailable` | The language model does not answer (A4): *Update the Mac…* starts it again and says what is wrong. The documents go on by themselves. |
 | *The language model does not run as its own user* (S17) | *Update the Mac…*. If it says that another program uses port 11434: quit the Ollama app and remove it from the login items, then again. |
 | *A new rule is in force, but git did not record it* | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe git -C /Users/tidysafe/rules status"` says why. The rule works anyway. |
@@ -455,7 +458,7 @@ in the app's tray menu.
 ## Part E — remove TidySafe
 
 **On the PC:** Windows *Settings → Apps → Installed apps → TidySafe → Uninstall*, or in the TidySafe
-window *Settings → Remove TidySafe…*. Then choose:
+window *Settings → This PC → Remove TidySafe…*. Then choose:
 
 - **Only this PC:** the app goes, with its settings and keys, and the Mac does not let this PC in any
   more. TidySafe on the Mac goes on filing.

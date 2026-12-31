@@ -40,10 +40,13 @@ type App interface {
 	SetPlace(p pcapp.WindowPlace)
 	Columns(table string, n int) []int
 	SetColumns(table string, w []int)
-	ArchiveFolder() string
+	// Settings are those of this PC; the setters save them.
+	Settings() pcapp.Config
 	SetArchiveFolder(root string) error
-	MoveBackFolder() string
 	SetMoveBackFolder(path string) error
+	SetShowNotifications(on bool) error
+	SetOpenAtLogon(on bool) error
+	SetInterval(i pcapp.Interval, seconds int) error
 }
 
 // Options are the other parts.
@@ -161,7 +164,7 @@ type screen struct {
 	key    string // of the page: scroll position and selection belong to it
 	nav    int
 	page   view.Page
-	middle string // instead of the page
+	middle string // instead of what the Mac has not sent yet
 	bar    *view.Bar
 	shell  wire.Shell
 	known  bool
@@ -175,7 +178,7 @@ func (s *session) screen() screen {
 	if s.page.loaded() {
 		loaded = s.loadedAt()
 	} else {
-		c.page.Blocks, c.page.Walk = nil, nil
+		c.page.Blocks, c.page.Walk = view.Unloaded(s.at.Page), nil
 		if link != view.Up || s.loading {
 			c.middle = view.Middle(link)
 		}

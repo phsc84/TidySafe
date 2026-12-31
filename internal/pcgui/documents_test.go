@@ -429,21 +429,21 @@ func TestMoveBackFails(t *testing.T) {
 func TestMoveBackToChosenFolder(t *testing.T) {
 	s, m, f := trashable(t)
 	app := s.opt.App.(*fakeApp)
-	app.moveBack = filepath.Join(t.TempDir(), "gone")
+	app.settings.MoveBackFolder = filepath.Join(t.TempDir(), "gone")
 	s.act(view.Act{Name: view.ActReturn})
 	f.until(t, "the missing folder", func() bool { return s.running == "" })
-	if m.count("POST "+rv1+"/return") != 0 || !strings.Contains(s.message.Text, app.moveBack+" was not found") {
+	if m.count("POST "+rv1+"/return") != 0 || !strings.Contains(s.message.Text, app.settings.MoveBackFolder+" was not found") {
 		t.Fatalf("%v %+v", m.called(), s.message)
 	}
-	app.moveBack = t.TempDir()
-	if b := button(t, s, "return"); !strings.Contains(b.Tip, app.moveBack) {
+	app.settings.MoveBackFolder = t.TempDir()
+	if b := button(t, s, "return"); !strings.Contains(b.Tip, app.settings.MoveBackFolder) {
 		t.Error(b.Tip)
 	}
 	s.act(view.Act{Name: view.ActReturn})
 	f.until(t, "the next document", func() bool { return s.at.ID == "rv-000002" && s.page.loaded() })
-	chosen, _ := os.ReadDir(app.moveBack)
+	chosen, _ := os.ReadDir(app.settings.MoveBackFolder)
 	down, _ := os.ReadDir(f.down)
-	if len(chosen) != 1 || len(down) != 0 || !strings.Contains(s.message.Text, app.moveBack) {
+	if len(chosen) != 1 || len(down) != 0 || !strings.Contains(s.message.Text, app.settings.MoveBackFolder) {
 		t.Errorf("%v %v %+v", chosen, down, s.message)
 	}
 }

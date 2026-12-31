@@ -135,7 +135,7 @@ func TestWindowPagesRules(t *testing.T) {
 }
 
 func TestWindowPagesLog(t *testing.T) {
-	testPages(t, map[string]wire.Target{"settings": {Page: wire.PageSettings}, "log": {Page: wire.PageLog}, "technical": {Page: wire.PageTechnical}})
+	testPages(t, map[string]wire.Target{"settings": {Page: wire.PageSettings}, "settings_pc": {Page: view.PagePC}, "log": {Page: wire.PageLog}, "technical": {Page: wire.PageTechnical}})
 }
 
 // testPages shows pages with the examples of the same name at every scale and two sizes.
