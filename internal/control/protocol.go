@@ -140,7 +140,7 @@ type (
 		Left          int  `json:"left,omitempty"`    // uploads the agent does not take over (C223)
 		Blocked       bool `json:"blocked,omitempty"` // the agent cannot take over anything
 	}
-	// IngestWaitArgs: the agent waits for its next look, or until the user asks for one (C236).
+	// IngestWaitArgs say how long the agent waits for its next look, unless the user asks for one (C236).
 	IngestWaitArgs struct {
 		MaxMS int64 `json:"max_ms"`
 	}

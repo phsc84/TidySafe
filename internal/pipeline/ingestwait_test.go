@@ -21,8 +21,10 @@ func TestIngestWait(t *testing.T) {
 	if wait(1).Look {
 		t.Error("nobody has asked")
 	}
-	if !d.LookForUploads() || !d.LookForUploads() { // twice before the agent comes
-		t.Error("uploads are switched on")
+	for range 2 { // twice before the agent comes
+		if !d.LookForUploads() {
+			t.Error("uploads are switched on")
+		}
 	}
 	if !wait(30000).Look || wait(1).Look {
 		t.Error("two clicks are one look")
