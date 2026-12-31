@@ -56,8 +56,8 @@ func (a *App) Link() Link {
 	return l
 }
 
-// Watch calls f after every change of the connection or the journal's end, from any goroutine; nil
-// stops it.
+// Watch calls f after every change of the connection, the journal's end or the settings of this PC,
+// from any goroutine; nil stops it.
 func (a *App) Watch(f func()) {
 	a.mu.Lock()
 	a.watch = f

@@ -341,7 +341,7 @@ tidysafe index-archive [--limit N] [--rekey]   # hash archive files, extract sen
 tidysafe verify-log [--audit-dir DIR] [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]   # journal: state_dir/audit, or --audit-dir
 tidysafe rules check [FILE | --json]
 tidysafe rules get | rules put   # rules.yaml as JSON on stdout / from stdin, for Edit rules… of the PC app (C132)
-tidysafe policy get | policy check | policy put   # policy.yaml as JSON, for Edit settings… of the PC app (C136)
+tidysafe policy get | policy check | policy put   # policy.yaml as JSON, for Edit Mac settings… of the PC app (C136)
 tidysafe policy value [--policy PATH] KEY   # one setting as text, for install.sh (C136)
 tidysafe secrets set pc-token NAME | list | remove pc-token NAME [--policy PATH]   # the tokens of the PCs (§6.5)
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]

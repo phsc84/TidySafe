@@ -37,7 +37,7 @@ const usage = `usage: tidysafe-pc [command]
   setup [--new-token] [--new-key] [--plan]
   mac-update             Update the Mac…: copy TidySafe to the Mac and run its installer
   edit-rules             Edit rules…: TidySafe on the Mac checks and saves them
-  edit-settings          Edit settings…: the same; the installer runs only if it is needed
+  edit-settings          Edit Mac settings…: the same; the installer runs only if it is needed
   run [--logon]          the resident app (Run entry)
   open | quit
   status | diag | test-notify [--balloon] | version
@@ -458,12 +458,15 @@ func trayHandlers(ctx context.Context, app *pcapp.App, log *slog.Logger, maintai
 		Resume:               app.Resume,
 		SetShowNotifications: func(on bool) { saved(app.SetShowNotifications(on)) },
 		SetOpenAtLogon:       func(on bool) { saved(app.SetOpenAtLogon(on)) },
-		Settings:             app.Settings,
-		Status:               func() string { return app.View().Status },
-		OpenLog:              func() { win.ShellOpen(app.Files.Log()) },
-		EditRules:            func() { maintain(pcgui.RequestEditRules) },
-		EditSettings:         func() { maintain(pcgui.RequestEditSettings) },
-		UpdateMac:            func() { maintain(pcgui.RequestMacUpdate) },
+		Settings: func() (showNotifications, openAtLogon bool) {
+			c := app.Settings()
+			return c.ShowNotifications, c.OpenAtLogon
+		},
+		Status:       func() string { return app.View().Status },
+		OpenLog:      func() { win.ShellOpen(app.Files.Log()) },
+		EditRules:    func() { maintain(pcgui.RequestEditRules) },
+		EditSettings: func() { maintain(pcgui.RequestEditSettings) },
+		UpdateMac:    func() { maintain(pcgui.RequestMacUpdate) },
 		About: func() {
 			mac := app.MacVersion()
 			if mac == "" {

@@ -331,7 +331,9 @@ func newPage(t wire.Target) sheet {
 	case wire.PageRule:
 		return &plainPage[wire.Rule]{path: "/v1/rules/" + t.ID, title: "Rule " + t.ID, crumbs: []view.Crumb{{Text: "Rules", To: wire.Target{Page: wire.PageRules}}}, show: view.Rule}
 	case wire.PageSettings:
-		return &settingsPage{plainPage[wire.Settings]{path: "/v1/settings", title: "Settings", order: func(d wire.Settings) wire.Sorted { return d.Sorted }}}
+		return &plainPage[wire.Settings]{path: "/v1/settings", title: "Settings", show: view.Settings, order: func(d wire.Settings) wire.Sorted { return d.Sorted }}
+	case view.PagePC:
+		return pcPage{}
 	case wire.PageLog:
 		return &logPage[wire.Log]{path: "/v1/log", show: view.Log, at: func(d wire.Log) (wire.ListFilter, wire.Pages) { return d.Filter, d.At }}
 	case wire.PageTechnical:
@@ -340,9 +342,9 @@ func newPage(t wire.Target) sheet {
 	return nil
 }
 
-// known reports whether t is a place of the window: one the Mac may name, or a new rule.
+// known reports whether t is a place of the window: one the Mac may name, a new rule, or the settings of this PC.
 func known(t wire.Target) bool {
-	return t.Valid() || t.Page == view.PageNewRule && wire.ReviewID(t.ID)
+	return t.Valid() || t.Page == view.PageNewRule && wire.ReviewID(t.ID) || t.Page == view.PagePC && t.ID == ""
 }
 
 // save writes a file of the Mac where the user wants it (§18.7).
@@ -389,7 +391,7 @@ func (s *session) openFolder(root, full string) {
 		refuse("This folder cannot be opened. The path from the Mac is not a path of the archive on this PC.")
 		return
 	}
-	if strings.HasPrefix(root, `\\`) && s.opt.App.ArchiveFolder() != root {
+	if strings.HasPrefix(root, `\\`) && s.opt.App.Settings().ArchiveFolder != root {
 		if !s.f.ask("Open folders below “"+root+"”?", "TidySafe on the Mac says that this is your archive on this PC. Agree only if you know this folder. TidySafe asks again if the Mac names another one.", "Open") {
 			return
 		}

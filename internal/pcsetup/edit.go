@@ -12,7 +12,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
-// Edit settings… and Edit rules… (§20.3.1, C136): the text in force in the editor of the maintenance
+// Edit Mac settings… and Edit rules… (§20.3.1, C136): the text in force in the editor of the maintenance
 // window; TidySafe on the Mac checks and saves it. Nothing is written to the PC's disk.
 
 const (
@@ -151,7 +151,7 @@ func fileText(text string) string {
 	return strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 }
 
-// EditSettings is the maintenance run Edit settings… (§20.3.1).
+// EditSettings is the maintenance run Edit Mac settings… (§20.3.1).
 func EditSettings(ctx context.Context, e *Env) error {
 	return e.edit(ctx, &editor{what: "the settings", get: macPolicyGetCmd, check: macPolicyCheckCmd, title: "Settings", saveText: saveSettings,
 		text: "These are the settings in force. TidySafe checks them before it saves them; most of them count at once."})

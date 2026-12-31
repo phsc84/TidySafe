@@ -69,16 +69,9 @@ func BelowArchive(root, full string) error {
 	return nil
 }
 
-// ArchiveFolder is the folder of the archive the user has agreed to, "" for none.
-func (a *App) ArchiveFolder() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.Cfg.ArchiveFolder
-}
-
-// SetArchiveFolder keeps it.
+// SetArchiveFolder keeps the folder of the archive the user has agreed to; "" takes that back.
 func (a *App) SetArchiveFolder(root string) error {
-	if !ArchiveRootOK(root) {
+	if root != "" && !ArchiveRootOK(root) {
 		return ErrPath
 	}
 	return a.updateConfig(func(c *Config) { c.ArchiveFolder = root })
@@ -87,14 +80,7 @@ func (a *App) SetArchiveFolder(root string) error {
 // moveBackOK reports whether path is a full path; M: alone would mean the current folder of that drive.
 func moveBackOK(path string) bool { return ArchiveRootOK(path) && len(path) > len("M:") }
 
-// MoveBackFolder is the folder the user has chosen for documents moved back, "" for Downloads (C231).
-func (a *App) MoveBackFolder() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.Cfg.MoveBackFolder
-}
-
-// SetMoveBackFolder keeps it; "" goes back to Downloads.
+// SetMoveBackFolder keeps the folder for documents moved back; "" goes back to Downloads (C231).
 func (a *App) SetMoveBackFolder(path string) error {
 	if path != "" && !moveBackOK(path) {
 		return ErrPath

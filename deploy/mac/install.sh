@@ -59,7 +59,7 @@ trap 'die "An unexpected error (line $LINENO). No document was changed; the inst
 trap 'ended $?' EXIT
 
 # --settings in-force|new answers the question below for the PC app (SPEC 20.3.1, C113): the settings
-# in force, or the ones here (Edit settings… copied them). --app NONCE: the PC app shows what happens.
+# in force, or the ones here (Edit Mac settings… copied them). --app NONCE: the PC app shows what happens.
 SETTINGS=""
 while [ $# -gt 0 ]; do
   case "$1" in

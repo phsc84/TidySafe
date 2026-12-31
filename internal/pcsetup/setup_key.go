@@ -304,7 +304,7 @@ func (s *macSession) firstSettings(ctx context.Context) error {
 	}
 	return e.UI.Edit(ctx, EditPage{Title: "Settings for TidySafe", Button: "Next", Content: string(cur), Check: check,
 		Text:  "This is the example. Enter your folders under paths, your accounts, payment methods and client numbers, and where each category is filed. Leave the mode at dry_run: TidySafe then only shows what it would do. The installer fills in what the Mac knows.",
-		Above: "You can change all of this later with Edit settings…",
+		Above: "You can change all of this later with Edit Mac settings…",
 		Save: func(ctx context.Context, text string) EditAnswer {
 			if a := check(ctx, text); !a.Good {
 				return a

@@ -128,13 +128,12 @@ type fakeApp struct {
 	columns  map[string][]int
 	asked    int
 	maintain []Request
-	archive  string
-	moveBack string
-	saveErr  error // of SetMoveBackFolder
+	settings pcapp.Config
+	saveErr  error // of the settings
 }
 
 func newFakeApp() *fakeApp {
-	return &fakeApp{link: pcapp.Link{State: pcapp.LinkUp, Tail: 42}, columns: map[string][]int{}}
+	return &fakeApp{link: pcapp.Link{State: pcapp.LinkUp, Tail: 42}, columns: map[string][]int{}, settings: pcapp.DefaultConfig()}
 }
 
 func (a *fakeApp) Link() pcapp.Link             { a.mu.Lock(); defer a.mu.Unlock(); return a.link }
@@ -148,15 +147,34 @@ func (a *fakeApp) Columns(t string, n int) []int {
 	}
 	return nil
 }
-func (a *fakeApp) SetColumns(t string, w []int)    { a.columns[t] = w }
-func (a *fakeApp) ArchiveFolder() string           { return a.archive }
-func (a *fakeApp) SetArchiveFolder(r string) error { a.archive = r; return nil }
-func (a *fakeApp) MoveBackFolder() string          { return a.moveBack }
-func (a *fakeApp) SetMoveBackFolder(p string) error {
-	if !errors.Is(a.saveErr, pcapp.ErrPath) {
-		a.moveBack = p
+func (a *fakeApp) SetColumns(t string, w []int) { a.columns[t] = w }
+func (a *fakeApp) Settings() pcapp.Config       { return a.settings }
+
+// save changes the settings unless they were refused; other errors come from writing the file.
+func (a *fakeApp) save(f func(*pcapp.Config)) error {
+	var bad *pcapp.ConfigError
+	if !errors.Is(a.saveErr, pcapp.ErrPath) && !errors.Is(a.saveErr, pcapp.ErrNotRead) && !errors.As(a.saveErr, &bad) {
+		f(&a.settings)
 	}
 	return a.saveErr
+}
+
+func (a *fakeApp) SetArchiveFolder(r string) error {
+	return a.save(func(c *pcapp.Config) { c.ArchiveFolder = r })
+}
+func (a *fakeApp) SetMoveBackFolder(p string) error {
+	return a.save(func(c *pcapp.Config) { c.MoveBackFolder = p })
+}
+func (a *fakeApp) SetShowNotifications(on bool) error {
+	return a.save(func(c *pcapp.Config) { c.ShowNotifications = on })
+}
+func (a *fakeApp) SetOpenAtLogon(on bool) error {
+	return a.save(func(c *pcapp.Config) { c.OpenAtLogon = on })
+}
+func (a *fakeApp) SetInterval(i pcapp.Interval, n int) error {
+	return a.save(func(c *pcapp.Config) {
+		*[]*int{&c.PollIntervalSeconds, &c.NotifyMinIntervalSeconds, &c.OfflineNotifyAfterSeconds}[i] = n
+	})
 }
 
 func (a *fakeApp) set(l pcapp.Link) {

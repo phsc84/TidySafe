@@ -111,19 +111,45 @@ func (c Config) Validate() error {
 		return bad("admin_host", "not a host name of ~/.ssh/config")
 	case c.AdminUser != "" && !AdminUserRe.MatchString(c.AdminUser):
 		return bad("admin_user", "not a short name of a Mac user")
-	case !in(c.PollIntervalSeconds, 5, 3600):
-		return bad("poll_interval_seconds", "must be 5-3600")
-	case !in(c.NotifyMinIntervalSeconds, 0, 86400):
-		return bad("notify_min_interval_seconds", "must be 0-86400")
-	case !in(c.OfflineNotifyAfterSeconds, 60, 86400):
-		return bad("offline_notify_after_seconds", "must be 60-86400")
 	case c.ArchiveFolder != "" && !ArchiveRootOK(c.ArchiveFolder):
 		return bad("archive_folder", "not a folder of this PC")
 	case c.MoveBackFolder != "" && !moveBackOK(c.MoveBackFolder):
 		return bad("move_back_folder", "not the full path of a folder")
 	}
+	for i := range intervalRanges {
+		if err := Interval(i).check(*Interval(i).of(&c)); err != nil {
+			return err
+		}
+	}
 	if _, err := c.HostPublicKey(); err != nil {
 		return bad("host_key", err.Error())
+	}
+	return nil
+}
+
+// Interval is one of the times of the settings.
+type Interval int
+
+// Intervals: how often the Mac is asked, how often a notification sums up, and how long the Mac may be
+// out of reach before a notification says so.
+const (
+	PollEvery Interval = iota
+	SummaryEvery
+	OfflineAfter
+)
+
+var intervalRanges = [...]struct {
+	key    string
+	lo, hi int // seconds
+}{PollEvery: {"poll_interval_seconds", 5, 3600}, SummaryEvery: {"notify_min_interval_seconds", 0, 86400}, OfflineAfter: {"offline_notify_after_seconds", 60, 86400}}
+
+func (i Interval) of(c *Config) *int {
+	return [...]*int{&c.PollIntervalSeconds, &c.NotifyMinIntervalSeconds, &c.OfflineNotifyAfterSeconds}[i]
+}
+
+func (i Interval) check(seconds int) error {
+	if r := intervalRanges[i]; seconds < r.lo || seconds > r.hi {
+		return &ConfigError{Key: r.key, Problem: fmt.Sprintf("must be %d-%d", r.lo, r.hi)}
 	}
 	return nil
 }
@@ -141,6 +167,15 @@ func (c Config) HostPublicKey() (ssh.PublicKey, error) {
 		return nil, fmt.Errorf("is %s, want ssh-ed25519", k.Type())
 	}
 	return k, nil
+}
+
+// HostFingerprint is the fingerprint of host_key, as the Mac shows it, "" for none.
+func (c Config) HostFingerprint() string {
+	k, err := c.HostPublicKey()
+	if err != nil {
+		return ""
+	}
+	return ssh.FingerprintSHA256(k)
 }
 
 // SSHAddr is the Mac's SSH address.

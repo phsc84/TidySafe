@@ -27,7 +27,7 @@ func NavOf(page string) int {
 		return 2
 	case wire.PageRule, wire.PageRules:
 		return 3
-	case wire.PageSettings:
+	case wire.PageSettings, PagePC:
 		return 4
 	case wire.PageLog, wire.PageTechnical:
 		return 5

@@ -2,6 +2,7 @@ package pcgui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -274,7 +275,7 @@ func (n *native) renderBar(c screen) {
 func (n *native) renderBody(c screen, fresh bool) {
 	blocks := c.page.Blocks
 	if c.middle != "" {
-		blocks = []view.Block{view.Text{ID: "middle", Text: c.middle, Quiet: true}}
+		blocks = append(slices.Clone(blocks), view.Text{ID: "middle", Text: c.middle, Quiet: true})
 	}
 	sig := c.key + signature(blocks)
 	if sig == n.bodySig && n.bodyB != nil {
