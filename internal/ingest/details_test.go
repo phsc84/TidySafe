@@ -96,7 +96,7 @@ func TestStableAfterExactly(t *testing.T) {
 	r := newRig(t)
 	r.upload("a.pdf", pdf)
 	r.round()
-	r.clk.Advance(r.a.p.Ingest.StableAfter.D() - time.Second)
+	r.clk.Advance(r.a.p.Runtime.StableAfter.D() - time.Second)
 	r.round()
 	r.want("a.pdf", "")
 	r.clk.Advance(time.Second)

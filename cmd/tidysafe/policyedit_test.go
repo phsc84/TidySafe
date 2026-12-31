@@ -152,7 +152,7 @@ func TestPolicyPutDaemon(t *testing.T) {
 			}
 			return c.err
 		})
-		next := strings.Replace(text, "scan_interval: 60s", "scan_interval: 90s", 1)
+		next := strings.Replace(text, "scan_interval: 10s", "scan_interval: 90s", 1)
 		ans, err := e.put([]byte(next), textVersion([]byte(text)))
 		if err != nil || ans.Applied != c.applied || ans.Saved != c.kept || (len(ans.Problems) > 0) == c.kept {
 			t.Errorf("%s: %+v %v", c.name, ans, err)

@@ -156,22 +156,28 @@ func TestFillSettings(t *testing.T) {
 	}
 }
 
-// drop_retired takes out what the program no longer knows (C150), however it is written, and nothing else.
+// drop_retired takes out what the program no longer knows (C150, C230), however it is written, and nothing else.
 func TestDropRetired(t *testing.T) {
 	sh, fn := shell(t), block(t, "retired")
-	ui := func(lines string) string {
+	with := func(section, lines string) string {
 		s := strings.ReplaceAll(string(configs.PolicyExample), "\r\n", "\n")
-		return strings.Replace(s, "\nui:\n", "\nui:\n"+lines, 1)
+		i := strings.Index(s, "\n"+section+":")
+		if i < 0 {
+			t.Fatalf("no section %s", section)
+		}
+		i += 1 + strings.Index(s[i+1:], "\n") + 1
+		return s[:i] + lines + s[i:]
 	}
-	for _, c := range []struct{ name, lines, kept, said string }{
-		{"nothing", "", "", ""},
-		{"inline", "  username: anna\n  api: { enabled: true, rate_limit_per_hour: 60 }   # old\n", "", "ui.username\nui.api\n"},
-		{"block", "  api:\n    enabled: true\n    # note\n    rate_limit_per_hour: 60\n  # mine\n  ssh_host: mac\n", "    # note\n  # mine\n", "ui.api\nui.ssh_host\n"},
+	for _, c := range []struct{ name, section, lines, kept, said string }{
+		{"nothing", "ui", "", "", ""},
+		{"uploads", "ingest", "  scan_interval: 30s\n  # mine\n  stable_after: 60s   # old\n", "  # mine\n", "ingest.scan_interval\ningest.stable_after\n"},
+		{"inline", "ui", "  username: anna\n  api: { enabled: true, rate_limit_per_hour: 60 }   # old\n", "", "ui.username\nui.api\n"},
+		{"block", "ui", "  api:\n    enabled: true\n    # note\n    rate_limit_per_hour: 60\n  # mine\n  ssh_host: mac\n", "    # note\n  # mine\n", "ui.api\nui.ssh_host\n"},
 	} {
 		file := filepath.Join(t.TempDir(), "policy.yaml")
 
 		const tail = "\n# end\n"
-		if err := os.WriteFile(file, []byte(ui(c.lines)+tail), 0o600); err != nil {
+		if err := os.WriteFile(file, []byte(with(c.section, c.lines)+tail), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(sh, "-c", fn+"\ndrop_retired \"$FS_FILE\"\n")
@@ -185,13 +191,13 @@ func TestDropRetired(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := strings.ReplaceAll(string(b), "\r\n", "\n")
-		if said := strings.ReplaceAll(string(out), "\r\n", "\n"); got != ui(c.kept)+tail || said != c.said {
+		if said := strings.ReplaceAll(string(out), "\r\n", "\n"); got != with(c.section, c.kept)+tail || said != c.said {
 			t.Errorf("%s: said %q, file\n%s", c.name, said, got)
 		}
 		if _, err := config.Parse([]byte(got)); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
-		if _, err := config.Parse([]byte(ui(c.lines))); (err != nil) != (c.said != "") {
+		if _, err := config.Parse([]byte(with(c.section, c.lines))); (err != nil) != (c.said != "") {
 			t.Errorf("%s: before: %v", c.name, err)
 		}
 	}

@@ -25,7 +25,7 @@ func TestExamplePolicyLoads(t *testing.T) {
 	if len(l.SHA256) != 64 {
 		t.Errorf("sha256 = %q", l.SHA256)
 	}
-	if p.Runtime.Mode != ModeDryRun || p.Runtime.ScanInterval.D() != 60*time.Second {
+	if p.Runtime.Mode != ModeDryRun || p.Runtime.ScanInterval.D() != 10*time.Second {
 		t.Errorf("runtime = %+v", p.Runtime)
 	}
 	if got := strings.Join(p.CategoriesByPrecedence(), ","); got != "steuern,versicherung,kreditauszug,kontoauszug,rechnung" {
@@ -49,7 +49,7 @@ func TestExamplePolicyLoads(t *testing.T) {
 func TestDefaultsApply(t *testing.T) {
 	src := example()
 	for _, line := range []string{
-		"  scan_interval: 60s\n",
+		"  scan_interval: 10s               # looks for new files, in the upload folder and the inbox\n",
 		"\n    num_ctx: 8192\n",
 		"  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)\n",
 		"  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }\n",
@@ -69,7 +69,7 @@ func TestDefaultsApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := l.Policy
-	if p.Runtime.ScanInterval.D() != time.Minute || p.Classification.LLM.NumCtx != 8192 || p.UI.Bind != "127.0.0.1:8484" {
+	if p.Runtime.ScanInterval.D() != 10*time.Second || p.Classification.LLM.NumCtx != 8192 || p.UI.Bind != "127.0.0.1:8484" {
 		t.Errorf("defaults not applied: %+v %d %q", p.Runtime.ScanInterval, p.Classification.LLM.NumCtx, p.UI.Bind)
 	}
 	if p.Extraction.OCR.DPI != 300 || strings.Join(p.Extraction.OCR.Languages, ",") != "deu,eng" {
@@ -113,15 +113,16 @@ func TestConstraints(t *testing.T) {
 	tests := []struct {
 		name, old, new, key string
 	}{
-		{"unknown key", "  scan_interval: 60s", "  scan_interval: 60s\n  scan_intervall: 60s", "scan_intervall"},
+		{"unknown key", "  scan_interval: 10s", "  scan_interval: 10s\n  scan_intervall: 60s", "scan_intervall"},
 		{"unknown top-level key", "version: 3", "version: 3\nextra: 1", "extra"},
-		{"duplicate key", "  scan_interval: 60s", "  scan_interval: 60s\n  scan_interval: 30s", "scan_interval"},
+		{"duplicate key", "  scan_interval: 10s", "  scan_interval: 10s\n  scan_interval: 30s", "scan_interval"},
 		{"version", "version: 3", "version: 2", "version"},
-		{"duration as number", "  scan_interval: 60s", "  scan_interval: 60", "duration must be a string"},
-		{"duration garbage", "  scan_interval: 60s", "  scan_interval: soon", "soon"},
-		{"scan_interval low", "  scan_interval: 60s", "  scan_interval: 5s", "runtime.scan_interval"},
-		{"scan_interval high", "  scan_interval: 60s", "  scan_interval: 2h", "runtime.scan_interval"},
-		{"stable_after", "  stable_after: 30s", "  stable_after: 1s", "runtime.stable_after"},
+		{"duration as number", "  scan_interval: 10s", "  scan_interval: 60", "duration must be a string"},
+		{"duration garbage", "  scan_interval: 10s", "  scan_interval: soon", "soon"},
+		{"scan_interval low", "  scan_interval: 10s", "  scan_interval: 5s", "runtime.scan_interval"},
+		{"scan_interval high", "  scan_interval: 10s", "  scan_interval: 11m", "runtime.scan_interval"},
+		{"stable_after low", "  stable_after: 20s", "  stable_after: 9s", "runtime.stable_after"},
+		{"stable_after high", "  stable_after: 20s", "  stable_after: 31m", "runtime.stable_after"},
 		{"max_files_per_run", "  max_files_per_run: 50", "  max_files_per_run: 0", "runtime.max_files_per_run"},
 		{"max_file_size_mb", "  max_file_size_mb: 100", "  max_file_size_mb: 501", "runtime.max_file_size_mb"},
 		{"max_moves_per_hour", "  max_moves_per_hour: 60", "  max_moves_per_hour: 1001", "runtime.max_moves_per_hour"},
@@ -210,8 +211,7 @@ func TestConstraints(t *testing.T) {
 		{"ingest source outside iCloud", `  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"`, `  source: "/Users/ADMIN/Downloads"`, "ingest.source"},
 		{"ingest source in root", `  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"`, `  source: "/Volumes/Data/tidysafe/inbox/x"`, "ingest.source"},
 		{"ingest done subdir", "  done_subdir: _ingested", "  done_subdir: a/b", "ingest.done_subdir"},
-		{"ingest scan interval", "  scan_interval: 10s", "  scan_interval: 5s", "ingest.scan_interval"},
-		{"ingest stable", "  stable_after: 20s", "  stable_after: 31m", "ingest.stable_after"},
+		{"scan interval of its own for uploads (C230)", "  done_subdir: _ingested", "  done_subdir: _ingested\n  scan_interval: 10s", "scan_interval"},
 		{"ingest max files", "  max_files_per_scan: 50", "  max_files_per_scan: 0", "ingest.max_files_per_scan"},
 		{"ingest stale", "  stale_after: 15m", "  stale_after: 5m", "ingest.stale_after"},
 		{"secrets relative", "  file: /Users/tidysafe/state/secrets.yaml", "  file: secrets.yaml", "secrets.file"},
@@ -341,9 +341,9 @@ func TestLiveDir(t *testing.T) {
 	}
 }
 
-// An upload waits 20 to 30 seconds in the upload folder (C228).
+// An upload waits 20 to 30 seconds in the upload folder (C228); the same settings count for the inbox (C230).
 func TestIngestDefaults(t *testing.T) {
-	if in := Default().Ingest; in.ScanInterval.D() != 10*time.Second || in.StableAfter.D() != 20*time.Second {
+	if in := Default().Runtime; in.ScanInterval.D() != 10*time.Second || in.StableAfter.D() != 20*time.Second {
 		t.Errorf("%+v", in)
 	}
 }

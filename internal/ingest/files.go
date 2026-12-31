@@ -115,7 +115,7 @@ func (a *Agent) look(ctx context.Context, name string, info fsx.Info, now time.T
 		f.seen, f.since = now, now // the content is still to come
 		a.deferred(ctx, name, f, control.IngestNotDownloaded)
 		return uploadNotDownloaded
-	case now.Sub(f.since) < a.p.Ingest.StableAfter.D():
+	case now.Sub(f.since) < a.p.Runtime.StableAfter.D():
 		return uploadWaits
 	case f.id.Size > int64(a.p.Runtime.MaxFileSizeMB)<<20:
 		a.deferred(ctx, name, f, control.IngestTooLarge)

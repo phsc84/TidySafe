@@ -66,7 +66,7 @@ func TestValue(t *testing.T) {
 			"paths.archive_root":        {"/Volumes/Data/My Archive"},
 			"accounts":                  {"Eins", "Zwei"},
 			"runtime.mode":              {"dry_run"},
-			"runtime.scan_interval":     {"1m0s"},
+			"runtime.scan_interval":     {"10s"},
 			"control.allowed_uids":      nil,
 			"classification.llm.seed":   {"42"},
 			"runtime.max_files_per_run": {"50"},

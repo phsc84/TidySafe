@@ -106,7 +106,7 @@ func New(o Options) *Agent {
 func (a *Agent) Run(ctx context.Context) {
 	for {
 		a.Round(ctx)
-		t := time.NewTimer(a.p.Ingest.ScanInterval.D())
+		t := time.NewTimer(a.p.Runtime.ScanInterval.D())
 		select {
 		case <-ctx.Done():
 			t.Stop()
