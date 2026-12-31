@@ -331,8 +331,7 @@ func newPage(t wire.Target) sheet {
 	case wire.PageRule:
 		return &plainPage[wire.Rule]{path: "/v1/rules/" + t.ID, title: "Rule " + t.ID, crumbs: []view.Crumb{{Text: "Rules", To: wire.Target{Page: wire.PageRules}}}, show: view.Rule}
 	case wire.PageSettings:
-		return &plainPage[wire.Settings]{path: "/v1/settings", title: "Settings", show: func(d wire.Settings, _ view.ListState) view.Page { return view.Settings(d) },
-			order: func(d wire.Settings) wire.Sorted { return d.Sorted }}
+		return &settingsPage{plainPage[wire.Settings]{path: "/v1/settings", title: "Settings", order: func(d wire.Settings) wire.Sorted { return d.Sorted }}}
 	case wire.PageLog:
 		return &logPage[wire.Log]{path: "/v1/log", show: view.Log, at: func(d wire.Log) (wire.ListFilter, wire.Pages) { return d.Filter, d.At }}
 	case wire.PageTechnical:

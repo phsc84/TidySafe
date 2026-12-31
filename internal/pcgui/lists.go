@@ -256,3 +256,27 @@ func (p *documentsPage) act(s *session, a view.Act) {
 	}
 	p.actList(s, a)
 }
+
+// pageArg reads "<list>:<page>".
+func pageArg(arg string) (list string, n int) {
+	for i := len(arg) - 1; i > 0; i-- {
+		if arg[i] == ':' {
+			n, _ = strconv.Atoi(arg[i+1:])
+			return arg[:i], max(n, 1)
+		}
+	}
+	return arg, 1
+}
+
+func query(path string, q url.Values) string {
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
+}
+
+func pageQuery(q url.Values, name string, n int) {
+	if n > 1 {
+		q.Set(name, strconv.Itoa(n))
+	}
+}

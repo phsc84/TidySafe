@@ -45,6 +45,8 @@ type Config struct {
 	OpenAtLogon               bool   `json:"open_at_logon"`
 	// ArchiveFolder is ui.archive_shown_as of the Mac, once the user has agreed to open folders below it.
 	ArchiveFolder string `json:"archive_folder,omitempty"`
+	// MoveBackFolder is where documents moved back are saved; "" is the Downloads folder of Windows (C231).
+	MoveBackFolder string `json:"move_back_folder,omitempty"`
 }
 
 // DefaultConfig returns the defaults of App. I.1; host and host_key come from setup.
@@ -117,6 +119,8 @@ func (c Config) Validate() error {
 		return bad("offline_notify_after_seconds", "must be 60-86400")
 	case c.ArchiveFolder != "" && !ArchiveRootOK(c.ArchiveFolder):
 		return bad("archive_folder", "not a folder of this PC")
+	case c.MoveBackFolder != "" && !moveBackOK(c.MoveBackFolder):
+		return bad("move_back_folder", "not the full path of a folder")
 	}
 	if _, err := c.HostPublicKey(); err != nil {
 		return bad("host_key", err.Error())

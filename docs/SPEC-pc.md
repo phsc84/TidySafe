@@ -381,6 +381,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `show_notifications` | `true` | |
 | `open_at_logon` | `true` | G6 |
 | `archive_folder` | none | the archive folder on a server (`\\server\…`) that the user has agreed to open folders below (SPEC-gui §18.7); written by *Open folder* |
+| `move_back_folder` | none = the Downloads folder of Windows | full path of the folder for documents moved back (SPEC-gui §18.7, C231); written by *Settings → This PC* |
 
 `TIDYSAFE_PC_DATA` overrides `%LOCALAPPDATA%\TidySafe` for tests only; the mutex, the Run entry and the protocol stay the same, so it is no way to run a second instance.
 

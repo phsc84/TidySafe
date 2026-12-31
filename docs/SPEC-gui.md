@@ -363,7 +363,7 @@ Left the page images, right in this order: *File this document*, *From the simil
 
 **Does not belong here?** (C143; for an open or unfiled document, not in `dry_run`)
 
-- *Move back to Downloads* saves the document in the Downloads folder of this PC and takes it out of TidySafe (§18.7). The message says where it is.
+- *Move back to Downloads* saves the document in the Downloads folder of this PC, or the folder chosen in *Settings*, and takes it out of TidySafe (§18.7). The message says where it is.
 - *Delete…* asks first, then puts it into the bin. The message says until when it can be restored.
 - Both open the next waiting document, like *File now*. A stopped daemon disables both.
 
@@ -386,7 +386,7 @@ A document in the bin has the card *In the bin*: when it was deleted or moved ba
 #### 18.6.6 Rules, Settings, Log
 
 - **Rules:** *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. Every column sorts (C139); it opens in the order of evaluation, and rows that are equal in the chosen column stay in it. A rule's page: conditions, date rule, note, origin, last 10 documents.
-- **Settings:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*. Last, *Remove TidySafe…* starts the maintenance window (§20.3.3).
+- **Settings:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*. Then *This PC*: the folder for documents moved back (§18.7), *Change folder…* with the folder dialog of Windows and, once one is chosen, *Use the Downloads folder of Windows* (C231). It counts at once, without a password. Last, *Remove TidySafe…* starts the maintenance window (§20.3.3).
 - **Log:** *Overview* and *Technical*. Overview: *Health now*, *Last check of the inbox*, then the list with filters *From*, *To*, *Category*, *Text* (C106). Technical: every event with number, filters *Event* and *Document*.
 
 #### 18.6.7 Bin
@@ -403,7 +403,7 @@ What the user deleted or moved back to Downloads (C143, C144), newest first: whe
 - **Open folder** shows the document selected in Explorer (`SHOpenFolderAndSelectItems`). Only for a document that is there (`exists`) and if `ui.archive_shown_as` is a path of the PC. It never opens the document itself.
 - **The path comes from the Mac, so it is checked:** only paths below `ui.archive_shown_as` are opened, after cleaning (`..`, other drives, `\\?\`, streams and device names are refused). If the archive is on a server (`\\server\…`), the first use asks once "Open folders below `\\server\Archive`?" and stores this folder in `config.json` (`archive_folder`); if the Mac names another server folder, the question comes again. A manipulated Mac could otherwise make Windows log in to a foreign server. A drive letter needs no question (C207): it leads only where the user has connected it.
 - **Save original…, Save as CSV…:** the Windows dialog, name as proposed by the Mac after cleaning. The download goes to a temporary file in the same folder and is renamed at the end. The saved original gets the mark of a file from the Internet (`Zone.Identifier`, zone 3), because documents are untrusted; Office and Reader then open it protected.
-- **Move back to Downloads** (C143): the app saves the document under its original name in the Downloads folder of Windows (`FOLDERID_Downloads`), never over another file (`name (2).pdf`), with the same mark. Its SHA-256 must be the document's `file_id`; otherwise nothing is left behind and nothing changes on the Mac. Only when the file is on the disk does the app ask the Mac to give up its copy (`/return`). If the Mac refuses or cannot be reached, the document still waits there, and the message says that a copy is in Downloads.
+- **Move back to Downloads** (C143): the app saves the document under its original name in the folder chosen in *Settings → This PC* (`move_back_folder` in `config.json`, C231), or without a choice in the Downloads folder of Windows (`FOLDERID_Downloads`), never over another file (`name (2).pdf`), with the same mark. Its SHA-256 must be the document's `file_id`; otherwise nothing is left behind and nothing changes on the Mac. Only when the file is on the disk does the app ask the Mac to give up its copy (`/return`). If the Mac refuses or cannot be reached, the document still waits there, and the message says where the copy on the PC is. If the folder does not exist, nothing changes, and the message names it; TidySafe neither creates it nor falls back to another.
 - Nothing else is written: no cache, no page images, no history.
 
 ### 18.8 Masking

@@ -3,6 +3,7 @@ package pcgui
 import (
 	"image"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -419,8 +420,31 @@ func TestMoveBackFails(t *testing.T) {
 	s.act(view.Act{Name: view.ActReturn})
 	f.until(t, "the refusal", func() bool { return s.running == "" })
 	files, _ = os.ReadDir(f.down)
-	if len(files) != 1 || !strings.Contains(s.message.Text, "A copy is in Downloads") {
+	if len(files) != 1 || !strings.Contains(s.message.Text, "A copy is on this PC: "+f.down) {
 		t.Errorf("%v %+v", files, s.message)
+	}
+}
+
+// The folder chosen in Settings counts instead of Downloads (C231).
+func TestMoveBackToChosenFolder(t *testing.T) {
+	s, m, f := trashable(t)
+	app := s.opt.App.(*fakeApp)
+	app.moveBack = filepath.Join(t.TempDir(), "gone")
+	s.act(view.Act{Name: view.ActReturn})
+	f.until(t, "the missing folder", func() bool { return s.running == "" })
+	if m.count("POST "+rv1+"/return") != 0 || !strings.Contains(s.message.Text, app.moveBack+" was not found") {
+		t.Fatalf("%v %+v", m.called(), s.message)
+	}
+	app.moveBack = t.TempDir()
+	if b := button(t, s, "return"); !strings.Contains(b.Tip, app.moveBack) {
+		t.Error(b.Tip)
+	}
+	s.act(view.Act{Name: view.ActReturn})
+	f.until(t, "the next document", func() bool { return s.at.ID == "rv-000002" && s.page.loaded() })
+	chosen, _ := os.ReadDir(app.moveBack)
+	down, _ := os.ReadDir(f.down)
+	if len(chosen) != 1 || len(down) != 0 || !strings.Contains(s.message.Text, app.moveBack) {
+		t.Errorf("%v %v %+v", chosen, down, s.message)
 	}
 }
 
