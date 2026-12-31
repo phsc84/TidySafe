@@ -144,6 +144,10 @@ func (t *Tracker) Observe(name string, id fsx.Identity, now time.Time) bool {
 	return now.Sub(cur.since) >= t.stableAfter
 }
 
+// Trust marks a file as complete that its writer has checked, so it does not wait for stable_after. If its
+// identity is another one by the next look, it waits like any other.
+func (t *Tracker) Trust(name string, id fsx.Identity) { t.m[name] = tracked{id: id} }
+
 // Forget drops a name, e.g. after the file was moved (§8.3).
 func (t *Tracker) Forget(name string) { delete(t.m, name) }
 

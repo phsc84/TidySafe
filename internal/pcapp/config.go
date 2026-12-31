@@ -21,6 +21,8 @@ import (
 // Defaults of App. I.1.
 const (
 	ConfigVersion    = 1
+	defaultPoll      = 10  // seconds
+	defaultPollOld   = 120 // until C227; setup wrote it into every config.json
 	DefaultUIPort    = 8484
 	DefaultAdminHost = "tidysafe-admin"
 	// TunnelUser is the forward-only account on the Mac (§20.2, I15).
@@ -48,7 +50,7 @@ type Config struct {
 // DefaultConfig returns the defaults of App. I.1; host and host_key come from setup.
 func DefaultConfig() Config {
 	return Config{V: ConfigVersion, SSHPort: 22, UIPort: DefaultUIPort, AdminHost: DefaultAdminHost,
-		PollIntervalSeconds: 120, NotifyMinIntervalSeconds: 600, OfflineNotifyAfterSeconds: 600,
+		PollIntervalSeconds: defaultPoll, NotifyMinIntervalSeconds: 600, OfflineNotifyAfterSeconds: 600,
 		ShowNotifications: true, OpenAtLogon: true}
 }
 
@@ -84,6 +86,9 @@ func ParseConfig(b []byte) (Config, error) {
 	if dec.More() {
 		return c, &ConfigError{Key: "(file)", Problem: "more than one JSON object"}
 	}
+	if c.PollIntervalSeconds == defaultPollOld {
+		c.PollIntervalSeconds = defaultPoll
+	}
 	return c, c.Validate()
 }
 
@@ -104,8 +109,8 @@ func (c Config) Validate() error {
 		return bad("admin_host", "not a host name of ~/.ssh/config")
 	case c.AdminUser != "" && !AdminUserRe.MatchString(c.AdminUser):
 		return bad("admin_user", "not a short name of a Mac user")
-	case !in(c.PollIntervalSeconds, 90, 3600):
-		return bad("poll_interval_seconds", "must be 90-3600")
+	case !in(c.PollIntervalSeconds, 5, 3600):
+		return bad("poll_interval_seconds", "must be 5-3600")
 	case !in(c.NotifyMinIntervalSeconds, 0, 86400):
 		return bad("notify_min_interval_seconds", "must be 0-86400")
 	case !in(c.OfflineNotifyAfterSeconds, 60, 86400):

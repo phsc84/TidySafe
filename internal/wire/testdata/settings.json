@@ -229,7 +229,7 @@
           },
           {
             "name": "Scan",
-            "text": "every 30s, files unchanged for 1m"
+            "text": "every 10s, files unchanged for 20s"
           },
           {
             "name": "Agent missing after",

@@ -135,8 +135,8 @@ ingest:                            # iCloud upload folder -> inbox (SPEC §22.4)
   enabled: true
   source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
   done_subdir: _ingested
-  scan_interval: 30s
-  stable_after: 60s
+  scan_interval: 10s
+  stable_after: 20s
   max_files_per_scan: 50
   not_downloaded_after: 2h
   heartbeat_interval: 5m

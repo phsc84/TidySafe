@@ -13,8 +13,11 @@ import (
 // sinceActivity are the notable events about documents. Moves into review and out of it have an
 // event of their own. In dry run a document is decided again and again; its last decision counts.
 // An upload has a file_id before the next run detects its document; until then there is nothing to show.
+// Nor while the document is read (C225): it appears with its result, or at the end of the run without one.
 const sinceActivity = `e.notable = 1 AND e.seq > ?1 AND e.seq <= ?2 AND e.file_id IN (SELECT file_id FROM files) AND (
-	e.event IN ('review_created', 'review_resolved', 'undo', 'retry', 'archive_moved', 'archive_removed', 'ingest_result', 'error')
+	e.event IN ('review_created', 'review_resolved', 'undo', 'retry', 'archive_moved', 'archive_removed', 'error')
+	OR e.event = 'ingest_result' AND NOT EXISTS (SELECT 1 FROM files i WHERE i.file_id = e.file_id AND i.status = 'inbox' AND NOT EXISTS (
+		SELECT 1 FROM events r WHERE r.event = 'run_finished' AND r.seq > COALESCE((SELECT MAX(seq) FROM events WHERE file_id = i.file_id AND event = 'file_detected'), 0)))
 	OR e.event = 'archive_added' AND ?3
 	OR e.event = 'action_result' AND json_extract(e.data, '$.op') NOT IN ('to_review', 'resolve', 'undo', 'purge')
 	OR e.event = 'decision' AND e.seq IN (SELECT MAX(seq) FROM events WHERE event = 'decision' AND seq > ?1 AND seq <= ?2 GROUP BY file_id))`

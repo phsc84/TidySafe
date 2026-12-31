@@ -11,7 +11,7 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 ```
 on start:  verify journal tail (§15.4); recover() (§12.5); clean tmp/
 loop:
-  wait for scan_interval tick | run_once | worker command
+  wait for scan_interval tick | run_once | worker command | a file brought by the agent (C226)
   drain queued commands
   if halted or kill switch: log state change once; continue
   maybe reload config; check policy not writable (config_tamper)
@@ -28,6 +28,7 @@ loop:
 - `os.ReadDir(inbox)` plus `Lstat` per entry. Names are handled in NFC. Temp files of the ingest agent (`.tidysafe-ingest-*`, §22.4.3) are never listed.
 - Skip reasons `ignored`, `symlink`, `hardlink`, `not_regular` are logged once per (name, identity, reason).
 - Stability tracker (in memory): `name → {Identity, unchangedSince}`. A file is stable when its identity is unchanged for `stable_after` and, for PDFs, the last 1024 bytes contain `%%EOF`.
+- A file the ingest agent has brought does not wait for `stable_after` (C226): the agent has compared its copy with the upload and given it its name in one step. After `ingest_result(ok)` the worker checks size and type of the file, marks its identity as stable and starts a scan at once; during a scan, the next one follows. If the identity has changed by then, the file waits like any other.
 
 ### 8.3 Per-file flow
 
