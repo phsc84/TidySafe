@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
@@ -360,7 +361,7 @@ func (s *session) save(path, name string, untrusted bool) {
 	s.message = &view.Message{Tone: wire.ToneInfo, Text: "Saving " + filepath.Base(dst) + "…"}
 	s.f.render()
 	go func() {
-		err := pcapp.SaveFile(dst, untrusted, func(w io.Writer) error { return s.opt.Mac.Download(s.ctx, path, w) })
+		err := pcapp.SaveFile(dst, untrusted, func(w io.Writer) (time.Time, error) { return s.opt.Mac.Download(s.ctx, path, w) })
 		s.f.post(func() {
 			s.running = ""
 			var no *pcapp.Refused

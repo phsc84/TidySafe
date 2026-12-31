@@ -347,6 +347,7 @@ func (a *Agent) copyToInbox(src *os.File, hash, name string) (dst string, err er
 	if got != hash {
 		return "", errChanged
 	}
+	a.keepTime(src, filepath.Join(inbox, temp))
 	for _, dst := range []string{name, prefixed(hash, name)} {
 		err = mutate.RenameNoReplace(filepath.Join(inbox, temp), filepath.Join(inbox, dst))
 		if errors.Is(err, mutate.ErrExist) {
@@ -361,6 +362,17 @@ func (a *Agent) copyToInbox(src *os.File, hash, name string) (dst string, err er
 		return dst, nil
 	}
 	return "", err
+}
+
+// keepTime gives the copy the time of the upload: for the user it is the same document (C235).
+func (a *Agent) keepTime(src *os.File, copied string) {
+	fi, err := src.Stat()
+	if err == nil {
+		err = os.Chtimes(copied, time.Time{}, fi.ModTime())
+	}
+	if err != nil {
+		a.log.Warn("time of the upload not kept", "error", reason(err))
+	}
 }
 
 // prefixed is the name after a collision in the inbox: <file_id[:8]>_<name>.

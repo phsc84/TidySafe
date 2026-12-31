@@ -28,7 +28,7 @@ type Mac interface {
 	Get(ctx context.Context, path string, v any) (wire.Shell, error)
 	Post(ctx context.Context, path string, body, v any) (wire.Shell, error)
 	Image(ctx context.Context, path string) (image.Image, error)
-	Download(ctx context.Context, path string, w io.Writer) error
+	Download(ctx context.Context, path string, w io.Writer) (time.Time, error)
 }
 
 // App is what the window needs from the resident app: *pcapp.App with its supervisor.

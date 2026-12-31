@@ -147,6 +147,7 @@ func TestClientNeverSendsAnActionTwice(t *testing.T) {
 func TestClientLimits(t *testing.T) {
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/file" {
+			w.Header().Set("Last-Modified", "Tue, 05 Mar 2024 09:30:00 GMT")
 			w.Write(make([]byte, 100))
 			return
 		}
@@ -156,8 +157,8 @@ func TestClientLimits(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	var b bytes.Buffer
-	if err := c.Download(context.Background(), "/v1/file", &b); err != nil || b.Len() != 100 {
-		t.Errorf("%d %v", b.Len(), err)
+	if changed, err := c.Download(context.Background(), "/v1/file", &b); err != nil || b.Len() != 100 || changed.Unix() != 1709631000 {
+		t.Errorf("%d %v %v", b.Len(), changed, err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/wire"
@@ -332,7 +333,11 @@ func (s *Server) v1Original(w http.ResponseWriter, r *http.Request) error {
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-	http.ServeContent(w, r, "", noTime, f)
+	var changed time.Time // the PC gives it to the saved file (C235)
+	if fi, err := f.Stat(); err == nil {
+		changed = fi.ModTime()
+	}
+	http.ServeContent(w, r, "", changed, f)
 	return nil
 }
 

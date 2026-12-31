@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"time"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
 	"github.com/phsc84/tidysafe/internal/pcgui/view"
@@ -37,7 +38,7 @@ func (p *waitingPage) toDownloads(s *session) {
 		var dst string
 		_, err := s.opt.Mac.Get(s.ctx, path+"?reveal=1", &w) // the file gets its own name back, not the masked one
 		if err == nil {
-			dst, err = pcapp.SaveNew(dir, pcapp.FileName(w.Name), id, func(f io.Writer) error {
+			dst, err = pcapp.SaveNew(dir, pcapp.FileName(w.Name), id, func(f io.Writer) (time.Time, error) {
 				return s.opt.Mac.Download(s.ctx, "/v1/documents/"+id+"/original", f)
 			})
 		}

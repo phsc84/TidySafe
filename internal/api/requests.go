@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/wire"
@@ -200,6 +199,3 @@ func (s *Server) shell() (wire.Shell, error) {
 	}
 	return out, err
 }
-
-// noTime is the time http.ServeContent gets: a document has no date of its own here.
-var noTime time.Time

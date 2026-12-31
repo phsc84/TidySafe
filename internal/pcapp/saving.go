@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -116,9 +117,12 @@ func FileName(name string) string {
 // ErrContent says that what arrived is not the document the Mac named.
 var ErrContent = errors.New("the content is not the expected document")
 
+// Source writes a file to w and says when it was last changed; zero = not known.
+type Source func(w io.Writer) (changed time.Time, err error)
+
 // SaveNew saves a document under name in dir, or as "name (2)" … if that is taken; it replaces nothing.
 // The content must have the SHA-256 sum, otherwise nothing is left behind. It returns the path.
-func SaveNew(dir, name, sum string, get func(io.Writer) error) (string, error) {
+func SaveNew(dir, name, sum string, get Source) (string, error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for n := 1; n <= 99; n++ {
@@ -135,14 +139,12 @@ func SaveNew(dir, name, sum string, get func(io.Writer) error) (string, error) {
 		}
 		f.Close()
 		h := sha256.New()
-		err = SaveFile(dst, true, func(w io.Writer) error {
-			if err := get(io.MultiWriter(w, h)); err != nil {
-				return err
+		err = SaveFile(dst, true, func(w io.Writer) (time.Time, error) {
+			changed, err := get(io.MultiWriter(w, h))
+			if err == nil && hex.EncodeToString(h.Sum(nil)) != sum {
+				err = ErrContent
 			}
-			if hex.EncodeToString(h.Sum(nil)) != sum {
-				return ErrContent
-			}
-			return nil
+			return changed, err
 		})
 		if err != nil {
 			os.Remove(dst) // still the empty file
@@ -155,19 +157,23 @@ func SaveNew(dir, name, sum string, get func(io.Writer) error) (string, error) {
 
 // SaveFile writes what get gives into dst: into a temporary file beside it that is renamed at the end,
 // so dst is never half a file. untrusted gives it the mark of a file from the Internet, so that other
-// programs open it protected.
-func SaveFile(dst string, untrusted bool, get func(io.Writer) error) error {
+// programs open it protected. The file keeps the time it was last changed (C235).
+func SaveFile(dst string, untrusted bool, get Source) error {
 	f, err := os.CreateTemp(filepath.Dir(dst), ".tidysafe-*.tmp")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
-	if err = get(f); err == nil {
+	changed, err := get(f)
+	if err == nil {
 		err = f.Sync() // the Mac may give up its copy next
 	}
 	if err = errors.Join(err, f.Close()); err == nil && untrusted && runtime.GOOS == "windows" {
 		// A drive without streams (FAT) cannot keep the mark.
 		os.WriteFile(tmp+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600) //nolint:errcheck // see above
+	}
+	if err == nil && !changed.IsZero() {
+		os.Chtimes(tmp, time.Time{}, changed) //nolint:errcheck // the document matters more than its time
 	}
 	if err == nil {
 		err = os.Rename(tmp, dst)

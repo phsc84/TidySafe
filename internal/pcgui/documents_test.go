@@ -389,6 +389,9 @@ func TestMoveBack(t *testing.T) {
 	if len(files) != 1 || !strings.Contains(s.message.Text, files[0].Name()) {
 		t.Fatalf("%v %+v", files, s.message)
 	}
+	if fi, err := files[0].Info(); err != nil || fi.ModTime().Year() != 2024 { // the time of the document (C235)
+		t.Errorf("saved with another time: %v %v", fi, err)
+	}
 	saved, given := -1, -1
 	for i, c := range m.called() {
 		if strings.HasPrefix(c, "FILE ") {
