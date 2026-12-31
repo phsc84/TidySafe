@@ -245,7 +245,10 @@ func (d *Daemon) indexWork() (string, func(), error) {
 // extractArchived extracts the working copy, caches the text and journals extraction_done.
 func (d *Daemon) extractArchived(ctx context.Context, work, fileID string, ftype extract.FileType) (string, error) {
 	start := d.clk.Now()
-	facts, err := d.run.extractor.Extract(ctx, work, "src."+ftype.Ext(), ftype)
+	var facts extract.Facts
+	var err error
+	x := d.run.extractor
+	d.beside(func() { facts, err = x.Extract(ctx, work, "src."+ftype.Ext(), ftype) })
 	if err != nil {
 		return "", err
 	}

@@ -329,10 +329,10 @@ Adding a module requires updating this table, and a module nothing uses any more
 
 ### 5.2 Concurrency model
 
-- **Worker goroutine** (`pipeline`): owns the executor, the journal writer and index writes. It processes scan runs and commands (UI resolutions, `seen`, control commands) sequentially from one queue.
+- **Worker goroutine** (`pipeline`): owns the executor, the journal writer and index writes. It processes scan runs and commands (UI resolutions, `seen`, control commands) sequentially from one queue. The ingest agent and page images have a queue of their own, which it also serves while the model thinks and while it reads a document of the archive (C234).
 - **API and control goroutines**: read via a read-only SQLite connection. They submit a function to the worker (`Daemon.Do`) and wait up to 60 s (HTTP 504 / socket `timeout`; the command still completes and is logged).
-- **Health goroutine**: probes the LLM endpoint (`Provider.Info`), the archive volume and the disk every 60 s. It submits `health` and `attention_changed` events to the worker on change.
-- At most one extractor child process and one LLM request run at a time.
+- **Health goroutine**: probes the LLM endpoint (`Provider.Info`), the archive volume and the disk every 60 s. It submits `health` and `attention_changed` events to the worker on change. They have a queue of their own, too: nobody waits for them, so they never break off what the worker is doing (C234).
+- At most one extractor child process and one LLM request run at a time; only a page image the user looks at is made beside a document of the archive that is being read (C234).
 
 ### 5.3 Core types
 

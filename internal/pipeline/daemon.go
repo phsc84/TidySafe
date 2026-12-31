@@ -100,6 +100,7 @@ type Daemon struct {
 
 	queue   chan job
 	quick   chan job        // ingest commands and page images: also served between two files of a scan (§8.1)
+	probes  chan job        // health results: nobody waits for them, so they interrupt nothing (C234)
 	again   chan struct{}   // a scan is due at once: one made way for the user's commands, or the agent has brought a file
 	ctx     context.Context // ends with Run
 	srv     *control.Server
@@ -166,6 +167,8 @@ func (d *Daemon) Run(ctx context.Context, reason func() string) error {
 			case jb := <-d.queue:
 				d.runJob(jb)
 			case jb := <-d.quick:
+				d.runJob(jb)
+			case jb := <-d.probes:
 				d.runJob(jb)
 			case <-tick.C:
 				d.guarded("scan", d.tick)
@@ -248,6 +251,27 @@ func (d *Daemon) runQuick() {
 	}
 }
 
+// beside runs fn, which only reads, and serves the quick commands meanwhile: the ingest agent and page images
+// do not wait for a document that takes minutes to read (C234). Worker only.
+func (d *Daemon) beside(fn func()) {
+	done := make(chan any, 1)
+	go func() {
+		defer func() { done <- recover() }()
+		fn()
+	}()
+	for {
+		select {
+		case r := <-done:
+			if r != nil {
+				panic(r) // the worker deals with it
+			}
+			return
+		case jb := <-d.quick:
+			d.runJob(jb)
+		}
+	}
+}
+
 func (d *Daemon) submitTo(ctx context.Context, queue chan job, fn func() (any, error)) (any, error) {
 	jb := job{fn: fn, reply: make(chan jobResult, 1)}
 	select {
@@ -297,7 +321,7 @@ func (d *Daemon) healthLoop(ctx context.Context) {
 			}
 		}()
 		r := runProbes(ctx, d.prober)
-		d.submit(ctx, func() (any, error) { d.applyHealth(r); return nil, nil })
+		d.submitTo(ctx, d.probes, func() (any, error) { d.applyHealth(r); return nil, nil })
 	}
 	for {
 		probe()
