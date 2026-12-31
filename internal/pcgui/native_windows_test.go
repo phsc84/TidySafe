@@ -527,3 +527,46 @@ func TestWindowCutPaste(t *testing.T) {
 		t.Error("the message came along to another page")
 	}
 }
+
+// Without a number the time stands right after the title of the card (C229).
+func TestWindowCardWithoutNumber(t *testing.T) {
+	n, m, _ := newTestNative(t)
+	n.shown(t)
+	const title = "New since your last visit"
+	gap := func() int32 {
+		t.Helper()
+		var from, to win32.HWND
+		var walk func(h win32.HWND)
+		walk = func(h win32.HWND) {
+			for _, c := range win32.ChildWindows(h) {
+				if text := win32.Text(c); text == title && win32.Class(c) == "Static" {
+					from = c
+				} else if strings.HasPrefix(text, "— ") {
+					to = c
+				}
+				walk(c)
+			}
+		}
+		walk(n.body.HWND())
+		if from == 0 || to == 0 {
+			t.Fatal("no title or no time")
+		}
+		return win32.WindowRect(to).Left - win32.WindowRect(from).Right
+	}
+	one := n.w.theme.Scale.Px(cellGap)
+	if g := gap(); g <= 2*one {
+		t.Errorf("with a number: %d px between title and time", g)
+	}
+	m.set(func() {
+		m.answer["/v1/dashboard"] = `{"api":1,"shell":{},"page":{"since":"2026-12-31 12:10","from":9894,"to":9895,"hash":"e4be1b7f"}}`
+	})
+	n.s.goTo(wire.Target{Page: wire.PageDocuments})
+	n.shown(t)
+	n.s.goTo(wire.Target{Page: wire.PageDashboard})
+	n.shown(t)
+	if g := gap(); g != one {
+		t.Errorf("without a number: %d px between title and time, not %d", g, one)
+	}
+	checkLayout(t, n, "nothing new")
+	guitest.Shot(t, n.w.hwnd, "nothing-new")
+}

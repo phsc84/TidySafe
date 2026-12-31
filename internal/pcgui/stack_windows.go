@@ -36,14 +36,16 @@ type row struct {
 type cell struct {
 	hwnd win32.HWND
 	// text cells show the control's text in style; wrap lets it break into lines.
-	style  widget.TextStyle
-	wrap   bool
-	auto   bool
-	pad    int32 // added to auto
-	raw    bool  // auto: & is a character of the text
-	dip    int32
-	fill   bool
-	weight int32
+	style widget.TextStyle
+	wrap  bool
+	auto  bool
+	pad   int32 // added to auto
+	raw   bool  // auto: & is a character of the text
+	// optional: without a text the cell takes no room, and neither does the gap beside it.
+	optional bool
+	dip      int32
+	fill     bool
+	weight   int32
 	// height of a control lower than its row, in DIPs; top puts it at the row's top instead of its middle.
 	height int32
 	top    bool
@@ -94,6 +96,9 @@ func (s *stack) button(text string, id uint16) cell {
 	return cell{hwnd: s.panel.Button(text, uintptr(id)), auto: true, pad: 28, style: widget.TextBody, height: widget.ButtonHeight}
 }
 
+// leftOut: the cell takes no room now.
+func (c cell) leftOut() bool { return c.optional && win32.Text(c.hwnd) == "" }
+
 // show shows or hides a row.
 func (s *stack) show(r *row, shown bool) {
 	if r == nil || r.hidden == !shown {
@@ -113,6 +118,9 @@ func (s *stack) widths(width int32, cells []cell) []int32 {
 	used, fills := sc.Px(cellGap)*int32(max(len(cells)-1, 0)), int32(0)
 	for i, c := range cells {
 		switch {
+		case c.leftOut():
+			used -= sc.Px(cellGap)
+			continue
 		case c.fill:
 			fills += max(c.weight, 1)
 			continue
@@ -196,7 +204,9 @@ func (s *stack) place(left, top, width int32) int32 {
 			case c.hwnd != 0:
 				win32.SetWindowPos(c.hwnd, cr)
 			}
-			x += ws[i] + sc.Px(cellGap)
+			if !c.leftOut() {
+				x += ws[i] + sc.Px(cellGap)
+			}
 		}
 		y += h
 	}

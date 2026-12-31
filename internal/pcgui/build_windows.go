@@ -277,7 +277,7 @@ func (b *builder) card(st *stack, gap int32, v view.Card) {
 		return
 	}
 	title := cell{hwnd: in.panel.Label(v.Title, widget.TextStrong, pal.Text), auto: true, pad: 4, style: widget.TextStrong}
-	count := cell{hwnd: in.panel.Label("", widget.TextStrong, pal.AccentText), auto: true, pad: 4, style: widget.TextStrong}
+	count := cell{hwnd: in.panel.Label("", widget.TextStrong, pal.AccentText), auto: true, optional: true, pad: 4, style: widget.TextStrong}
 	quiet := cell{hwnd: in.panel.Label(v.Quiet, widget.TextBody, pal.TextSecondary), fill: true, style: widget.TextBody}
 	set := func(v view.Card) {
 		setText(title.hwnd, v.Title)

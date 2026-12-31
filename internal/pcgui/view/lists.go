@@ -113,7 +113,7 @@ func newCard(d wire.Dashboard, s ListState) Card {
 	if nothing {
 		text := "Nothing has happened yet."
 		if d.Since != "" {
-			text = "Nothing new since " + d.Since + "."
+			text = "Nothing new."
 		}
 		c.Blocks = append(c.Blocks, Text{ID: "new_none", Text: text, Quiet: true})
 	}
@@ -130,20 +130,9 @@ func newCard(d wire.Dashboard, s ListState) Card {
 		c.Blocks = append(c.Blocks, more)
 	}
 	c.Blocks = append(c.Blocks, pager("new_page", d.NewAt, "")...)
-	hash := d.Hash
-	if len(hash) > 8 {
-		hash = hash[:8]
-	}
-	anchor := Text{ID: "anchor", Style: Small, Quiet: true, Text: fmt.Sprintf("Events %d to %d", d.From, d.To)}
-	if hash != "" {
-		anchor.Text += " · " + hash
-	}
 	if !nothing {
-		seen := Button{ID: "seen", Text: "Mark as seen", Tip: "What arrives after you opened this page stays new", Primary: d.WaitingAt.Total == 0,
-			Act: Act{Name: ActSeen, Arg: fmt.Sprint(d.To)}, Disabled: s.Running != ""}
-		c.Blocks = append(c.Blocks, Row{ID: "seen", Items: []Button{seen}, Right: []Button{{ID: "anchor", Text: anchor.Text, Label: true}}})
-	} else {
-		c.Blocks = append(c.Blocks, anchor)
+		c.Blocks = append(c.Blocks, Row{ID: "seen", Items: []Button{{ID: "seen", Text: "Mark as seen", Tip: "What arrives after you opened this page stays new",
+			Primary: d.WaitingAt.Total == 0, Act: Act{Name: ActSeen, Arg: fmt.Sprint(d.To)}, Disabled: s.Running != ""}}})
 	}
 	return c
 }
