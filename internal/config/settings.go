@@ -122,8 +122,6 @@ var settings = map[string]when{
 	"ingest.enabled":              byReload,
 	"ingest.source":               byInstaller, // the folder may have to be created
 	"ingest.done_subdir":          byReload,
-	"ingest.scan_interval":        byReload,
-	"ingest.stable_after":         byReload,
 	"ingest.max_files_per_scan":   byReload,
 	"ingest.not_downloaded_after": byReload,
 	"ingest.heartbeat_interval":   byReload,

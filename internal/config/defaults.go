@@ -8,8 +8,8 @@ func Default() Policy {
 	return Policy{
 		Runtime: Runtime{
 			Mode:            ModeDryRun,
-			ScanInterval:    Duration(60 * time.Second),
-			StableAfter:     Duration(30 * time.Second),
+			ScanInterval:    Duration(10 * time.Second),
+			StableAfter:     Duration(20 * time.Second),
 			MaxFilesPerRun:  50,
 			MaxFileSizeMB:   100,
 			MaxMovesPerHour: 60,
@@ -64,8 +64,6 @@ func Default() Policy {
 		Ingest: Ingest{
 			Enabled:            true,
 			DoneSubdir:         "_ingested",
-			ScanInterval:       Duration(10 * time.Second),
-			StableAfter:        Duration(20 * time.Second),
 			MaxFilesPerScan:    50,
 			NotDownloadedAfter: Duration(2 * time.Hour),
 			HeartbeatInterval:  Duration(5 * time.Minute),

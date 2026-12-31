@@ -114,14 +114,14 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 
 ### 7.1 `policy.yaml` reference
 
-Strict decoding: unknown keys are errors. The full example is in Appendix C. The installer takes out the settings of the former web pages (`ui.username`, `ui.ssh_host`, `ui.api`; C150) and says so in its overview.
+Strict decoding: unknown keys are errors. The full example is in Appendix C. The installer takes out the settings of the former web pages (`ui.username`, `ui.ssh_host`, `ui.api`; C150) and the former settings of the uploads (`ingest.scan_interval`, `ingest.stable_after`; C230), and says so in its overview.
 
 | Key | Type | Default | Constraint |
 |---|---|---|---|
 | `version` | int | — | `3` |
 | `runtime.mode` | enum | `dry_run` | `dry_run \| supervised \| live` |
-| `runtime.scan_interval` | duration | `60s` | 10s–1h |
-| `runtime.stable_after` | duration | `30s` | 5s–10m |
+| `runtime.scan_interval` | duration | `10s` | 10s–10m; how often the daemon looks into the inbox and the ingest agent into the upload folder (C230) |
+| `runtime.stable_after` | duration | `20s` | 10s–30m; a file is taken when it has not changed for this long, in both places and in the archive (C230) |
 | `runtime.max_files_per_run` | int | 50 | 1–500 |
 | `runtime.max_file_size_mb` | int | 100 | 1–500 |
 | `runtime.max_moves_per_hour` | int | 60 | 1–1000 |
@@ -442,14 +442,12 @@ Documents can still be dropped directly into the inbox on the Mac (Finder, admin
 | `ingest.enabled` | `true` | |
 | `ingest.source` | — | absolute, canonical; inside `~admin/Library/Mobile Documents/com~apple~CloudDocs/`; not inside any root |
 | `ingest.done_subdir` | `_ingested` | single path segment |
-| `ingest.scan_interval` | `10s` | 10s–10m |
-| `ingest.stable_after` | `20s` | 10s–30m |
 | `ingest.max_files_per_scan` | `50` | 1–500 |
 | `ingest.not_downloaded_after` | `2h` | attention threshold |
 | `ingest.heartbeat_interval` | `5m` | |
 | `ingest.stale_after` | `15m` | > heartbeat_interval |
 
-The agent reuses `runtime.max_file_size_mb`, `file_types` and `ignore_patterns`.
+The agent reuses `runtime.scan_interval` and `runtime.stable_after` (C230: one pair of settings for uploads and inbox), `runtime.max_file_size_mb`, `file_types` and `ignore_patterns`.
 
 #### 22.4.3 Agent algorithm
 
@@ -460,7 +458,7 @@ every scan_interval (and heartbeat every heartbeat_interval):
   for each entry (max max_files_per_scan):
     lstat: regular, nlink == 1
     dataless (st_flags & SF_DATALESS) → ingest_deferred(not_downloaded); continue
-    identity unchanged for ingest.stable_after (and PDF %%EOF) else continue
+    identity unchanged for runtime.stable_after (and PDF %%EOF) else continue
     size > max / extension not in file_types → ingest_deferred(too_large|unsupported); continue
     hash := sha256(read file, O_NOFOLLOW)
     r := ingest_intent(name, size, hash, dst_name = name)    # daemon journals first (I7)

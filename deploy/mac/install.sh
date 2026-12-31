@@ -150,16 +150,19 @@ own_disk_top() { disk_top_right "$1" || chown "$ADMIN:staff" "$1"; }
 # --- disk-top end ---
 
 # --- retired begin (tested by deploy/mac/install_test.go) ---
-# drop_retired FILE: takes the settings of the former web pages out of policy.yaml (C150): username,
-# ssh_host and api below ui. The program refuses a setting it does not know. Prints what it took out;
-# rewrites the file in place. Can go once no installation is older than C150.
+# drop_retired FILE: takes the settings the program no longer has out of policy.yaml, because it refuses
+# a setting it does not know: username, ssh_host and api below ui (C150), scan_interval and stable_after
+# below ingest (C230; those below runtime count for uploads too). Prints what it took out; rewrites the
+# file in place. Can go once no installation is older than C230.
 drop_retired() {
   dr_tmp=$(mktemp)
   awk '
-    /^[^ #]/ { ui = ($0 ~ /^ui:/); drop = 0 }
-    ui && /^ +[^ #]/ {
+    /^[^ #]/ { sec = $0; sub(/:.*/, "", sec); drop = 0; depth = 0; old = ""
+      if (sec == "ui") old = "^ +(username|ssh_host|api):"
+      if (sec == "ingest") old = "^ +(scan_interval|stable_after):" }
+    old != "" && /^ +[^ #]/ {
       match($0, /^ +/); if (!depth) depth = RLENGTH
-      if (RLENGTH <= depth) { drop = ($0 ~ /^ +(username|ssh_host|api):/); if (drop) { split($1, k, ":"); print "ui." k[1] > "/dev/stderr" } }
+      if (RLENGTH <= depth) { drop = ($0 ~ old); if (drop) { split($1, k, ":"); print sec "." k[1] > "/dev/stderr" } }
     }
     !drop || /^ *(#.*)?$/ { print }' "$1" 2>"$dr_tmp.what" >"$dr_tmp"
   cat "$dr_tmp" >"$1"; cat "$dr_tmp.what"
@@ -331,7 +334,7 @@ if [ -z "$OLD_MODE" ]; then plan new "Mode: $(mode_name "$MODE"). $WHAT"
 elif [ "$OLD_MODE" = "$MODE" ]; then plan same "Mode: $(mode_name "$MODE"). $WHAT"
 else plan new "Mode: $(mode_name "$OLD_MODE") → $(mode_name "$MODE"). $WHAT"; fi
 if [ $CHANGED = yes ]; then plan new "Your changed settings are in force"; fi
-[ -z "$RETIRED" ] || plan new "Settings that do nothing any more are taken out: $(echo $RETIRED)"
+[ -z "$RETIRED" ] || plan new "Settings TidySafe no longer has are taken out: $(echo $RETIRED)"
 [ ! -f pc-wants-token ] || plan new "This PC gets an access of its own for its window and notifications"
 user_there() { has_user tidysafe && dseditgroup -o checkmember -m "$ADMIN" tidysafe >/dev/null 2>&1; }
 plan_if user_there "TidySafe gets a hidden user of its own, and you may read its folders" "TidySafe has a hidden user of its own"

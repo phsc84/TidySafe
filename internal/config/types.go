@@ -50,7 +50,7 @@ const (
 
 type Runtime struct {
 	Mode            string         `yaml:"mode"`
-	ScanInterval    Duration       `yaml:"scan_interval"`
+	ScanInterval    Duration       `yaml:"scan_interval"` // with StableAfter for the inbox and for uploads (C230)
 	StableAfter     Duration       `yaml:"stable_after"`
 	MaxFilesPerRun  int            `yaml:"max_files_per_run"`
 	MaxFileSizeMB   int            `yaml:"max_file_size_mb"`
@@ -261,8 +261,6 @@ type Ingest struct {
 	Enabled            bool     `yaml:"enabled"`
 	Source             string   `yaml:"source"`
 	DoneSubdir         string   `yaml:"done_subdir"`
-	ScanInterval       Duration `yaml:"scan_interval"`
-	StableAfter        Duration `yaml:"stable_after"`
 	MaxFilesPerScan    int      `yaml:"max_files_per_scan"`
 	NotDownloadedAfter Duration `yaml:"not_downloaded_after"`
 	HeartbeatInterval  Duration `yaml:"heartbeat_interval"`

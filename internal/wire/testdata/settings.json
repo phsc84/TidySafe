@@ -96,8 +96,8 @@
         "title": "Limits",
         "rows": [
           {
-            "name": "Scan",
-            "text": "every 1m, files unchanged for 30s"
+            "name": "New files",
+            "text": "looked for every 10s, read when unchanged for 20s"
           },
           {
             "name": "Files per run",
@@ -226,10 +226,6 @@
           {
             "name": "Uploaded files go to",
             "text": "_ingested"
-          },
-          {
-            "name": "Scan",
-            "text": "every 10s, files unchanged for 20s"
           },
           {
             "name": "Agent missing after",

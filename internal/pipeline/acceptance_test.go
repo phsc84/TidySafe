@@ -116,8 +116,8 @@ func acceptDocs(t *testing.T, tools docgen.Tools) []acceptDoc {
 		{name: "conflict.pdf", data: docgen.TextPDF("Musterwerk Energie AG\nKontoauszug und Rechnung\nKonto " + ibanLI + "\nRechnungsdatum: 01.11.2026"), kind: "review", reason: "rule_conflict"},
 		{name: "r1-two-dates.pdf", data: docgen.TextPDF(invoice("2026-11-0014", "01.11.2026", "Rechnungsdatum: 02.11.2026")), kind: "review", reason: "date_ambiguous"},
 		{name: "konto-ambiguous.pdf", data: docgen.TextPDF("Beispielbank\nKontoauszug\nKonto " + ibanLI + "\nDatum: 01.10.2026\nDatum: 05.10.2026"), kind: "review", reason: "date_ambiguous"},
-		{name: "r1-1990.pdf", data: docgen.TextPDF(invoice("1990-01-0015", "01.01.1990")), kind: "review", reason: "no_date"},
-		{name: "r1-2027.pdf", data: docgen.TextPDF(invoice("2027-03-0016", "15.03.2027")), kind: "review", reason: "no_date"},
+		{name: "r1-1990.pdf", data: docgen.TextPDF(invoice("1990-01-0015", "01.01.1990")), kind: "review", reason: "date_ambiguous"}, // outside the window (C222)
+		{name: "r1-2027.pdf", data: docgen.TextPDF(invoice("2027-03-0016", "15.03.2027")), kind: "review", reason: "date_ambiguous"},
 		{name: "konto-nodate.pdf", data: docgen.TextPDF("Beispielbank\nKontoauszug\nKonto " + ibanLI + "\nSaldo CHF 10.00"), kind: "review", reason: "no_date"},
 		{name: "invalid-issuer.pdf", data: docgen.TextPDF("Punktgruppe Test AG\nRechnung\nDatum: 10.11.2026"), kind: "review", reason: "invalid_issuer"},
 		// Row 18: no rule matches.

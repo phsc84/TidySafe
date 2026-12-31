@@ -26,14 +26,14 @@
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C229, C231), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C231), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C232, RF-85 (C230 is in work).
+Next free IDs: C232, RF-85.
 
 ## 2. Changes
 
@@ -327,6 +327,10 @@ Acceptance: `TestIngestDefaults`.
 **C229 The card *New since your last visit* says only what the user needs.** Evidence (user, 2026-12-31): a wide gap stood between title and time when nothing was new, because the empty number kept its room; "Events 9894 to 9895 · e4be1b7f" meant nothing to the user, and named the last event already seen as the first new one; the time was there twice.
 Change: no room for a number that is not there, no line about events, and "Nothing new." without the time. The anchor check of the PC app stays as it is. SPEC-gui §18.6.1.
 Acceptance: `TestNewCard`, `TestWindowCardWithoutNumber`.
+
+**C230 One pair of settings for new files.** Evidence (user, 2026-12-31): `scan_interval` and `stable_after` were there twice, below `runtime` for the inbox and below `ingest` for uploads, and the settings page described both with the same words. The user entered the faster values of C228 below `runtime`, so uploads went on waiting 60 to 90 s.
+Change: only `runtime.scan_interval` (10 s) and `runtime.stable_after` (20 s) are left and count for both; the installer takes the pair below `ingest` out of an existing file. The settings page has one line, *New files*. SPEC-mac §7.1, §22.4.2.
+Acceptance: `TestIngestDefaults`, `TestConstraints`, `TestDropRetired`, `TestStableAfterExactly`.
 
 **C231 The folder for documents moved back is a setting.** Evidence (user, 2026-12-31): *Move back to Downloads* saved in the Downloads folder of Windows, which OneDrive had taken over; the user works with iCloud Drive, and that can change again.
 Change: *Settings → This PC* shows the folder and changes it (`move_back_folder` in `config.json`); without a choice it stays the Downloads folder of Windows. The messages name the real folder. The button keeps its name. SPEC-gui §18.6.6, §18.7, SPEC-pc App. I.1.

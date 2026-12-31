@@ -95,8 +95,8 @@ func validate(c *Policy) (warnings []string, out []string) {
 		warnings = append(warnings, fmt.Sprintf("runtime.mode %q is unknown; using dry_run (I8)", r.Mode))
 		r.Mode = ModeDryRun
 	}
-	p.durRange("runtime.scan_interval", r.ScanInterval, 10*time.Second, time.Hour)
-	p.durRange("runtime.stable_after", r.StableAfter, 5*time.Second, 10*time.Minute)
+	p.durRange("runtime.scan_interval", r.ScanInterval, 10*time.Second, 10*time.Minute)
+	p.durRange("runtime.stable_after", r.StableAfter, 10*time.Second, 30*time.Minute)
 	p.intRange("runtime.max_files_per_run", r.MaxFilesPerRun, 1, 500)
 	p.intRange("runtime.max_file_size_mb", r.MaxFileSizeMB, 1, 500)
 	p.intRange("runtime.max_moves_per_hour", r.MaxMovesPerHour, 1, 1000)
@@ -386,8 +386,6 @@ func validate(c *Policy) (warnings []string, out []string) {
 	if d := in.DoneSubdir; d == "" || d == "." || d == ".." || strings.ContainsAny(d, "/\x00") {
 		p.add("ingest.done_subdir", "%q must be a single path segment", d)
 	}
-	p.durRange("ingest.scan_interval", in.ScanInterval, 10*time.Second, 10*time.Minute)
-	p.durRange("ingest.stable_after", in.StableAfter, 10*time.Second, 30*time.Minute)
 	p.intRange("ingest.max_files_per_scan", in.MaxFilesPerScan, 1, 500)
 	p.positive("ingest.not_downloaded_after", in.NotDownloadedAfter)
 	p.positive("ingest.heartbeat_interval", in.HeartbeatInterval)

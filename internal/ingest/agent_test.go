@@ -63,12 +63,12 @@ func newRig(t *testing.T) *rig {
 	p := &config.Policy{}
 	p.Paths.Inbox = r.inbox
 	p.Runtime.MaxFileSizeMB = 1
+	p.Runtime.ScanInterval, p.Runtime.StableAfter = config.Duration(30*time.Second), config.Duration(time.Minute)
 	p.Runtime.KillSwitchFile = filepath.Join(root, "STOP")
 	p.FileTypes = []string{"pdf", "jpeg"}
 	p.IgnoreRE = []*regexp.Regexp{regexp.MustCompile(`\.tmp$`)}
 	p.Location = time.FixedZone("CET", 3600) // already January there
-	p.Ingest = config.Ingest{Enabled: true, Source: r.source, DoneSubdir: "_ingested", ScanInterval: config.Duration(30 * time.Second),
-		StableAfter: config.Duration(time.Minute), MaxFilesPerScan: 50, HeartbeatInterval: config.Duration(5 * time.Minute)}
+	p.Ingest = config.Ingest{Enabled: true, Source: r.source, DoneSubdir: "_ingested", MaxFilesPerScan: 50, HeartbeatInterval: config.Duration(5 * time.Minute)}
 	r.a = New(Options{Loaded: &config.Loaded{Policy: p}, Version: "v", Clock: r.clk, Call: r.call, Trash: r.trash, Lstat: func(path string) (fsx.Info, error) {
 		info, err := fsx.Lstat(path)
 		if err == nil && r.lstat != nil {

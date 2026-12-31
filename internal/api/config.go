@@ -302,11 +302,10 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 	ingest := []fact{{"Enabled", yesNo(ing.Enabled)}}
 	if ing.Enabled {
 		ingest = append(ingest, fact{"Folder", show(ing.Source)}, fact{"Uploaded files go to", ing.DoneSubdir},
-			fact{"Scan", "every " + dur(ing.ScanInterval) + ", files unchanged for " + dur(ing.StableAfter)},
 			fact{"Agent missing after", dur(ing.StaleAfter)})
 	}
 	return []configSection{ // first the pairs, then the wide ones, so that no gap stays open (C129)
-		{"runtime", "Limits", []fact{{"Scan", "every " + dur(rt.ScanInterval) + ", files unchanged for " + dur(rt.StableAfter)},
+		{"runtime", "Limits", []fact{{"New files", "looked for every " + dur(rt.ScanInterval) + ", read when unchanged for " + dur(rt.StableAfter)},
 			{"Files per run", num(rt.MaxFilesPerRun)}, {"Moves per hour", num(rt.MaxMovesPerHour)}, {"Largest file", num(rt.MaxFileSizeMB) + " MB"},
 			{"Stops after", num(rt.CircuitBreaker.ConsecutiveErrors) + " errors in a row"}, {"Free disk", "at least " + num(rt.MinFreeDiskMB) + " MB"},
 			{"File types", list(p.FileTypes)}}},

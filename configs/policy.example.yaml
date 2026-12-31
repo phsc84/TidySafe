@@ -4,8 +4,8 @@ version: 3
 
 runtime:
   mode: dry_run                    # dry_run | supervised | live
-  scan_interval: 60s
-  stable_after: 30s
+  scan_interval: 10s               # looks for new files, in the upload folder and the inbox
+  stable_after: 20s                # a file is read when it has not changed for this long
   max_files_per_run: 50
   max_file_size_mb: 100
   max_moves_per_hour: 60
@@ -135,8 +135,6 @@ ingest:                            # iCloud upload folder -> inbox (SPEC §22.4)
   enabled: true
   source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
   done_subdir: _ingested
-  scan_interval: 10s
-  stable_after: 20s
   max_files_per_scan: 50
   not_downloaded_after: 2h
   heartbeat_interval: 5m

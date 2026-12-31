@@ -349,7 +349,7 @@ func TestPolicyChanges(t *testing.T) {
 
 func TestRunEnds(t *testing.T) {
 	r := newRig(t)
-	r.a.p.Ingest.ScanInterval = 0
+	r.a.p.Runtime.ScanInterval = 0
 	r.a.p.Ingest.HeartbeatInterval = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
