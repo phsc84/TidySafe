@@ -196,6 +196,16 @@ func (n *native) saveAs(name string) (string, bool) {
 	return path, ok
 }
 
+func (n *native) pickFolder(title, start string) (string, bool) {
+	n.s.open = true
+	defer func() { n.s.open = false }()
+	path, ok, err := win32.PickFolder(n.w.hwnd, title, start)
+	if err != nil {
+		n.s.opt.Log.Error("window: folder picker", "error", err.Error())
+	}
+	return path, ok
+}
+
 func (n *native) downloads() (string, error) {
 	return windows.KnownFolderPath(windows.FOLDERID_Downloads, 0)
 }

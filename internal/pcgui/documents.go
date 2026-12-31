@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"io"
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
@@ -184,6 +183,11 @@ func (p *waitingPage) view(s *session) view.Page {
 	}
 	st := p.st
 	st.Running = s.running
+	if dir, err := s.moveBackTo(); err == nil {
+		st.MoveBack = dir
+	} else {
+		st.MoveBack = "Downloads"
+	}
 	return view.Waiting(*p.w, s.shell, st)
 }
 
@@ -261,67 +265,6 @@ func (p *waitingPage) act(s *session, a view.Act) {
 		s.save("/v1/documents/"+p.w.FileID+"/original", p.w.Name, true)
 	}
 }
-
-// toDownloads saves the document in Downloads, checks it, and only then lets the Mac give up its copy
-// (C143). If the Mac refuses, the document is in both places, and the message says so.
-func (p *waitingPage) toDownloads(s *session) {
-	if s.running != "" || !s.online() || !wire.FileID(p.w.FileID) {
-		return
-	}
-	failed := func(text string, err error) {
-		s.running = ""
-		s.message = &view.Message{Tone: wire.ToneWarning, Text: "Nothing was changed. " + text, Details: err.Error()}
-		s.f.render()
-	}
-	dir, err := s.f.downloads()
-	if err != nil {
-		failed("The Downloads folder of this PC was not found.", err)
-		return
-	}
-	id, version, path, probe := p.w.FileID, p.w.Version, p.path(""), p.became(s, "The document was moved back.")
-	s.running = view.ActReturn
-	s.message = &view.Message{Tone: wire.ToneInfo, Text: "Saving in Downloads…"}
-	s.f.render()
-	go func() {
-		var w wire.Waiting
-		var dst string
-		_, err := s.opt.Mac.Get(s.ctx, path+"?reveal=1", &w) // the file gets its own name back, not the masked one
-		if err == nil {
-			dst, err = pcapp.SaveNew(dir, pcapp.FileName(w.Name), id, func(f io.Writer) error {
-				return s.opt.Mac.Download(s.ctx, "/v1/documents/"+id+"/original", f)
-			})
-		}
-		s.f.post(func() {
-			if s.ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				s.opt.Log.Warn("window: move back to Downloads", "error", err.Error())
-				var no *pcapp.Refused
-				if errors.As(err, &no) {
-					failed(no.Message, err)
-				} else {
-					failed("The Mac did not send the whole document, or it could not be saved in Downloads.", err)
-				}
-				return
-			}
-			s.running = "" // run sets it again
-			if !s.online() {
-				s.message = &view.Message{Tone: wire.ToneWarning, Text: "The Mac could not be reached. The document still waits there." + copyKept(dst)}
-				s.f.render()
-				return
-			}
-			s.run(action{name: view.ActReturn, path: path + "/return", body: wire.VersionRequest{Version: version}, kept: copyKept(dst),
-				probe: probe,
-				done: func(d wire.Done) {
-					p.ended(s, d)
-					s.message = &view.Message{Tone: wire.ToneOK, Text: "Moved back to Downloads: " + dst}
-				}})
-		})
-	}()
-}
-
-func copyKept(dst string) string { return " A copy is in Downloads: " + dst }
 
 // refused shows the messages at their fields and goes to the first one (§18.3.4).
 func (p *waitingPage) refused(s *session, no *pcapp.Refused) bool {

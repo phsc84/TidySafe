@@ -202,3 +202,47 @@ func TestSortPlainPages(t *testing.T) {
 	f.until(t, "Settings", s.page.loaded)
 	click("categories", "label", "/v1/settings?desc=0&sort=label")
 }
+
+// The folder for documents moved back is chosen in Settings, and Downloads is one click away (C231).
+func TestMoveBackFolder(t *testing.T) {
+	s, _, a, f := started(t)
+	f.down = `C:\Users\me\Downloads`
+	s.goTo(wire.Target{Page: wire.PageSettings})
+	f.until(t, "Settings", s.page.loaded)
+	shown := func(want string, chosen bool) {
+		t.Helper()
+		var text string
+		view.Walkthrough(s.screen().page.Blocks, func(b view.Block) {
+			if b, ok := b.(view.Facts); ok && b.ID == "pc" {
+				text = b.Rows[0].Text
+			}
+		})
+		back := slices.ContainsFunc(view.ButtonsOf(s.screen().page.Blocks), func(b view.Button) bool { return b.Act.Name == view.ActMoveBackDefault })
+		if text != want || back != chosen {
+			t.Errorf("%q, way back %v", text, back)
+		}
+	}
+	shown(f.down, false)
+	s.act(button(t, s, "move_back").Act) // cancelled
+	if a.moveBack != "" || f.start != f.down {
+		t.Errorf("%q, began in %q", a.moveBack, f.start)
+	}
+	f.picked = `C:\Users\me\iCloudDrive\Downloads`
+	s.act(button(t, s, "move_back").Act)
+	shown(f.picked, true)
+	s.act(button(t, s, "move_back_default").Act)
+	shown(f.down, false)
+
+	a.saveErr = pcapp.ErrPath
+	s.act(button(t, s, "move_back").Act)
+	shown(f.down, false)
+	if s.message == nil || !strings.HasPrefix(s.message.Text, "Nothing was changed.") {
+		t.Errorf("%+v", s.message)
+	}
+	a.saveErr = errors.New("disk full")
+	s.act(button(t, s, "move_back").Act)
+	shown(f.picked, true)
+	if s.message == nil || !strings.Contains(s.message.Text, "until TidySafe is closed") {
+		t.Errorf("%+v", s.message)
+	}
+}

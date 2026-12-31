@@ -3,6 +3,7 @@ package pcgui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"io"
@@ -128,6 +129,8 @@ type fakeApp struct {
 	asked    int
 	maintain []Request
 	archive  string
+	moveBack string
+	saveErr  error // of SetMoveBackFolder
 }
 
 func newFakeApp() *fakeApp {
@@ -148,6 +151,13 @@ func (a *fakeApp) Columns(t string, n int) []int {
 func (a *fakeApp) SetColumns(t string, w []int)    { a.columns[t] = w }
 func (a *fakeApp) ArchiveFolder() string           { return a.archive }
 func (a *fakeApp) SetArchiveFolder(r string) error { a.archive = r; return nil }
+func (a *fakeApp) MoveBackFolder() string          { return a.moveBack }
+func (a *fakeApp) SetMoveBackFolder(p string) error {
+	if !errors.Is(a.saveErr, pcapp.ErrPath) {
+		a.moveBack = p
+	}
+	return a.saveErr
+}
 
 func (a *fakeApp) set(l pcapp.Link) {
 	a.mu.Lock()
@@ -174,6 +184,8 @@ type fakeFront struct {
 	yes     bool
 	saved   string
 	down    string // Downloads
+	picked  string // of pickFolder, "" = cancelled
+	start   string // where it began
 	opened  []string
 	asked   []string
 	focused string
@@ -190,7 +202,11 @@ func (f *fakeFront) ask(title, text, yes string) bool {
 	return f.yes
 }
 func (f *fakeFront) saveAs(name string) (string, bool) { return f.saved, f.saved != "" }
-func (f *fakeFront) downloads() (string, error)        { return f.down, nil }
+func (f *fakeFront) pickFolder(_, start string) (string, bool) {
+	f.start = start
+	return f.picked, f.picked != ""
+}
+func (f *fakeFront) downloads() (string, error) { return f.down, nil }
 func (f *fakeFront) openFolder(p string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

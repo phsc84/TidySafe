@@ -33,6 +33,8 @@ type WaitingState struct {
 	Changed bool              // Values are not the proposal any more
 	More    bool              // the fold is open
 	Running string
+	// MoveBack is the folder of this PC for *Move back to Downloads* (C231).
+	MoveBack string
 }
 
 const nothingFiled = "Dry run: nothing is filed"
@@ -228,7 +230,7 @@ func likeCard(w wire.Waiting, s WaitingState) *Card {
 // removeCard is for a document that should not have been taken in (C143).
 func removeCard(sh wire.Shell, s WaitingState) Card {
 	off := s.Running != "" || sh.Stopped != nil
-	back := Button{ID: "return", Text: "Move back to Downloads", Act: Act{Name: ActReturn}, Disabled: off, Tip: "Saves the document in the Downloads folder of this PC and takes it out of TidySafe"}
+	back := Button{ID: "return", Text: "Move back to Downloads", Act: Act{Name: ActReturn}, Disabled: off, Tip: "Saves the document in " + s.MoveBack + " and takes it out of TidySafe. The folder can be changed in Settings."}
 	del := Button{ID: "delete", Text: "Delete…", Act: Act{Name: ActDelete}, Disabled: off, Tip: "Puts the document into the bin; it can be restored for 30 days"}
 	switch s.Running {
 	case ActReturn:

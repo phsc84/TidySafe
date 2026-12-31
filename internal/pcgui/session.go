@@ -3,12 +3,9 @@ package pcgui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"io"
 	"log/slog"
-	"net/url"
-	"strconv"
 	"time"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
@@ -45,6 +42,8 @@ type App interface {
 	SetColumns(table string, w []int)
 	ArchiveFolder() string
 	SetArchiveFolder(root string) error
+	MoveBackFolder() string
+	SetMoveBackFolder(path string) error
 }
 
 // Options are the other parts.
@@ -67,6 +66,8 @@ type front interface {
 	copy(text string)
 	ask(title, text, yes string) bool
 	saveAs(name string) (path string, ok bool)
+	// pickFolder asks for a folder, beginning in start.
+	pickFolder(title, start string) (path string, ok bool)
 	// downloads is the Downloads folder of the user.
 	downloads() (string, error)
 	// openFolder shows a file selected in Explorer. It runs beside the window's thread.
@@ -475,27 +476,3 @@ const (
 	inputCheck  = "check:"
 	inputSort   = "sort:"
 )
-
-// pageArg reads "<list>:<page>".
-func pageArg(arg string) (list string, n int) {
-	for i := len(arg) - 1; i > 0; i-- {
-		if arg[i] == ':' {
-			n, _ = strconv.Atoi(arg[i+1:])
-			return arg[:i], max(n, 1)
-		}
-	}
-	return arg, 1
-}
-
-func query(path string, q url.Values) string {
-	if len(q) == 0 {
-		return path
-	}
-	return path + "?" + q.Encode()
-}
-
-func pageQuery(q url.Values, name string, n int) {
-	if n > 1 {
-		q.Set(name, fmt.Sprint(n))
-	}
-}
