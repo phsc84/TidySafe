@@ -137,6 +137,7 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 **Additional since/seen tests:**
 - `seen` with `to_seq` < tail leaves later events unseen;
 - attention items survive `seen`;
+- `log_seen` takes the changes in the Log from the Dashboard and leaves the documents (C243; `TestLogSeen` in `internal/api` and `pcgui`);
 - `/v1/anchor?seq=` returns the stored hash and has a rate limit;
 - `/v1/seen` is allowed while halted.
 

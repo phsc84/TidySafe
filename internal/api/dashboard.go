@@ -53,7 +53,7 @@ type newBody struct {
 	Rows        []docRow
 	added       int // how many
 	total       int // documents
-	Changes     int // events in the range that are not about a document
+	Changes     int // events not about a document, since the last look at the Log
 	Page, Pages int
 }
 
@@ -171,7 +171,11 @@ func loadNew(db *sql.DB, v pipeline.View, dry bool, to int64, b *newBody) ([]doc
 	if !listAdded {
 		b.added = added
 	}
-	if b.Changes, err = count(db, `SELECT COUNT(*) FROM events e WHERE `+sinceChanges, b.From, b.To); err != nil {
+	logSeen, err := pipeline.LogSeenSeq(db)
+	if err != nil {
+		return nil, nil, err
+	}
+	if b.Changes, err = count(db, `SELECT COUNT(*) FROM events e WHERE `+logChanges, logSeen, b.To); err != nil {
 		return nil, nil, err
 	}
 	size := max(v.Policy.UI.Since.MaxRows, 1)

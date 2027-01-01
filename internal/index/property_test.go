@@ -123,7 +123,7 @@ func (g *gen) next() genEvent {
 	case n < 85:
 		return genEvent{"kill_switch", d, "", map[string]any{"present": g.r.IntN(2) == 0}}
 	case n < 87:
-		return genEvent{"seen", journal.ActorUser, "", map[string]any{"from_seq": 1, "to_seq": g.r.IntN(5000)}}
+		return genEvent{g.pick("seen", "log_seen"), journal.ActorUser, "", map[string]any{"from_seq": 1, "to_seq": g.r.IntN(5000)}}
 	case n < 89:
 		return genEvent{"config_loaded", d, "", map[string]any{"policy_sha256": g.pick("p1", "p2"), "rules_sha256": g.pick("r1", "r2"), "mode": g.pick("dry_run", "supervised", "live"), "fingerprint": g.pick("fA", "fB", "fC")}}
 	case n < 90:

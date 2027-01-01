@@ -119,6 +119,7 @@ var eventTexts = map[string]func(d eventData) string{
 
 	"health":            healthText,
 	"attention_changed": attentionText,
+	"log_seen":          func(d eventData) string { return "log seen up to seq " + d.str("to_seq") },
 	"seen":              func(d eventData) string { return "seen up to seq " + d.str("to_seq") },
 	"kill_switch":       func(d eventData) string { return "kill switch " + either(d["present"] == true, "on", "off") },
 	"halted":            func(d eventData) string { return "stopped: " + d.str("reason") + paren(d.str("detail")) },

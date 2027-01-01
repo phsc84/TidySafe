@@ -162,13 +162,13 @@ func wouldDo(d wire.RuleDraft, sh wire.Shell, s NewRuleState) Card {
 }
 
 // editCard starts the maintenance window. refused is why the Mac did not take over the last change.
-func editCard(id, title, text, refused, before, path string, b Button) []Block {
+func editCard(id, title, text, refused, before string, b Button) []Block {
 	var out []Block
 	if refused != "" {
 		out = append(out, Text{ID: "refused", Text: before + " " + refused, Tone: wire.ToneCritical})
 	}
 	b.Primary = true
-	return append(out, Card{ID: id, Title: title, Blocks: []Block{Text{ID: id, Text: text, Quiet: true}, Row{ID: id, Items: []Button{b}}, filePath("File on the Mac", path)}})
+	return append(out, Card{ID: id, Title: title, Blocks: []Block{Text{ID: id, Text: text, Quiet: true}, Row{ID: id, Items: []Button{b}}}})
 }
 
 // filePath says where the settings or rules of a page are.
@@ -183,8 +183,8 @@ func editRules() Button {
 // Rules are the rules in force (§18.6.6).
 func Rules(d wire.Rules, s ListState) Page {
 	p := Page{Title: "Rules", Desc: "What TidySafe decides by a rule. Without a rule it files a document like the last one of the same sender."}
-	p.Blocks = editCard("edit", "Change the rules", "A window asks for the Mac password and shows the rules in force. TidySafe checks your changes; until they are right, the old rules stay in force. Every saved version is recorded.",
-		d.Refused, "The changed rules.yaml was refused; the rules below stay in force.", d.Path, editRules())
+	p.Blocks = append([]Block{filePath("File on the Mac", d.Path)}, editCard("edit", "Change the rules", "A window asks for the Mac password and shows the rules in force. TidySafe checks your changes; until they are right, the old rules stay in force. Every saved version is recorded.",
+		d.Refused, "The changed rules.yaml was refused; the rules below stay in force.", editRules())...)
 	if len(d.Rows) == 0 {
 		p.Blocks = append(p.Blocks, Text{ID: "none", Text: "There are no rules. TidySafe files documents like the earlier ones of the same sender.", Quiet: true})
 		return p
@@ -261,10 +261,10 @@ func Settings(d wire.Settings, _ ListState) Page {
 		}
 		modes.Rows = append(modes.Rows, f)
 	}
-	p.Blocks = append(settingsHead(false), editCard("edit", "Mode", "To change the mode or another setting: a window asks for the Mac password, shows the settings and checks your changes. It also gives TidySafe write access to the archive, or takes it away again. Within about a minute this page shows the new settings. Before supervised: GUIDE-install, B5.",
-		d.Refused, "The changed settings were refused; the ones below stay in force.", d.Path, Button{ID: "edit", Text: "Edit Mac settings…", Act: Act{Name: ActEditSettings}, Tip: "Opens another window. The Mac asks for your password there."})...)
+	p.Blocks = append(settingsHead(false, d.Path), editCard("edit", "Mode", "To change the mode or another setting: a window asks for the Mac password, shows the settings and checks your changes. It also gives TidySafe write access to the archive, or takes it away again. Within about a minute this page shows the new settings. Before supervised: GUIDE-install, B5.",
+		d.Refused, "The changed settings were refused; the ones below stay in force.", Button{ID: "edit", Text: "Edit Mac settings…", Act: Act{Name: ActEditSettings}, Tip: "Opens another window. The Mac asks for your password there."})...)
 	card := p.Blocks[len(p.Blocks)-1].(Card)
-	card.Blocks = append([]Block{modes}, card.Blocks[:len(card.Blocks)-1]...)
+	card.Blocks = append([]Block{modes}, card.Blocks...)
 	p.Blocks[len(p.Blocks)-1] = card
 	t := Table{ID: "categories", Name: "Categories", Max: 14, NoOpen: true, Sort: d.Sort, Desc: d.Desc, Columns: []Column{
 		{ID: "order", Title: "Order", Width: 62, Right: true, Sort: "order"}, {ID: "id", Title: "ID", Width: 100, Sort: "id"},
@@ -288,7 +288,7 @@ func Settings(d wire.Settings, _ ListState) Page {
 		}
 		cols[i], high[i] = append(cols[i], Card{ID: "s_" + s.ID, Title: s.Title, Blocks: []Block{f}}), high[i]+h
 	}
-	p.Blocks = append(p.Blocks, Split{Share: 50, Left: cols[0], Right: cols[1]}, filePath("File on the Mac", d.Path))
+	p.Blocks = append(p.Blocks, Split{Share: 50, Left: cols[0], Right: cols[1]})
 	if d.Masked {
 		p.Blocks = append(p.Blocks, Row{ID: "reveal", Items: []Button{{ID: "reveal", Text: "Show the full IBANs", Link: true, Act: Act{Name: ActReveal}}}})
 	}
@@ -303,8 +303,8 @@ func logViews(technical bool) Row {
 
 const logDesc = "What TidySafe did, and how it is."
 
-// Log is §18.6.6, Overview.
-func Log(d wire.Log, f wire.ListFilter, s ListState) Page {
+// Log is §18.6.6, Overview. fresh are the entries that are new on this visit (C243).
+func Log(d wire.Log, f wire.ListFilter, s ListState, fresh map[int64]bool) Page {
 	p := Page{Title: "Log", Desc: logDesc, Blocks: []Block{logViews(false)}}
 	last := d.LastCheck
 	if last == "" {
@@ -324,7 +324,8 @@ func Log(d wire.Log, f wire.ListFilter, s ListState) Page {
 	t := Table{ID: "log", Name: "Log", Fill: true, NoOpen: true, Sort: d.Filter.Sort, Desc: d.Filter.Desc, Selected: s.Selected["log"], Columns: []Column{
 		{ID: "time", Title: "Time", Width: 112, Sort: "time"}, {ID: "category", Title: "Category", Width: 80, Sort: "category"}, {ID: "text", Title: "What happened", Fill: 1}, {ID: "by", Title: "By", Width: 90}}}
 	for _, r := range d.Rows {
-		t.Rows = append(t.Rows, Line{Key: fmt.Sprint(r.Seq), Cells: []Cell{{Text: r.Time, Quiet: true}, {Text: r.Category}, {Text: r.Text}, {Text: r.By, Quiet: true}}})
+		isNew := fresh[r.Seq] // the time stays as it is: it would not fit in bold
+		t.Rows = append(t.Rows, Line{Key: fmt.Sprint(r.Seq), Cells: []Cell{{Text: r.Time, Quiet: true}, {Text: r.Category, Strong: isNew}, {Text: r.Text, Strong: isNew}, {Text: r.By, Quiet: true}}})
 	}
 	p.Blocks = append(append(p.Blocks, t), pager("log_page", d.At, plural(d.At.Total, "entry", "entries"))...)
 	return p

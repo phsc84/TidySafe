@@ -417,6 +417,7 @@ func TestAttentionSeenStats(t *testing.T) {
 	c.d("halted", "", map[string]any{"reason": "journal_failure", "detail": ""})
 	c.d("kill_switch", "", map[string]any{"present": true})
 	c.add("seen", journal.ActorUser, "", map[string]any{"from_seq": 1, "to_seq": 3})
+	c.add("log_seen", journal.ActorUser, "", map[string]any{"to_seq": 2})
 	c.d("run_finished", "", map[string]any{"duration_ms": 5, "counts": map[string]any{"filed": 2, "review": 1, "errors": 0}})
 	c.add("ingest_result", journal.ActorIngest, "", map[string]any{"status": "ok"})
 	c.d("ingest_stopped", "", map[string]any{"reason": "stale"})
@@ -436,6 +437,9 @@ func TestAttentionSeenStats(t *testing.T) {
 	}
 	if got := q1(t, ix, `SELECT value FROM meta WHERE key='last_seen_seq'`); got != "3" {
 		t.Errorf("last_seen_seq = %s", got)
+	}
+	if got := q1(t, ix, `SELECT value || (SELECT notable FROM events WHERE event = 'log_seen') FROM meta WHERE key='last_seen_log_seq'`); got != "20" {
+		t.Errorf("last_seen_log_seq and notable = %s", got)
 	}
 	if got := q1(t, ix, `SELECT value FROM meta WHERE key='ingest_state'`); got != "stopped:stale" {
 		t.Errorf("ingest_state = %s", got)

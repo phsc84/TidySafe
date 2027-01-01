@@ -132,7 +132,8 @@ func newCard(d wire.Dashboard, s ListState) Card {
 	var more Row
 	more.ID = "new_more"
 	if d.Changes > 0 {
-		more.Items = append(more.Items, Button{ID: "new_changes", Text: plural(d.Changes, "change", "changes") + " in the Log", Link: true, Act: Go(wire.Target{Page: wire.PageLog})})
+		more.Items = append(more.Items, Button{ID: "new_changes", Text: plural(d.Changes, "change", "changes") + " in the Log", Link: true,
+			Act: Go(wire.Target{Page: wire.PageLog, With: map[string]string{"category": ""}})}) // without the filters of an earlier visit
 	}
 	if d.FoundInArchive > 0 {
 		more.Items = append(more.Items, Button{ID: "new_found", Text: plural(d.FoundInArchive, "file", "files") + " found in the archive", Link: true,

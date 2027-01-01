@@ -150,6 +150,7 @@ var projections = map[string]func(*projector) error{
 	"resumed":           (*projector).haltState,
 	"kill_switch":       (*projector).haltState,
 	"seen":              (*projector).seen,
+	"log_seen":          (*projector).logSeen,
 	"ingest_started":    (*projector).ingestStarted,
 	"ingest_stopped":    (*projector).ingestStopped,
 	"ingest_result":     (*projector).ingestResult,
@@ -184,6 +185,14 @@ func (p *projector) seen() error {
 		return err
 	}
 	return p.setMeta("last_seen_at", p.rec.TS)
+}
+
+func (p *projector) logSeen() error {
+	var d event.LogSeen
+	if err := p.decode(&d); err != nil {
+		return err
+	}
+	return p.setMeta("last_seen_log_seq", strconv.FormatInt(d.ToSeq, 10))
 }
 
 func (p *projector) ingestStarted() error {

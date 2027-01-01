@@ -27,16 +27,18 @@ func TestIntervals(t *testing.T) {
 	}
 }
 
-// Both views of the settings begin alike: the two buttons, and below them what the shown settings are (C240).
+// Both views of the settings begin alike: the two buttons, and below them what the shown settings are (C240) and
+// in which file (C242).
 func TestSettingsHead(t *testing.T) {
 	for name, c := range map[string]struct {
 		page  Page
 		off   string // the button of the view that is shown
 		about string
+		file  string
 	}{
-		"Mac":      {Settings(wire.Settings{}, ListState{}), "mac", "Settings of TidySafe on the Mac. "},
-		"unloaded": {Page{Blocks: Unloaded(wire.PageSettings)}, "mac", "Settings of TidySafe on the Mac. "},
-		"PC":       {PC(PCSettings{}), "pc", "Settings of TidySafe on this PC. "},
+		"Mac":      {Settings(wire.Settings{Path: "/x"}, ListState{}), "mac", "Settings of TidySafe on the Mac. ", "File on the Mac"},
+		"unloaded": {Page{Blocks: Unloaded(wire.PageSettings)}, "mac", "Settings of TidySafe on the Mac. ", ""},
+		"PC":       {PC(PCSettings{Path: "/x"}), "pc", "Settings of TidySafe on this PC. ", "File on this PC"},
 	} {
 		if len(c.page.Blocks) < 2 || c.page.Desc != "" {
 			t.Fatalf("%s: %+v", name, c.page)
@@ -45,6 +47,18 @@ func TestSettingsHead(t *testing.T) {
 		about, _ := c.page.Blocks[1].(Text)
 		if len(views.Items) != 2 || !strings.HasPrefix(about.Text, c.about) {
 			t.Fatalf("%s: %+v, %+v", name, views, about)
+		}
+		var files []string
+		for i, b := range c.page.Blocks {
+			if f, ok := b.(Facts); ok && f.ID == "path" {
+				files = append(files, f.Rows[0].Name)
+				if i != 2 || f.Rows[0].Text != "/x" {
+					t.Errorf("%s: block %d, %+v", name, i, f)
+				}
+			}
+		}
+		if strings.Join(files, " ") != c.file {
+			t.Errorf("%s: files %q", name, files)
 		}
 		for i, text := range []string{"Mac", "PC"} {
 			if b := views.Items[i]; b.Text != text || b.Disabled != (b.ID == c.off) || !b.Offline {

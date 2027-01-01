@@ -13,6 +13,7 @@ var All = []Data{
 	Health{},
 	AttentionChanged{},
 	Seen{},
+	LogSeen{},
 	JournalRepaired{},
 	Error{},
 	RunStarted{},
@@ -57,6 +58,7 @@ func (Resumed) Event() string          { return "resumed" }
 func (Health) Event() string           { return "health" }
 func (AttentionChanged) Event() string { return "attention_changed" }
 func (Seen) Event() string             { return "seen" }
+func (LogSeen) Event() string          { return "log_seen" }
 func (JournalRepaired) Event() string  { return "journal_repaired" }
 func (Error) Event() string            { return "error" }
 func (RunStarted) Event() string       { return "run_started" }

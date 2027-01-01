@@ -498,6 +498,7 @@ type Log struct {
 	Filtered   bool       `json:"filtered"`
 	Categories []Option   `json:"categories"`
 	Rows       []LogEntry `json:"rows"`
+	New        []int64    `json:"new,omitempty"` // the changes the Dashboard counts, on any page and with any filter (C243)
 	At         Pages      `json:"at"`
 }
 
@@ -519,9 +520,10 @@ type Hello struct {
 
 // --- requests with a body ---
 
-// Seen is POST /v1/seen.
+// Seen is POST /v1/seen. With Log only the changes in the Log were seen (C243).
 type Seen struct {
 	ToSeq int64 `json:"to_seq"`
+	Log   bool  `json:"log,omitempty"`
 }
 
 // PreviewRequest is POST /v1/waiting/{id}/preview.

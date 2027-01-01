@@ -167,6 +167,7 @@ func TestDamagedEvents(t *testing.T) {
 		{"halted", "", map[string]any{"reason": list}},
 		{"kill_switch", "", map[string]any{"present": "x"}},
 		{"seen", "", map[string]any{"to_seq": "x"}},
+		{"log_seen", "", map[string]any{"to_seq": "x"}},
 		{"ingest_stopped", "", map[string]any{"reason": list}},
 		{"ingest_result", "", map[string]any{"status": list}},
 		{"ingest_discarded", "", map[string]any{"status": list}},
