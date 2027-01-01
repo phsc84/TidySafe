@@ -137,12 +137,22 @@ func TestSeenAndAnchor(t *testing.T) {
 	if m, h, _, err := d.AnchorAt(n); err != nil || m != n || h != hash {
 		t.Errorf("the journal says %d %s %v", m, h, err)
 	}
-	if err := d.MarkSeen(ctx, n, "ui:admin"); err != nil || seen() != n {
+	logSeen := func() (n int64) { d.Read(func(db *sql.DB) error { n, _ = LogSeenSeq(db); return nil }); return }
+	if err := d.MarkLogSeen(ctx, n-1, "ui:admin"); err != nil || logSeen() != n-1 || seen() != 0 { // the documents stay new (C243)
+		t.Errorf("%v, log seen %d, seen %d", err, logSeen(), seen())
+	}
+	if err := d.MarkLogSeen(ctx, n+100, "ui:admin"); code(err) != control.CodeBadRequest {
+		t.Errorf("log beyond the end: %v", err)
+	}
+	if err := d.MarkSeen(ctx, n, "ui:admin"); err != nil || seen() != n || logSeen() != n {
 		t.Errorf("%v, seen %d", err, seen())
 	}
 	events := len(e.events())
 	if err := d.MarkSeen(ctx, n-1, "ui:admin"); err != nil || seen() != n || len(e.events()) != events {
 		t.Errorf("an older page moved the cursor back: %v, %d", err, seen())
+	}
+	if err := d.MarkLogSeen(ctx, n, "ui:admin"); err != nil || len(e.events()) != events {
+		t.Errorf("seen already: %v, %d events", err, len(e.events())-events)
 	}
 	if err := d.MarkSeen(ctx, n+100, "ui:admin"); code(err) != control.CodeBadRequest {
 		t.Errorf("beyond the end: %v", err)

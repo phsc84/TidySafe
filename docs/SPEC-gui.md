@@ -74,7 +74,7 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | GET | `/v1/summary?after=` | counts and attention for the poller (§20.7.3); was `/api/summary` |
 | GET | `/v1/anchor?seq=` | journal anchor (§20.5); was `/anchor`, now with the token |
 | GET | `/v1/dashboard?waiting_page=&page=&to=&reveal=` | Dashboard |
-| POST | `/v1/seen` | `{to_seq}`; also while halted, it moves no files |
+| POST | `/v1/seen` | `{to_seq, log}`; with `log` only the changes in the Log were seen (§19.1). Also while halted, it moves no files |
 | GET | `/v1/waiting/{id}?reveal=` | one document that waits for the user |
 | POST | `/v1/waiting/{id}/preview` | `{values}` → target, what is missing, errors by field, name taken (§18.6.3). **Changes nothing**, is not journaled, never reaches the worker |
 | POST | `/v1/waiting/{id}/file` | `{version, values, expect}` |
@@ -334,7 +334,7 @@ Wireframes: Appendix J.2.
 
 1. **Needs your attention:** active items (§19.3) by severity, with *Open*. Only if there are any.
 2. **Waiting for you:** every open item, oldest first (in `dry_run` the virtual ones too): original name, to check, folder, file name, please add, age. In `supervised`: check boxes and *Approve n selected*. If none is complete: "Nothing can be approved from the list: every document here still lacks something." Empty: "Nothing is waiting for you."
-3. **New since your last visit:** one row per document (§19.2), newest first: time, original name, result, sender, folder, file name. More than 20 files found in the archive are only counted. Changes that are not about a document: "3 changes in the Log". *Mark as seen* moves the cursor to the end of the range shown; what arrives later stays new. An upload appears with its result, so together with its row in *Waiting for you*, and not while it is still being read; if a run ends without a result, it appears then (C225). The time of the last visit stands beside the title, after the number of documents if there are any. Empty: "Nothing new.", or "Nothing has happened yet." before the first visit. The card shows no numbers of events and no checksum: the PC app compares the anchors itself (§20.5, C229).
+3. **New since your last visit:** one row per document (§19.2), newest first: time, original name, result, sender, folder, file name. More than 20 files found in the archive are only counted. Changes that are not about a document: "3 changes in the Log"; the link opens the Log without filters, and the line goes once they were shown there (C243). *Mark as seen* moves the cursor to the end of the range shown; what arrives later stays new. An upload appears with its result, so together with its row in *Waiting for you*, and not while it is still being read; if a run ends without a result, it appears then (C225). The time of the last visit stands beside the title, after the number of documents if there are any. Empty: "Nothing new.", or "Nothing has happened yet." before the first visit. The card shows no numbers of events and no checksum: the PC app compares the anchors itself (§20.5, C229).
 
 *Check for uploads* below *Waiting for you* (C236) is for a user who waits for an upload: the Mac looks into the upload folder at once (SPEC-mac §22.4.3), and the page loads every 2 s until a new document appears, for at most 90 s. Then a message says that iCloud may still be uploading.
 
@@ -390,8 +390,8 @@ A document in the bin has the card *In the bin*: when it was deleted or moved ba
 
 #### 18.6.6 Rules, Settings, Log
 
-- **Rules:** *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. Every column sorts (C139); it opens in the order of evaluation, and rows that are equal in the chosen column stay in it. A rule's page: conditions, date rule, note, origin, last 10 documents.
-- **Settings** has two views, *Mac* (as it opens) and *PC* (C232, C240). A line below the two buttons says whose settings they are and what a change needs. **On the Mac:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit Mac settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6). The path of the file on the Mac stands at the end, with *Copy*.
+- **Rules:** below the description the path of the file on the Mac, with *Copy* (C242). *Edit rules…* (primary) starts the maintenance window (§20.3.1). Refused changes with their reason on top. Table: ID, active, order, category, sender, conditions, used, last used, origin. Every column sorts (C139); it opens in the order of evaluation, and rows that are equal in the chosen column stay in it. A rule's page: conditions, date rule, note, origin, last 10 documents.
+- **Settings** has two views, *Mac* (as it opens) and *PC* (C232, C240). A line below the two buttons says whose settings they are and what a change needs; below it stands the path of their file, with *Copy* (C242). **On the Mac:** *Mode* first: the three modes with what they do and the access to the archive, the one in force marked. *Edit Mac settings…* (primary) starts the maintenance window. Then categories, by precedence; every column sorts (C139). Then the sections of C109 with one entry per line. Read-only (I6).
 - **Settings, PC** (C232): everything in `config.json` (SPEC-pc App. I.1), so that nobody has to open the file. It needs no password and no connection, and counts at once; the way to it is there even before the Mac has answered. Cards:
   - *Move back:* the folder for documents moved back (§18.7), *Change folder…* with the folder dialog of Windows and, once one is chosen, *Use the Downloads folder of Windows* (C231).
   - *Window and notifications:* the two switches of the tray menu, and three times as lists: how often the Mac is asked, how often a notification may sum up, and how long the Mac may be out of reach before a notification says so. A time set by hand in the file is in its list too.
@@ -399,10 +399,10 @@ A document in the bin has the card *In the bin*: when it was deleted or moved ba
   - *Connection:* address, admin user, port and the fingerprint of the Mac's key, read-only: a wrong value would cut this PC off. Setup sets them.
   - *Remove TidySafe…* starts the maintenance window (§20.3.3).
 
-  The path of `config.json` stands at the end, with *Copy*, as on the Mac. *Edit PC settings…* in the tray menu opens this view (C241).
+  *Edit PC settings…* in the tray menu opens this view (C241).
 
   If the settings could not be read at the start, nothing is saved, so that the damaged file is not replaced by defaults; the message says to run setup.
-- **Log:** *Overview* and *Technical*. Overview: *Health now*, *Last check of the inbox*, then the list with filters *From*, *To*, *Category*, *Text* (C106). Technical: every event with number, filters *Event* and *Document*.
+- **Log:** *Overview* and *Technical*. Overview: *Health now*, *Last check of the inbox*, then the list with filters *From*, *To*, *Category*, *Text* (C106). The changes the Dashboard announced are bold until the user leaves the page (C243). Technical: every event with number, filters *Event* and *Document*.
 
 #### 18.6.7 Bin
 
@@ -455,6 +455,7 @@ Look, colors, shell and the order of the keys stay like DeskSafe's pages, so bot
 
 - The journal is the record of everything that happened. The **seen cursor** (`meta.last_seen_seq`) marks how far the user has looked. The Dashboard shows all *notable* events with `seq > last_seen_seq`, plus all *currently active* attention items regardless of the cursor.
 - **Mark as seen** sends the `to_seq` of the page on the screen, so events that arrived later stay unseen. It is logged as a `seen` event.
+- **The Log has a cursor of its own** (`meta.last_seen_log_seq`, C243), because looking at the Log says nothing about the documents. The changes that are not about a document are new after the later of the two cursors; only those the Overview lists count. `GET /v1/log` names them all in `new`, whatever the filter and the page. Once each of them was on the page, the app sends their highest number with `log: true`; it is logged as `log_seen`. One that a filter or another page hides stays announced. If sending fails, they stay announced, and the next look at the Log tries again.
 - Attention items (§19.3) never disappear by being marked as seen. They disappear only when their condition ends.
 
 ### 19.2 Notable events
@@ -504,7 +505,7 @@ Transitions emit `attention_changed`. The `attention` table holds the active set
 
 ### 19.4 Where it is shown
 
-The Dashboard (§18.6.1) shows the active attention items and the documents of the range `last_seen_seq < seq ≤ to_seq`; the *Log* (§18.6.6) shows the changes that are not about a document. *Mark as seen* sends the `to_seq` of the page on the screen. Loading a page never moves the cursor. On a first installation (`last_seen_seq` absent) the range starts at seq 1.
+The Dashboard (§18.6.1) shows the active attention items and the documents of the range `last_seen_seq < seq ≤ to_seq`; the *Log* (§18.6.6) shows the changes that are not about a document. *Mark as seen* sends the `to_seq` of the page on the screen. A GET never moves a cursor; the app moves the one of the Log after it has shown the changes (§19.1). On a first installation (`last_seen_seq` absent) the range starts at seq 1.
 
 ---
 

@@ -25,6 +25,10 @@ const sinceActivity = `e.notable = 1 AND e.seq > ?1 AND e.seq <= ?2 AND e.file_i
 // sinceChanges are the notable events that are not about a document; the Log lists them (C106).
 const sinceChanges = `e.notable = 1 AND e.seq > ? AND e.seq <= ? AND e.event IN ('rule_created', 'rules_edited', 'mode_changed', 'config_loaded', 'config_rejected', 'halted', 'resumed', 'kill_switch', 'journal_repaired')`
 
+// logChanges are those after the last look at the Log (C243). Only what the Log lists counts, or the
+// Dashboard would announce something that is not there.
+var logChanges = sinceChanges + ` AND ` + logEvents
+
 // maxAddedListed: more files than this put into the archive are only counted, e.g. after the first
 // reading of an existing archive.
 const maxAddedListed = 20

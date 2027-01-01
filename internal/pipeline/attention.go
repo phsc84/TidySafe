@@ -99,6 +99,15 @@ func (d *Daemon) keepWaiting() {
 // MarkSeen moves the seen cursor to what the user has on the page (§19.1). It moves no files, so it
 // also works while halted.
 func (d *Daemon) MarkSeen(ctx context.Context, to int64, actorID string) error {
+	return d.markSeen(ctx, to, actorID, SeenSeq, event.Seen{ToSeq: to})
+}
+
+// MarkLogSeen does the same for the changes the user has seen in the Log (C243).
+func (d *Daemon) MarkLogSeen(ctx context.Context, to int64, actorID string) error {
+	return d.markSeen(ctx, to, actorID, LogSeenSeq, event.LogSeen{ToSeq: to})
+}
+
+func (d *Daemon) markSeen(ctx context.Context, to int64, actorID string, cursor func(*sql.DB) (int64, error), ev event.Data) error {
 	_, err := d.submit(ctx, func() (any, error) {
 		tail, _ := d.j.Tail()
 		if to < 0 || to > tail {
@@ -107,10 +116,10 @@ func (d *Daemon) MarkSeen(ctx context.Context, to int64, actorID string) error {
 		if d.indexBroken {
 			return nil, control.Errorf(control.CodeHalted, "the index is not available")
 		}
-		if seen, err := SeenSeq(d.ix.DB()); err != nil || to <= seen {
+		if seen, err := cursor(d.ix.DB()); err != nil || to <= seen {
 			return nil, err // seen already, e.g. in another window
 		}
-		_, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, Data: event.Seen{ToSeq: to}})
+		_, err := d.appendAs(journal.Event{Actor: journal.ActorUser, ActorID: actorID, Data: ev})
 		return nil, err
 	})
 	return err
@@ -122,6 +131,12 @@ func SeenSeq(db *sql.DB) (n int64, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
+	return n, err
+}
+
+// LogSeenSeq is the last change the user has seen in the Log, or with everything else (C243).
+func LogSeenSeq(db *sql.DB) (n int64, err error) {
+	err = db.QueryRow(`SELECT COALESCE(MAX(CAST(value AS INTEGER)), 0) FROM meta WHERE key IN ('last_seen_seq', 'last_seen_log_seq')`).Scan(&n)
 	return n, err
 }
 

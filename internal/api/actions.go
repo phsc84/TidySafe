@@ -165,10 +165,14 @@ func (s *Server) v1Seen(w http.ResponseWriter, r *http.Request) error {
 	if err := readBody(w, r, &req); err != nil {
 		return err
 	}
-	if err := s.b.MarkSeen(r.Context(), req.ToSeq, actorOf(r)); err != nil {
+	mark, out := s.b.MarkSeen, wire.Done{Message: "Marked as seen.", Next: &wire.Target{Page: wire.PageDashboard}}
+	if req.Log {
+		mark, out = s.b.MarkLogSeen, wire.Done{}
+	}
+	if err := mark(r.Context(), req.ToSeq, actorOf(r)); err != nil {
 		return refuse(http.StatusConflict, wire.CodeConflict, "That did not work. Please try again.")
 	}
-	return answer(s, w, wire.Done{Message: "Marked as seen.", Next: &wire.Target{Page: wire.PageDashboard}})
+	return answer(s, w, out)
 }
 
 // v1Look asks the ingest agent to look into the upload folder now (C236).

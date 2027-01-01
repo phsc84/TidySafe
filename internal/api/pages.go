@@ -440,7 +440,7 @@ func (s *Server) v1Log(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return readError(err, "")
 	}
-	out := wire.Log{Filter: filterOf(q, l), Problem: b.Error, Filtered: b.Filtered, Categories: wireOptions(b.Categories), Rows: []wire.LogEntry{},
+	out := wire.Log{Filter: filterOf(q, l), Problem: b.Error, Filtered: b.Filtered, Categories: wireOptions(b.Categories), Rows: []wire.LogEntry{}, New: b.New,
 		At: wire.Pages{Page: b.Page, Pages: b.Pages, Total: b.Total}, Health: []wire.Fact{}}
 	for _, h := range b.Health {
 		f := wire.Fact{Name: h.Name, Text: h.Label, Tone: map[string]wire.Tone{"ok": wire.ToneOK, "bad": wire.ToneCritical}[h.State]}

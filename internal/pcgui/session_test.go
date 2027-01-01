@@ -240,6 +240,67 @@ func TestSeen(t *testing.T) {
 	}
 }
 
+// What the Dashboard announced is bold in the Log during the visit, and seen once it was shown (C243).
+func TestLogSeen(t *testing.T) {
+	logOf := func(fresh, rows string) string {
+		return `{"api":1,"shell":{},"page":{"filter":{"sort":"time","desc":true},"at":{"page":1,"pages":2},"new":` + fresh + `,"rows":` + rows + `}}`
+	}
+	s, m, _, f := started(t)
+	m.set(func() {
+		m.posted = `{"api":1,"shell":{},"page":{"message":""}}`
+		m.answer["/v1/log"] = logOf("[40,42]", `[{"seq":42,"text":"b"},{"seq":41,"text":"x"}]`)
+	})
+	bold := func() (out string) {
+		view.Walkthrough(s.screen().page.Blocks, func(b view.Block) {
+			if t, ok := b.(view.Table); ok {
+				for _, r := range t.Rows {
+					if r.Cells[2].Strong {
+						out += r.Key + " "
+					}
+				}
+			}
+		})
+		return out
+	}
+	s.goTo(wire.Target{Page: wire.PageLog, With: map[string]string{"q": "b"}})
+	s.goBack()
+	link := button(t, s, "new_changes").Act
+	s.act(link)
+	if s.page.(*overviewPage).filter.Q != "" {
+		t.Error("a filter of an earlier visit hides what is new")
+	}
+	f.until(t, "the Log", func() bool { return bold() == "42 " })
+	if n := count(m.called(), "POST /v1/seen"); n != 0 {
+		t.Errorf("seen %d times although one entry is on the next page", n)
+	}
+	m.set(func() {
+		m.answer["/v1/log"] = logOf("[40,42]", `[{"seq":40,"text":"a"}]`)
+		m.fail["POST /v1/seen"] = errors.New("x")
+	})
+	s.reload()
+	f.until(t, "a failed try", func() bool { return count(m.called(), "POST /v1/seen") == 1 && s.page.(*overviewPage).sent == 0 })
+	m.set(func() { delete(m.fail, "POST /v1/seen") })
+	s.reload()
+	board := s.pages[keyOf(wire.Target{Page: wire.PageDashboard})].(*dashboardPage)
+	f.until(t, "seen", func() bool { return board.d.Changes == 0 })
+	if i := slices.Index(m.called(), "POST /v1/seen"); m.sent()[i] != `{"to_seq":42,"log":true}` {
+		t.Errorf("%v", m.sent())
+	}
+	m.set(func() {
+		m.answer["/v1/log"] = logOf("[]", `[{"seq":42,"text":"b"},{"seq":41,"text":"x"},{"seq":40,"text":"a"}]`)
+	})
+	s.reload()
+	f.until(t, "both stay bold on this visit", func() bool { return bold() == "42 40 " })
+	s.goTo(wire.Target{Page: wire.PageDashboard})
+	s.goTo(wire.Target{Page: wire.PageLog})
+	if got := bold(); got != "" {
+		t.Errorf("bold on the next visit: %s", got)
+	}
+	if n := count(m.called(), "POST /v1/seen"); n != 2 {
+		t.Errorf("sent %d times", n)
+	}
+}
+
 // A lost answer: the action is never repeated, the app looks what became of it.
 func TestLostAnswer(t *testing.T) {
 	s, m, _, f := started(t)

@@ -297,6 +297,7 @@ type logPage[T any] struct {
 	d    *T
 	show func(T, wire.ListFilter, view.ListState) view.Page
 	at   func(T) (wire.ListFilter, wire.Pages)
+	took func(*session, T) // after each answer, nil = nothing to do
 }
 
 func (p *logPage[T]) loaded() bool { return p.d != nil }
@@ -307,6 +308,9 @@ func (p *logPage[T]) load(s *session) {
 	fetch(s, query(p.path, q), func(d T) {
 		p.d = &d
 		p.sorted(p.at(d))
+		if p.took != nil {
+			p.took(s, d)
+		}
 	})
 }
 
@@ -322,6 +326,64 @@ func (p *logPage[T]) view(s *session) view.Page {
 
 func (p *logPage[T]) act(s *session, a view.Act) { p.actList(s, a) }
 
+// overviewPage is the Overview of the Log. What the Dashboard announced is bold until the user leaves the
+// page, and counts as seen once it was shown (C243).
+type overviewPage struct {
+	logPage[wire.Log]
+	fresh map[int64]bool // new entries shown on this visit
+	sent  int64          // the Mac knows that they were seen up to here
+}
+
+func newOverviewPage() *overviewPage {
+	p := &overviewPage{fresh: map[int64]bool{}}
+	p.path, p.took = "/v1/log", p.shown
+	p.show = func(d wire.Log, f wire.ListFilter, s view.ListState) view.Page { return view.Log(d, f, s, p.fresh) }
+	p.at = func(d wire.Log) (wire.ListFilter, wire.Pages) { return d.Filter, d.At }
+	return p
+}
+
+func (p *overviewPage) leave() { p.fresh = map[int64]bool{} }
+
+// shown tells the Mac when every new entry has been on the page. One that a filter hides, or that is on
+// another page, stays announced.
+func (p *overviewPage) shown(s *session, d wire.Log) {
+	for _, r := range d.Rows {
+		if slices.Contains(d.New, r.Seq) {
+			p.fresh[r.Seq] = true
+		}
+	}
+	if len(d.New) == 0 || slices.ContainsFunc(d.New, func(seq int64) bool { return !p.fresh[seq] }) {
+		return
+	}
+	to := slices.Max(d.New)
+	if to <= p.sent {
+		return
+	}
+	p.sent = to
+	go func() {
+		_, err := s.opt.Mac.Post(s.ctx, "/v1/seen", wire.Seen{ToSeq: to, Log: true}, new(wire.Done))
+		s.f.post(func() {
+			if s.ctx.Err() != nil {
+				return
+			}
+			if err != nil { // the Dashboard still announces them; the next look at the Log tries again
+				s.opt.Log.Warn("window: log not marked as seen", "error", err.Error())
+				p.sent = 0
+				return
+			}
+			b, ok := s.pages[keyOf(wire.Target{Page: wire.PageDashboard})].(*dashboardPage)
+			if !ok || b.d == nil {
+				return
+			}
+			if s.page == sheet(b) { // the user was faster than the Mac
+				s.refresh()
+				return
+			}
+			b.d.Changes = 0 // what it shows until it is loaded again
+		})
+	}()
+}
+
 // newPage makes the pages of rules, settings and log.
 func newPage(t wire.Target) sheet {
 	switch t.Page {
@@ -336,7 +398,7 @@ func newPage(t wire.Target) sheet {
 	case view.PagePC:
 		return pcPage{}
 	case wire.PageLog:
-		return &logPage[wire.Log]{path: "/v1/log", show: view.Log, at: func(d wire.Log) (wire.ListFilter, wire.Pages) { return d.Filter, d.At }}
+		return newOverviewPage()
 	case wire.PageTechnical:
 		return &logPage[wire.Technical]{path: "/v1/log/technical", show: view.Technical, at: func(d wire.Technical) (wire.ListFilter, wire.Pages) { return d.Filter, d.At }}
 	}

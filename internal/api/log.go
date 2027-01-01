@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"sort"
@@ -75,6 +76,7 @@ var eventNames = map[string]string{
 type logBody struct {
 	Categories, Events []option
 	Rows               []eventRow
+	New                []int64 // the changes since the last look at the Log (C243)
 	Error              string
 	Filtered           bool
 	Total, Page, Pages int
@@ -152,6 +154,18 @@ func (s *Server) loadLog(q url.Values) (logBody, *listState, error) {
 	err := s.b.Read(func(db *sql.DB) error {
 		var err error
 		if b.LastRun, err = loadLastRun(db, loc); err != nil || b.Error != "" {
+			return err
+		}
+		seen, err := pipeline.LogSeenSeq(db)
+		if err != nil {
+			return err
+		}
+		if err := each(db, `SELECT e.seq FROM events e WHERE `+logChanges+` ORDER BY e.seq`, func(r *sql.Rows) error {
+			var seq int64
+			err := r.Scan(&seq)
+			b.New = append(b.New, seq)
+			return err
+		}, seen, int64(math.MaxInt64)); err != nil {
 			return err
 		}
 		needle := sortText(text)

@@ -17,6 +17,11 @@ func (f *fakeBackend) MarkSeen(_ context.Context, to int64, actor string) error 
 	return f.err
 }
 
+func (f *fakeBackend) MarkLogSeen(_ context.Context, to int64, actor string) error {
+	f.calls = append(f.calls, call{action: "log_seen", version: to, actor: actor})
+	return f.err
+}
+
 func (f *fakeBackend) AnchorAt(seq int64) (int64, string, string, error) {
 	if seq > 500 {
 		return 0, "", "", pipeline.ErrNoRecord
@@ -73,6 +78,42 @@ func TestNewSinceLastVisit(t *testing.T) {
 	u.meta("last_seen_seq", "106")
 	if b = get[wire.Dashboard](u, "/v1/dashboard"); len(b.New) != 0 || b.Changes != 0 || b.From != 106 || u.shellNow().New != 0 {
 		t.Errorf("nothing new: %+v", b)
+	}
+}
+
+// A look at the Log takes its changes from the Dashboard and leaves the documents there (C243).
+func TestLogSeen(t *testing.T) {
+	u := newReviewUI(t)
+	u.meta("last_seen_seq", "100")
+	u.event(99, "2026-12-07T07:00:00.000Z", "rule_created", "", `{"rule_id":"r-0008"}`)
+	u.event(101, "2026-12-07T08:00:00.000Z", "action_result", fileC, `{"op":"file","status":"ok"}`)
+	u.event(102, "2026-12-07T08:01:00.000Z", "rule_created", "", `{"rule_id":"r-0009"}`)
+	u.event(103, "2026-12-07T08:02:00.000Z", "attention_changed", "", `{"kind":"disk_low","active":true}`) // in the Log, but not announced
+	u.event(104, "2026-12-07T08:03:00.000Z", "mode_changed", "", `{"from":"dry_run","to":"supervised"}`)
+	u.meta("last_seq", "104")
+	check := func(when, log string, changes int) {
+		t.Helper()
+		for _, q := range []string{"", "?category=health"} { // a filter does not hide that there is something new
+			if got := fmt.Sprint(get[wire.Log](u, "/v1/log"+q).New); got != log {
+				t.Errorf("%s%s: new in the log %s, want %s", when, q, got, log)
+			}
+		}
+		if b := get[wire.Dashboard](u, "/v1/dashboard"); b.Changes != changes || len(b.New) != 1 || b.From != 100 {
+			t.Errorf("%s: %d changes, %d documents from %d", when, b.Changes, len(b.New), b.From)
+		}
+	}
+	check("before", "[102 104]", 2)
+	u.meta("last_seen_log_seq", "102")
+	check("one seen", "[104]", 1)
+	u.meta("last_seen_log_seq", "104")
+	check("all seen", "[]", 0)
+	u.meta("last_seen_log_seq", "50") // Mark as seen came later
+	check("an older look", "[102 104]", 2)
+
+	n := len(u.backend.calls)
+	w := u.v1("POST", "/v1/seen", wire.Seen{ToSeq: 104, Log: true})
+	if done, _ := pageOf[wire.Done](t, w); done.Message != "" || len(u.backend.calls) != n+1 || u.backend.calls[n].action != "log_seen" || u.backend.calls[n].version != 104 {
+		t.Errorf("%+v %+v", done, u.backend.calls[n:])
 	}
 }
 

@@ -907,6 +907,7 @@ The monthly file is that of `ts`, but never an older one than the file of the re
 | `health` | daemon | `component` (`llm`/`archive`/`disk`/`egress`/`llm_user`), `ok`, `detail` (on change; a short code: `unreachable`, `timeout`, `missing` (archive root not there, e.g. the disk is unmounted; C101), `marker_mismatch`, `volume_mismatch`, `low`, `open`, `other_user`, `digest_mismatch`, `cloud_model`, `error`) |
 | `attention_changed` | daemon | `kind`, `active` (bool), `severity`, `detail` |
 | `seen` | user | `to_seq` |
+| `log_seen` | user | `to_seq` (§19.1, C243; not notable) |
 | `ingest_started` | ingest | `version`, `source_ok` (on hello) |
 | `ingest_stopped` | daemon | `reason` (`stale` when heartbeats stop) |
 | `ingest_intent` | ingest | `src_name`, `size`, `file_id`, `dst_name`, `known` (bool: `file_id` already known) |
@@ -939,7 +940,7 @@ Journals are never deleted by the daemon. The external anchor is described in §
 ```sql
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- keys: last_seq, last_hash, last_seen_seq, last_seen_at, fingerprint, refs_version
+-- keys: last_seq, last_hash, last_seen_seq, last_seen_at, last_seen_log_seq, fingerprint, refs_version
 
 CREATE TABLE files (
   file_id TEXT PRIMARY KEY, first_seen TEXT NOT NULL, original_name TEXT NOT NULL, type TEXT,
@@ -1012,6 +1013,7 @@ CREATE TABLE upload_discard (done_path TEXT PRIMARY KEY, file_id TEXT NOT NULL);
 | `attention_changed` | upsert (active) or delete (inactive) in `attention` |
 | `halted` / `resumed`, `kill_switch` | `attention` kinds `halted` / `kill_switch` |
 | `seen` | `meta.last_seen_seq = to_seq`, `meta.last_seen_at = ts` |
+| `log_seen` | `meta.last_seen_log_seq = to_seq` |
 | `ingest_started` / `ingest_stopped` | `meta.ingest_state` |
 | `ingest_result` | `stats_daily` (ingested, duplicate_skipped, failed) |
 | `run_finished` | `stats_daily` |

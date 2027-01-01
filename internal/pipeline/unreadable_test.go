@@ -45,6 +45,7 @@ func TestRequestsWithoutIndex(t *testing.T) {
 	}{
 		{"status", 3, handle("status", nil)},
 		{"seen", 1, func() error { return s.MarkSeen(ctx, seen, "pc:TEST") }},
+		{"log seen", 1, func() error { return s.MarkLogSeen(ctx, seen, "pc:TEST") }},
 		{"index the archive", 1, handle("index_archive", &control.IndexArchiveArgs{})},
 		{"self-test", 1, handle("eval_archive", &control.EvalArchiveArgs{})},
 		{"make a rule", 1, func() error {

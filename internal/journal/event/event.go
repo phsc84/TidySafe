@@ -97,6 +97,11 @@ type Seen struct {
 	ToSeq int64 `json:"to_seq"`
 }
 
+// LogSeen is the user's look at the Log (C243).
+type LogSeen struct {
+	ToSeq int64 `json:"to_seq"`
+}
+
 type JournalRepaired struct {
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
