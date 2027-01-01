@@ -70,6 +70,67 @@ func (d *Daemon) otherFolders(category string, refs []reference) []string {
 	return otherFolders(docs)
 }
 
+// nextFolder is the folder scheme for the next document of one sender in a category, whose text is given, and the
+// folders that are as likely. refs are the sender's, the latest first, and the latest one tells. Its folder can
+// have the number of a contract that is not that of the document (C254): then another folder of the sender is
+// proposed if there is one without that, and there is always a question.
+func (d *Daemon) nextFolder(category string, refs []reference, text string) (dir string, others []string) {
+	if dir = refs[0].dirPattern; !d.ofOtherNumber(refs, dir, text) {
+		return dir, d.otherFolders(category, refs)
+	}
+	usual := d.cfg.Policy.Categories[category].Dir
+	folders := []string{dir}
+	add := func(o string) {
+		if !slices.ContainsFunc(folders, func(f string) bool { return strings.EqualFold(f, o) }) {
+			folders = append(folders, o)
+		}
+	}
+	for _, r := range refs {
+		if r.dirPattern == "" {
+			r.dirPattern = usual
+		}
+		add(r.dirPattern)
+	}
+	best := max(0, slices.IndexFunc(folders, func(f string) bool { return !d.ofOtherNumber(refs, f, text) }))
+	add(usual)
+	if dir = folders[best]; dir == usual {
+		dir = ""
+	}
+	return dir, slices.Delete(folders, best, best+1)
+}
+
+// ofOtherNumber reports whether a folder scheme has a number that the documents there show and this text does not.
+// The documents the user put there tell, if there are any: TidySafe can have put a wrong one there. One with this
+// scheme that lies elsewhere, because the user filed it there without teaching that folder, says nothing.
+func (d *Daemon) ofOtherNumber(refs []reference, dir, text string) bool {
+	var placed, all []string
+	learned := false
+	for _, r := range refs {
+		if r.dirPattern != dir {
+			continue
+		}
+		learned = true
+		if naming.DirMatches(dir, r.folder) {
+			all = append(all, r.fileID)
+			if r.placed {
+				placed = append(placed, r.fileID)
+			}
+		}
+	}
+	return learned && otherNumber(dir, placed, all, d.cachedText, text)
+}
+
+// otherNumber is that for the file IDs of the documents in the folder: those the user put there, and all.
+func otherNumber(dir string, placed, all []string, read func(fileID string) string, text string) bool {
+	if len(placed) == 0 {
+		placed = all
+	}
+	if !naming.ForeignNumber(dir, "", text) { // no number, or the text shows it
+		return false
+	}
+	return !slices.ContainsFunc(placed, func(id string) bool { return !naming.ForeignNumber(dir, read(id), text) })
+}
+
 // clearName is the name scheme of the latest reference of one sender in a category, the latest first. It is ""
 // (the template of the category) if another name is as likely: it can say something that is not true of the
 // next document, such as the contract (C217) or the number of the invoice (C219). text is that of the document.

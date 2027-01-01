@@ -46,8 +46,8 @@ var reasonTexts = map[string]string{
 	"sender_open":          "Several senders you know could have sent this. Please choose the right one.",
 	"payment_open":         "Everything is prepared except what the invoice cannot tell: when, or how, it was paid.",
 	"name_taken":           "An invoice of this sender, day and payment method is already filed. Please add a suffix to tell them apart.",
-	"folder_open":          "The sender's earlier documents are in different folders. Please choose the right one.",
-	"new_account":          "The folder of this account or client is not known yet, or its latest documents are in different folders. Enter it once; later documents go there.",
+	"folder_open":          "The sender's earlier documents are in different folders, or in one with a number that this document does not show. Please choose the right one.",
+	"new_account":          "The folder of this account or client is not known yet, its latest documents are in different folders, or the folder has a number that this document does not show. Enter it once; later documents go there.",
 	"unknown_category":     "The language model found no matching category.",
 }
 
@@ -156,7 +156,7 @@ func (b *itemBody) proposed(p *config.Policy, show func(string) string, pr *deci
 		b.Senders = append(b.Senders, show(i))
 	}
 	if dirs := similarFolders(pr); len(dirs) > 0 {
-		b.Facts = append(b.Facts, fact{"Similar ones are also in", show(strings.Join(dirs, ", "))})
+		b.Facts = append(b.Facts, fact{"Other possible folders", show(strings.Join(dirs, ", "))})
 		if pr.Date != "" { // else they still have open marks
 			b.Folders = append(dirs, b.Folders...)
 		}

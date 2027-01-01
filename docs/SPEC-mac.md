@@ -271,7 +271,7 @@ Precedence is applied in three places:
 2. **Rules:** rules carry their own priorities. When a draft is created from a review item, the user's chosen category is used as is.
 3. **In the window:** the category select is sorted by precedence and shows each description as help text.
 
-**Signal terms.** A category may list `signal_terms`: words that are typical for it and rare elsewhere (App. C). They are used only by the archive match (§10.8 step 5): a document from a sender whose references are all `kontoauszug` is not filed by the archive match if its `text_head` contains a `steuern` signal term such as "Steuerauszug". It goes to the LLM and to review instead, so the first document of a new kind from a known sender is never filed silently. Signal terms are a guard, not a classifier; keep them short and specific.
+**Signal terms.** A category may list `signal_terms`: words that are typical for it and rare elsewhere (App. C). They are used by the archive match (§10.8 step 5) and by the auto-file gate of the model (§10.7, C255), only to ask instead of filing: a document from a sender whose references are all `kontoauszug` is not filed by the archive match if its `text_head` contains a `steuern` signal term such as "Steuerauszug". It goes to the LLM and to review instead, so the first document of a new kind from a known sender is never filed silently. Signal terms are a guard, not a classifier; keep them short and specific.
 
 **Tax year** (C58). A category with `tax_year: true` uses the year a document is **about** for `{year}` in its folder: a salary certificate about 2025, dated January 2026, goes into 2025. The document states its year by a word like *Steuerjahr*, *Jahr* or *Lohnausweis* with a year, a period from 1 January to 31 December, or *per 31.12.*, at its beginning. It counts if it is the year of the date or the year before; otherwise, and if the document names several years, the year of the date is used. Folders set or moved by the user are learned with the same year. `{date}` in the name stays the document's date.
 
@@ -279,7 +279,7 @@ Precedence is applied in three places:
 
 - Existing archived files are not moved or renamed.
 - Removing or renaming a category ID is rejected while a rule references it, also a disabled one (rules validation fails, the old config stays active, and attention item `config_rejected` is raised). If `rules.yaml` is changed already and fits the new categories, the policy is accepted and the rules are read again. A refused policy is looked at again after the rules have changed (C183).
-- Archived files keep their folder. The index keeps the old ID as a plain string. They are no references any more (SPEC-pipeline §10.8, C184).
+- Archived files keep their folder. The index keeps the old ID as a plain string. No new document is filed like them, but they still show who the sender is and that it sends several kinds of documents (SPEC-pipeline §10.8, C184, C252).
 - After adding categories, the evaluation set SHOULD be extended and `tidysafe eval` re-run (§23.8).
 
 
@@ -416,7 +416,7 @@ TidySafe makes no backups itself (D33). Two independent copies:
 | 1 | **Time Machine** on the Mac | everything: settings, rules repo, `state/` (journal, `sender.key`, `secrets.yaml`), TidySafe's own folder, the archive | `GUIDE-install.md` Part D (check that nothing is excluded) |
 | 2 | **RestoreSafe** on the PC | the archive, through the archive drive (§22.5); encrypted, on a disk or NAS other than the Mac's | `GUIDE-install.md` Part D |
 
-- What must survive: the archive (irreplaceable), the journal and the rules repo (history; not rebuildable), `sender.key` (without it, IBAN sender keys must be rebuilt with `index-archive --rekey`), the settings. Rebuildable: `tidysafe.db`, `cache/`.
+- What must survive: the archive (irreplaceable), the journal and the rules repo (history; not rebuildable), `sender.key` (without it, the first scan renews the keys from the cached texts, and `index-archive --rekey` those of files without one), the settings. Rebuildable: `tidysafe.db`, `cache/`.
 - The Time Machine target MUST NOT be the archive volume itself. The journal, rules and settings are never on the archive drive, so copy 2 alone restores the documents and their folder structure; TidySafe then learns again from the archive (`index-archive`).
 - Never to a public remote (I14).
 - **Not planned:** a daemon-side `run_backup(profile)` (it would need a policy allowlist, its own executor, fixed argv, intent/result journaling and an I1 amendment).

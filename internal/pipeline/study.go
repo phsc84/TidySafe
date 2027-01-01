@@ -259,7 +259,7 @@ func (d *Daemon) hintDate(in *decide.Input, fileID string, f extract.Facts, w da
 // senderScheme is the learned scheme of the sender's latest reference of the category, for a document
 // a rule decided (§10.8, C116): the rule says what it is, the archive where such documents are.
 // Empty if that reference follows the category's defaults, or if there is none. others are the folders that
-// are as likely (C216).
+// are as likely (C216, C254).
 func (d *Daemon) senderScheme(category, issuer, fileID, text string) (s Scheme, others []string) {
 	refs, err := d.queryRefs(`FROM files f WHERE f.file_id != ? AND f.category = ? AND `+refWhere+`
 		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, category)
@@ -270,10 +270,11 @@ func (d *Daemon) senderScheme(category, issuer, fileID, text string) (s Scheme, 
 	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 {
 		return s, nil
 	}
-	if name := d.clearName(refs, text); refs[0].dirPattern != "" || name != "" {
-		s = Scheme{Dir: refs[0].dirPattern, Name: name, Ref: refs[0].fileID}
+	dir, others := d.nextFolder(category, refs, text)
+	if name := d.clearName(refs, text); dir != "" || name != "" {
+		s = Scheme{Dir: dir, Name: name, Ref: refs[0].fileID}
 	}
-	return s, d.otherFolders(category, refs)
+	return s, others
 }
 
 // ownScheme is the scheme of the document's account or client in a category with separate_by;

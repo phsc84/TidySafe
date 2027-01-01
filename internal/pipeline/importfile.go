@@ -267,10 +267,7 @@ func (d *Daemon) rekeyFile(ctx context.Context, f archiveFile, fileID string, re
 		return err
 	}
 	if text := d.cachedText(fileID); text != "" {
-		if keysText(d.docKeys(extract.IBANs(text), text)) == before {
-			return nil
-		}
-		if err := d.renewKeys(fileID, text); err != nil {
+		if changed, err := d.renewKeys(fileID, text); err != nil || !changed {
 			return err
 		}
 	} else {
@@ -298,12 +295,19 @@ func (d *Daemon) rekeyFile(ctx context.Context, f archiveFile, fileID string, re
 	return err
 }
 
-// renewKeys journals the keys the text gives now.
-func (d *Daemon) renewKeys(fileID, text string) error {
+// renewKeys journals the keys the text gives now, if they are not the stored ones.
+func (d *Daemon) renewKeys(fileID, text string) (changed bool, err error) {
+	before, err := d.storedKeys(fileID)
+	if err != nil {
+		return false, err
+	}
 	ibans := extract.IBANs(text)
-	_, err := d.appendEvent(fileID, event.KeysRenewed{Rekey: true, TextChars: utf8.RuneCountInString(text),
-		IBANCount: len(ibans), SenderKeys: d.docKeys(ibans, text)})
-	return err
+	keys := d.docKeys(ibans, text)
+	if keysText(keys) == before {
+		return false, nil
+	}
+	_, err = d.appendEvent(fileID, event.KeysRenewed{Rekey: true, TextChars: utf8.RuneCountInString(text), IBANCount: len(ibans), SenderKeys: keys})
+	return true, err
 }
 
 // storedKeys returns the IBAN sender keys of a file in the form of keysText.

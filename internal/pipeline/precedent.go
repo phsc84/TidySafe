@@ -196,7 +196,7 @@ func (d *Daemon) findPrecedent(fileID string, f extract.Facts, hint *senderHint)
 	if !p.Classification.ArchiveMatch.Enabled {
 		return nil
 	}
-	if hint != nil && len(hint.categories) == 1 {
+	if hint != nil && hint.rejected {
 		return nil // a signal term rejected the category of this sender (§10.8 step 5); its documents are the similar ones
 	}
 	docs, err := d.similarDocs(fileID, f)

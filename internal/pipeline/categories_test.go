@@ -104,3 +104,27 @@ func TestCategoryOfTheArchiveGoes(t *testing.T) {
 		t.Errorf("archive %v, inbox %v", a, i)
 	}
 }
+
+// Documents of a category that the policy does not have any more still show that their sender sends several kinds.
+// Without them, a sender with one kind left looked clear, and a letter of the other kind was filed as that
+// one (C252).
+func TestSenderOfARemovedCategory(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	d.next(t, e, "brief1.pdf", letterOn("01.11.2026"))
+	d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-11-01"})
+	d.next(t, e, "brief2.pdf", letterOn("02.11.2026", "Steuerauszug 2025"))
+	d.fileLast(t, &ResolveValues{Category: "steuern", Issuer: "Anna Beispiel", Date: "2026-11-02"})
+	e.editRules(t, insuranceRule, taxRule)
+	e.without(t)
+	if _, err := d.cmd(t, "reload"); err != nil {
+		t.Fatal(err)
+	}
+	if r := d.next(t, e, "brief3.pdf", letterOn("05.11.2026", "Dritter Brief")); r.Counts.Review != 1 || r.Counts.Errors != 0 {
+		t.Errorf("the next letter: %+v, archive %v", r.Counts, e.files("archive"))
+	}
+	if p := d.proposal(t, d.lastItem(t).id); !strings.Contains(p, "/Anna Beispiel/") {
+		t.Errorf("the sender is known all the same: %s", p)
+	}
+}

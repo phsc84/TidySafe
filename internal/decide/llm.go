@@ -29,7 +29,7 @@ type LLM struct {
 	// in the document is in Issuers only, as a hint for the user.
 	Proposal Proposal
 	Date     *dates.Date // the model's date if it is printed and inside the window
-	// Auto: everything of the auto-file gate (§10.7) that does not depend on the date.
+	// Auto: everything of the auto-file gate (§10.7) that does not depend on the date or the mode.
 	Auto bool
 }
 
@@ -62,10 +62,15 @@ func decideLLM(in Input) Decision {
 		return review(ReasonNoDate, open)
 	case in.NewAccount: // the folder of this account or client is not known (§10.8)
 		return review(ReasonNewAccount, append(open, "dir"))
-	case len(open) == 0 && l.Auto && in.Mode == "live": // 26
+	case len(open) == 0 && l.Auto && in.Mode == "live" && !otherDate(in): // 26
 		return Decision{Kind: File, Reason: ReasonLLMAuto, Proposal: &p}
 	}
 	return review(ReasonLLMProposal, open) // 27
+}
+
+// otherDate: the model reads another date in the document than the one it would be filed with (C255).
+func otherDate(in Input) bool {
+	return in.Payment == nil && in.Generic.Found && in.LLM.Date != nil && *in.LLM.Date != in.Generic.Date
 }
 
 // openValues dates the model's proposal and returns the values the user has to fill in or check.

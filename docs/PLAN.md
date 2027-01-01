@@ -32,7 +32,9 @@
 | RF-88 | Another full review of the critical packages, because RF-87 found a serious defect | developer | done 2027-01-01: one serious defect (C247) |
 | RF-89 | Another full review of the critical packages, because RF-88 found a serious defect | developer | done 2027-01-01: three serious defects (C248, C249, C250) |
 | RF-90 | Another full review of the critical packages, because RF-89 found serious defects | developer | done 2027-01-01: one serious defect (C251) |
-| RF-91 | Another full review of the critical packages, because RF-90 found a serious defect; then a complete measurement | developer | open |
+| RF-91 | Another full review of the critical packages, because RF-90 found a serious defect | developer | done 2027-01-01: two serious defects (C252, C253) |
+| RF-92 | Another full review of the critical packages, because RF-91 found serious defects | developer | done 2027-01-01: two serious defects (C254, C255) |
+| RF-93 | Another full review of the critical packages, because RF-92 found serious defects; then a complete measurement | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -41,11 +43,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C252, RF-92.
+Next free IDs: C256, RF-94.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found, C223 what RF-82 found (2026-12-30). C246 is what RF-87 found, C247 what RF-88 found (2027-01-01).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found, C223 what RF-82 found (2026-12-30). C246 is what RF-87 found, C247 what RF-88 found, C248 to C250 what RF-89 found, C251 what RF-90 found, C252 and C253 what RF-91 found, C254 and C255 what RF-92 found (2027-01-01).
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -415,7 +417,7 @@ Change: a reference without a text says nothing. While the text of a reference i
 Acceptance: `TestLostTextIsReadAgain`, `TestLostTextThatCannotBeRead`, `TestLostTextTriedAgain`, `TestReferenceWithoutText`, `TestContradictsWithoutText`.
 
 **C248 (serious) The words after an IBAN are not part of it.** Evidence: the search for IBANs takes groups of four characters and ran into the next words. It cut them off only for Switzerland, Liechtenstein, Germany and Austria; an IBAN of Belgium, Luxembourg, Lithuania, Spain or another country was lost if a word like "Konto" or "BIC" followed, and a second IBAN directly after one of Austria, too. TidySafe then did not see the other IBAN in front of an own one (C212): the statement of an account it does not know counted as one of the own account, in its folder and with its name, and nobody was told.
-Change: the lengths of the whole IBAN registry; the search goes on directly after an IBAN. Keys of own accounts that are wrong because of this go at the next start (C212); the sender keys of documents read before are renewed by `index-archive --rekey`. SPEC-pipeline §9.5.
+Change: the lengths of the whole IBAN registry; the search goes on directly after an IBAN. Keys of own accounts that are wrong because of this go at the next start (C212); the sender keys of documents read before are renewed by the first scan after a start (C253). SPEC-pipeline §9.5.
 Acceptance: `TestIBANsBeforeWords`.
 
 **C249 (serious) Two anchors for one record are a finding.** Evidence: the PC notes the last record of the journal and, after a mismatch, the new one. If somebody had rewritten the last record, `anchors.log` had two lines with the same number and different hashes. `verify-log --anchors-file`, which the message on the PC asks for, kept only the later one and said OK.
@@ -429,6 +431,22 @@ Acceptance: `TestFolderSpelling`, `TestSyncFolderSpelling`.
 **C251 (serious) A text ends with a whole word.** Evidence: a sender without an IBAN is recognized by its name in the first 2,000 characters. They were counted off exactly, so a longer name at their end lost its last letters: "Gartenbau Musterhausen" became the known sender "Gartenbau Muster". In `live`, the document was filed under that name without a question; in `supervised`, it was proposed.
 Change: a word that the limit would cut is left out, in `text_head` and at the largest size of a text. SPEC-pipeline §9.4.
 Acceptance: `TestTextEndsWithAWholeWord`, `TestCutNameIsNotTheSender`.
+
+**C252 (serious) Documents of a removed category still show what their sender sends.** Evidence: since C184, they were left out completely. A sender with letters in two categories looked like one with a single kind once the user had removed or renamed one of the two in the settings. In `live`, its next letter of the other kind was filed as the kind that was left, without a question; in `supervised`, it was proposed.
+Change: no new document is filed like them, as before, but with one of them among the sender's documents there is no archive match. The sender stays known. SPEC-pipeline §10.8.
+Acceptance: `TestSenderOfARemovedCategory`, `TestSenderOnlyInRemovedCategory`.
+
+**C253 (serious) A change of accounts or clients holds for the documents that are there.** Evidence: a document got its keys when it was read. A certificate that shows two clients, of which the settings had one, counted for that one, also after the user had added the other, until somebody ran `index-archive --rekey` by hand. The next certificate of the first client was then filed in the folder of the second, without a question. The same held for keys that an older version had read in another way (C248); only those of own accounts were checked, at every start (C212).
+Change: the first scan after a start, and after a change of `accounts` or `clients`, compares the keys of all documents with their cached texts, before it decides anything. It takes a few seconds for a thousand documents and makes way for the user. SPEC-pipeline §8.1, §10.8.
+Acceptance: `TestClientAddedLater`, `TestCheckKeysMakesWay`, `TestStatementOfUnlistedAccount`.
+
+**C254 (serious) A folder with the number of another contract is asked about.** Evidence: the user keeps the letters of an insurer in a folder with the number of the contract. The first letter of a second contract has another number, and TidySafe filed it in the folder of the first one without a question, by a rule or the archive match, in a category with a folder for each client too. For a number in the *name*, TidySafe has looked since C219.
+Change: a number in the learned folder that the documents there show and the new one does not makes the folder unclear: the document goes to review (`folder_open`, `new_account`), with the right folder filled in if the sender has one. A number that is in none of the texts is the user's own and says nothing, and neither does one that a document the user has put there does not show. SPEC-pipeline §10.8.
+Acceptance: `TestNumberInLearnedFolder`, `TestFolderWithTheRightNumber`, `TestNumberInFolderNotLearned`, `TestNumberInFolderOfAClient`.
+
+**C255 (serious) The model files nothing that something speaks against.** Evidence: with `auto_file` switched on (it is off by default), TidySafe filed the proposal of the model without a question although it knew of a reason to doubt it: the model had read another date than the one used, or another sender than the one the archive knew, or the document had a signal term of another category.
+Change: each of the three closes the gate, and the user is asked. SPEC-pipeline §10.7.
+Acceptance: `TestModelAutoFileDoubts`, rows 26 of `TestRows`.
 
 ## 3. Refactoring: round 4, towards level 3
 
@@ -449,7 +467,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-90: C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 2 (RF-92: C254, C255, both fixed), RF-91 had 2 (C252, C253, both fixed), RF-90 had 1 (C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
 
 ### 3.3 Items
@@ -560,6 +578,14 @@ Acceptance: as for RF-64.
 
 **RF-90 (P1) Twenty-third full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C251), fixed. Asked for by the user. Level 3 needs another one (RF-91).
 Change: the question that found the defect: what lies beyond a limit (the first N, at most N, up to a size, a time or a count), and who is told when it is reached? Looked at and left as it is: the model also gets a text that is cut at a character, but its answer has to stand in the whole text as whole words (§10.5); the agent is told of at most 100 originals to discard at a time, so 100 that iCloud has not brought would hold up the others, which stay in `_ingested`; the year a document is about is looked for in its first 4,000 characters (§11).
+Acceptance: as for RF-64.
+
+**RF-91 (P1) Twenty-fourth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; two serious defects (C252, C253), fixed. Asked for by the user. Level 3 needs another one (RF-92).
+Change: the question that found the defects: what does a changed setting, or data from an older version, mean for what is there already? Looked at and left as it is: after a change of `done_subdir` or `source`, the originals in the old folder stay there, and deleting a document reports its original as missing; the ID of a deleted rule can be used again, which only mixes their statistics; a file of the archive that becomes importable through a change of the settings is tried again after the next start or with `index-archive`.
+Acceptance: as for RF-64.
+
+**RF-92 (P1) Twenty-fifth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; two serious defects (C254, C255), fixed. Asked for by the user. Level 3 needs another one (RF-93).
+Change: the question that found the defects: what speaks against a decision that TidySafe could see, and does it look? Looked at and left as it is: a similar document (§10.9) can propose a folder with the number of something else, but it only proposes, and the user sees the place; the payment method of an invoice comes from the latest three of the sender, also if the text names another one (§10.8).
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

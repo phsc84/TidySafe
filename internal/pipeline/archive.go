@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -22,21 +23,26 @@ const refWhere = `f.status = 'archived' AND f.method IN ('rule', 'user', 'archiv
 type reference struct {
 	fileID, category, issuer, issuerText, docDate, dirPattern, namePattern string
 	archivedSeq                                                            int64
+	folder                                                                 string // where it lies, without the old folders
+	placed                                                                 bool   // the user put it where it is, not TidySafe
+	gone                                                                   bool   // the policy does not have its category any more
 }
 
-// queryRefs reads references. One of a category that the policy does not have any more teaches nothing: its
-// document stays where it is, but no new one can be filed like it (C184).
+// queryRefs reads references, also those of a category that the policy does not have any more: no new document can
+// be filed like them (C184), but they show who their sender is and that it sends several kinds (C252).
 func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 	var out []reference
 	categories := d.cfg.Policy.Categories
 	err := d.rows(`SELECT f.file_id, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.issuer_text, ''),
-		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0) `+q, args, func(scan func(...any) error) error {
+		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0),
+		f.method IN ('user', 'imported'), COALESCE(f.rel_path, '') `+q, args, func(scan func(...any) error) error {
 		var r reference
-		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
+		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq, &r.placed, &r.folder); err != nil {
 			return err
 		}
+		r.folder = d.cfg.Policy.LiveDir(path.Dir(r.folder))
 		if _, ok := categories[r.category]; !ok && r.category != "" {
-			return nil
+			r.gone = true
 		}
 		if b := d.before(); b == "" || r.docDate != "" && r.docDate < b {
 			r.dirPattern, r.namePattern = yearlyDir(r.dirPattern, r.docDate), naming.FreeDate(r.namePattern)
@@ -203,18 +209,24 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 	d, p := m.d, m.d.cfg.Policy
 	cats := map[string]bool{}
 	for _, r := range m.group {
-		cats[r.category] = true
+		if !r.gone {
+			cats[r.category] = true
+		}
 	}
 	catList := slices.Sorted(maps.Keys(cats))
 	ref := m.group[0] // step 6: the latest document of the group
 	schemeRef, others := ref.fileID, []string(nil)
 	hint := &senderHint{issuer: ref.issuer, issuerText: ref.issuerText, categories: catList, refs: m.group}
+	if slices.ContainsFunc(m.group, func(r reference) bool { return r.gone }) { // the next one can be of that kind
+		return nil, hint
+	}
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
 		own := d.ownScheme(ref.category, m.s.fileID)
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
 	} else {
-		ref.namePattern, others = d.clearName(m.group, m.s.facts.Text), d.otherFolders(ref.category, m.group)
+		ref.namePattern = d.clearName(m.group, m.s.facts.Text)
+		ref.dirPattern, others = d.nextFolder(ref.category, m.group, m.s.facts.Text)
 	}
 	found := d.classification(m.s.name, "archive", ref.category, ref.issuer)
 	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)
@@ -226,7 +238,7 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 	}
 	// Step 5: a signal term of another category and none of the reference's category.
 	if signalConflict(m.head, ref.category, p.Categories) {
-		found.SignalConflict = true
+		found.SignalConflict, hint.rejected = true, true
 		m.s.note(found)
 		return nil, hint
 	}
@@ -248,7 +260,7 @@ func latestSender(group []reference) []reference {
 // and the possible senders. The document goes to review (sender_open).
 func (d *Daemon) severalSenders(s *study, kind string, group []reference, issuers []string) *decide.Proposal {
 	for _, r := range group {
-		if r.category != group[0].category || d.cfg.Policy.Categories[r.category].SeparateBy != "" {
+		if r.gone || r.category != group[0].category || d.cfg.Policy.Categories[r.category].SeparateBy != "" {
 			return nil
 		}
 	}
