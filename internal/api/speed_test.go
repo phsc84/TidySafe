@@ -63,22 +63,24 @@ func BenchmarkPages(b *testing.B) {
 func TestPagesScale(t *testing.T) {
 	const small, factor, slack = 200, 5, 2
 	a, b := bigUI(t, small), bigUI(t, small*factor)
-	// The clock of Windows is coarse, so quick requests are timed together; the best of three.
-	best := func(u *testUI, path string) time.Duration {
-		d := time.Hour
-		for range 3 {
-			start, n, took := time.Now(), 0, time.Duration(0)
-			for ; took < 50*time.Millisecond; took = time.Since(start) {
-				u.mustGet(path)
-				n++
-			}
-			d = min(d, took/time.Duration(n))
+	// The clock of Windows is coarse, so quick requests are timed together.
+	timed := func(u *testUI, path string) time.Duration {
+		start, n, took := time.Now(), 0, time.Duration(0)
+		for ; took < 50*time.Millisecond; took = time.Since(start) {
+			u.mustGet(path)
+			n++
 		}
-		return d
+		return took / time.Duration(n)
 	}
 	for _, path := range bigPages {
-		few, many := best(a, path), best(b, path)
-		if many > 20*time.Millisecond && many > few*factor*slack {
+		few, many := time.Hour, time.Hour
+		tooSlow := func() bool { return many > 20*time.Millisecond && many > few*factor*slack }
+		// The best of three, in turns, so that other work on the computer hits both sizes (RF-96). A page that
+		// is too slow stays so in every further round.
+		for round := 0; round < 3 || round < 10 && tooSlow(); round++ {
+			few, many = min(few, timed(a, path)), min(many, timed(b, path))
+		}
+		if tooSlow() {
 			t.Errorf("%s: %s with %d documents, %s with %d", path, few, small, many, small*factor)
 		}
 	}

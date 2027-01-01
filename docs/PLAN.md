@@ -39,6 +39,7 @@
 | C257 | A sender in two spellings is one sender for the payment method and for *Confirm*, too | developer | done 2027-01-01 |
 | RF-94 | Another full review of the critical packages, because RF-93 found a serious defect | developer | done 2027-01-01: one serious defect (C257) |
 | RF-95 | Another full review of the critical packages, because RF-94 found a serious defect; then a complete measurement | developer | done 2027-01-01: no serious defect |
+| RF-96 | The test for the speed of the pages is not misled by other work on the computer | developer | done 2027-01-01 |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -47,7 +48,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C258, RF-96.
+Next free IDs: C258, RF-97.
 
 ## 2. Changes
 
@@ -611,6 +612,10 @@ Acceptance: as for RF-64.
 **RF-95 (P1) Twenty-eighth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; no serious defect. Asked for by the user.
 Change: the question of this round: which way to the same goal goes around a check that the other ways have? Compared were the ways a document is filed (rule, archive, model, *File now*, *Approve selected*, undo, *Confirm*, a move by the user), the ways it becomes a reference, the ways a move is completed (at once, after a crash), and the ways an upload, a setting and the index come in. Looked at and left as it is: a document whose date is only a hint can be selected for *Approve selected*, because the list shows the reason, the folder and the name, and exactly that is approved; a learned folder that is no longer valid gives way to that of the category, as the specification says.
 Acceptance: as for RF-64.
+
+**RF-96 (P2) The test for the speed of the pages is not misled by other work on the computer.** Done 2027-01-01. Evidence: in the complete measurement at `35f69a7`, `TestPagesScale` failed once: *Summary* took 12 times as long with five times the documents, and 10 times is the limit. Measured six times on its own, it took 4.8 times as long, and 15 times with fifteen times the documents, so the page is not the cause. The test timed first the small archive and then the large one, and other work in between counted for only one of them.
+Change: both sizes are timed in turns, and up to ten times while the limit is exceeded. The limit is the same. `pcgui/session.go` is below the size limit again, so its exception is gone.
+Acceptance: the test passes, and without the index `idx_events_file` it still fails.
 
 ### 3.4 Carried over
 
