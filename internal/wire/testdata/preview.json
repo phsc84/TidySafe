@@ -19,7 +19,7 @@
     "folder": "Privat/Briefe/2026",
     "file": "2026-12-03_Anna_Steuerdokument",
     "fields": {
-      "file": "the name may contain letters, digits, space and . _ ( ) & - only"
+      "file": "the name may contain letters, digits, space and . _ ( ) & + ' - only"
     },
     "date": "2026-12-03",
     "taken": false,

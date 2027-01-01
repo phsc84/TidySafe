@@ -51,7 +51,7 @@ func (f FieldErrors) Error() string {
 // checkIssuer validates an issuer label entered by the user (§7.3 (2), §11).
 func checkIssuer(issuer string, errs FieldErrors) {
 	if !rules.ValidIssuer(issuer) {
-		errs["issuer"] = "1–40 letters, digits, space and . _ & - only"
+		errs["issuer"] = "1–40 letters, digits, space and . _ & + ' - only"
 	} else if _, err := naming.Sanitize(issuer); err != nil {
 		errs["issuer"] = "needs at least one letter or digit"
 	}

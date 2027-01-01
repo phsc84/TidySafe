@@ -13,7 +13,8 @@ func TestCheckDirOverride(t *testing.T) {
 		"Wohnen/Strom/2026":     "Wohnen/Strom/2026",
 		"Steuern (privat)/2025": "Steuern (privat)/2025",
 		"Ärzte & Spital":        "Ärzte & Spital",
-		"Ärzte":                "Ärzte", // NFC
+		"M+W/L'Exemple/L’Autre": "M+W/L'Exemple/L’Autre", // C268
+		"Ärzte":                "Ärzte",                 // NFC
 		"a/b/c/d/e/f":           "a/b/c/d/e/f",
 		"Bank_Konto-1.alt":      "Bank_Konto-1.alt",
 		strings.Repeat("x", 64): strings.Repeat("x", 64),
@@ -32,7 +33,7 @@ func TestCheckDirOverride(t *testing.T) {
 }
 
 func TestCheckNameOverride(t *testing.T) {
-	for _, good := range []string{"2026-11-03_Musterwerk_Strom", "Vertrag (Kopie)", "a", strings.Repeat("b", 110)} {
+	for _, good := range []string{"2026-11-03_Musterwerk_Strom", "Vertrag (Kopie)", "L'Exemple_M+W", "a", strings.Repeat("b", 110)} {
 		if _, err := CheckNameOverride(good); err != nil {
 			t.Errorf("%q: %v", good, err)
 		}

@@ -22,7 +22,7 @@ func TestExtend(t *testing.T) {
 		t.Error("ids")
 	}
 	nasty := "Muster \"AG\" \\ # : {x} 'y' ü"
-	r := NewRule{ID: "r-0005", Category: "rechnung", Issuer: "Muster & Co", Origin: "rv-000007", CreatedAt: "2026-12-14T10:00:00Z", Priority: 100,
+	r := NewRule{ID: "r-0005", Category: "rechnung", Issuer: "L'Exemple M+W & Co", Origin: "rv-000007", CreatedAt: "2026-12-14T10:00:00Z", Priority: 100,
 		All: []Leaf{{"text_head", "contains", nasty}, {"ibans", "contains", "CH1299999000000654321"}}}
 	old := bytes.TrimRight(configs.RulesExample, "\n") // also without a final newline
 	next := Extend(old, r)
@@ -34,7 +34,7 @@ func TestExtend(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := c.File.Rules[len(c.File.Rules)-1]
-	if len(c.File.Rules) != 5 || got.ID != "r-0005" || got.Match.All[0].Value[0] != nasty || got.Set.Issuer != "Muster & Co" || got.Meta.Origin != "rv-000007" || got.Meta.CreatedBy != "review" {
+	if len(c.File.Rules) != 5 || got.ID != "r-0005" || got.Match.All[0].Value[0] != nasty || got.Set.Issuer != "L'Exemple M+W & Co" || got.Meta.Origin != "rv-000007" || got.Meta.CreatedBy != "review" {
 		t.Errorf("%+v", got)
 	}
 	if _, err := rules.Parse(Extend([]byte("version: 1\nrules: []\n"), r), cats); err == nil {

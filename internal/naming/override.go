@@ -18,7 +18,7 @@ var (
 	// ErrBadOverride: a folder or name entered by the user breaks the rules of §11.1.
 	ErrBadOverride = errors.New("naming: invalid folder or name")
 
-	overrideRunesRE = regexp.MustCompile(`^[\p{L}\p{N} ._()&-]+$`)
+	overrideRunesRE = regexp.MustCompile(`^[\p{L}\p{N} ._()&+'’-]+$`)
 )
 
 // Limits of §11.1.
@@ -29,7 +29,7 @@ const (
 )
 
 // CheckDirOverride validates a folder relative to archive_root and returns it in NFC: 1–6
-// "/"-separated segments of 1–64 runes from [\p{L}\p{N} ._()&-], none starting with "." or "-"
+// "/"-separated segments of 1–64 runes from [\p{L}\p{N} ._()&+'’-], none starting with "." or "-"
 // (so "." and ".." are impossible). Staying inside archive_root follows from the segment rules;
 // the executor checks the folder chain for symlinks when it moves (I3).
 func CheckDirOverride(dir string) (string, error) {
@@ -45,7 +45,7 @@ func CheckDirOverride(dir string) (string, error) {
 		case utf8.RuneCountInString(s) > MaxSegmentRunes:
 			return "", fmt.Errorf("%w: folder %q is longer than %d characters", ErrBadOverride, s, MaxSegmentRunes)
 		case !overrideRunesRE.MatchString(s):
-			return "", fmt.Errorf("%w: folder %q may contain letters, digits, space and . _ ( ) & - only", ErrBadOverride, s)
+			return "", fmt.Errorf("%w: folder %q may contain letters, digits, space and . _ ( ) & + ' - only", ErrBadOverride, s)
 		case strings.HasPrefix(s, ".") || strings.HasPrefix(s, "-"):
 			return "", fmt.Errorf("%w: folder %q must not start with . or -", ErrBadOverride, s)
 		}
@@ -54,14 +54,14 @@ func CheckDirOverride(dir string) (string, error) {
 }
 
 // CheckNameOverride validates a base name without extension and returns it in NFC: 1–110
-// bytes from [\p{L}\p{N} ._()&-], not starting with "." (§11.1).
+// bytes from [\p{L}\p{N} ._()&+'’-], not starting with "." (§11.1).
 func CheckNameOverride(name string) (string, error) {
 	name = norm.NFC.String(name)
 	switch {
 	case name == "" || len(name) > MaxOverrideBytes:
 		return "", fmt.Errorf("%w: the name must have 1–%d bytes", ErrBadOverride, MaxOverrideBytes)
 	case !overrideRunesRE.MatchString(name):
-		return "", fmt.Errorf("%w: the name may contain letters, digits, space and . _ ( ) & - only", ErrBadOverride)
+		return "", fmt.Errorf("%w: the name may contain letters, digits, space and . _ ( ) & + ' - only", ErrBadOverride)
 	case strings.HasPrefix(name, "."):
 		return "", fmt.Errorf("%w: the name must not start with a dot", ErrBadOverride)
 	}

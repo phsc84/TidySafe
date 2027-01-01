@@ -49,7 +49,7 @@ var (
 	stringFields = map[string]bool{"text": true, "text_head": true, "filename": true, "qr_iban": true, "qr_creditor": true}
 	operators    = map[string]bool{"contains": true, "contains_any": true, "equals": true, "regex": true}
 	ruleIDRE     = regexp.MustCompile(`^r-\d{4,}$`)
-	issuerRE     = regexp.MustCompile(`^[\p{L}\p{N} ._&-]{1,40}$`) // §7.3 (2)
+	issuerRE     = regexp.MustCompile(`^[\p{L}\p{N} ._&+'’-]{1,40}$`) // §7.3 (2)
 	fold         = cases.Fold()
 )
 

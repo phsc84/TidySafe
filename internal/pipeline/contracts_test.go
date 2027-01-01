@@ -277,3 +277,26 @@ func TestSuffixIsFiled(t *testing.T) {
 		}
 	})
 }
+
+// A sender with "+" or an apostrophe teaches from its name, and is found in the text in another spelling (C268).
+func TestSenderWithApostrophe(t *testing.T) {
+	d := paymentsEnv(t)
+	d.do(func() {
+		for issuer, text := range map[string]string{"L'Exemple": "Rechnung von l’exemple ag", "M+W-Muster": "Rechnung von m + w muster"} {
+			got := d.importTarget("Rechnungen/2026/"+issuer+"_2026-11-03_Hausbank.pdf", nil)
+			if got == nil || got.parsed.Issuer != issuer || got.payment != "Hausbank" {
+				t.Errorf("%s: %+v", issuer, got)
+			}
+			if d.issuerIn(text, issuer) == "" {
+				t.Errorf("%s is not found in %q", issuer, text)
+			}
+			errs := FieldErrors{}
+			if checkIssuer(issuer, errs); len(errs) > 0 {
+				t.Errorf("%s: %v", issuer, errs)
+			}
+		}
+		if issuerKey("L'Exemple") != issuerKey("L’Exemple AG") {
+			t.Error("two senders by the kind of apostrophe")
+		}
+	})
+}

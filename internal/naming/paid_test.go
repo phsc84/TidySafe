@@ -22,6 +22,8 @@ func TestParsePaid(t *testing.T) {
 		"Muster_2026-11-20_Twint":                        {"Muster", day, "", "Twint"},
 		"Muster_2026-11-20":                              {"Muster", day, "", ""},
 		"Muster_Nord_2026-11-20_Hausbank":                {"Muster_Nord", day, "Hausbank", ""},
+		"L'Exemple_2026-11-20_Hausbank":                  {"L'Exemple", day, "Hausbank", ""}, // C268
+		"M+W-Muster_2026-11-20_Hausbank":                 {"M+W-Muster", day, "Hausbank", ""},
 	} {
 		if got, ok := ParsePaid(in, methods); !ok || got != want {
 			t.Errorf("%q: %+v %v", in, got, ok)
@@ -46,6 +48,10 @@ func TestTargetPaid(t *testing.T) {
 	p.Note = "bezahlt-CHF-99.00"
 	if _, name, err := Target(p); err != nil || name != "Muster & Co. AG_2026-11-20_Hausbank_bezahlt-CHF-99.00_2.pdf" {
 		t.Errorf("with a note: %s %v", name, err)
+	}
+	p.Issuer, p.Note, p.Suffix = "L'Exemple M+W", "", ""
+	if _, name, err := Target(p); err != nil || name != "L'Exemple M+W_2026-11-20_Hausbank.pdf" {
+		t.Errorf("apostrophe and plus: %s %v", name, err)
 	}
 	p.Issuer = "../x"
 	if _, name, err := Target(p); err == nil {
