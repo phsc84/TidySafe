@@ -295,7 +295,7 @@ func form(w wire.Waiting, s WaitingState) []Block {
 	more := Form{ID: "more", Fields: []Field{
 		{ID: "folder", Label: "Folder", Kind: Suggest, Value: v.Folder, Cue: s.Preview.Folder, Suggest: w.Folders, Error: s.err("folder")},
 		{ID: "file", Label: "File name", Value: v.File, Cue: s.Preview.File, Error: s.err("file"), Note: "Leave folder and file name empty to use the ones above." + ext},
-		{ID: "suffix", Label: "Suffix", Value: v.Suffix, Error: s.err("suffix"), Note: "Optional, added to the name of this document only, e.g. bezahlt-CHF-99.00."}}}
+		{ID: "suffix", Label: "Suffix", Value: v.Suffix, Error: s.err("suffix"), Note: "Optional, added to the name, e.g. bezahlt-CHF-99.00. For a contract, TidySafe fills in the one its latest three invoices have."}}}
 	if w.CanFile {
 		more.Fields = append(more.Fields, Field{ID: "learn", Label: "Use this folder and name scheme for future documents from this sender", Kind: Check, Value: flag(v.Learn), Tip: "Only if you changed them"})
 	}

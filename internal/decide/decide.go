@@ -78,7 +78,7 @@ type Proposal struct {
 	Dirs        []string `json:"dirs,omitempty"`    // other folders that are possible: of similar documents (method precedent, C125) or of the sender (C216)
 	// Invoices named by payment (C44): Date is then the payment date.
 	Payment     string `json:"payment,omitempty"`
-	Suffix      string `json:"suffix,omitempty"`       // the user's free suffix, after undo (C48)
+	Suffix      string `json:"suffix,omitempty"`       // the free suffix: the user's after undo (C48), or that of the contract (C267)
 	DueDate     string `json:"due_date,omitempty"`     // printed on the invoice: due or charged
 	InvoiceDate string `json:"invoice_date,omitempty"` // printed on the invoice
 	// Confidence of the language model, per mille (method llm).
@@ -92,6 +92,7 @@ type Payment struct {
 	// that is not known for this sender.
 	DateFrom     string
 	Due, Invoice dates.Result
+	Suffix       string // of the latest three invoices of the same contract, "" if they differ (C267)
 }
 
 // Values of Payment.DateFrom.
@@ -268,7 +269,7 @@ const DateFromPrint = "printed"
 // payment fills in what is known about the payment (C44). If the date or the method is open, the
 // document goes to review with everything else filled in.
 func payment(in *Payment, p *Proposal) *Decision {
-	p.Payment, p.Date, p.DateSource = in.Method, "", ""
+	p.Payment, p.Date, p.DateSource, p.Suffix = in.Method, "", "", in.Suffix
 	if in.Due.Found {
 		p.DueDate = in.Due.Date.String()
 	}

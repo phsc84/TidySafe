@@ -75,6 +75,23 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 		dirPattern: d.dirScheme(path.Dir(rel), id, folderDate(p, id, text, date)), namePattern: pattern}
 }
 
+// invoice is an archived invoice with what it says about the next one of its sender.
+type invoice struct{ id, day, method, rel, contract string }
+
+// usualSuffix is the free suffix that all these invoices have, if they are of the document's contract (C267): the user
+// describes the contract there. A name that leaves no room for a collision suffix is no model.
+func (d *Daemon) usualSuffix(text string, last []invoice) string {
+	own, suffix := d.contractKey(text), ""
+	for n, i := range last {
+		paid, ok := naming.ParsePaid(baseName(i.rel), d.cfg.Policy.Payments)
+		if !ok || len(own) == 0 || i.contract != own[0].Hash || n > 0 && paid.Note != suffix || len(baseName(i.rel)) > naming.MaxBaseBytes-len("_99") {
+			return ""
+		}
+		suffix = paid.Note
+	}
+	return suffix
+}
+
 // payment gathers what is known about the payment of a document (C44); nil if its category is not
 // named by payment. The method is that of the sender's latest three invoices if they agree, and for an old
 // invoice that comes late those of its own time, too (C256). For a card, the payment date is the printed due or
@@ -86,13 +103,13 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	}
 	var out decide.Payment
 	out.Due, out.Invoice = dates.Printed(text, w)
-	type invoice struct{ id, day, method string }
 	var last []invoice
-	err := d.rows(`SELECT f.file_id, COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND `+refWhere+olderWhere+`
+	err := d.rows(`SELECT f.file_id, COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.payment, ''), COALESCE(f.rel_path, ''), `+contractOf+`
+		FROM files f WHERE f.category = ? AND `+refWhere+olderWhere+`
 		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, []any{category, d.before(), d.before()}, func(scan func(...any) error) error {
 		var i invoice
 		var label string
-		err := scan(&i.id, &label, &i.day, &i.method)
+		err := scan(&i.id, &label, &i.day, &i.method, &i.rel, &i.contract)
 		if issuerKey(label) == issuerKey(issuer) { // also in another spelling (C257)
 			last = append(last, i)
 		}
@@ -107,6 +124,7 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	}
 	old := ofItsTime(last, dateText(printedOn.Date, printedOn.Found), func(i invoice) string { return i.day })
 	last = append(last[:3:3], old...)
+	out.Suffix = d.usualSuffix(text, last)
 	kind, known := p.Payments[last[0].method]
 	if !known || slices.ContainsFunc(last, func(i invoice) bool { return i.method != last[0].method }) {
 		return &out

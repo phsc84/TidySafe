@@ -380,8 +380,11 @@ func TestSeveralSenders(t *testing.T) {
 }
 
 // paymentsEnv has invoices that are named by how they were paid.
-func paymentsEnv(t *testing.T) *running {
+func paymentsEnv(t *testing.T, contracts ...string) *running {
 	e := newEnv(t)
+	for _, c := range contracts {
+		e.setPolicy("contracts: {}", c)
+	}
 	e.setPolicy("payments: {}", "payments: {Hausbank: bank, Karte: card, Zweitkarte: card}")
 	e.setPolicy(`  document:  "{date}_{issuer}_{label}"`, "  document:  \"{date}_{issuer}_{label}\"\n  paid: \"{sender}_{date}_{payment}\"")
 	e.setPolicy("    dir: \"Rechnungen/{year}\"\n    template: document", "    dir: \"Rechnungen/{year}\"\n    template: paid")

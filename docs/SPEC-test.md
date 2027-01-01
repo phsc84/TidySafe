@@ -80,7 +80,7 @@ Part of the TidySafe specification; overview, decisions and invariants: [SPEC-co
 
 **Review result tests** (C45; `internal/api/review_test.go`, implemented): markers for open values in queue and item, the folder of an unknown account, values tried in dry run step by step without any command to the daemon, no effect of values in the address in the other modes.
 
-**Suffix tests** (C48; `learn_test.go`, `paid_test.go`, `internal/api/review_test.go`, implemented): suffix on computed and own names, invalid and too long ones → 422, nothing learned from it, kept by undo, read from names the user gave; a second invoice of the same sender, day and method → `name_taken`.
+**Suffix tests** (C48; `learn_test.go`, `paid_test.go`, `internal/api/review_test.go`, implemented): suffix on computed and own names, invalid and too long ones → 422, nothing learned from it except for a contract (C267: `TestSuffixOfContract`, `TestSuffixIsFiled`), kept by undo, read from names the user gave; a second invoice of the same sender, day and method → `name_taken`.
 
 **Audit trail tests** (C50; `internal/api/trail_test.go`, `learn_test.go`, implemented): who decided each value for documents filed by a rule, by the archive and by the user; repeated checks are one step; an unchanged decision in dry run adds no events, a changed one is journaled once.
 

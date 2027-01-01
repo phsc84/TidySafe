@@ -28,7 +28,7 @@ type ResolveValues struct {
 	Dir         string `json:"dir"`
 	Name        string `json:"name"`
 	Payment     string `json:"payment"` // invoices named by payment (C44)
-	Suffix      string `json:"suffix"`  // added to the name, for this document only (C48)
+	Suffix      string `json:"suffix"`  // added to the name (C48)
 	LearnScheme bool   `json:"learn_scheme"`
 }
 
