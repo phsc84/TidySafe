@@ -221,7 +221,7 @@ operator := contains | contains_any | equals | regex
 ### 7.3 Rule validation
 
 1. Schema and limits hold; IDs unique; category exists; regexes compile. The date regex has exactly one capture group, and `format` must round-trip `2.1.2006`, or `January 2006` if it has no day (C133).
-2. `issuer` matches `^[\p{L}\p{N} ._&-]{1,40}$`.
+2. `issuer` matches `^[\p{L}\p{N} ._&+'’-]{1,40}$` (`+` and the apostrophe: C268).
 3. New rules: origin check and impact analysis (§14.3).
 4. Appends: the byte-prefix check (§14.4).
 

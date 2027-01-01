@@ -289,7 +289,7 @@ func TestConditionsInWords(t *testing.T) {
 	if (*Node)(nil).String() != "" {
 		t.Error("no condition")
 	}
-	for s, want := range map[string]bool{"Muster AG": true, "": false, "a/b": false, strings.Repeat("a", 40): true, strings.Repeat("a", 41): false} {
+	for s, want := range map[string]bool{"Muster AG": true, "L'Exemple": true, "L’Exemple": true, "M+W": true, "": false, "a/b": false, "a\"b": false, "a:b": false, strings.Repeat("a", 40): true, strings.Repeat("a", 41): false} {
 		if ValidIssuer(s) != want {
 			t.Errorf("ValidIssuer(%q) = %v", s, !want)
 		}

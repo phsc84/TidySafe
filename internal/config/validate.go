@@ -129,7 +129,7 @@ func validate(c *Policy) (warnings []string, out []string) {
 	}
 	for _, f := range c.Paths.ArchiveFolders {
 		if _, err := naming.CheckDirOverride(f); err != nil || strings.Contains(f, "/") {
-			p.add("paths.archive_folders", "%q must be the name of a folder directly in archive_root (letters, digits, space and . _ ( ) & - only)", f)
+			p.add("paths.archive_folders", "%q must be the name of a folder directly in archive_root (letters, digits, space and . _ ( ) & + ' - only)", f)
 		}
 	}
 	for _, rt := range roots {
@@ -197,7 +197,7 @@ func validate(c *Policy) (warnings []string, out []string) {
 	// payments: a part of the file name -> bank or card (§11 {payment}).
 	for _, name := range sortedKeys(c.Payments) {
 		if _, err := naming.CheckNameOverride(name); err != nil || strings.Contains(name, "_") {
-			p.add("payments", "%q must be a part of a file name: letters, digits, space and . ( ) & - only", name)
+			p.add("payments", "%q must be a part of a file name: letters, digits, space and . ( ) & + ' - only", name)
 		}
 		if k := c.Payments[name]; k != PaymentBank && k != PaymentCard {
 			p.add("payments."+name, "%q must be bank or card", k)

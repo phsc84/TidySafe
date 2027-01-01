@@ -591,8 +591,8 @@ When filing from review (§14.1), the user may replace the computed folder, the 
 
 | Field | Rules |
 |---|---|
-| `dir` | path relative to `archive_root`, `/`-separated; 1–6 segments; each segment NFC, 1–64 runes from `[\p{L}\p{N} ._()&-]`, not starting with `.` or `-`, not `.`/`..`; the resolved path must stay inside `archive_root` (I3). Missing folders are created (I1 d, logged as `mkdir`). With `paths.archive_folders`, the first segment must be one of them. |
-| `name` | base name **without** extension: NFC, 1–110 bytes, runes from `[\p{L}\p{N} ._()&-]`, not starting with `.`; the extension is always the detected type's (§9.3) and cannot be changed. |
+| `dir` | path relative to `archive_root`, `/`-separated; 1–6 segments; each segment NFC, 1–64 runes from `[\p{L}\p{N} ._()&+'’-]`, not starting with `.` or `-`, not `.`/`..`; the resolved path must stay inside `archive_root` (I3). Missing folders are created (I1 d, logged as `mkdir`). With `paths.archive_folders`, the first segment must be one of them. |
+| `name` | base name **without** extension: NFC, 1–110 bytes, runes from `[\p{L}\p{N} ._()&+'’-]`, not starting with `.`; the extension is always the detected type's (§9.3) and cannot be changed. |
 
 - Invalid input → 422 with a message per field; nothing moves.
 - Collisions are handled as above: an existing different file gets `_2` … `_99`; identical content → duplicate flow.
