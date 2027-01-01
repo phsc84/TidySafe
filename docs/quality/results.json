@@ -1,6 +1,6 @@
 {
-  "commit": "889ee30",
-  "date": "2026-12-30",
+  "commit": "d8d707e",
+  "date": "2027-01-01",
   "checks": {
     "deadcode": [],
     "gofmt": [],
@@ -10,8 +10,8 @@
     "vet": []
   },
   "size": {
-    "files": 254,
-    "functions": 2235,
+    "files": 265,
+    "functions": 2319,
     "over": [
       {
         "name": "internal/config/validate.go validate",
@@ -21,17 +21,17 @@
       {
         "name": "internal/config/validate.go validate",
         "measure": "lines",
-        "value": 321
+        "value": 319
       },
       {
         "name": "internal/executor/executor.go Executor.Move",
         "measure": "complexity",
-        "value": 58
+        "value": 56
       },
       {
         "name": "internal/executor/executor.go Executor.Move",
         "measure": "lines",
-        "value": 176
+        "value": 165
       },
       {
         "name": "internal/pcapp/win/system_windows.go",
@@ -39,19 +39,9 @@
         "value": 528
       },
       {
-        "name": "internal/pcapp/win/tray_windows.go",
-        "measure": "file",
-        "value": 562
-      },
-      {
         "name": "internal/pcgui/build_windows.go",
         "measure": "file",
         "value": 506
-      },
-      {
-        "name": "internal/pcgui/session.go",
-        "measure": "file",
-        "value": 501
       },
       {
         "name": "internal/pipeline/checks.go RunChecks",
@@ -66,7 +56,7 @@
       {
         "name": "internal/wire/wire.go",
         "measure": "file",
-        "value": 620
+        "value": 622
       }
     ]
   },
@@ -76,12 +66,12 @@
       "reached": 821
     },
     "cmd/tidysafe-pc": {
-      "statements": 260,
+      "statements": 262,
       "reached": 0
     },
     "internal/api": {
-      "statements": 2595,
-      "reached": 2333
+      "statements": 2620,
+      "reached": 2356
     },
     "internal/archtest": {
       "statements": 169,
@@ -92,28 +82,28 @@
       "reached": 0
     },
     "internal/config": {
-      "statements": 425,
-      "reached": 406
+      "statements": 431,
+      "reached": 411
     },
     "internal/control": {
-      "statements": 250,
-      "reached": 215
+      "statements": 254,
+      "reached": 219
     },
     "internal/dates": {
       "statements": 235,
       "reached": 233
     },
     "internal/decide": {
-      "statements": 147,
-      "reached": 147
+      "statements": 148,
+      "reached": 148
     },
     "internal/executor": {
-      "statements": 309,
-      "reached": 302
+      "statements": 326,
+      "reached": 319
     },
     "internal/extract": {
-      "statements": 296,
-      "reached": 257
+      "statements": 320,
+      "reached": 283
     },
     "internal/fsx": {
       "statements": 91,
@@ -128,19 +118,19 @@
       "reached": 44
     },
     "internal/index": {
-      "statements": 641,
-      "reached": 608
+      "statements": 645,
+      "reached": 612
     },
     "internal/ingest": {
-      "statements": 492,
-      "reached": 464
+      "statements": 532,
+      "reached": 502
     },
     "internal/journal": {
-      "statements": 473,
-      "reached": 451
+      "statements": 475,
+      "reached": 453
     },
     "internal/journal/event": {
-      "statements": 46,
+      "statements": 47,
       "reached": 0
     },
     "internal/llm": {
@@ -152,40 +142,40 @@
       "reached": 313
     },
     "internal/pcapp": {
-      "statements": 1075,
-      "reached": 934
+      "statements": 1128,
+      "reached": 993
     },
     "internal/pcapp/win": {
-      "statements": 689,
-      "reached": 349
+      "statements": 692,
+      "reached": 367
     },
     "internal/pcgui": {
-      "statements": 3308,
-      "reached": 2658
+      "statements": 3455,
+      "reached": 2845
     },
     "internal/pcgui/view": {
-      "statements": 716,
-      "reached": 33
+      "statements": 753,
+      "reached": 132
     },
     "internal/pcsetup": {
       "statements": 1608,
       "reached": 1385
     },
     "internal/pipeline": {
-      "statements": 4494,
-      "reached": 4244
+      "statements": 4714,
+      "reached": 4464
     },
     "internal/rules": {
-      "statements": 319,
-      "reached": 316
+      "statements": 322,
+      "reached": 319
     },
     "internal/rulesrepo": {
-      "statements": 126,
-      "reached": 125
+      "statements": 129,
+      "reached": 128
     },
     "internal/scan": {
-      "statements": 66,
-      "reached": 59
+      "statements": 67,
+      "reached": 60
     },
     "internal/secrets": {
       "statements": 142,
@@ -210,6 +200,10 @@
     "internal/wire": {
       "statements": 9,
       "reached": 9
+    },
+    "internal/yamltext": {
+      "statements": 16,
+      "reached": 16
     }
   },
   "profiles": [
@@ -217,45 +211,51 @@
   ],
   "mutation": {
     "internal/decide": {
-      "source": "34600bc84b6f24fa",
-      "total": 122,
-      "tried": 122,
-      "killed": 114,
+      "source": "45d00017fbdc50e3",
+      "total": 129,
+      "tried": 129,
+      "killed": 120,
       "survived": [
         "decide.go:195 decideRule: without hintDate(in, p)",
         "decide.go:274 payment: without p.Date = p.DueDate",
         "decide.go:281 payment: without p.DateSource = DateFromPrint",
-        "llm.go:109 decidePrecedent: not (p.Category == \"\")",
-        "llm.go:109 decidePrecedent: not (p.Issuer == \"\")",
-        "llm.go:109 decidePrecedent: p.Category == \"\" || p.Issuer == \"\" with &&",
-        "llm.go:125 decidePrecedent: without p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric",
-        "llm.go:127 decidePrecedent: without p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM"
+        "llm.go:114 decidePrecedent: not (p.Category == \"\")",
+        "llm.go:114 decidePrecedent: not (p.Issuer == \"\")",
+        "llm.go:114 decidePrecedent: p.Category == \"\" || p.Issuer == \"\" with &&",
+        "llm.go:130 decidePrecedent: without p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric",
+        "llm.go:132 decidePrecedent: without p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM",
+        "llm.go:73 otherDate: in.Payment == nil && in.Generic.Found with ||"
       ]
     },
     "internal/executor": {
-      "source": "607ce4c93240f8a3",
-      "total": 261,
+      "source": "dd64f20c313769a4",
+      "total": 277,
       "tried": 150,
-      "killed": 132,
+      "killed": 127,
       "survived": [
         "executor.go:175 New: return nil for the error fsx.CheckSameAPFS(roots[RootInbox], roots[RootReview], roots[RootDu...",
-        "executor.go:225 Executor.Move: err != nil || !info.Regular() with &&",
-        "executor.go:293 Executor.Move: without tried[nameKey(name)] = true",
-        "executor.go:309 Executor.Move: without crashAt(\"after_intent\")",
-        "executor.go:342 Executor.Move: without crashAt(\"after_rename\")",
-        "executor.go:356 Executor.Move: err != nil || !got.Regular() with &&",
-        "executor.go:356 Executor.Move: err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev ... with &&",
-        "executor.go:356 Executor.Move: err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev ... with &&",
-        "executor.go:356 Executor.Move: err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev with &&",
-        "executor.go:402 Executor.Purge: err != nil || !info.Regular() || info.Nlink != 1 with &&",
-        "executor.go:438 Executor.Precheck: free < x.MinFreeMB with <=",
-        "names.go:73 RateLimiter.SetMax: without r.max = max (no test gets there)",
+        "executor.go:240 Executor.Move: err != nil || !info.Regular() with &&",
+        "executor.go:297 Executor.Move: without tried[nameKey(name)] = true",
+        "executor.go:313 Executor.Move: without crashAt(\"after_intent\")",
+        "executor.go:346 Executor.Move: without crashAt(\"after_rename\")",
+        "executor.go:360 Executor.Move: err != nil || !got.Regular() with &&",
+        "executor.go:360 Executor.Move: err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev ... with &&",
+        "executor.go:360 Executor.Move: err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev ... with &&",
+        "executor.go:360 Executor.Move: err != nil || !got.Regular() || got.Identity.Dev != req.Expect.Dev with &&",
+        "executor.go:406 Executor.Purge: err != nil || !info.Regular() with &&",
+        "executor.go:414 Executor.Purge: without crashAt(\"after_intent\")",
+        "executor.go:423 Executor.Purge: without crashAt(\"before_result\")",
+        "executor.go:442 Executor.Precheck: free < x.MinFreeMB with <=",
+        "names.go:105 RateLimiter.SetMax: without r.max = max (no test gets there)",
+        "names.go:67 asOnDisk: without name = seg",
+        "names.go:70 asOnDisk: nameKey(n) == nameKey(seg) && sameFolder(filepath.Join(parent, seg)... with ||",
         "recover.go:107 Executor.Recover: not (in.Op == OpPurge)",
-        "recover.go:108 Executor.Recover: without data.Src, data.Dst = &in.Src, nil",
         "recover.go:140 Executor.examine: not (dst.Identity.Ino == in.Expect.Ino)",
+        "recover.go:142 Executor.examine: return nil for the error err (no test gets there)",
         "recover.go:157 Executor.examine: return nil for the error x.syncDirOf(in.Src)",
         "recover.go:179 Executor.holds: return nil for the error err (no test gets there)",
-        "recover.go:189 Executor.syncDirOf: return nil for the error err (no test gets there)"
+        "recover.go:189 Executor.syncDirOf: return nil for the error err (no test gets there)",
+        "recover.go:191 Executor.syncDirOf: err != nil && !errors.Is(err, fs.ErrNotExist) with ||"
       ]
     },
     "internal/fsx": {
@@ -294,10 +294,11 @@
     },
     "internal/grounding": {
       "source": "378ec071acd4d92e",
-      "total": 33,
-      "tried": 33,
-      "killed": 26,
+      "total": 36,
+      "tried": 36,
+      "killed": 28,
       "survived": [
+        "grounding.go:25 stopwords: l != \"\" && !strings.HasPrefix(l, \"#\") with ||",
         "grounding.go:38 Issuer: utf8.RuneCountInString(i) < minIssuerRunes with <=",
         "grounding.go:53 hasWords: from < len(hay) with <=",
         "grounding.go:55 hasWords: j < 0 with <=",
@@ -308,94 +309,87 @@
       ]
     },
     "internal/index": {
-      "source": "55592e94436234f2",
-      "total": 521,
+      "source": "0f53e50be589b89f",
+      "total": 524,
       "tried": 150,
-      "killed": 121,
+      "killed": 122,
       "survived": [
         "check.go:35 CheckReadOnly: return nil for the error err (no test gets there)",
-        "index.go:104 OpenReadOnly: return nil for the error fmt.Errorf(\"index: %w\", err) (no test gets there)",
+        "index.go:107 OpenReadOnly: without db.Close()",
         "index.go:114 Index.Close: return nil for the error ix.db.Close()",
-        "index.go:154 Index.migrate: return nil for the error err",
-        "index.go:59 withSynchronousOff: without o.synchronous = \"OFF\"",
-        "index.go:63 dsn: without q.Add(\"_pragma\", \"busy_timeout(5000)\")",
-        "project.go:170 projector.retry: without p.notable = true",
-        "project.go:190 projector.ingestStarted: without p.notable = true",
-        "project.go:191 projector.ingestStarted: return nil for the error p.setMeta(\"ingest_state\", \"running\")",
-        "project.go:195 projector.ingestStopped: without p.notable = true",
-        "project.go:292 projector.configLoaded: not (oldPolicy != d.PolicySHA256)",
-        "project.go:292 projector.configLoaded: oldPolicy != d.PolicySHA256 || oldRules != d.RulesSHA256 with &&",
-        "project_archive.go:102 projector.archiveAdded: return nil for the error p.bumpRefs()",
-        "project_archive.go:13 projector.archiveMoved: without p.notable = true",
-        "project_archive.go:49 projector.archiveMoved: return nil for the error p.bumpRefs()",
-        "project_archive.go:53 projector.archiveRemoved: without p.notable = true",
+        "index.go:133 Index.migrate: return nil for the error fmt.Errorf(\"index: %w\", err) (no test gets there)",
+        "index.go:153 Index.migrate: err != nil || seq > 0 with &&",
+        "index.go:91 Open: without db.SetMaxOpenConns(1)",
+        "project.go:227 projector.modeChanged: without p.notable = true",
+        "project.go:245 projector.attentionChanged: without p.notable = true",
+        "project.go:267 projector.haltState: without p.notable = true",
+        "project.go:301 projector.configLoaded: not (oldRules != d.RulesSHA256)",
+        "project.go:99 projector.apply: return nil for the error err (no test gets there)",
+        "project_archive.go:34 projector.archiveMoved: not (err != nil)",
+        "project_archive.go:35 projector.archiveMoved: return nil for the error err (no test gets there)",
+        "project_archive.go:39 projector.archiveMoved: return nil for the error err (no test gets there)",
         "project_files.go:172 projector.decision: return nil for the error err (no test gets there)",
-        "project_review.go:117 projector.filedByUser: without kept = *k",
+        "project_files.go:197 projector.actionResult: len(d.Status) > 10 with >=",
+        "project_files.go:197 projector.actionResult: not (d.Status[:10] == \"recovered_\") (no test gets there)",
+        "project_files.go:198 projector.actionResult: without p.notable = true (no test gets there)",
+        "project_files.go:239 projector.moved: return nil for the error p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq...",
+        "project_files.go:63 projector.fileDetected: return nil for the error p.exec(`UPDATE files SET last_seq = ? WHERE file_id = ?`, p.rec.Seq...",
         "project_review.go:129 projector.filedByUser: return nil for the error p.bumpRefs()",
-        "project_review.go:147 projector.countApproval: not (prop.Method == \"rule\")",
+        "project_review.go:27 projector.reviewCreated: without p.notable = !d.Virtual",
         "project_review.go:30 projector.reviewCreated: without fields = rawOrNil(event.Raw(d.Fields))",
-        "project_review.go:78 projector.reviewResolved: return nil for the error p.exec(`UPDATE files SET status = 'gone', root = NULL, rel_path = N...",
-        "project_review.go:98 projector.itemResolved: without version = nil",
-        "rebuild.go:36 Index.CatchUp: len(batch) < catchUpBatch with <=",
-        "rebuild.go:39 Index.CatchUp: return nil for the error flush()",
+        "project_review.go:42 rawOrNil: len(r) == 0 || string(r) == \"null\" with &&",
+        "rebuild.go:29 Index.CatchUp: return nil for the error err (no test gets there)",
         "sync.go:120 Index.SyncWithJournal: return nil for the error err (no test gets there)",
-        "sync.go:135 Index.SyncWithJournal: seq != journalSeq || hash != journalHash with &&",
-        "sync.go:55 Index.renew: return nil for the error fmt.Errorf(\"index: %w\", err) (no test gets there)",
-        "sync.go:61 Index.renew: return nil for the error fmt.Errorf(\"index: %w\", err) (no test gets there)"
+        "sync.go:132 Index.SyncWithJournal: not (err != nil)",
+        "sync.go:133 Index.SyncWithJournal: return nil for the error err (no test gets there)"
       ]
     },
     "internal/ingest": {
-      "source": "ac10c34a0b64d9c3",
-      "total": 365,
+      "source": "4a86f1cdd00bcc9c",
+      "total": 381,
       "tried": 150,
-      "killed": 135,
+      "killed": 134,
       "survived": [
-        "agent.go:127 Agent.Round: without a.say(\"state\", \"ingest is enabled\")",
-        "agent.go:148 Agent.Round: sourceOK && !a.mismatch with ||",
-        "agent.go:180 Agent.openSource: return nil for the error err (no test gets there)",
-        "agent.go:183 Agent.openSource: without f.Close()",
+        "agent.go:181 Agent.openSource: without f.Close()",
+        "copy.go:29 Agent.copyToInbox: without tf.Close()",
+        "copy.go:44 Agent.copyToInbox: return nil for the error err (no test gets there)",
+        "copy.go:48 Agent.copyToInbox: return nil for the error err (no test gets there)",
+        "copy.go:60 Agent.copyToInbox: return nil for the error err (no test gets there)",
+        "copy.go:62 Agent.copyToInbox: not (serr != nil)",
         "discard.go:140 Agent.moveToTrash: not (serr != nil)",
         "discard.go:145 Agent.moveToTrash: return nil for the error err (no test gets there)",
-        "discard.go:90 Agent.toTrash: return nil for the error err",
-        "discard.go:93 Agent.toTrash: without f.Close()",
-        "discard.go:95 Agent.toTrash: return nil for the error err (no test gets there)",
-        "files.go:107 Agent.look: without reported = f.reported",
-        "files.go:206 Agent.take: without a.say(\"upload\", \"an upload cannot be read: \"+reason(err)) (no test gets there)",
-        "files.go:221 Agent.take: return nil for the error err",
-        "files.go:235 Agent.take: without f.since = a.clk.Now()",
-        "files.go:256 Agent.take: without a.retryLater(f)",
-        "os_unix.go:36 ownGroup: return nil for the error err (no test gets there)"
+        "files.go:105 Agent.look: without reported = f.reported",
+        "files.go:134 Agent.takeAll: i >= a.p.Ingest.MaxFilesPerScan || a.needHello || ctx.Err() != nil with &&",
+        "files.go:204 Agent.take: without a.say(\"upload\", \"an upload cannot be read: \"+reason(err)) (no test gets there)",
+        "files.go:219 Agent.take: return nil for the error err",
+        "files.go:284 Agent.openUpload: without f.Close()",
+        "files.go:364 Agent.reconcile: a.stopped() || ctx.Err() != nil with &&",
+        "os_unix.go:36 ownGroup: return nil for the error err (no test gets there)",
+        "pause.go:37 Agent.pause: time.Since(start) < part/2 with <="
       ]
     },
     "internal/journal": {
-      "source": "6d4612d39c4c087b",
-      "total": 403,
+      "source": "3db272438d5bde63",
+      "total": 406,
       "tried": 150,
-      "killed": 127,
+      "killed": 134,
       "survived": [
-        "find.go:79 HashAt: return nil for the error err",
-        "jcs.go:126 checkKey: k[i] > 0x7e with >=",
         "journal.go:130 Journal.Close: not (j.f != nil)",
-        "journal.go:132 Journal.Close: without j.f = nil",
-        "journal.go:135 Journal.Close: without unlockFile(j.lock)",
         "journal.go:137 Journal.Close: without j.lock = nil",
-        "journal.go:177 Journal.writeLine: not (j.f != nil)",
+        "journal.go:163 Journal.Append: return nil for the error err (no test gets there)",
         "journal.go:178 Journal.writeLine: without j.f.Close()",
+        "journal.go:195 Journal.writeLine: without crashMidWrite(j.f, line)",
         "journal.go:210 Journal.repairTail: return nil for the error err",
         "journal.go:235 Journal.repairTail: return nil for the error err",
+        "journal.go:244 Journal.repairTail: return nil for the error err",
         "journal.go:251 Journal.repairTail: return nil for the error err (no test gets there)",
+        "journal.go:269 monthFiles: without sort.Strings(out)",
         "journal.go:299 readTail: len(tail) < n with <=",
-        "journal.go:310 readTail: tail[i].Seq != tail[i-1].Seq+1 || tail[i].PrevHash != tail[i-1].Hash with &&",
-        "journal.go:326 syncDir: return nil for the error d.Sync()",
-        "journal.go:342 writeFileSync: not (err != nil)",
-        "journal.go:343 writeFileSync: return nil for the error err (no test gets there)",
-        "lock_unix.go:18 lockFile: return nil for the error err",
-        "record.go:112 computeHash: return nil for the error err (no test gets there)",
-        "record.go:128 encodeLine: return nil for the error err (no test gets there)",
-        "record.go:162 parseLine: without dec.DisallowUnknownFields()",
-        "record.go:163 parseLine: without dec.UseNumber()",
-        "verify.go:116 chain.check: without delete(c.want, r.Seq)",
-        "verify.go:74 Verify: seq > c.res.LastSeq with >="
+        "journal.go:334 writeFileSync: not (err != nil)",
+        "journal.go:338 writeFileSync: not (err != nil)",
+        "journal.go:340 writeFileSync: return nil for the error err (no test gets there)",
+        "journal.go:68 Open: without lf.Close()",
+        "record.go:68 build: ok && ev.Event == \"\" with ||"
       ]
     },
     "internal/naming": {
@@ -420,73 +414,76 @@
       ]
     },
     "internal/pipeline": {
-      "source": "01836a8ebf6b76ca",
-      "total": 3366,
+      "source": "d02324f98b49eec4",
+      "total": 3534,
       "tried": 150,
-      "killed": 121,
+      "killed": 118,
       "survived": [
+        "archive.go:192 archiveMatcher.latestFirst: a.archivedSeq > b.archivedSeq with >=",
+        "attention.go:42 Daemon.attentionTick: now.Sub(d.ingest.notDownloadedSince) > in.NotDownloadedAfter.D() with >=",
         "cache.go:85 Daemon.cachedFiles: err != nil && !errors.Is(err, fs.ErrNotExist) with ||",
-        "commands.go:253 Daemon.reindex: seq != jseq || hash != jhash with &&",
-        "documents.go:170 Daemon.renderPreview: return nil for the error err (no test gets there)",
-        "failures.go:261 Daemon.lostDecision: not (prop.Category != \"\")",
-        "failures.go:43 Daemon.fileError: without f.next = d.clk.Now().Add(backoff[len(backoff)-1])",
-        "health.go:231 Daemon.applyHealth: not (r.llmInfo.Digest != \"\") (no test gets there)",
-        "health.go:87 defaultProber.DiskFreeMB: v.FreeMB < min with <=",
-        "importfile.go:116 Daemon.importFile: return nil for the error err",
-        "indexarchive.go:113 Daemon.indexArchive: return nil for the error control.Errorf(control.CodeConflict, \"cannot read the archive (%s)\"... (no test gets there)",
-        "ingest.go:265 Daemon.ingestTick: without d.ingest.lastSign, d.ingest.hello = now, false",
-        "ownfolder.go:167 ownScheme: not (seq < f.seq)",
-        "ownfolder.go:77 Daemon.dropWrongAccounts: return nil for the error err (no test gets there)",
-        "query.go:48 Daemon.rows: without err = errors.Join(err, rows.Err(), rows.Close())",
-        "reconcile.go:160 Daemon.syncMoves: len(plan.removed) > 0 with >=",
-        "reconcile.go:188 Daemon.syncMoves: return nil for the error err",
-        "reconcile.go:199 Daemon.syncPlanOf: budget != 0 && read > 0 with ||",
-        "reconcile.go:199 Daemon.syncPlanOf: d.clk.Now().Sub(start) >= budget with > (no test gets there)",
-        "reconcile.go:472 Daemon.learnedSchemes: without s.namePattern = naming.FreeDate(s.namePattern)",
-        "review.go:210 corrected: v.Dir != \"\" || v.Name != \"\" || pr == nil || pr.Category != v.Catego... with &&",
-        "review.go:374 Daemon.Undo: status.String != \"archived\" || root.String != executor.RootArchive with &&",
-        "ruledraft.go:163 Daemon.proposeRule: without dr.Issuer = in.Issuer (no test gets there)",
-        "rulesedit.go:253 Daemon.saveRules: not (err != nil)",
-        "run.go:159 Daemon.runScan: d.halted != nil || d.journalBroken || d.indexBroken with &&",
-        "run.go:356 Daemon.handleStable: !in.TooLarge && in.TypeOK with ||",
-        "run.go:358 Daemon.handleStable: return nil for the error err",
-        "start.go:183 Daemon.begin: return nil for the error err",
-        "state.go:93 writeAtomic: without werr = cerr",
-        "study.go:160 typeAllowed: not (ft == string(t))",
-        "study.go:223 Daemon.classifyWithoutRule: like == nil || like.Category == \"\" || like.Issuer == \"\" with &&"
+        "daemon.go:154 Daemon.Run: not (!d.opts.NoHealthLoop)",
+        "failures.go:181 Daemon.retry: without delete(d.run.deferred, k) (no test gets there)",
+        "failures.go:221 Daemon.addMissingItems: err != nil || !info.Regular() with &&",
+        "failures.go:88 Daemon.escalate: not (err != nil)",
+        "features.go:96 Daemon.sendersByText: without sort.Strings(features)",
+        "filing.go:134 Daemon.reviewCreated: return nil for the error err",
+        "health.go:102 defaultProber.Egress: without c.Close() (no test gets there)",
+        "importfile.go:154 Daemon.archivedText: return nil for the error d.rekeyFile(ctx, f, fileID, &IndexArchiveResult{})",
+        "importfile.go:211 Daemon.sizeOK: f.info.Identity.Size <= int64(d.cfg.Policy.Runtime.MaxFileSizeMB)<<20 with <",
+        "importfile.go:267 Daemon.rekeyFile: return nil for the error err (no test gets there)",
+        "importfile.go:295 Daemon.rekeyFile: return nil for the error err",
+        "indexarchive.go:185 Daemon.runImport: return nil for the error err (no test gets there)",
+        "indexarchive.go:302 Daemon.walkArchive: return nil for the error fs.SkipDir",
+        "ingest.go:206 Daemon.ingestResult: return nil for the error err (no test gets there)",
+        "ingest.go:282 Daemon.ingestTick: without d.ingest.lastSign, d.ingest.hello = now, false",
+        "listener_darwin.go:16 listenerUID: return nil for the error err (no test gets there)",
+        "listener_darwin.go:48 parseListener: not (order.Uint32(rec[20:])&acceptConn != 0) (no test gets there)",
+        "losttext.go:37 Daemon.lostTexts: return nil for the error err",
+        "reconcile.go:145 Daemon.syncMoves: float64(plan.missing) > d.cfg.Policy.ArchiveSync.MaxMissingRatio*fl... with >=",
+        "recovery.go:53 Daemon.seedRate: d.run == nil || d.run.seeded || d.indexBroken || d.journalBroken with &&",
+        "rulesedit.go:247 Daemon.saveRules: without s.CommitFailed = err != nil",
+        "run.go:294 Daemon.processFile: without delete(d.run.failures, e.Name)",
+        "run.go:489 copyAndHash: return nil for the error err (no test gets there)",
+        "start.go:130 Daemon.begin: not (res.Replayed > 0)",
+        "start.go:76 Daemon.prepareState: err == nil && fi.IsDir() with ||",
+        "start.go:96 Daemon.prepareState: without d.senderKey = key",
+        "study.go:256 Daemon.classifyWithoutRule: like == nil || like.Category == \"\" || like.Issuer == \"\" with &&",
+        "study.go:273 Daemon.hintDate: in.Rules.Conflict || in.Payment != nil || in.Generic.Found || in.Ge... with &&",
+        "study.go:65 Daemon.sameAsBefore: not (err != nil) (no test gets there)"
       ]
     },
     "internal/rules": {
-      "source": "b5a94737cd77bed6",
-      "total": 249,
+      "source": "91a93b327f6f5161",
+      "total": 250,
       "tried": 150,
       "killed": 132,
       "survived": [
-        "eval.go:106 Node.match: n.Field == \"text_head\" && *hit == \"\" with ||",
         "eval.go:185 Rule.Dates: out[i].String() < out[j].String() with <=",
-        "eval.go:192 Rule.ShowsDate: not (r.Date != nil) (no test gets there)",
-        "eval.go:192 Rule.ShowsDate: not (r.Date.re != nil) (no test gets there)",
+        "eval.go:185 Rule.Dates: without sort.Slice(out, func(i, j int) bool { return out[i].String() < out[...",
+        "eval.go:192 Rule.ShowsDate: r.Date != nil && r.Date.re != nil && slices.ContainsFunc(r.Date.re.... with || (no test gets there)",
         "eval.go:192 Rule.ShowsDate: r.Date != nil && r.Date.re != nil with || (no test gets there)",
         "eval.go:48 prepare: name == \"filename\" || name == \"qr_iban\" with &&",
         "eval.go:48 prepare: name == \"filename\" || name == \"qr_iban\" || name == \"qr_creditor\" with &&",
         "eval.go:48 prepare: not (name == \"filename\")",
+        "eval.go:48 prepare: not (name == \"qr_creditor\")",
+        "eval.go:48 prepare: not (name == \"qr_iban\")",
         "eval.go:49 prepare: without raw = collapse(raw)",
-        "rules.go:113 Node.UnmarshalYAML: i+1 < len(v.Content) with <=",
-        "rules.go:188 Parse: len(f.Rules) > MaxRules with >=",
-        "rules.go:211 Parse: *a.Priority < *b.Priority with <=",
-        "rules.go:232 compileRule: *r.Priority < 0 with <=",
-        "rules.go:232 compileRule: *r.Priority > MaxPriority with >=",
-        "rules.go:316 compileCondition: len(n.Value) > MaxAnyItems with >=",
-        "rules.go:320 compileCondition: utf8.RuneCountInString(v) > MaxItemChars with >=",
-        "rules.go:396 Node.describe: len(kids) > 1 with >=",
-        "rules.go:399 Node.describe: len(kids) > 1 with >="
+        "plain.go:52 yamlFields: tag != \"\" && tag != \"-\" with ||",
+        "rules.go:115 Node.UnmarshalYAML: i+1 < len(v.Content) with <=",
+        "rules.go:238 compileRule: *r.Priority < 0 with <=",
+        "rules.go:238 compileRule: *r.Priority > MaxPriority with >=",
+        "rules.go:238 compileRule: r.Priority == nil || *r.Priority < 0 with &&",
+        "rules.go:254 compileRule: nodes > MaxNodes with >=",
+        "rules.go:355 compileDate: len(d.Regex) > MaxRegexBytes with >=",
+        "rules.go:370 compileDate: d.Format == \"\" || err != nil with &&"
       ]
     },
     "internal/rulesrepo": {
-      "source": "67afa446ea6ae8b9",
-      "total": 86,
-      "tried": 86,
-      "killed": 72,
+      "source": "b022c68712ada6bb",
+      "total": 88,
+      "tried": 88,
+      "killed": 74,
       "survived": [
         "append.go:108 Overwrite: without err = f.Sync()",
         "append.go:111 Overwrite: without err = cerr",
@@ -505,7 +502,7 @@
       ]
     },
     "internal/secrets": {
-      "source": "e9c77cbc26e4d941",
+      "source": "979a51d6087eebd1",
       "total": 101,
       "tried": 101,
       "killed": 89,
@@ -526,19 +523,19 @@
     }
   },
   "sources": {
-    "internal/decide": "34600bc84b6f24fa",
-    "internal/executor": "607ce4c93240f8a3",
+    "internal/decide": "45d00017fbdc50e3",
+    "internal/executor": "dd64f20c313769a4",
     "internal/fsx": "3f1fc35b53333fa0",
     "internal/fsx/mutate": "1a1c8d54430ed455",
     "internal/grounding": "378ec071acd4d92e",
-    "internal/index": "55592e94436234f2",
-    "internal/ingest": "ac10c34a0b64d9c3",
-    "internal/journal": "6d4612d39c4c087b",
+    "internal/index": "0f53e50be589b89f",
+    "internal/ingest": "4a86f1cdd00bcc9c",
+    "internal/journal": "3db272438d5bde63",
     "internal/naming": "a720707a9184e82a",
-    "internal/pipeline": "01836a8ebf6b76ca",
-    "internal/rules": "b5a94737cd77bed6",
-    "internal/rulesrepo": "67afa446ea6ae8b9",
-    "internal/secrets": "e9c77cbc26e4d941"
+    "internal/pipeline": "d02324f98b49eec4",
+    "internal/rules": "91a93b327f6f5161",
+    "internal/rulesrepo": "b022c68712ada6bb",
+    "internal/secrets": "979a51d6087eebd1"
   },
   "tests": [
     "cmd/tidysafe TestPolicyPutCrash",

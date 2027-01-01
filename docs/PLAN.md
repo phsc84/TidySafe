@@ -478,10 +478,10 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 
 | Measure | Start | Result |
 |---|---|---|
-| Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
+| Deliberate bugs the tests of the critical packages notice | 71.5 % | 82.2 % (2027-01-01), 83.2 % (2026-12-30) |
 | Failures without a test | 6 | 0 |
 | Serious defects in the last full review | 2 (both fixed) | 0 (RF-95); RF-94 had 1 (C257, fixed), RF-93 had 1 (C256, fixed), RF-92 had 2 (C254, C255, both fixed), RF-91 had 2 (C252, C253, both fixed), RF-90 had 1 (C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
-| Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
+| Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30`; again 2027-01-01 at `d8d707e` after RF-87 to RF-96 (the part on the Mac at `35f69a7`, which has the same program code) |
 
 ### 3.3 Items
 
