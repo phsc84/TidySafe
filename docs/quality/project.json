@@ -33,7 +33,6 @@
     {"name": "internal/executor/executor.go Executor.Move", "measure": "lines", "value": 176, "reason": "The order of the steps is the safety argument and is read in one piece (SPEC-refactoring section 6)"},
     {"name": "internal/wire/wire.go", "measure": "file", "value": 654, "reason": "One list of types; a cut would separate what is read together (RF-41)"},
     {"name": "internal/pcapp/win/system_windows.go", "measure": "file", "value": 528, "reason": "One part of Windows; a cut would separate what is read together (RF-41)"},
-    {"name": "internal/pcgui/build_windows.go", "measure": "file", "value": 506, "reason": "One topic; a cut would separate what is read together (RF-41)"},
-    {"name": "internal/pcgui/session.go", "measure": "file", "value": 501, "reason": "One topic; a cut would separate what is read together (RF-41)"}
+    {"name": "internal/pcgui/build_windows.go", "measure": "file", "value": 506, "reason": "One topic; a cut would separate what is read together (RF-41)"}
   ]
 }
