@@ -2,12 +2,19 @@ package pcgui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/phsc84/safekit/guitest"
+	"github.com/phsc84/safekit/widget"
 	"github.com/phsc84/safekit/win32"
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/wire"
+
+	"golang.org/x/sys/windows"
 )
+
+var procRedrawWindow = windows.NewLazySystemDLL("user32.dll").NewProc("RedrawWindow")
 
 // A page that is made anew is painted behind a picture of the old one, which was seen as flicker on every
 // click before (C238): nothing on the page is painted while the cover is not there, it is gone afterwards,
@@ -51,43 +58,65 @@ func TestWindowSwapsThePageAtOnce(t *testing.T) {
 	}
 }
 
-// The cover is right in front of its window, where it takes no clicks and no focus, and goes with lift. A window
-// nobody can see gets none.
-func TestCover(t *testing.T) {
+// The page is laid out while it is hidden, which is faster (C239). What the user then sees, with the scroll bar of
+// the page, is what a new painting shows: from a page that scrolls to one that does not, and back, at two sizes.
+func TestWindowShowsWhatWasLaidOutHidden(t *testing.T) {
 	n, _, _ := newTestNative(t)
 	n.shown(t)
-	focus := win32.Focus()
-	c := newCover(n.w.hwnd)
-	if c == nil {
-		t.Fatal("no cover")
+	redrawFrame := func() {
+		const flags = 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400 // as win32.RedrawAll, with the frames
+		procRedrawWindow.Call(uintptr(n.w.hwnd), 0, 0, flags)
 	}
-	client := win32.ClientRect(n.w.hwnd)
-	at := win32.ClientToScreen(n.w.hwnd, win32.Point{})
-	if want := (win32.Rect{Left: at.X, Top: at.Y, Right: at.X + client.Right, Bottom: at.Y + client.Bottom}); win32.WindowRect(c.hwnd) != want {
-		t.Errorf("the cover is at %v, the page at %v", win32.WindowRect(c.hwnd), want)
-	}
-	const next = 2
-	below := c.hwnd
-	for range 5 { // windows that Windows itself puts between, such as one for the input method
-		h, _, _ := procGetWindow.Call(uintptr(below), next)
-		if below = win32.HWND(h); below == n.w.hwnd || win32.IsWindowVisible(below) {
-			break
+	scrolled, not := 0, 0
+	for _, height := range []int32{600, 900} {
+		resize(t, n.w, n.w.theme.Scale, 1000, height)
+		n.layout()
+		for _, to := range []wire.Target{{Page: wire.PageSettings}, {Page: wire.PageDashboard}, waitingAt("rv-000003"), {Page: view.PagePC}, {Page: wire.PageLog}, {Page: wire.PageSettings}} {
+			n.s.goTo(to)
+			n.shown(t)
+			if !win32.IsWindowVisible(n.body.HWND()) {
+				t.Fatalf("%v: the page stays hidden", to)
+			}
+			if n.scrolls {
+				scrolled++
+			} else {
+				not++
+			}
+			win32.UpdateAll(n.w.hwnd)
+			got, _ := guitest.Screen(n.w.hwnd)
+			redrawFrame()
+			if want, _ := guitest.Screen(n.w.hwnd); !slices.Equal(got, want) {
+				t.Errorf("%v at height %d: the window differs from a new painting", to, height)
+			}
 		}
 	}
-	if below != n.w.hwnd {
-		t.Errorf("behind the cover is %q", win32.Text(below))
+	if scrolled == 0 || not == 0 {
+		t.Errorf("%d pages scrolled, %d did not: the test needs both", scrolled, not)
 	}
-	if win32.Focus() != focus {
-		t.Error("the cover took the focus")
+}
+
+// The remembered number of lines is the one Windows gives, also after another text or scale.
+func TestLineCounter(t *testing.T) {
+	n, _, _ := newTestNative(t)
+	h := n.body.Quote("One sentence that needs several lines in a narrow field.", widget.TextBody, n.w.theme.Palette.Text)
+	lines := lineCounter(h, n.w.theme)
+	check := func(when string) {
+		t.Helper()
+		for range 2 {
+			for _, w := range []int32{60, 200, 1000} {
+				if got, want := lines(w), win32.EditLines(h, w); got != want {
+					t.Errorf("%s: %d lines at %d, want %d", when, got, w, want)
+				}
+			}
+		}
 	}
-	c.lift()
-	if win32.IsWindow(c.hwnd) {
-		t.Error("the cover stays")
+	check("at first")
+	first := lines(200)
+	win32.SetText(h, strings.Repeat("Another text, much longer than before. ", 5))
+	check("with another text")
+	if lines(200) <= first {
+		t.Error("the longer text has no more lines")
 	}
-	win32.ShowWindow(n.w.hwnd, 0)
-	if c := newCover(n.w.hwnd); c != nil {
-		c.lift()
-		t.Error("a cover for a hidden window")
-	}
-	(*cover)(nil).lift()
+	n.w.setScale(n.w.theme.Scale * 2)
+	check("at another scale")
 }

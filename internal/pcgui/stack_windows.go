@@ -224,6 +224,23 @@ func (s *stack) place(left, top, width int32) int32 {
 	return y - top
 }
 
+// lineCounter returns win32.EditLines for the field h. It asks Windows once for each width, until the text or the
+// fonts change: the layout asks several times, and each answer moves the field (C239).
+func lineCounter(h win32.HWND, t *widget.Theme) func(width int32) int32 {
+	var text string
+	var fonts *widget.Fonts
+	var lines map[int32]int32
+	return func(width int32) int32 {
+		if now := win32.Text(h); lines == nil || now != text || t.Fonts != fonts {
+			text, fonts, lines = now, t.Fonts, map[int32]int32{}
+		}
+		if lines[width] == 0 {
+			lines[width] = win32.EditLines(h, width)
+		}
+		return lines[width]
+	}
+}
+
 // setShown shows or hides a control. A hidden one is also disabled, so the dialog manager skips it.
 func setShown(h win32.HWND, shown bool) {
 	win32.SetVisible(h, shown)
