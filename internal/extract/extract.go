@@ -109,6 +109,9 @@ func (x *Extractor) run(ctx context.Context, dir, tool string, args ...string) (
 	return res, nil
 }
 
+// exitNoCopying is how pdftotext ends if the PDF does not allow its text to be copied; OCR then reads it.
+const exitNoCopying = 3
+
 // PDFInfo is the part of `pdfinfo` output extraction needs.
 type PDFInfo struct {
 	Pages     int
@@ -148,15 +151,19 @@ func (x *Extractor) pdf(ctx context.Context, dir, src string, f *Facts) (string,
 	}
 	f.Encrypted = info.Encrypted // only protected against changes: it can be read (C44)
 	f.PageCount = info.Pages
-	if _, err := x.run(ctx, dir, t.Pdftotext, "-enc", "UTF-8", "-eol", "unix", "-layout",
-		"-l", strconv.Itoa(MaxPDFTextPages), src, "out.txt"); err != nil && !info.Encrypted { // a copy-protected text layer: OCR below
+	text := ""
+	res, err = x.run(ctx, dir, t.Pdftotext, "-enc", "UTF-8", "-eol", "unix", "-layout",
+		"-l", strconv.Itoa(MaxPDFTextPages), src, "out.txt")
+	switch {
+	case err == nil:
+		b, err := os.ReadFile(filepath.Join(dir, "out.txt"))
+		if err != nil {
+			return "", fmt.Errorf("%w: %v", ErrFailed, err)
+		}
+		text = string(b)
+	case !info.Encrypted || res.ExitCode != exitNoCopying: // also broken off: half a text is none (C246)
 		return "", err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "out.txt"))
-	if err != nil && !info.Encrypted {
-		return "", fmt.Errorf("%w: %v", ErrFailed, err)
-	}
-	text := string(b)
 	if !x.Opts.OCREnabled || utf8.RuneCountInString(Normalize(text)) >= x.Opts.PDFTextMinChars {
 		return text, nil
 	}

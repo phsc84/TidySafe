@@ -121,7 +121,7 @@ The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then ca
 | Preview of an image (UI) | `sips -s format png -Z 1400 src.<ext> --out page-1.png` |
 | Versions (start) | `pdftotext -v`, `tesseract --version`, `git --version` |
 
-A PDF that needs a password → `extraction_failed` (detail `encrypted`). A PDF that is only protected against changes (`Encrypted: yes`, but `pdfinfo` succeeds) is read like any other; if its text may not be copied, OCR is used (C44).
+A PDF that needs a password → `extraction_failed` (detail `encrypted`). A PDF that is only protected against changes (`Encrypted: yes`, but `pdfinfo` succeeds) is read like any other; if `pdftotext` refuses because the text may not be copied (exit 3), OCR is used (C44). Any other failure of `pdftotext`, a timeout or a reading that was broken off is a failure for such a PDF too, and what was written until then is not used (C246).
 
 Details (M1.4): OCR runs for PDFs whose normalized text has fewer than `pdf_text_min_chars` runes; the longer of text layer and OCR text is kept. Images (JPEG, PNG, TIFF) go to `tesseract` directly; HEIC is converted to `page-1.png` with `sips` first (the original is never touched, D5). With OCR disabled, image files and scanned PDFs yield no text. `RLIMIT_CPU` is `extraction.timeout` in seconds and `RLIMIT_FSIZE` 512 MiB. A non-zero exit, a timeout or missing output is `extraction_failed`. The tool versions (`pdftotext -v`, `tesseract --version`) are read at start and recorded in `extraction_done.tools`.
 
