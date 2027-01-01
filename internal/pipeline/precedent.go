@@ -147,18 +147,7 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	}
 	fs := d.run.texts.forms
 	for _, r := range all {
-		if _, ok := fs.byID[r.id]; ok {
-			continue
-		}
-		text := d.cachedText(r.id)
-		if text == "" {
-			continue // not read yet
-		}
-		fm := form{words: fs.words(foldCase.String(extract.TextHead(text, p.Extraction.TextHeadChars))), tokens: textTokens(text)}
-		fs.byID[r.id] = fm
-		for _, id := range fm.words {
-			fs.df[id]++
-		}
+		d.readForm(r.id)
 	}
 	mine, tokens := fs.words(foldCase.String(f.TextHead)), textTokens(f.Text)
 	before := d.before()
@@ -190,6 +179,23 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].similarity > out[j].similarity })
 	return out, nil
+}
+
+// readForm remembers the form of an archived document, if its text has been read.
+func (d *Daemon) readForm(fileID string) {
+	fs := d.run.texts.forms
+	if _, ok := fs.byID[fileID]; ok {
+		return
+	}
+	text := d.cachedText(fileID)
+	if text == "" {
+		return
+	}
+	fm := form{words: fs.words(foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars))), tokens: textTokens(text)}
+	fs.byID[fileID] = fm
+	for _, id := range fm.words {
+		fs.df[id]++
+	}
 }
 
 // similarTo are the similar documents of the one at hand, looked up once.
