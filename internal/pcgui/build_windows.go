@@ -310,10 +310,10 @@ func (b *builder) facts(st *stack, gap int32, v view.Facts) {
 		name := cell{hwnd: st.panel.Paragraph(f.Name, widget.TextBody, pal.TextSecondary), dip: factName, style: widget.TextBody, wrap: true}
 		h := st.panel.Quote(view.Dash(f.Text), style, toneColor(pal, f.Tone, f.Text == ""))
 		win32.SetAccessibleName(h, f.Name)
-		t := b.n.w.theme
+		t, lines := b.n.w.theme, lineCounter(h, b.n.w.theme)
 		text := cell{hwnd: h, fill: true, size: func(w int32) int32 {
 			_, line := t.Fonts.Measure("Ag", style)
-			return win32.EditLines(h, max(w, t.Scale.Px(40)))*line + t.Scale.Px(1)
+			return lines(max(w, t.Scale.Px(40)))*line + t.Scale.Px(1)
 		}}
 		cells := []cell{name, text}
 		var bs []func(view.Button)

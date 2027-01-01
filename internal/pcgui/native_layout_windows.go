@@ -83,14 +83,14 @@ func (n *native) render() {
 // anew or moves (C238).
 func (n *native) hold() {
 	if n.rendering && n.cover == nil {
-		n.cover = newCover(n.w.hwnd)
+		n.cover = widget.NewCover(n.w.hwnd)
 	}
 }
 
 func (n *native) renderNow() {
 	n.dirty, n.rendering = false, true
 	defer func() {
-		n.cover.lift()
+		n.cover.Lift()
 		n.cover, n.rendering = nil, false
 	}()
 	had := n.focused()
@@ -321,8 +321,10 @@ func (n *native) renderBody(c screen, fresh bool) {
 	n.bodyB = newBuilder(n, firstBodyID)
 	n.body.OnCommand, n.body.OnNotify = n.bodyB.command, n.bodyB.notify
 	n.bodyB.blocks(n.bodySt, blocks)
+	// Before the caret is set, because in a field without a width it would scroll the text out of sight (C201). And while the
+	// body is hidden, because moving its controls is faster then (C239).
+	n.layout()
 	win32.SendMessage(n.body.HWND(), win32.WM_SETREDRAW, 1, 0)
-	n.layout() // before the caret is set: in a field without a width it would scroll the text out of sight (C201)
 	if !n.returnTo(was) && (was.inBody || fresh && n.focused() != n.nav.HWND()) {
 		n.focusPage()
 	}

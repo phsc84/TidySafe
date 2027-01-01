@@ -26,14 +26,15 @@
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C238), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| RF-85 | safekit 1.1.0, with the cover of C238 | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C239), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C239, RF-85.
+Next free IDs: C240, RF-86.
 
 ## 2. Changes
 
@@ -364,6 +365,10 @@ Acceptance: `TestProblems`, `TestCheckLines`, `TestPlainYAML`, `TestCheckRulesTe
 Change: before anything on the page is made anew or moves, a picture of the window covers it; it goes when the new page is complete. The controls are made and painted as before. The user decided against making only the changed part anew. SPEC-gui §18.4.
 Acceptance: `TestWindowSwapsThePageAtOnce`, `TestCover`.
 
+**C239 Pages are made anew in half the time.** Evidence (user, 2027-01-01): since C238 the old page stays until the new one is complete, which took about 1 s for *Settings*. Two thirds of it were the layout, which measured the same texts again at every level of the cards, and moved controls that were shown already.
+Change: the fonts of safekit 1.1.0 remember the sizes of texts, and a field of several lines its number of lines. The page is laid out while it is hidden. *Settings* takes about 0.45 s, *Waiting* 0.2 s instead of 0.4 s. Still the whole page is made anew. Left out for little gain and more risk: one layout pass instead of two (two pages came out wrong), and remembered heights of whole cards. The cover of C238 is now `widget.Cover` of safekit, which DeskSafe uses too.
+Acceptance: `TestWindowShowsWhatWasLaidOutHidden`, `TestLineCounter`, `TestWindowSwapsThePageAtOnce`; in safekit `TestRememberedSizesAreRight`, `TestCover…`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -475,6 +480,8 @@ Acceptance: as for RF-64.
 **RF-84 (P2) safekit 1.0.0.** Done 2026-12-30. Evidence: TidySafe used 0.7.0. The new `guitest.PointerArguments` found a small defect in the menu of the tray icon: the address of a text was kept as a number before Windows got it, and a number does not keep the text in memory. The coverage would have counted as unknown, because `cmd/tidysafe-pc/main_other.go` was in no profile.
 Change: the pointer stays a pointer until the call. `main_other.go` is gone: it was a message for systems the PC app is not built for. SPEC-quality has the text of safekit 1.0.0.
 Acceptance: `TestPointerArguments`; a measurement on the PC and the Mac without files that are in no profile.
+
+**RF-85 (P2) safekit 1.1.0.** Done 2027-01-01. The cover of C238 moved there (`widget.Cover`, with its tests), and the sizes of texts are remembered there (C239).
 
 ### 3.4 Carried over
 
