@@ -38,7 +38,7 @@
 | RF-93 | Another full review of the critical packages, because RF-92 found serious defects | developer | done 2027-01-01: one serious defect (C256) |
 | C257 | A sender in two spellings is one sender for the payment method and for *Confirm*, too | developer | done 2027-01-01 |
 | RF-94 | Another full review of the critical packages, because RF-93 found a serious defect | developer | done 2027-01-01: one serious defect (C257) |
-| RF-95 | Another full review of the critical packages, because RF-94 found a serious defect; then a complete measurement | developer | open |
+| RF-95 | Another full review of the critical packages, because RF-94 found a serious defect; then a complete measurement | developer | done 2027-01-01: no serious defect |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -479,7 +479,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-94: C257, fixed), RF-93 had 1 (C256, fixed), RF-92 had 2 (C254, C255, both fixed), RF-91 had 2 (C252, C253, both fixed), RF-90 had 1 (C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 0 (RF-95); RF-94 had 1 (C257, fixed), RF-93 had 1 (C256, fixed), RF-92 had 2 (C254, C255, both fixed), RF-91 had 2 (C252, C253, both fixed), RF-90 had 1 (C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
 
 ### 3.3 Items
@@ -606,6 +606,10 @@ Acceptance: as for RF-64.
 
 **RF-94 (P1) Twenty-seventh full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C257), fixed. Asked for by the user. Level 3 needs another one (RF-95).
 Change: the question that found the defect: who reads a value that another place has written, and do both mean the same by it? Looked at and left as it is: approvals of a sender are counted by the exact name and stay after an undo, which asks more often or follows what the user approved; an invoice that is moved to a category without payment keeps its payment method in the index, where nothing uses it; a document moved into a folder without a category keeps its category.
+Acceptance: as for RF-64.
+
+**RF-95 (P1) Twenty-eighth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; no serious defect. Asked for by the user.
+Change: the question of this round: which way to the same goal goes around a check that the other ways have? Compared were the ways a document is filed (rule, archive, model, *File now*, *Approve selected*, undo, *Confirm*, a move by the user), the ways it becomes a reference, the ways a move is completed (at once, after a crash), and the ways an upload, a setting and the index come in. Looked at and left as it is: a document whose date is only a hint can be selected for *Approve selected*, because the list shows the reason, the folder and the name, and exactly that is approved; a learned folder that is no longer valid gives way to that of the category, as the specification says.
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over
