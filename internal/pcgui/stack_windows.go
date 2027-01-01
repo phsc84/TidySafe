@@ -18,6 +18,8 @@ type stack struct {
 	t     *widget.Theme
 	panel *widget.Panel
 	rows  []*row
+	// moving, when set, is called before the first control moves.
+	moving func()
 }
 
 // row is a line of cells at least min DIPs high, with a gap above it.
@@ -197,7 +199,12 @@ func (s *stack) place(left, top, width int32) int32 {
 			}
 			if c.hwnd != 0 {
 				at := win32.WindowRect(c.hwnd)
-				moved = moved || at != win32.Rect{Left: origin.X + cr.Left, Top: origin.Y + cr.Top, Right: origin.X + cr.Right, Bottom: origin.Y + cr.Bottom}
+				want := win32.Rect{Left: origin.X + cr.Left, Top: origin.Y + cr.Top, Right: origin.X + cr.Right, Bottom: origin.Y + cr.Bottom}
+				if !moved && at != want {
+					if moved = true; s.moving != nil {
+						s.moving()
+					}
+				}
 			}
 			switch {
 			case c.place != nil:

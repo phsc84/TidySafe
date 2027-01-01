@@ -254,11 +254,11 @@ func (b *builder) inner(st *stack) (*stack, cell) {
 	t := b.n.w.theme
 	p, err := widget.NewPanel(t, st.panel.HWND(), 0, widget.PanelStyle{Back: t.Palette.Surface, Outer: st.panel.Back(), Card: true})
 	if err != nil {
-		return newStack(t, st.panel), cell{fill: true}
+		return b.n.newStack(st.panel), cell{fill: true}
 	}
 	st.panel.Adopt(p.HWND())
 	p.OnCommand, p.OnNotify = b.command, b.notify
-	in := newStack(t, p)
+	in := b.n.newStack(p)
 	pad := func() int32 { return t.Scale.Px(widget.CardPadding) }
 	return in, cell{hwnd: p.HWND(), fill: true, size: func(w int32) int32 { return in.height(w-2*pad()) + 2*pad() },
 		place: func(r win32.Rect) {
@@ -452,7 +452,7 @@ const (
 func (b *builder) split(st *stack, gap int32, v view.Split) {
 	t := b.n.w.theme
 	b.updates = append(b.updates, func(view.Block) {})
-	left, right := newStack(t, st.panel), newStack(t, st.panel)
+	left, right := b.n.newStack(st.panel), b.n.newStack(st.panel)
 	b.blocks(left, v.Left)
 	b.blocks(right, v.Right)
 	beside := func(w int32) (lw, rw int32, ok bool) {

@@ -79,8 +79,20 @@ func (n *native) render() {
 
 // --- drawing ---
 
+// hold keeps the page as it is in front of the user until the end of renderNow, before something on it is made
+// anew or moves (C238).
+func (n *native) hold() {
+	if n.rendering && n.cover == nil {
+		n.cover = newCover(n.w.hwnd)
+	}
+}
+
 func (n *native) renderNow() {
-	n.dirty = false
+	n.dirty, n.rendering = false, true
+	defer func() {
+		n.cover.lift()
+		n.cover, n.rendering = nil, false
+	}()
 	had := n.focused()
 	old := n.cur
 	n.cur = n.s.screen()
@@ -187,9 +199,10 @@ func (n *native) renderHead(c screen) {
 	if sig == n.headSig {
 		return
 	}
+	n.hold()
 	n.headSig = sig
 	n.head.Clear()
-	st := newStack(n.w.theme, n.head)
+	st := n.newStack(n.head)
 	b := newBuilder(n, firstHeadID)
 	n.headSt, n.headB = st, b
 	n.head.OnCommand = b.command
@@ -221,6 +234,13 @@ func walkButton(id, text, tip string, to *wire.Target) view.Button {
 	return b
 }
 
+// newStack is a stack on a panel of the window: when a render moves its controls, the page is covered.
+func (n *native) newStack(p *widget.Panel) *stack {
+	st := newStack(n.w.theme, p)
+	st.moving = n.hold
+	return st
+}
+
 func (n *native) renderBar(c screen) {
 	pal := n.w.theme.Palette
 	sig := ""
@@ -230,6 +250,7 @@ func (n *native) renderBar(c screen) {
 	if sig == n.barSig {
 		return
 	}
+	n.hold()
 	n.barSig, n.barSt, n.barB = sig, nil, nil
 	n.bar.Clear()
 	if c.bar == nil {
@@ -249,7 +270,7 @@ func (n *native) renderBar(c screen) {
 		}
 	}
 	n.bar.SetBack(back)
-	st := newStack(n.w.theme, n.bar)
+	st := n.newStack(n.bar)
 	b := newBuilder(n, firstHeadID+100)
 	n.barSt, n.barB = st, b
 	n.bar.OnCommand = b.command
@@ -282,6 +303,7 @@ func (n *native) renderBody(c screen, fresh bool) {
 		n.bodyB.update(blocks)
 		return
 	}
+	n.hold()
 	n.bodySig = sig
 	var was bodyPlace
 	if n.bodyB != nil && !fresh {
@@ -295,7 +317,7 @@ func (n *native) renderBody(c screen, fresh bool) {
 	if fresh {
 		n.freePics()
 	}
-	n.bodySt = newStack(n.w.theme, n.body)
+	n.bodySt = n.newStack(n.body)
 	n.bodyB = newBuilder(n, firstBodyID)
 	n.body.OnCommand, n.body.OnNotify = n.bodyB.command, n.bodyB.notify
 	n.bodyB.blocks(n.bodySt, blocks)

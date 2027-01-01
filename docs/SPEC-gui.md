@@ -292,6 +292,8 @@ Conventions:
 
 **Without a connection** the last page stays readable, all buttons that need the Mac are disabled, input stays. When the connection is back, the page loads again by itself. If nothing was loaded yet, the page shows the state in the middle. Nothing is kept on the disk.
 
+**A page changes at once** (C238): while its controls are made anew, a picture of the window as it was covers it. It goes when the new page is painted completely.
+
 **Navigation:** breadcrumb, *Back* (Alt+Left, mouse button), the sidebar. Every page remembers its filters, order and scroll position until the window is closed.
 
 ### 18.5 Controls
