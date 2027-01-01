@@ -168,11 +168,12 @@ func editCard(id, title, text, refused, before, path string, b Button) []Block {
 		out = append(out, Text{ID: "refused", Text: before + " " + refused, Tone: wire.ToneCritical})
 	}
 	b.Primary = true
-	return append(out, Card{ID: id, Title: title, Blocks: []Block{Text{ID: id, Text: text, Quiet: true}, Row{ID: id, Items: []Button{b}}, pathOnMac(path)}})
+	return append(out, Card{ID: id, Title: title, Blocks: []Block{Text{ID: id, Text: text, Quiet: true}, Row{ID: id, Items: []Button{b}}, filePath("File on the Mac", path)}})
 }
 
-func pathOnMac(path string) Facts {
-	return Facts{ID: "path", Rows: []Fact{{Name: "File on the Mac", Text: path, Buttons: []Button{{ID: "copy_path", Text: "Copy", Link: true, Offline: true, Act: Act{Name: ActCopy, Arg: path}}}}}}
+// filePath says where the settings or rules of a page are.
+func filePath(name, path string) Facts {
+	return Facts{ID: "path", Rows: []Fact{{Name: name, Text: path, Buttons: []Button{{ID: "copy_path", Text: "Copy", Link: true, Offline: true, Act: Act{Name: ActCopy, Arg: path}}}}}}
 }
 
 func editRules() Button {
@@ -251,7 +252,7 @@ func Rule(d wire.Rule, s ListState) Page {
 
 // Settings are the settings in force, read only (§18.6.6, I6).
 func Settings(d wire.Settings, _ ListState) Page {
-	p := Page{Title: "Settings", Desc: "The settings in force on the Mac. They can only be changed with the Mac password."}
+	p := Page{Title: "Settings"}
 	modes := Facts{ID: "modes"}
 	for _, m := range d.Modes {
 		f := Fact{Name: m.ID, Text: m.What + " Archive: " + m.Access + "."}
@@ -260,7 +261,7 @@ func Settings(d wire.Settings, _ ListState) Page {
 		}
 		modes.Rows = append(modes.Rows, f)
 	}
-	p.Blocks = append([]Block{settingsViews(false)}, editCard("edit", "Mode", "To change the mode or another setting: a window asks for the Mac password, shows the settings and checks your changes. It also gives TidySafe write access to the archive, or takes it away again. Within about a minute this page shows the new settings. Before supervised: GUIDE-install, B5.",
+	p.Blocks = append(settingsHead(false), editCard("edit", "Mode", "To change the mode or another setting: a window asks for the Mac password, shows the settings and checks your changes. It also gives TidySafe write access to the archive, or takes it away again. Within about a minute this page shows the new settings. Before supervised: GUIDE-install, B5.",
 		d.Refused, "The changed settings were refused; the ones below stay in force.", d.Path, Button{ID: "edit", Text: "Edit Mac settings…", Act: Act{Name: ActEditSettings}, Tip: "Opens another window. The Mac asks for your password there."})...)
 	card := p.Blocks[len(p.Blocks)-1].(Card)
 	card.Blocks = append([]Block{modes}, card.Blocks[:len(card.Blocks)-1]...)
@@ -287,7 +288,7 @@ func Settings(d wire.Settings, _ ListState) Page {
 		}
 		cols[i], high[i] = append(cols[i], Card{ID: "s_" + s.ID, Title: s.Title, Blocks: []Block{f}}), high[i]+h
 	}
-	p.Blocks = append(p.Blocks, Split{Share: 50, Left: cols[0], Right: cols[1]}, pathOnMac(d.Path))
+	p.Blocks = append(p.Blocks, Split{Share: 50, Left: cols[0], Right: cols[1]}, filePath("File on the Mac", d.Path))
 	if d.Masked {
 		p.Blocks = append(p.Blocks, Row{ID: "reveal", Items: []Button{{ID: "reveal", Text: "Show the full IBANs", Link: true, Act: Act{Name: ActReveal}}}})
 	}

@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/phsc84/tidysafe/internal/pcapp"
+	"github.com/phsc84/tidysafe/internal/pcgui/view"
 	"github.com/phsc84/tidysafe/internal/wire"
 )
 
@@ -33,6 +34,8 @@ type Window struct {
 	mu   sync.Mutex
 	open *native
 	busy bool // it is being created
+	// first is the page the window being created begins with, the Dashboard if empty.
+	first wire.Target
 }
 
 // NewWindow returns the window, still closed.
@@ -41,16 +44,28 @@ func NewWindow(opt Options) *Window { return &Window{opt: opt} }
 // Open shows the window on the page it was on, else a new one on the Dashboard; with
 // dashboard it goes there in any case (§20.4.6). It returns at once.
 func (w *Window) Open(dashboard bool) {
+	to := wire.Target{}
+	if dashboard {
+		to.Page = wire.PageDashboard
+	}
+	w.openAt(to)
+}
+
+// OpenPCSettings shows the window on the settings of this PC (C241).
+func (w *Window) OpenPCSettings() { w.openAt(wire.Target{Page: view.PagePC}) }
+
+func (w *Window) openAt(to wire.Target) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if n := w.open; n != nil {
 		n.w.post(func() {
 			n.toFront()
-			if dashboard && !n.s.open && n.s.running == "" {
-				n.s.goTo(wire.Target{Page: wire.PageDashboard})
-			}
+			n.s.openAt(to)
 		})
 		return
+	}
+	if to.Page != "" {
+		w.first = to
 	}
 	if w.busy {
 		return
@@ -77,7 +92,7 @@ func (w *Window) run() {
 			log.Error("window: panic", "error", fmt.Sprint(r), "stack", string(debug.Stack()))
 		}
 		w.mu.Lock()
-		w.open, w.busy = nil, false
+		w.open, w.busy, w.first = nil, false, wire.Target{}
 		w.mu.Unlock()
 	}()
 	err := onThread(func() error {
@@ -87,9 +102,10 @@ func (w *Window) run() {
 		}
 		defer n.s.close()
 		w.mu.Lock()
+		first := w.first
 		w.open, w.busy = n, false
 		w.mu.Unlock()
-		n.s.start()
+		n.s.start(first)
 		n.renderNow()
 		n.showFirst()
 		return loop(n.preview, func() bool { n.watchFocus(); return n.ended })

@@ -190,7 +190,8 @@ func (a *fakeApp) set(l pcapp.Link) {
 var testNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.Local)
 
 func testOptions(m *fakeMac, a *fakeApp) Options {
-	return Options{App: a, Mac: m, Reconnect: func() {}, Maintain: func(r Request) { a.maintain = append(a.maintain, r) }, Now: func() time.Time { return testNow }}
+	return Options{App: a, Mac: m, Reconnect: func() {}, Maintain: func(r Request) { a.maintain = append(a.maintain, r) }, Now: func() time.Time { return testNow },
+		ConfigPath: `C:\Users\muster\AppData\Local\TidySafe\config.json`}
 }
 
 // fakeFront runs the session without a window: the test handles what is posted.

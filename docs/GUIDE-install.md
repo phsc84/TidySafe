@@ -329,7 +329,7 @@ contain numbers only, never names. The tray icon has a green dot when all is
 fine, an amber dot while it connects or when something needs you, and a red cross when something does not work,
 for example when the Mac cannot be reached or TidySafe stopped itself. Point at the icon to see what it is.
 
-**Tray menu:** *Edit rules…* and *Edit Mac settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
+**Tray menu:** *Edit rules…*, *Edit Mac settings…* and *Edit PC settings…* (part C), *Update the Mac…* (copies TidySafe of this app's version to
 the Mac and runs the installer; also repairs an installation), *Open log*, *About*.
 
 **Update:** double-click the new `tidysafe-pc.exe`. It replaces the installed app and offers to
@@ -371,7 +371,7 @@ drive: switch **File Sharing** off (System Settings → General → Sharing) for
 ## Part C — later
 
 **Change settings of this PC** (folder for documents moved back, notifications, how often the Mac is
-asked): in the window, *Settings → This PC*. They count at once, without a password, and only on this PC.
+asked): in the window, *Settings → PC*, or *Edit PC settings…* in the tray menu. They count at once, without a password, and only on this PC.
 
 **Change settings of the Mac:** in the window, *Settings →* **Edit Mac settings…** (also in the tray menu): the Mac
 password, then the editor with the settings in force. *Check* lists mistakes with their line; *Save*
@@ -458,7 +458,7 @@ in the app's tray menu.
 ## Part E — remove TidySafe
 
 **On the PC:** Windows *Settings → Apps → Installed apps → TidySafe → Uninstall*, or in the TidySafe
-window *Settings → This PC → Remove TidySafe…*. Then choose:
+window *Settings → PC → Remove TidySafe…*. Then choose:
 
 - **Only this PC:** the app goes, with its settings and keys, and the Mac does not let this PC in any
   more. TidySafe on the Mac goes on filing.

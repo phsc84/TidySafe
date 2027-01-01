@@ -27,7 +27,8 @@
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
 | RF-85 | safekit 1.1.0, with the cover of C238 | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C239), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| RF-86 | safekit 1.2.0 | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C241), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
@@ -369,6 +370,14 @@ Acceptance: `TestWindowSwapsThePageAtOnce`, `TestCover`.
 Change: the fonts of safekit 1.1.0 remember the sizes of texts, and a field of several lines its number of lines. The page is laid out while it is hidden. *Settings* takes about 0.45 s, *Waiting* 0.2 s instead of 0.4 s. Still the whole page is made anew. Left out for little gain and more risk: one layout pass instead of two (two pages came out wrong), and remembered heights of whole cards. The cover of C238 is now `widget.Cover` of safekit, which DeskSafe uses too.
 Acceptance: `TestWindowShowsWhatWasLaidOutHidden`, `TestLineCounter`, `TestWindowSwapsThePageAtOnce`; in safekit `TestRememberedSizesAreRight`, `TestCover…`.
 
+**C240 The two views of *Settings* are named alike.** Evidence (user, 2027-01-01): the buttons *TidySafe on the Mac* and *This PC* and the two descriptions followed no common form, and the description stood above the buttons although it changes with them.
+Change: the buttons are *Mac* and *PC*. The description stands below them, in the same form for both: whose settings they are, and what a change needs. It is there before the Mac has answered, too. SPEC-gui §18.6.6.
+Acceptance: `TestSettingsHead`; the user looks at both views.
+
+**C241 The way to the PC settings, and where they are.** A wish of the user (2027-01-01): the tray menu had an entry for the settings of the Mac only, and nothing in the window named the file of the PC settings.
+Change: *Edit PC settings…* in the tray menu opens the window on *Settings → PC*. That view ends with *File on this PC*, the path of `config.json` with *Copy*, as the view *Mac* does with its file. SPEC-gui §18.6.6, SPEC-pc §20.4.6, §20.7.2.
+Acceptance: `TestOpensOnPCSettings`, `TestWindowBeginsWithPCSettings`, `TestTrayMenuCommands`, `TestSettingsHead`; the user chooses the entry with the window open and closed.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -482,6 +491,8 @@ Change: the pointer stays a pointer until the call. `main_other.go` is gone: it 
 Acceptance: `TestPointerArguments`; a measurement on the PC and the Mac without files that are in no profile.
 
 **RF-85 (P2) safekit 1.1.0.** Done 2027-01-01. The cover of C238 moved there (`widget.Cover`, with its tests), and the sizes of texts are remembered there (C239).
+
+**RF-86 (P2) safekit 1.2.0.** Done 2027-01-01. A cover was not shown when no other window stood in front of the one it covers (C238); fixed there.
 
 ### 3.4 Carried over
 

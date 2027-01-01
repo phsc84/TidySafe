@@ -28,7 +28,7 @@ func newTestNative(t *testing.T) (*native, *fakeMac, *fakeApp) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { n.s.close(); n.w.destroy() })
-	n.s.start()
+	n.s.start(wire.Target{})
 	n.renderNow()
 	win32.ShowWindow(n.w.hwnd, win32.SW_SHOWNOACTIVATE)
 	return n, m, a
@@ -631,5 +631,15 @@ func TestWindowScrollsWithoutFlicker(t *testing.T) {
 	}
 	if stayed == 0 {
 		t.Error("nothing stayed in view")
+	}
+}
+
+// The settings of this PC are asked for while the window is being created (C241).
+func TestWindowBeginsWithPCSettings(t *testing.T) {
+	w := &Window{busy: true}
+	w.OpenPCSettings()
+	w.Open(false)
+	if w.first.Page != view.PagePC {
+		t.Errorf("begins with %+v", w.first)
 	}
 }

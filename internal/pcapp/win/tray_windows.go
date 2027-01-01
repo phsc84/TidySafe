@@ -3,8 +3,6 @@
 package win
 
 import (
-	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime"
@@ -13,7 +11,6 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/phsc84/tidysafe/deploy/pc/icons"
 	"github.com/phsc84/tidysafe/internal/pcapp"
 )
 
@@ -46,6 +43,7 @@ const (
 	menuShowNotifications
 	menuEditRules
 	menuEditSettings
+	menuEditPCSettings
 	menuUpdateMac
 	menuOpenLog
 	menuAbout
@@ -70,6 +68,8 @@ type Handlers struct {
 	EditRules func()
 	// EditSettings starts the maintenance run Edit Mac settings… in the maintenance window (§20.3.1, C113).
 	EditSettings func()
+	// EditPCSettings shows the settings of this PC in the window (C241).
+	EditPCSettings func()
 	// UpdateMac starts the maintenance run Update the Mac… in the maintenance window (§20.3.1).
 	UpdateMac func()
 	About     func()
@@ -353,6 +353,7 @@ func (t *Tray) menu() {
 	add(mfSeparator, 0, "")
 	add(mfString, menuEditRules, "Edit rules…")
 	add(mfString, menuEditSettings, "Edit Mac settings…")
+	add(mfString, menuEditPCSettings, "Edit PC settings…")
 	add(mfString, menuUpdateMac, "Update the Mac…")
 	add(mfString, menuOpenLog, "Open log")
 	add(mfString, menuAbout, "About")
@@ -364,6 +365,11 @@ func (t *Tray) menu() {
 	call(procSetForegroundWindow, uintptr(t.hwnd)) // so the menu closes when the user clicks elsewhere
 	cmd := int(call(procTrackPopupMenu, m, tpmRightButton|tpmReturnCmd|tpmNoNotify, uintptr(pt.X), uintptr(pt.Y), 0, uintptr(t.hwnd), 0))
 	call(procPostMessageW, uintptr(t.hwnd), wmNull, 0, 0)
+	t.chosen(cmd, show, logon)
+}
+
+// chosen does what an entry of the menu says; show and logon are the switches as the menu showed them.
+func (t *Tray) chosen(cmd int, show, logon bool) {
 	run := func(f func()) {
 		if f != nil {
 			go f()
@@ -386,6 +392,8 @@ func (t *Tray) menu() {
 		run(t.h.EditRules)
 	case menuEditSettings:
 		run(t.h.EditSettings)
+	case menuEditPCSettings:
+		run(t.h.EditPCSettings)
 	case menuUpdateMac:
 		run(t.h.UpdateMac)
 	case menuOpenLog:
@@ -451,93 +459,6 @@ func wndProc(hwnd windows.HWND, m uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	}
 	return call(procDefWindowProcW, uintptr(hwnd), uintptr(m), wparam, lparam)
-}
-
-// balloonSize is the size of the balloon icon: sharp on high-resolution screens (C77).
-const balloonSize = 128
-
-// systemSize returns a system metric (an icon size), or def if Windows reports none.
-func systemSize(metric, def int) int {
-	if size := int(call(procGetSystemMetrics, uintptr(metric))); size > 0 {
-		return size
-	}
-	return def
-}
-
-// loadIcons loads the state icons in pcapp.Icon order at the given size.
-func loadIcons(size int) ([]windows.Handle, error) {
-	var out []windows.Handle
-	for _, name := range pcapp.IconNames {
-		h, err := iconFromICOFile(name, size)
-		if err != nil {
-			for _, o := range out {
-				call(procDestroyIcon, uintptr(o))
-			}
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, nil
-}
-
-// iconFromICOFile loads the embedded icon name at the given size.
-func iconFromICOFile(name string, size int) (windows.Handle, error) {
-	b, err := icons.FS.ReadFile(name + ".ico")
-	if err != nil {
-		return 0, err
-	}
-	h, err := iconFromICO(b, size)
-	if err != nil {
-		return 0, fmt.Errorf("icon %s: %w", name, err)
-	}
-	return h, nil
-}
-
-// pickICO returns the image of an .ico file that fits size best: the smallest one at least as
-// large, else the largest.
-func pickICO(b []byte, size int) ([]byte, error) {
-	if len(b) < 6 || binary.LittleEndian.Uint16(b[2:]) != 1 {
-		return nil, errors.New("not an .ico file")
-	}
-	n := int(binary.LittleEndian.Uint16(b[4:]))
-	best, bestW := -1, 0
-	for i := range n {
-		e := 6 + 16*i
-		if e+16 > len(b) {
-			return nil, errors.New("truncated .ico")
-		}
-		w := int(b[e])
-		if w == 0 {
-			w = 256
-		}
-		better := best < 0 || (w >= size && (bestW < size || w < bestW)) || (w < size && bestW < size && w > bestW)
-		if better {
-			best, bestW = i, w
-		}
-	}
-	if best < 0 {
-		return nil, errors.New("empty .ico")
-	}
-	e := 6 + 16*best
-	sz := binary.LittleEndian.Uint32(b[e+8:])
-	off := binary.LittleEndian.Uint32(b[e+12:])
-	if uint64(off)+uint64(sz) > uint64(len(b)) {
-		return nil, errors.New("truncated .ico image")
-	}
-	return b[off : off+sz], nil
-}
-
-func iconFromICO(b []byte, size int) (windows.Handle, error) {
-	img, err := pickICO(b, size)
-	if err != nil {
-		return 0, err
-	}
-	img = bytes.Clone(img)
-	h := call(procCreateIconFromResourceEx, uintptr(unsafe.Pointer(&img[0])), uintptr(len(img)), 1, 0x00030000, uintptr(size), uintptr(size), 0)
-	if h == 0 {
-		return 0, errors.New("CreateIconFromResourceEx failed")
-	}
-	return windows.Handle(h), nil
 }
 
 // PostCommand posts open or quit to a running instance; false if none runs (§20.4.1).
