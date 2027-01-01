@@ -252,6 +252,8 @@ Tray click, menu, shortcut, `open`, protocol, notification click:
 2. A click on a notification (`open --note`, balloon) does the same; if the last notification was about a document that waits, the window goes to the Dashboard.
 3. Beside it, if the tunnel is up: anchor check (§20.5) and a poll. If the anchor check succeeded: poller `last_seq` = tail (what the user is about to see is not announced again, §20.7.4).
 
+*Edit PC settings…* in the tray menu (C241) brings the window to the front on *Settings → PC*, or opens it there. It does not leave a dialog or an action that runs. Step 3 is left out: the user does not see there what is new, so it is still announced.
+
 ### 20.5 External anchor
 
 - The app keeps `%LOCALAPPDATA%\TidySafe\anchors.log` (lines `<ISO time> <seq> <hash>`), outside any git repo.
@@ -281,7 +283,7 @@ The window is specified in SPEC-gui §18.4: its size and place, the bars, the pa
 
 #### 20.7.2 Tray icon and menu
 
-- Click: *Open*. Right click: **Open TidySafe** (default) · status line (disabled; e.g. "Connected · seq 1046", "Offline since 09:12 — retrying") · *Reconnect now* · *Open window at logon* ✓ · *Show notifications* ✓ · *Edit rules…* · *Edit Mac settings…* · *Update the Mac…* (maintenance runs, §20.3.1, C111, C113) · *Open log* (`app.log` in the default program for text files) · *About* (PC and Mac version as dates, C134, the Mac's from the last poll) · *Quit*.
+- Click: *Open*. Right click: **Open TidySafe** (default) · status line (disabled; e.g. "Connected · seq 1046", "Offline since 09:12 — retrying") · *Reconnect now* · *Open window at logon* ✓ · *Show notifications* ✓ · *Edit rules…* · *Edit Mac settings…* · *Edit PC settings…* (the window on *Settings → PC*, §20.4.6, C241) · *Update the Mac…* (the other three are maintenance runs, §20.3.1, C111, C113) · *Open log* (`app.log` in the default program for text files) · *About* (PC and Mac version as dates, C134, the Mac's from the last poll) · *Quit*.
 - Tooltip: state and counts, e.g. "TidySafe — connected · 2 to review" (≤ 127 characters). An icon update Windows refuses (`Shell_NotifyIconW` may, while Explorer is busy) is tried again every second for up to 30 s, and the icon is added again if it is gone; refusal and recovery are logged (C98).
 - Win32 through `golang.org/x/sys/windows` only (`Shell_NotifyIconW` version 4, popup menu, icon re-added on `TaskbarCreated`); no tray module (D8). Icons are embedded (App. I.4).
 
@@ -365,7 +367,7 @@ The program is built on the PC (D28): `scripts\build-dev.ps1` writes `sandbox\ti
 
 ### I.1 `config.json`
 
-Written by `setup` on the first run; later runs add missing keys and update only `host_key` (§20.3 step 3), so hand edits stay. The window changes it in *Settings → This PC* (SPEC-gui §18.6.6, C232); `show_notifications` and `open_at_logon` also change through the tray menu. Such a change counts at once. The app reads the file at start; after a hand edit, *Quit* and start it again. Unknown keys or values out of range → *Error* naming the key. `config.json` and `state.json` are written atomically (temp file in the same folder, then rename), as DeskSafe's `settings.json` (§20.8).
+Written by `setup` on the first run; later runs add missing keys and update only `host_key` (§20.3 step 3), so hand edits stay. The window changes it in *Settings → PC* (SPEC-gui §18.6.6, C232); `show_notifications` and `open_at_logon` also change through the tray menu. Such a change counts at once. The app reads the file at start; after a hand edit, *Quit* and start it again. Unknown keys or values out of range → *Error* naming the key. `config.json` and `state.json` are written atomically (temp file in the same folder, then rename), as DeskSafe's `settings.json` (§20.8).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -381,7 +383,7 @@ Written by `setup` on the first run; later runs add missing keys and update only
 | `show_notifications` | `true` | |
 | `open_at_logon` | `true` | G6 |
 | `archive_folder` | none | the archive folder on a server (`\\server\…`) that the user has agreed to open folders below (SPEC-gui §18.7); written by *Open folder* |
-| `move_back_folder` | none = the Downloads folder of Windows | full path of the folder for documents moved back (SPEC-gui §18.7, C231); written by *Settings → This PC* |
+| `move_back_folder` | none = the Downloads folder of Windows | full path of the folder for documents moved back (SPEC-gui §18.7, C231); written by *Settings → PC* |
 
 `TIDYSAFE_PC_DATA` overrides `%LOCALAPPDATA%\TidySafe` for tests only; the mutex, the Run entry and the protocol stay the same, so it is no way to run a second instance.
 

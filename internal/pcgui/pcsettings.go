@@ -14,14 +14,19 @@ import (
 // there without a connection too.
 type pcPage struct{}
 
-func (pcPage) load(*session) {}
-func (pcPage) loaded() bool  { return true }
+// load asks the Mac only if the window has opened on this page (C241): the sidebar shows what comes with every answer.
+func (pcPage) load(s *session) {
+	if !s.known {
+		fetch(s, "/v1/settings", func(wire.Settings) {})
+	}
+}
+func (pcPage) loaded() bool { return true }
 
 func (pcPage) view(s *session) view.Page {
 	c := s.opt.App.Settings()
 	d := view.PCSettings{Chosen: c.MoveBackFolder != "", Notifications: c.ShowNotifications, AtLogon: c.OpenAtLogon,
 		Poll: c.PollIntervalSeconds, Summary: c.NotifyMinIntervalSeconds, Offline: c.OfflineNotifyAfterSeconds,
-		Address: c.SSHAddr(), User: c.AdminUser, HostKey: c.HostFingerprint(), UIPort: c.UIPort}
+		Address: c.SSHAddr(), User: c.AdminUser, HostKey: c.HostFingerprint(), UIPort: c.UIPort, Path: s.opt.ConfigPath}
 	var err error
 	if d.MoveBack, err = s.moveBackTo(); err != nil {
 		d.MoveBack = "The Downloads folder of this PC was not found."

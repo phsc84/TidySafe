@@ -397,10 +397,10 @@ func runApp(files pcapp.Files, logon bool, open int) int {
 		}
 	}
 	window := pcgui.NewWindow(pcgui.Options{App: app, Mac: pcapp.NewClient(sup.Current, app.Cfg.UIAddr(), app.Token),
-		Reconnect: sup.Reconnect, Maintain: maintain, Log: log})
+		Reconnect: sup.Reconnect, Maintain: maintain, ConfigPath: files.Config(), Log: log})
 	var tray *win.Tray
 	h := trayHandlers(ctx, app, log, maintain)
-	h.Reconnect = sup.Reconnect
+	h.Reconnect, h.EditPCSettings = sup.Reconnect, window.OpenPCSettings
 	h.Quit = func() { log.Info("quit"); cancel(); tray.Close() }
 	tray = win.NewTray(h)
 	app.Shell = shell{Tray: tray, window: window}
@@ -445,7 +445,7 @@ func loadApp(files pcapp.Files, log *slog.Logger) (*pcapp.App, *pcapp.Supervisor
 	return app, sup
 }
 
-// trayHandlers is what the menu of the tray icon does, without Quit and Reconnect.
+// trayHandlers is what the menu of the tray icon does, without Quit, Reconnect and the settings of this PC.
 func trayHandlers(ctx context.Context, app *pcapp.App, log *slog.Logger, maintain func(pcgui.Request)) win.Handlers {
 	saved := func(err error) {
 		if err != nil {

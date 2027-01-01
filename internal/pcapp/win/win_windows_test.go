@@ -326,3 +326,24 @@ func TestTrayIconComesBack(t *testing.T) {
 		t.Errorf("failures = %d after the recovery, want 0", tr.failures)
 	}
 }
+
+// Each entry of the tray menu does what it says.
+func TestTrayMenuCommands(t *testing.T) {
+	did := make(chan string, 1)
+	do := func(name string) func() { return func() { did <- name } }
+	tr := &Tray{h: Handlers{Open: do("open"), Reconnect: do("reconnect"), EditRules: do("rules"), EditSettings: do("mac"), EditPCSettings: do("pc"),
+		UpdateMac: do("update"), OpenLog: do("log"), About: do("about"), Quit: do("quit"),
+		SetShowNotifications: func(on bool) { did <- fmt.Sprint("show ", on) }, SetOpenAtLogon: func(on bool) { did <- fmt.Sprint("logon ", on) }}}
+	for cmd, want := range map[int]string{menuOpen: "open", menuReconnect: "reconnect", menuEditRules: "rules", menuEditSettings: "mac", menuEditPCSettings: "pc",
+		menuUpdateMac: "update", menuOpenLog: "log", menuAbout: "about", menuQuit: "quit", menuShowNotifications: "show false", menuOpenAtLogon: "logon true"} {
+		tr.chosen(cmd, true, false)
+		select {
+		case got := <-did:
+			if got != want {
+				t.Errorf("entry %d: %s, want %s", cmd, got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("entry %d does nothing, want %s", cmd, want)
+		}
+	}
+}

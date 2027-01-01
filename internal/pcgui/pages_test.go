@@ -291,3 +291,47 @@ func TestPCSettings(t *testing.T) {
 		t.Error("the Mac can name the page")
 	}
 }
+
+// The tray menu leads to the settings of this PC, in a new window and in an open one (C241).
+func TestOpensOnPCSettings(t *testing.T) {
+	pc := wire.Target{Page: view.PagePC}
+	s, m, _, f := newTestSession(t)
+	s.start(pc)
+	f.until(t, "what the sidebar shows", func() bool { return s.known })
+	if c := s.screen(); s.at.Page != pc.Page || c.middle != "" || c.bar != nil {
+		t.Errorf("%+v, %q, %+v", s.at, c.middle, c.bar)
+	}
+	calls := len(m.called())
+	s.goTo(wire.Target{Page: view.PagePC})
+	if n := len(m.called()); n != calls {
+		t.Errorf("the page asked the Mac again: %v", m.called())
+	}
+	if b := button(t, s, "copy_path"); b.Act.Arg != s.opt.ConfigPath || s.opt.ConfigPath == "" || !b.Offline {
+		t.Errorf("%+v", b)
+	}
+
+	s, _, _, _ = started(t)
+	s.openAt(wire.Target{}) // Open TidySafe: the page it is on
+	if s.at.Page != wire.PageDashboard {
+		t.Errorf("%+v", s.at)
+	}
+	s.open = true
+	s.openAt(pc)
+	s.open, s.running = false, view.ActEditRules
+	s.openAt(pc)
+	if s.at.Page == pc.Page {
+		t.Error("left a dialog or an action")
+	}
+	s.running = ""
+	s.openAt(pc)
+	if s.at.Page != pc.Page {
+		t.Errorf("%+v", s.at)
+	}
+
+	w := &Window{busy: true} // asked for while the window is being created
+	w.OpenPCSettings()
+	w.Open(false)
+	if w.first.Page != pc.Page {
+		t.Errorf("begins with %+v", w.first)
+	}
+}

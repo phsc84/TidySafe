@@ -52,7 +52,7 @@ func (p *waitingPage) toDownloads(s *session) {
 				if errors.As(err, &no) {
 					failed(no.Message, err)
 				} else if errors.Is(err, fs.ErrNotExist) {
-					failed("The folder "+dir+" was not found. You can choose another one in Settings, This PC.", err)
+					failed("The folder "+dir+" was not found. You can choose another one in Settings, PC.", err)
 				} else {
 					failed("The Mac did not send the whole document, or it could not be saved in "+dir+".", err)
 				}

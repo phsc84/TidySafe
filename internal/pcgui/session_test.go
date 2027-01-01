@@ -17,7 +17,7 @@ import (
 func started(t *testing.T) (*session, *fakeMac, *fakeApp, *fakeFront) {
 	t.Helper()
 	s, m, a, f := newTestSession(t)
-	s.start()
+	s.start(wire.Target{})
 	f.until(t, "the Dashboard", s.page.loaded)
 	return s, m, a, f
 }

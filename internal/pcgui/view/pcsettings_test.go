@@ -2,7 +2,10 @@ package view
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/phsc84/tidysafe/internal/wire"
 )
 
 // The times to choose from hold the one in force, once and in order (C232).
@@ -20,6 +23,33 @@ func TestIntervals(t *testing.T) {
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%d: %q, want %q", now, got, want)
+		}
+	}
+}
+
+// Both views of the settings begin alike: the two buttons, and below them what the shown settings are (C240).
+func TestSettingsHead(t *testing.T) {
+	for name, c := range map[string]struct {
+		page  Page
+		off   string // the button of the view that is shown
+		about string
+	}{
+		"Mac":      {Settings(wire.Settings{}, ListState{}), "mac", "Settings of TidySafe on the Mac. "},
+		"unloaded": {Page{Blocks: Unloaded(wire.PageSettings)}, "mac", "Settings of TidySafe on the Mac. "},
+		"PC":       {PC(PCSettings{}), "pc", "Settings of TidySafe on this PC. "},
+	} {
+		if len(c.page.Blocks) < 2 || c.page.Desc != "" {
+			t.Fatalf("%s: %+v", name, c.page)
+		}
+		views, _ := c.page.Blocks[0].(Row)
+		about, _ := c.page.Blocks[1].(Text)
+		if len(views.Items) != 2 || !strings.HasPrefix(about.Text, c.about) {
+			t.Fatalf("%s: %+v, %+v", name, views, about)
+		}
+		for i, text := range []string{"Mac", "PC"} {
+			if b := views.Items[i]; b.Text != text || b.Disabled != (b.ID == c.off) || !b.Offline {
+				t.Errorf("%s: %+v", name, b)
+			}
 		}
 	}
 }

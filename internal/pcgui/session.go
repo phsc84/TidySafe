@@ -56,8 +56,10 @@ type Options struct {
 	Reconnect func()
 	// Maintain opens the maintenance window (§20.3.1).
 	Maintain func(Request)
-	Log      *slog.Logger
-	Now      func() time.Time
+	// ConfigPath is the file of the settings of this PC; the page shows it.
+	ConfigPath string
+	Log        *slog.Logger
+	Now        func() time.Time
 }
 
 // front is the window as the session sees it. Its methods run on the window's thread, except post.
@@ -145,10 +147,20 @@ func newSession(opt Options, f front) *session {
 	return s
 }
 
-// start shows the first page and follows the connection.
-func (s *session) start() {
+// start shows the first page, the Dashboard unless first names another one, and follows the connection.
+func (s *session) start(first wire.Target) {
+	if first.Page == "" {
+		first.Page = wire.PageDashboard
+	}
 	s.opt.App.Watch(func() { s.f.post(s.linkChanged) })
-	s.show(wire.Target{Page: wire.PageDashboard}, false)
+	s.show(first, false)
+}
+
+// openAt goes to a page that was asked for outside the window, but not away from a dialog or an action that runs.
+func (s *session) openAt(t wire.Target) {
+	if t.Page != "" && !s.open && s.running == "" {
+		s.goTo(t)
+	}
 }
 
 func (s *session) close() {

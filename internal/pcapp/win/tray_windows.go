@@ -46,6 +46,7 @@ const (
 	menuShowNotifications
 	menuEditRules
 	menuEditSettings
+	menuEditPCSettings
 	menuUpdateMac
 	menuOpenLog
 	menuAbout
@@ -70,6 +71,8 @@ type Handlers struct {
 	EditRules func()
 	// EditSettings starts the maintenance run Edit Mac settings… in the maintenance window (§20.3.1, C113).
 	EditSettings func()
+	// EditPCSettings shows the settings of this PC in the window (C241).
+	EditPCSettings func()
 	// UpdateMac starts the maintenance run Update the Mac… in the maintenance window (§20.3.1).
 	UpdateMac func()
 	About     func()
@@ -353,6 +356,7 @@ func (t *Tray) menu() {
 	add(mfSeparator, 0, "")
 	add(mfString, menuEditRules, "Edit rules…")
 	add(mfString, menuEditSettings, "Edit Mac settings…")
+	add(mfString, menuEditPCSettings, "Edit PC settings…")
 	add(mfString, menuUpdateMac, "Update the Mac…")
 	add(mfString, menuOpenLog, "Open log")
 	add(mfString, menuAbout, "About")
@@ -364,6 +368,11 @@ func (t *Tray) menu() {
 	call(procSetForegroundWindow, uintptr(t.hwnd)) // so the menu closes when the user clicks elsewhere
 	cmd := int(call(procTrackPopupMenu, m, tpmRightButton|tpmReturnCmd|tpmNoNotify, uintptr(pt.X), uintptr(pt.Y), 0, uintptr(t.hwnd), 0))
 	call(procPostMessageW, uintptr(t.hwnd), wmNull, 0, 0)
+	t.chosen(cmd, show, logon)
+}
+
+// chosen does what an entry of the menu says; show and logon are the switches as the menu showed them.
+func (t *Tray) chosen(cmd int, show, logon bool) {
 	run := func(f func()) {
 		if f != nil {
 			go f()
@@ -386,6 +395,8 @@ func (t *Tray) menu() {
 		run(t.h.EditRules)
 	case menuEditSettings:
 		run(t.h.EditSettings)
+	case menuEditPCSettings:
+		run(t.h.EditPCSettings)
 	case menuUpdateMac:
 		run(t.h.UpdateMac)
 	case menuOpenLog:

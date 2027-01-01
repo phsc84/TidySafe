@@ -28,7 +28,7 @@ func newTestNative(t *testing.T) (*native, *fakeMac, *fakeApp) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { n.s.close(); n.w.destroy() })
-	n.s.start()
+	n.s.start(wire.Target{})
 	n.renderNow()
 	win32.ShowWindow(n.w.hwnd, win32.SW_SHOWNOACTIVATE)
 	return n, m, a

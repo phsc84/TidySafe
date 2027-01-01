@@ -35,19 +35,25 @@ type PCSettings struct {
 	Poll, Summary, Offline int // seconds
 	Address, User, HostKey string
 	UIPort                 int
+	Path                   string // of config.json
 }
 
-// settingsViews switches between the settings of the Mac and those of this PC.
-func settingsViews(pc bool) Row {
-	return Row{ID: "views", Items: []Button{
-		{ID: "mac", Text: "TidySafe on the Mac", Disabled: !pc, Offline: true, Act: Go(wire.Target{Page: wire.PageSettings})},
-		{ID: "pc", Text: "This PC", Disabled: pc, Offline: true, Act: Go(wire.Target{Page: PagePC})}}}
+// settingsHead switches between the settings of the Mac and those of this PC, and says what the shown ones are (C240).
+func settingsHead(pc bool) []Block {
+	about := "Settings of TidySafe on the Mac. Changes need the Mac password."
+	if pc {
+		about = "Settings of TidySafe on this PC. Changes apply at once, without a password."
+	}
+	return []Block{Row{ID: "views", Items: []Button{
+		{ID: "mac", Text: "Mac", Disabled: !pc, Offline: true, Act: Go(wire.Target{Page: wire.PageSettings})},
+		{ID: "pc", Text: "PC", Disabled: pc, Offline: true, Act: Go(wire.Target{Page: PagePC})}}},
+		Text{ID: "about", Text: about, Quiet: true}}
 }
 
 // Unloaded is what a page shows before the Mac has answered: Settings leads to those of this PC all the same.
 func Unloaded(page string) []Block {
 	if page == wire.PageSettings {
-		return []Block{settingsViews(false)}
+		return settingsHead(false)
 	}
 	return nil
 }
@@ -63,8 +69,7 @@ func PC(d PCSettings) Page {
 		archive.Text = d.Archive
 		archive.Buttons = []Button{{ID: "forget_archive", Text: "Ask again", Link: true, Offline: true, Act: Act{Name: ActForgetArchive}}}
 	}
-	return Page{Title: "Settings", Desc: "The settings of this PC. They count at once, without a password.", Blocks: []Block{
-		settingsViews(true),
+	return Page{Title: "Settings", Blocks: append(settingsHead(true),
 		Card{ID: "folders", Title: "Move back", Blocks: []Block{
 			Facts{ID: "pc", Rows: []Fact{{Name: "Move back to", Text: d.MoveBack}}},
 			Text{ID: "pc", Text: "Documents you move back out of TidySafe are saved in this folder.", Quiet: true}, Row{ID: "pc", Items: move}}},
@@ -83,7 +88,8 @@ func PC(d PCSettings) Page {
 			{Name: "Mac", Text: d.Address}, {Name: "Admin user", Text: Dash(d.User)}, {Name: "Port of TidySafe", Text: strconv.Itoa(d.UIPort)}, {Name: "Key of the Mac", Text: Dash(d.HostKey)}}}}},
 		Card{ID: "remove", Title: "Remove TidySafe", Blocks: []Block{
 			Text{ID: "remove", Text: "From this PC, or from the Mac and this PC. Another window says what goes and what stays, and asks before anything is removed. Your documents are not deleted.", Quiet: true},
-			Row{ID: "remove", Items: []Button{{ID: "remove", Text: "Remove TidySafe…", Offline: true, Act: Act{Name: ActRemove}}}}}}}}
+			Row{ID: "remove", Items: []Button{{ID: "remove", Text: "Remove TidySafe…", Offline: true, Act: Act{Name: ActRemove}}}}}},
+		filePath("File on this PC", d.Path))}
 }
 
 func checked(on bool) string {
