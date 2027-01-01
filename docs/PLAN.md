@@ -376,7 +376,7 @@ Acceptance: `TestSettingsHead`; the user looks at both views.
 
 **C241 The way to the PC settings, and where they are.** A wish of the user (2027-01-01): the tray menu had an entry for the settings of the Mac only, and nothing in the window named the file of the PC settings.
 Change: *Edit PC settings…* in the tray menu opens the window on *Settings → PC*. That view ends with *File on this PC*, the path of `config.json` with *Copy*, as the view *Mac* does with its file. SPEC-gui §18.6.6, SPEC-pc §20.4.6, §20.7.2.
-Acceptance: `TestOpensOnPCSettings`, `TestTrayMenuCommands`, `TestSettingsHead`; the user chooses the entry with the window open and closed.
+Acceptance: `TestOpensOnPCSettings`, `TestWindowBeginsWithPCSettings`, `TestTrayMenuCommands`, `TestSettingsHead`; the user chooses the entry with the window open and closed.
 
 ## 3. Refactoring: round 4, towards level 3
 

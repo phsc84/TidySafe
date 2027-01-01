@@ -633,3 +633,13 @@ func TestWindowScrollsWithoutFlicker(t *testing.T) {
 		t.Error("nothing stayed in view")
 	}
 }
+
+// The settings of this PC are asked for while the window is being created (C241).
+func TestWindowBeginsWithPCSettings(t *testing.T) {
+	w := &Window{busy: true}
+	w.OpenPCSettings()
+	w.Open(false)
+	if w.first.Page != view.PagePC {
+		t.Errorf("begins with %+v", w.first)
+	}
+}

@@ -327,11 +327,4 @@ func TestOpensOnPCSettings(t *testing.T) {
 	if s.at.Page != pc.Page {
 		t.Errorf("%+v", s.at)
 	}
-
-	w := &Window{busy: true} // asked for while the window is being created
-	w.OpenPCSettings()
-	w.Open(false)
-	if w.first.Page != pc.Page {
-		t.Errorf("begins with %+v", w.first)
-	}
 }
