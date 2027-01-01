@@ -170,8 +170,7 @@ func (d *Daemon) classify(s *study) {
 	p := d.cfg.Policy
 	res := d.run.rules.Evaluate(rules.Doc{Text: f.Text, TextHead: f.TextHead, Filename: s.name, IBANs: f.IBANs})
 	in.Rules = &res
-	w := dates.Window{Today: d.today(), PastYears: p.Extraction.DateWindow.PastYears,
-		FutureDays: p.Extraction.DateWindow.FutureDays}
+	w := d.dateWindow()
 	category, issuer := "", "" // as far as they are known
 	known := true
 	switch {
@@ -195,16 +194,50 @@ func (d *Daemon) classify(s *study) {
 	d.hintDate(in, s.fileID, f, w)
 }
 
+func (d *Daemon) dateWindow() dates.Window {
+	w := d.cfg.Policy.Extraction.DateWindow
+	return dates.Window{Today: d.today(), PastYears: w.PastYears, FutureDays: w.FutureDays}
+}
+
+// docDate is the date of a document if it is of this category, as the decision finds it (§10.4); for an invoice
+// named by payment, the printed one that is nearest to the payment. "" if there is none or it is not clear.
+func (d *Daemon) docDate(s *study, category string) string {
+	text, w, c := s.facts.Text, d.dateWindow(), d.cfg.Policy.Categories[category]
+	if d.cfg.Policy.HasPayment(category) {
+		due, invoice := dates.Printed(text, w)
+		if !due.Found {
+			due = invoice
+		}
+		return dateText(due.Date, due.Found)
+	}
+	var winner *rules.Rule
+	var ofRule []dates.Date
+	if s.in.Rules != nil && s.in.Rules.Winner != nil {
+		winner = s.in.Rules.Winner
+		ofRule = decide.InWindow(winner.Dates(text), w)
+	}
+	date, source, ambiguous := decide.ResolveDate(ofRule, decide.GenericFor(winner, text, w, c.Template == "statement"))
+	return dateText(date, source != "" && !ambiguous)
+}
+
+func dateText(date dates.Date, ok bool) string {
+	if !ok {
+		return ""
+	}
+	return date.String()
+}
+
 // applyRule notes the winning rule and the scheme for its category and sender.
 func (d *Daemon) applyRule(s *study, res rules.Result) {
 	in, set := &s.in, res.Winner.Set
 	found := d.classification(s.name, "rule", set.Category, set.Issuer)
 	found.MatchedRules, found.ShadowedRules, found.RuleID = res.Matched, res.Shadowed, res.Winner.ID
+	date := d.docDate(s, set.Category)
 	if d.cfg.Policy.Categories[set.Category].SeparateBy != "" {
-		own := d.ownScheme(set.Category, s.fileID)
+		own := d.ownScheme(set.Category, s.fileID, date)
 		in.DirPattern, in.NamePattern, in.NewAccount = own.Dir, own.Name, own.Dir == ""
 		found.DirPattern, found.NamePattern, found.SchemeRef = new(own.Dir), new(own.Name), new(own.Ref)
-	} else if like, others := d.senderScheme(set.Category, set.Issuer, s.fileID, s.facts.Text); like != (Scheme{}) || others != nil {
+	} else if like, others := d.senderScheme(set.Category, set.Issuer, s, date); like != (Scheme{}) || others != nil {
 		in.DirPattern, in.NamePattern, in.Dirs = like.Dir, like.Name, others
 		found.DirPattern, found.NamePattern, found.SchemeRef = new(like.Dir), new(like.Name), new(like.Ref)
 	}
@@ -259,8 +292,9 @@ func (d *Daemon) hintDate(in *decide.Input, fileID string, f extract.Facts, w da
 // senderScheme is the learned scheme of the sender's latest reference of the category, for a document
 // a rule decided (§10.8, C116): the rule says what it is, the archive where such documents are.
 // Empty if that reference follows the category's defaults, or if there is none. others are the folders that
-// are as likely (C216, C254).
-func (d *Daemon) senderScheme(category, issuer, fileID, text string) (s Scheme, others []string) {
+// are as likely (C216, C254, C256).
+func (d *Daemon) senderScheme(category, issuer string, doc *study, date string) (s Scheme, others []string) {
+	fileID, text := doc.fileID, doc.facts.Text
 	refs, err := d.queryRefs(`FROM files f WHERE f.file_id != ? AND f.category = ? AND `+refWhere+`
 		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, fileID, category)
 	if err != nil {
@@ -270,17 +304,18 @@ func (d *Daemon) senderScheme(category, issuer, fileID, text string) (s Scheme, 
 	if refs = ofIssuer(refs, issuerKey(issuer)); len(refs) == 0 {
 		return s, nil
 	}
-	dir, others := d.nextFolder(category, refs, text)
-	if name := d.clearName(refs, text); dir != "" || name != "" {
+	dir, others := d.nextFolder(category, refs, text, date)
+	if name := d.clearName(refs, text, date); dir != "" || name != "" {
 		s = Scheme{Dir: dir, Name: name, Ref: refs[0].fileID}
 	}
 	return s, others
 }
 
 // ownScheme is the scheme of the document's account or client in a category with separate_by;
-// empty if there is none. The keys of the document are in the index since extraction_done.
-func (d *Daemon) ownScheme(category, fileID string) Scheme {
-	own, err := ownSchemes(d.ix.DB(), d.cfg.Policy, fileID, d.before(), d.cachedText)
+// empty if there is none. date is that of the document, "" if it is not known or says nothing. The keys of the
+// document are in the index since extraction_done.
+func (d *Daemon) ownScheme(category, fileID, date string) Scheme {
+	own, err := ownSchemes(d.ix.DB(), d.cfg.Policy, fileID, date, d.before(), d.cachedText)
 	d.readOK(err)
 	return own[category]
 }

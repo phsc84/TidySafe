@@ -78,19 +78,24 @@ func containsNumber(text, number string) bool {
 // OwnSchemes returns, for each category with separate_by, the scheme of the latest reference with
 // the document's own account or client. A category without an entry has none: the account or
 // client is new, or the document does not name exactly one. Only a reference whose folder was
-// learned counts, because the category's own folder says nothing about the account. text reads the text of a document.
-func OwnSchemes(db *sql.DB, p *config.Policy, fileID string, text func(fileID string) string) (map[string]Scheme, error) {
-	return ownSchemes(db, p, fileID, "", text)
+// learned counts, because the category's own folder says nothing about the account. pr is what is proposed for the
+// document, nil if nothing is. text reads the text of a document.
+func OwnSchemes(db *sql.DB, p *config.Policy, fileID string, pr *decide.Proposal, text func(fileID string) string) (map[string]Scheme, error) {
+	date := ""
+	if pr != nil {
+		date = pr.Date
+	}
+	return ownSchemes(db, p, fileID, date, "", text)
 }
 
 // ownSchemes looks only at references dated before the day, if one is given (self-test, C127).
-func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string, text func(string) string) (map[string]Scheme, error) {
+func ownSchemes(db *sql.DB, p *config.Policy, fileID, date, before string, text func(string) string) (map[string]Scheme, error) {
 	out := map[string]Scheme{}
 	for id, c := range p.Categories {
 		if c.SeparateBy == "" {
 			continue
 		}
-		s, err := ownScheme(db, p, fileID, id, c.SeparateBy, before, text)
+		s, err := ownScheme(db, p, fileID, id, c.SeparateBy, date, before, text)
 		if err != nil {
 			return nil, err
 		}
@@ -109,7 +114,7 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string, text func(s
 // (otherFolders), there is none, because nothing says where the next document belongs (C213, C216). If only the
 // name is not clear, because it went to and fro or two are as usual, the scheme has none (C217). A folder with the
 // number of something else, such as another custody account of the client, is none either (C254).
-func ownScheme(db *sql.DB, p *config.Policy, fileID, category, kind, before string, text func(string) string) (Scheme, error) {
+func ownScheme(db *sql.DB, p *config.Policy, fileID, category, kind, docDate, before string, text func(string) string) (Scheme, error) {
 	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, ''), COALESCE(f.archived_seq, 0),
 			f.method IN ('user', 'imported'), COALESCE(f.rel_path, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
@@ -139,8 +144,9 @@ func ownScheme(db *sql.DB, p *config.Policy, fileID, category, kind, before stri
 			return Scheme{}, err
 		}
 		s.Dir, s.Name = yearlyDir(s.Dir, date), naming.FreeDate(s.Name)
-		docs, names = append(docs, placed{date, s.Dir}), append(names, placed{date, s.Name})
-		if naming.DirMatches(s.Dir, p.LiveDir(path.Dir(rel))) { // it can lie elsewhere (ofOtherNumber)
+		folder := p.LiveDir(path.Dir(rel))
+		docs, names = append(docs, placed{date, s.Dir, folder}), append(names, placed{date: date, dir: s.Name})
+		if naming.DirMatches(s.Dir, folder) { // it can lie elsewhere (ofOtherNumber)
 			allIn[s.Dir] = append(allIn[s.Dir], s.Ref)
 			if placedByUser {
 				placedIn[s.Dir] = append(placedIn[s.Dir], s.Ref)
@@ -157,7 +163,7 @@ func ownScheme(db *sql.DB, p *config.Policy, fileID, category, kind, before stri
 		}
 		uses[Scheme{Dir: s.Dir, Name: s.Name}]++
 	}
-	if otherFolders(docs) != nil {
+	if otherFolders(docs, docDate) != nil {
 		return Scheme{}, rows.Err()
 	}
 	best, most, tie := Scheme{}, 0, false
@@ -169,7 +175,7 @@ func ownScheme(db *sql.DB, p *config.Policy, fileID, category, kind, before stri
 			tie = true
 		}
 	}
-	if tie || otherFolders(oneADay(names, best.Name)) != nil {
+	if tie || otherFolders(oneADay(names, best.Name), docDate) != nil {
 		best.Name = ""
 	}
 	best.first = first[best.Name].id

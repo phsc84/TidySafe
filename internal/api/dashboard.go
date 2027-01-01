@@ -141,7 +141,7 @@ func (s *Server) loadWaiting(db *sql.DB, p *config.Policy, dry bool, b *waitingB
 	}
 	for i := range items {
 		var err error
-		if items[i].Own, err = pipeline.OwnSchemes(db, p, items[i].FileID, s.b.Text); err != nil {
+		if items[i].Own, err = pipeline.OwnSchemes(db, p, items[i].FileID, items[i].Proposal, s.b.Text); err != nil {
 			return nil, err
 		}
 	}

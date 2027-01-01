@@ -249,7 +249,7 @@ func (d *Daemon) finishPrecedent(s *study, out *foundPrecedent, model *decide.LL
 	if c, ok := p.Categories[out.Category]; ok {
 		own := Scheme{}
 		if c.SeparateBy != "" { // the folder of the account or client is certain (C42), or the user enters it (C208)
-			if own = d.ownScheme(out.Category, s.fileID); own.Dir == "" {
+			if own = d.ownScheme(out.Category, s.fileID, d.docDate(s, out.Category)); own.Dir == "" {
 				out.Dirs = append([]string{out.DirPattern}, out.Dirs...) // to choose from
 			}
 			out.DirPattern, out.NamePattern = own.Dir, own.Name

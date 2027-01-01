@@ -83,17 +83,22 @@ func TestKeepRecent(t *testing.T) {
 	for _, c := range []struct {
 		refs []reference
 		want string
+		date string // of the document
 	}{
-		{refs("2026-11-01", "2026-11-01", "2024-10-01", "2024-10-02", ""), "bade"},
-		{refs("2024-10-01", "2026-11-15"), "b"},                 // the month counts, not the day
-		{refs("2024-10-05", "2026-11"), "ba"},                   //
-		{refs("", "", ""), "cba"},                               // no date at all
-		{refs("2010-01-01", "2009-01-01", "2006-01-01"), "ab"},  // relative to the newest, not to today
-		{refs("2026-01-01", "2026-03-01", "2026-02-01"), "bca"}, //
-		{refs("2024-10-02", "2024-10-01", "2026-11-01"), "ca"},  //
-		{refs("2026-11-01", "2024-09-30", "2026-10-31"), "ac"},  //
+		{refs: refs("2026-11-01", "2026-11-01", "2024-10-01", "2024-10-02", ""), want: "bade"},
+		{refs: refs("2024-10-01", "2026-11-15"), want: "b"},                                                                 // the month counts, not the day
+		{refs: refs("2024-10-05", "2026-11"), want: "ba"},                                                                   //
+		{refs: refs("", "", ""), want: "cba"},                                                                               // no date at all
+		{refs: refs("2010-01-01", "2009-01-01", "2006-01-01"), want: "ab"},                                                  // relative to the newest, not to today
+		{refs: refs("2026-01-01", "2026-03-01", "2026-02-01"), want: "bca"},                                                 //
+		{refs: refs("2024-10-02", "2024-10-01", "2026-11-01"), want: "ca"},                                                  //
+		{refs: refs("2026-11-01", "2024-09-30", "2026-10-31"), want: "ac"},                                                  //
+		{refs: refs("2026-11-01", "2020-05-01", "2018-05-01", "2017-05-01", "2020-07-01"), want: "abc", date: "2020-06-01"}, // an old document: those of its own time, too (C256)
+		{refs: refs("2026-11-01", "2020-05-01", "2018-05-01"), want: "abc", date: "2017-06-01"},
+		{refs: refs("2026-11-01", "2020-05-01"), want: "a", date: "2026-11-01"},
 	} {
-		m := archiveMatcher{group: c.refs}
+		m := archiveMatcher{group: c.refs, date: c.date}
+		m.latestFirst()
 		m.keepRecent(760)
 		got := ""
 		for _, r := range m.group {
@@ -261,11 +266,11 @@ func TestSeveralSenders(t *testing.T) {
 		}
 		return out
 	}
-	if n := len(latestSender(latest("A", "A", "A", "B", "A"))); n != 4 {
+	if n := len(latestSender(latest("A", "A", "A", "B", "A"), "")); n != 4 {
 		t.Errorf("the latest three agree: %d references", n)
 	}
 	for _, refs := range [][]reference{latest("A", "A"), latest("A", "A", "B", "A")} {
-		if got := latestSender(refs); got != nil {
+		if got := latestSender(refs, ""); got != nil {
 			t.Errorf("%v: %v", refs, got)
 		}
 	}

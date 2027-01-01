@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -75,9 +76,9 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 }
 
 // payment gathers what is known about the payment of a document (C44); nil if its category is not
-// named by payment. The method is that of the sender's latest three invoices if they agree. For a
-// card, the payment date is the printed due or invoice date if it was that for these three; a
-// bank payment is dated by the user.
+// named by payment. The method is that of the sender's latest three invoices if they agree, and for an old
+// invoice that comes late those of its own time, too (C256). For a card, the payment date is the printed due or
+// invoice date if it was that for these; a bank payment is dated by the user.
 func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.Payment {
 	p := d.cfg.Policy
 	if !p.HasPayment(category) {
@@ -88,7 +89,7 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	type invoice struct{ id, day, method string }
 	var last []invoice
 	err := d.rows(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+olderWhere+`
-		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, []any{category, issuer, d.before(), d.before()}, func(scan func(...any) error) error {
+		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, []any{category, issuer, d.before(), d.before()}, func(scan func(...any) error) error {
 		var i invoice
 		err := scan(&i.id, &i.day, &i.method)
 		last = append(last, i)
@@ -97,8 +98,14 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	if err != nil || len(last) < 3 {
 		return &out
 	}
+	printedOn := out.Due
+	if !printedOn.Found {
+		printedOn = out.Invoice
+	}
+	old := ofItsTime(last, dateText(printedOn.Date, printedOn.Found), func(i invoice) string { return i.day })
+	last = append(last[:3:3], old...)
 	kind, known := p.Payments[last[0].method]
-	if !known || last[1].method != last[0].method || last[2].method != last[0].method {
+	if !known || slices.ContainsFunc(last, func(i invoice) bool { return i.method != last[0].method }) {
 		return &out
 	}
 	out.Method = last[0].method

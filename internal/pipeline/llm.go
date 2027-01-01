@@ -167,15 +167,18 @@ func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide
 			pr.Issuer, known = label, refs
 		}
 	}
-	schemeRef := ""
+	schemeRef, date := "", d.docDate(s, pr.Category)
+	if date == "" && out.Date != nil {
+		date = out.Date.String()
+	}
 	if p.Categories[pr.Category].SeparateBy != "" {
-		own := d.ownScheme(pr.Category, fileID)
+		own := d.ownScheme(pr.Category, fileID, date)
 		pr.DirPattern, pr.NamePattern, schemeRef = own.Dir, own.Name, own.Ref
 	} else {
 		known = slices.DeleteFunc(slices.Clone(known), func(r reference) bool { return r.category != pr.Category })
 		if len(known) > 0 { // the sender's latest document of this category
-			pr.NamePattern, schemeRef = d.clearName(known, f.Text), known[0].fileID
-			pr.DirPattern, pr.Dirs = d.nextFolder(pr.Category, known, f.Text)
+			pr.NamePattern, schemeRef = d.clearName(known, f.Text, date), known[0].fileID
+			pr.DirPattern, pr.Dirs = d.nextFolder(pr.Category, known, f.Text, date)
 		}
 	}
 	out.Auto = allGrounded && len(pr.Dirs) == 0 && d.autoFile(pr) && !d.doubtful(f, pr, o.Issuer)

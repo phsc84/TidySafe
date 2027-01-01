@@ -16,11 +16,17 @@ import (
 
 func TestLatestSender(t *testing.T) {
 	ref := func(issuer string) reference { return reference{issuer: issuer} }
-	if g := latestSender([]reference{ref("A"), ref("a"), ref("A"), ref("Alt")}); len(g) != 3 {
+	if g := latestSender([]reference{ref("A"), ref("a"), ref("A"), ref("Alt")}, ""); len(g) != 3 {
 		t.Errorf("a changed label: %v", g)
 	}
-	if g := latestSender([]reference{ref("A"), ref("B"), ref("A")}); g != nil {
+	if g := latestSender([]reference{ref("A"), ref("B"), ref("A")}, ""); g != nil {
 		t.Errorf("undecided: %v", g)
+	}
+	dated := []reference{{issuer: "A", docDate: "2026-03-01"}, {issuer: "A", docDate: "2026-02-01"}, {issuer: "A", docDate: "2026-01-01"}, {issuer: "Alt", docDate: "2020-01-01"}}
+	for date, want := range map[string]int{"2026-04-01": 3, "2026-02-15": 3, "2021-01-01": 0, "2019-01-01": 0} { // C256
+		if g := latestSender(dated, date); len(g) != want {
+			t.Errorf("a document of %s: %v, want %d", date, g, want)
+		}
 	}
 }
 
