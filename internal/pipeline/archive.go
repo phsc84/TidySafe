@@ -305,17 +305,24 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 // elsewhere reports whether documents that are no references speak against the folders of the group (C265): an
 // archived document in another main folder is clearly more similar, or the sender also has documents in another main
 // folder whose category TidySafe does not know, and none of the group is similar. The number of a contract says whose
-// a document is but not what it is, so a similar one in the group is always needed for it.
+// a document is but not what it is, so a similar one in the group is always needed for it. The other references of the
+// sender do not count here: which of them have a say is decided by their time (keepRecent).
 func (m *archiveMatcher) elsewhere() bool {
-	home, mine := map[string]bool{}, map[string]bool{}
+	home, mine, known := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, r := range m.group {
 		home[foldCase.String(topFolder(r.folder))], mine[r.fileID] = true, true
+	}
+	for _, label := range issuersOf(m.group) {
+		for _, r := range ofIssuer(m.all, issuerKey(label)) {
+			known[r.fileID] = true
+		}
 	}
 	here, there, untold := 0, 0, m.kind == config.KeyContract
 	for _, pr := range m.d.similarTo(m.s) {
 		switch {
 		case mine[pr.fileID]:
 			here = max(here, pr.similarity)
+		case known[pr.fileID]:
 		case !home[foldCase.String(topFolder(pr.dir))]:
 			there = max(there, pr.similarity)
 			untold = untold || pr.category == "" && (pr.evidence || pr.contract != "" && pr.contract == m.contract)

@@ -452,7 +452,7 @@ As a sender's name it counts only if it is a spelling of the issuer's label: the
 - a document in another main folder than those of G is at least 400 ‰ similar and more than 50 ‰ more similar than any of G; or
 - the sender (same IBAN, company number, web domain or contract) also has documents without a category in another main folder, and none of G is at least 400 ‰ similar.
 
-An insurance that sends invoices also sends policies and benefit statements; before, each of them was proposed as an invoice. The LLM gets no category as a hint then.
+An insurance that sends invoices also sends policies and benefit statements; before, each of them was proposed as an invoice. The other references of the sender do not count here, because step 3 has decided which of them have a say. The LLM gets no category as a hint then.
 
 **Is the folder clear?** (C216) The latest reference tells the folder of the next document, unless the others speak against it. Of the sender's references of the category (in step 6 those of G), the folder is **not clear** if
 
