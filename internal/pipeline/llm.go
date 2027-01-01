@@ -12,6 +12,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
+	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/fsx"
 	"github.com/phsc84/tidysafe/internal/grounding"
 	"github.com/phsc84/tidysafe/internal/journal/event"
@@ -173,11 +174,11 @@ func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide
 	} else {
 		known = slices.DeleteFunc(slices.Clone(known), func(r reference) bool { return r.category != pr.Category })
 		if len(known) > 0 { // the sender's latest document of this category
-			pr.DirPattern, pr.NamePattern, schemeRef = known[0].dirPattern, d.clearName(known, f.Text), known[0].fileID
-			pr.Dirs = d.otherFolders(pr.Category, known)
+			pr.NamePattern, schemeRef = d.clearName(known, f.Text), known[0].fileID
+			pr.DirPattern, pr.Dirs = d.nextFolder(pr.Category, known, f.Text)
 		}
 	}
-	out.Auto = allGrounded && len(pr.Dirs) == 0 && d.autoFile(pr)
+	out.Auto = allGrounded && len(pr.Dirs) == 0 && d.autoFile(pr) && !d.doubtful(f, pr, o.Issuer)
 	senderCategories := in.SenderCategories
 	if senderCategories == nil {
 		senderCategories = []string{}
@@ -249,6 +250,13 @@ func (d *Daemon) autoFile(p *decide.Proposal) bool {
 		allowed = allowed || c == p.Category
 	}
 	return allowed && one[int](d, `SELECT count FROM approvals WHERE issuer_cf = ? AND category = ?`, foldCase.String(p.Issuer), p.Category) >= af.MinPriorApprovals
+}
+
+// doubtful reports whether something speaks against filing the model's proposal without the user (C255): a signal term
+// of another category, or a sender in the document other than the one the archive knows it from.
+func (d *Daemon) doubtful(f extract.Facts, p *decide.Proposal, read string) bool {
+	return signalConflict(foldCase.String(f.TextHead), p.Category, d.cfg.Policy.Categories) ||
+		!namesIssuer(read, p.Issuer) && !namesIssuer(read, p.IssuerText)
 }
 
 // legalForms are left out when two spellings of a sender are compared.

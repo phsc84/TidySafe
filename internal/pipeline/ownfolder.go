@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"path"
 	"regexp"
 	"strings"
 	"unicode"
@@ -89,7 +90,7 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string, text func(s
 		if c.SeparateBy == "" {
 			continue
 		}
-		s, err := ownScheme(db, fileID, id, c.SeparateBy, before)
+		s, err := ownScheme(db, p, fileID, id, c.SeparateBy, before, text)
 		if err != nil {
 			return nil, err
 		}
@@ -106,9 +107,11 @@ func ownSchemes(db *sql.DB, p *config.Policy, fileID, before string, text func(s
 // ownScheme is the scheme of the latest reference with the same own account or client. If several
 // have that date (a certificate and its appendix), the more usual name counts. If another folder is as likely
 // (otherFolders), there is none, because nothing says where the next document belongs (C213, C216). If only the
-// name is not clear, because it went to and fro or two are as usual, the scheme has none (C217).
-func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error) {
-	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, ''), COALESCE(f.archived_seq, 0) FROM sender_keys mine
+// name is not clear, because it went to and fro or two are as usual, the scheme has none (C217). A folder with the
+// number of something else, such as another custody account of the client, is none either (C254).
+func ownScheme(db *sql.DB, p *config.Policy, fileID, category, kind, before string, text func(string) string) (Scheme, error) {
+	rows, err := db.Query(`SELECT f.file_id, f.dir_pattern, COALESCE(f.name_pattern, ''), COALESCE(f.doc_date, ''), COALESCE(f.archived_seq, 0),
+			f.method IN ('user', 'imported'), COALESCE(f.rel_path, '') FROM sender_keys mine
 			JOIN sender_keys s ON s.kind = mine.kind AND s.hash = mine.hash
 			JOIN files f ON f.file_id = s.file_id
 			WHERE mine.file_id = ? AND mine.kind = ? AND f.file_id <> mine.file_id AND f.category = ?
@@ -126,15 +129,23 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 		seq int64
 	}
 	first := map[string]origin{}
+	placedIn, allIn := map[string][]string{}, map[string][]string{}
 	for rows.Next() {
 		var s Scheme
-		var date string
+		var date, rel string
 		var seq int64
-		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date, &seq); err != nil {
+		var placedByUser bool
+		if err := rows.Scan(&s.Ref, &s.Dir, &s.Name, &date, &seq, &placedByUser, &rel); err != nil {
 			return Scheme{}, err
 		}
 		s.Dir, s.Name = yearlyDir(s.Dir, date), naming.FreeDate(s.Name)
 		docs, names = append(docs, placed{date, s.Dir}), append(names, placed{date, s.Name})
+		if naming.DirMatches(s.Dir, p.LiveDir(path.Dir(rel))) { // it can lie elsewhere (ofOtherNumber)
+			allIn[s.Dir] = append(allIn[s.Dir], s.Ref)
+			if placedByUser {
+				placedIn[s.Dir] = append(placedIn[s.Dir], s.Ref)
+			}
+		}
 		if f, ok := first[s.Name]; !ok || seq < f.seq {
 			first[s.Name] = origin{s.Ref, seq}
 		}
@@ -162,6 +173,9 @@ func ownScheme(db *sql.DB, fileID, category, kind, before string) (Scheme, error
 		best.Name = ""
 	}
 	best.first = first[best.Name].id
+	if otherNumber(best.Dir, placedIn[best.Dir], allIn[best.Dir], text, text(fileID)) {
+		return Scheme{}, rows.Err()
+	}
 	return best, rows.Err()
 }
 

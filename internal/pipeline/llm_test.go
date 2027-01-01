@@ -413,13 +413,44 @@ func TestModelAutoFile(t *testing.T) {
 
 	// The sender's documents of one day are in two folders: nobody can know which one is right (C216).
 	d.do(func() {
-		if _, err := d.ix.DB().Exec("UPDATE files SET method = 'user', doc_date = '2026-11-02', dir_pattern = 'Garten/' || file_id WHERE status = 'archived'"); err != nil {
+		if _, err := d.ix.DB().Exec("UPDATE files SET method = 'user', doc_date = '2026-11-02', dir_pattern = IIF(original_name = '1.pdf', 'Garten/Nord', 'Garten/Ost') WHERE status = 'archived'"); err != nil {
 			t.Error(err)
 		}
 	})
 	m.set(says("rechnung", "Gartenbau Muster", ""))
 	if r := d.next(t, e, "9.pdf", doc(9)); r.Counts.Filed != 0 || d.queryInt(t, "SELECT json_array_length(proposal_json, '$.dirs') FROM review_items ORDER BY id DESC LIMIT 1") != 1 {
 		t.Errorf("folder open: %+v", r.Counts)
+	}
+}
+
+// What speaks against the proposal of the model closes the gate, although everything it read is printed (C255).
+func TestModelAutoFileDoubts(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("auto_file: { enabled: false, min_confidence: 0.85, categories: [], min_prior_approvals: 3 }",
+		"auto_file: { enabled: true, min_confidence: 0.85, categories: [rechnung], min_prior_approvals: 1 }")
+	m, opt := e.withModel(t, "live")
+	e.archive("Rechnungen/2026/2026-10-01_Amt-Muster_Rechnung.pdf", docgen.TextPDF("Amt Muster\nGebühr\neins"))
+	e.archive("Steuern/2026/2026-09-01_Amt-Muster_Steuerdokument.pdf", docgen.TextPDF("Amt Muster\nBescheid\nzwei"))
+	d := e.startProcessing(t, opt)
+	d.syncAll(e)
+	d.do(func() {
+		if _, err := d.ix.DB().Exec("INSERT INTO approvals (issuer_cf, category, count) VALUES ('amt-muster', 'rechnung', 5)"); err != nil {
+			t.Error(err)
+		}
+	})
+	for i, c := range []struct {
+		name, text, issuer, date string
+		filed                    int
+	}{
+		{"nothing", "Neues Schreiben\nDatum: 12.11.2026", "Amt Muster", "2026-11-12", 1},
+		{"another date", "Mahnung\nDatum: 13.11.2026\nFrist läuft am 30.11.2026 ab", "Amt Muster", "2026-11-30", 0},
+		{"another sender", "weitergeleitet\nGartenbau Beispiel\nDatum: 14.11.2026", "Gartenbau Beispiel", "", 0},
+		{"a signal term", "Veranlagung\nDatum: 15.11.2026", "Amt Muster", "", 0},
+	} {
+		m.set(says("rechnung", c.issuer, c.date))
+		if r := d.next(t, e, fmt.Sprintf("%d.pdf", i), docgen.TextPDF("Amt Muster\n"+c.text)); r.Counts.Filed != c.filed {
+			t.Errorf("%s speaks against it: filed %d, %s", c.name, r.Counts.Filed, strings.Join(e.files("archive"), " "))
+		}
 	}
 }
 

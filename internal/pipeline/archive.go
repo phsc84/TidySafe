@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -22,7 +23,9 @@ const refWhere = `f.status = 'archived' AND f.method IN ('rule', 'user', 'archiv
 type reference struct {
 	fileID, category, issuer, issuerText, docDate, dirPattern, namePattern string
 	archivedSeq                                                            int64
-	gone                                                                   bool // the policy does not have its category any more
+	folder                                                                 string // where it lies, without the old folders
+	placed                                                                 bool   // the user put it where it is, not TidySafe
+	gone                                                                   bool   // the policy does not have its category any more
 }
 
 // queryRefs reads references, also those of a category that the policy does not have any more: no new document can
@@ -31,11 +34,13 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 	var out []reference
 	categories := d.cfg.Policy.Categories
 	err := d.rows(`SELECT f.file_id, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.issuer_text, ''),
-		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0) `+q, args, func(scan func(...any) error) error {
+		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0),
+		f.method IN ('user', 'imported'), COALESCE(f.rel_path, '') `+q, args, func(scan func(...any) error) error {
 		var r reference
-		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq); err != nil {
+		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq, &r.placed, &r.folder); err != nil {
 			return err
 		}
+		r.folder = d.cfg.Policy.LiveDir(path.Dir(r.folder))
 		if _, ok := categories[r.category]; !ok && r.category != "" {
 			r.gone = true
 		}
@@ -220,7 +225,8 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
 	} else {
-		ref.namePattern, others = d.clearName(m.group, m.s.facts.Text), d.otherFolders(ref.category, m.group)
+		ref.namePattern = d.clearName(m.group, m.s.facts.Text)
+		ref.dirPattern, others = d.nextFolder(ref.category, m.group, m.s.facts.Text)
 	}
 	found := d.classification(m.s.name, "archive", ref.category, ref.issuer)
 	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)

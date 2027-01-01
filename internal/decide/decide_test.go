@@ -88,6 +88,8 @@ func TestRows(t *testing.T) {
 		{"25 ambiguous", model(func(i *Input) { i.Generic, i.LLM.Date = dates.Result{Ambiguous: true}, &nov3 }), Review, ReasonDateAmbiguous},
 		{"new account", model(func(i *Input) { i.NewAccount = true }), Review, ReasonNewAccount},
 		{"26 auto", model(func(i *Input) { i.LLM.Auto = true }), File, ReasonLLMAuto},
+		{"26 same date", model(func(i *Input) { i.LLM.Auto, i.LLM.Date = true, &nov3 }), File, ReasonLLMAuto},
+		{"26 another date", model(func(i *Input) { i.LLM.Auto, i.LLM.Date = true, &dates.Date{Y: 2026, M: 11, D: 4} }), Review, ReasonLLMProposal},
 		{"26 not in supervised", model(func(i *Input) { i.LLM.Auto, i.Mode = true, "supervised" }), Review, ReasonLLMProposal},
 		{"26 not in dry run", model(func(i *Input) { i.LLM.Auto, i.Mode = true, "dry_run" }), Review, ReasonLLMProposal},
 		{"26 payment open", model(func(i *Input) { i.LLM.Auto, i.Payment = true, &Payment{} }), Review, ReasonLLMProposal},

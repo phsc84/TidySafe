@@ -193,3 +193,124 @@ func TestNumberInLearnedName(t *testing.T) {
 		}
 	}
 }
+
+// A folder can carry the number of a contract. The first document of another contract shows another number, so
+// it does not belong there, and TidySafe asks. A number that both show, or neither, says nothing (C254).
+func TestNumberInLearnedFolder(t *testing.T) {
+	for dir, want := range map[string]string{"Wohnen/Police 88123": "folder_open", "Wohnen/Kunde 4455": "", "Wohnen/Ablage 555": ""} {
+		for _, method := range []string{"rule", "archive"} {
+			t.Run(dir+" by "+method, func(t *testing.T) {
+				e := newEnv(t)
+				e.setPolicy("mode: dry_run", "mode: live")
+				d := e.startProcessing(t)
+				doc := func(police, date string) []byte {
+					if method == "archive" {
+						return letterOn(date, "Kunde 4455\nPolice "+police)
+					}
+					return docgen.TextPDF("Musterwerk Energie AG\nKunde 4455\nPolice " + police + "\nRechnungsdatum: " + date + "\nTotal CHF 10.00")
+				}
+				if r := d.next(t, e, "a.pdf", doc("88.123", "03.01.2026")); r.Counts.Review == 1 {
+					d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-01-03"})
+				}
+				first := e.files("archive")[0]
+				d.moveInArchive(t, e, first, dir+"/"+path.Base(first))
+				if r := d.next(t, e, "b.pdf", doc("88.123", "03.02.2026")); r.Counts.Filed != 1 {
+					t.Errorf("the same contract: %+v", r.Counts)
+				}
+				r := d.next(t, e, "c.pdf", doc("99.456", "03.03.2026"))
+				if want == "" {
+					if r.Counts.Filed != 1 {
+						t.Errorf("not filed: %+v", r.Counts)
+					}
+					return
+				}
+				if r.Counts.Review != 1 {
+					t.Fatalf("the other contract was filed without a question: %v", e.files("archive"))
+				}
+				if it := d.lastItem(t); it.reason != want {
+					t.Errorf("reason %s", it.reason)
+				}
+			})
+		}
+	}
+}
+
+// The folder with the number of the document is filled in, even if the latest document is in another one. Once the
+// user has put a document without the number there, it says nothing any more (C254).
+func TestFolderWithTheRightNumber(t *testing.T) {
+	const a, b = "Wohnen/Police 88123", "Wohnen/Police 99456"
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	d := e.startProcessing(t)
+	file := func(date, dir string) {
+		t.Helper()
+		d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: date, Dir: dir, LearnScheme: true})
+	}
+	d.next(t, e, "a.pdf", letterOn("03.01.2026", "Police 88.123"))
+	file("2026-01-03", a)
+	if r := d.next(t, e, "b.pdf", letterOn("03.02.2026", "Police 99.456")); r.Counts.Review != 1 {
+		t.Fatalf("the other contract: %+v, %v", r.Counts, e.files("archive"))
+	}
+	usual := d.cfg.Policy.Categories["versicherung"].Dir
+	if p := d.queryStr(t, `SELECT (proposal_json->>'dir_pattern') || (proposal_json->>'dirs') FROM review_items ORDER BY id DESC LIMIT 1`); p != a+`["`+usual+`"]` {
+		t.Errorf("the only folder there is, and that of the category: %s", p)
+	}
+	file("2026-02-03", b)
+	if r := d.next(t, e, "c.pdf", letterOn("03.03.2026", "Police 88.123")); r.Counts.Review != 1 {
+		t.Fatalf("the latest folder is that of the other contract: %+v", r.Counts)
+	}
+	if p := d.queryStr(t, `SELECT (proposal_json->>'dir_pattern') || (proposal_json->>'dirs') FROM review_items ORDER BY id DESC LIMIT 1`); p != a+`["`+b+`","`+usual+`"]` {
+		t.Errorf("the folder with the number comes first: %s", p)
+	}
+	file("2026-03-03", b)
+	if r := d.next(t, e, "d.pdf", letterOn("03.04.2026", "Dritter Brief")); r.Counts.Filed != 1 {
+		t.Errorf("the user has put a document without the number there: %+v, %v", r.Counts, e.files("archive"))
+	}
+}
+
+// A document the user files elsewhere, without teaching that folder, is no evidence for the learned one (C254).
+func TestNumberInFolderNotLearned(t *testing.T) {
+	t.Run("sender", func(t *testing.T) {
+		e := newEnv(t)
+		e.setPolicy("mode: dry_run", "mode: live")
+		d := e.startProcessing(t)
+		d.next(t, e, "a.pdf", letterOn("03.01.2026", "Police 88.123"))
+		d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-01-03", Dir: "Wohnen/Police 88123", LearnScheme: true})
+		d.next(t, e, "b.pdf", letterOn("03.02.2026", "Police 99.456"))
+		d.fileLast(t, &ResolveValues{Category: "versicherung", Issuer: "Anna Beispiel", Date: "2026-02-03", Dir: "Wohnen/Anderes"})
+		if r := d.next(t, e, "c.pdf", letterOn("03.03.2026", "Police 99.456")); r.Counts.Review != 1 {
+			t.Errorf("%+v, %v", r.Counts, e.files("archive"))
+		}
+	})
+	t.Run("client", func(t *testing.T) {
+		e, d := bankEnv(t)
+		of := func(date, depot string) []byte {
+			return docgen.TextPDF("Musterbank\nSteuerauszug\nKundennummer 0012345\nDepot " + depot + "\nDatum: " + date)
+		}
+		d.next(t, e, "a.pdf", of("31.08.2026", "77.410"))
+		d.fileLast(t, &ResolveValues{Category: "bankausweis", Issuer: "Musterbank", Date: "2026-08-31", Dir: "Bank/Depot 77410", LearnScheme: true})
+		d.next(t, e, "b.pdf", of("30.09.2026", "88.520"))
+		d.fileLast(t, &ResolveValues{Category: "bankausweis", Issuer: "Musterbank", Date: "2026-09-30", Dir: "Bank/Anderes"})
+		if r := d.next(t, e, "c.pdf", of("31.10.2026", "88.520")); r.Counts.Review != 1 {
+			t.Errorf("%+v, %v", r.Counts, e.files("archive"))
+		}
+	})
+}
+
+// The same for a category with a folder for each client: a client can have two custody accounts (C254).
+func TestNumberInFolderOfAClient(t *testing.T) {
+	e, d := bankEnv(t)
+	of := func(date, depot string) []byte {
+		return docgen.TextPDF("Musterbank\nSteuerauszug\nKundennummer 0012345\nDepot " + depot + "\nDatum: " + date)
+	}
+	d.next(t, e, "a.pdf", of("31.08.2026", "77.410"))
+	d.fileLast(t, &ResolveValues{Category: "bankausweis", Issuer: "Musterbank", Date: "2026-08-31", Dir: "Bank/Depot 77410", LearnScheme: true})
+	if r := d.next(t, e, "b.pdf", of("30.09.2026", "77.410")); r.Counts.Filed != 1 {
+		t.Errorf("the same custody account: %+v", r.Counts)
+	}
+	if r := d.next(t, e, "c.pdf", of("31.10.2026", "88.520")); r.Counts.Review != 1 {
+		t.Errorf("another one: %+v, %v", r.Counts, e.files("archive"))
+	} else if it := d.lastItem(t); it.reason != "new_account" {
+		t.Errorf("reason %s", it.reason)
+	}
+}

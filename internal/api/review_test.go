@@ -326,10 +326,15 @@ func TestReviewFolderOfAccount(t *testing.T) {
 	if s := u.waiting(); strings.Contains(s, "*") {
 		t.Errorf("an item with the folder of another account can be approved: %s", s)
 	}
-	u.exec(`UPDATE files SET category = 'rechnung', dir_pattern = 'Bank/Anna 001/{year}' WHERE file_id = ?`, fileC)
+	u.exec(`UPDATE files SET category = 'rechnung', dir_pattern = 'Bank/Anna 001/{year}', rel_path = 'Bank/Anna 001/2026/x.pdf' WHERE file_id = ?`, fileC)
 	for _, id := range []string{fileA, fileC} {
 		u.exec(`INSERT INTO sender_keys(file_id, kind, hash) VALUES (?, 'account', 'h')`, id)
 	}
+	u.backend.texts[fileC] = "Konto 4711 001" // the number of something else (C254)
+	if b := u.item("rv-000001").Preview; b.Place.Folder != "‹folder of this account›" {
+		t.Errorf("folder with the number of another document: %+v", b)
+	}
+	u.backend.texts[fileC] = "Kontoauszug" // 001 is the user's own
 	if b := u.item("rv-000001").Preview; b.Place.Folder != "Bank/Anna 001/2026" || len(b.Open) != 0 {
 		t.Errorf("known account: %+v", b)
 	}
