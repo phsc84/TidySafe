@@ -11,6 +11,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
+	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/wire"
 )
@@ -36,6 +37,13 @@ func (f *fakeBackend) Preview(_ context.Context, fileID string, n int) ([]byte, 
 		return nil, pipeline.ErrNoDocument
 	}
 	return []byte(fmt.Sprintf("png %d", n)), nil
+}
+
+func (f *fakeBackend) Words(_ context.Context, fileID string) ([][]extract.Word, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.words[fileID], nil
 }
 
 func (f *fakeBackend) OpenDocument(fileID string) (*os.File, string, error) {

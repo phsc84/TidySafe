@@ -15,6 +15,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/secrets"
 )
@@ -24,9 +25,10 @@ import (
 type Backend interface {
 	View() pipeline.View
 	Read(func(*sql.DB) error) error
-	// The document itself. Preview may wait for the worker, which renders the pages.
+	// The document itself. Preview and Words may wait for the worker, which renders and reads the pages.
 	Text(fileID string) string
 	Preview(ctx context.Context, fileID string, page int) ([]byte, error)
+	Words(ctx context.Context, fileID string) ([][]extract.Word, error) // on the pages of Preview
 	OpenDocument(fileID string) (*os.File, string, error)
 	// Commands run in the worker (§14.1).
 	// FileItem files to the place the user saw, or nowhere (C137).

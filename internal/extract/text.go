@@ -161,28 +161,69 @@ func IBANs(text string) []string {
 // other IBAN before it. After another one it is the other side of a transfer: the statement is then of an
 // account that is not in the policy (C212). "" if there is none, or not clearly one.
 func OwnIBAN(text string, accounts map[string]string) string {
-	own := ""
-	for n, iban := range ibansInOrder(text) {
-		switch _, mine := accounts[iban]; {
-		case mine && n > 0:
-			return ""
-		case mine:
-			own = iban
+	return FindAccount(text, accounts).Own
+}
+
+// Why there is no own account.
+type Why int
+
+const (
+	WhyNoIBAN  Why = iota + 1 // the text has no IBAN
+	WhyForeign                // none of an own account
+	WhySeveral                // several own accounts
+	WhySecond                 // another IBAN stands before the own one
+)
+
+// Account is the own account of a document, or why it is not clear.
+type Account struct {
+	Own   string // "" if Why says something
+	Why   Why
+	Asked []string // the IBANs in question, in the order of the text
+}
+
+// FindAccount is OwnIBAN with its reason.
+func FindAccount(text string, accounts map[string]string) Account {
+	all := ibansInOrder(text)
+	var own []string
+	for _, iban := range all {
+		if _, mine := accounts[iban]; mine {
+			own = append(own, iban)
 		}
 	}
-	return own
+	switch {
+	case len(all) == 0:
+		return Account{Why: WhyNoIBAN}
+	case len(own) == 0:
+		return Account{Why: WhyForeign}
+	case len(own) > 1:
+		return Account{Why: WhySeveral, Asked: own}
+	case all[0] != own[0]:
+		return Account{Why: WhySecond, Asked: []string{all[0], own[0]}}
+	}
+	return Account{Own: own[0]}
 }
 
 // ibansInOrder are the valid IBANs of a text, each once, in the order they stand in it.
 func ibansInOrder(text string) []string {
-	upper := strings.ToUpper(text)
 	seen, out := map[string]bool{}, []string{}
-	add := func(iban string) {
-		if !seen[iban] {
-			seen[iban] = true
-			out = append(out, iban)
+	for _, p := range IBANPlaces(strings.ToUpper(text)) {
+		if !seen[p.IBAN] {
+			seen[p.IBAN] = true
+			out = append(out, p.IBAN)
 		}
 	}
+	return out
+}
+
+// IBANPlace is an IBAN and the bytes it takes in a text.
+type IBANPlace struct {
+	IBAN       string
+	Start, End int
+}
+
+// IBANPlaces finds every place of a valid IBAN in a text in capital letters.
+func IBANPlaces(upper string) []IBANPlace {
+	var out []IBANPlace
 	for at := 0; ; {
 		m := ibanStartRE.FindStringIndex(upper[at:])
 		if m == nil {
@@ -194,7 +235,7 @@ func ibansInOrder(text string) []string {
 			continue // inside a word or number
 		}
 		if iban, n := ibanAt(upper[start:]); n > 0 {
-			add(iban)
+			out = append(out, IBANPlace{iban, start, start + n})
 			at = start + n // what follows can be the next one (C248)
 		}
 	}

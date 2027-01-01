@@ -80,6 +80,7 @@ type itemBody struct {
 	Payments           []option // none if no category is named by payment
 	Ext                string
 	Like               *wire.Like // the values of the reference
+	Account            *wire.Fact // the own account of the document
 }
 
 // masker hides IBANs unless the policy or this request says otherwise (§18.6).
@@ -104,6 +105,7 @@ func (s *Server) loadItemBody(id string, q url.Values) (itemBody, reviewItem, er
 		return b, it, err
 	}
 	b.state(p, show, it)
+	b.Account = accountLine(p, show, text)
 	if it.Proposal != nil {
 		b.proposed(p, show, it.Proposal)
 	}

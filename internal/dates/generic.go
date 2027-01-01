@@ -87,7 +87,7 @@ type Candidate struct {
 	Score   int    // weight − distance of the best keyword; 0 without keyword
 	Keyword string // "" without keyword
 	Start   int    // rune offset in the text
-	end     int
+	End     int    // the rune after it
 }
 
 // Result of the generic extractor.
@@ -126,7 +126,7 @@ func candidates(text string, w Window, periodScore int, keywords []keyword) []Ca
 		if !w.Contains(d) {
 			return // outside the window or not a real date: discarded (§10.4)
 		}
-		c := Candidate{Date: d, Start: byteToRune[start], end: byteToRune[end]}
+		c := Candidate{Date: d, Start: byteToRune[start], End: byteToRune[end]}
 		c.Score, c.Keyword = bestKeyword(lower, c.Start, keywords)
 		cs = append(cs, c)
 	}
@@ -160,7 +160,7 @@ func candidates(text string, w Window, periodScore int, keywords []keyword) []Ca
 	for i := 0; i+1 < len(cs); i++ {
 		a, b := cs[i], cs[i+1]
 		before := strings.TrimSpace(string(lower[max(0, a.Start-6):a.Start]))
-		between := strings.TrimSpace(string(lower[a.end:b.Start]))
+		between := strings.TrimSpace(string(lower[a.End:b.Start]))
 		if (strings.HasSuffix(before, "vom") || strings.HasSuffix(before, "from")) && periodSep[between] && periodScore > b.Score {
 			cs[i+1].Score, cs[i+1].Keyword = periodScore, "period_end"
 		}

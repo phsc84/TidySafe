@@ -501,6 +501,7 @@ var examples = []struct {
 		u.backend.view.Policy.Runtime.Mode = config.ModeDryRun
 		return u
 	}, nil},
+	{"places", "GET", "/v1/waiting/rv-000001/places", new(wire.Envelope[wire.Places]), placesUI, nil},
 	{"preview", "POST", "/v1/waiting/rv-000002/preview", new(wire.Envelope[wire.Preview]), newReviewUI,
 		wire.PreviewRequest{Values: wire.Values{Category: "steuern", Sender: "Anna", Date: "3.12.2026", File: "a/b"}}},
 	{"documents", "GET", "/v1/documents?sort=name&desc=0", new(wire.Envelope[wire.Documents]), newDocumentsUI, nil},

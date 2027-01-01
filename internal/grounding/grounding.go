@@ -44,27 +44,31 @@ func Issuer(text, issuer string, also ...string) bool {
 			return false
 		}
 	}
-	return hasWords(fold.String(text), i)
+	return Index(fold.String(text), i) >= 0
 }
 
-// hasWords: needle occurs in hay with no letter or digit directly before or after it.
-func hasWords(hay, needle string) bool {
+// Fold makes upper and lower case the same, for Index.
+func Fold(s string) string { return fold.String(s) }
+
+// Index is where needle stands first in hay with no letter or digit directly before or after it, -1 if nowhere. Both
+// are folded.
+func Index(hay, needle string) int {
 	word := func(r rune) bool { return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
 	for from := 0; from < len(hay); {
 		j := strings.Index(hay[from:], needle)
 		if j < 0 {
-			return false
+			return -1
 		}
 		start := from + j
 		before, _ := utf8.DecodeLastRuneInString(hay[:start])
 		after, _ := utf8.DecodeRuneInString(hay[start+len(needle):])
 		if !word(before) && !word(after) {
-			return true
+			return start
 		}
 		_, n := utf8.DecodeRuneInString(hay[start:])
 		from = start + n
 	}
-	return false
+	return -1
 }
 
 // Date reports whether the date is printed in one of the forms of §10.4.

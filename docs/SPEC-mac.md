@@ -53,13 +53,14 @@ state/
   audit/YYYY-MM.jsonl, audit/.lock, audit/torn/
   cache/text/<file_id>.txt.gz        # rebuildable
   cache/preview/<file_id>/<n>.png    # disposable
+  cache/preview/<file_id>/words.json # disposable; the words on these pages with their places (§9.2)
   tmp/                               # cleaned at start
   log/tidysafe.log, log/launchd.err
   secrets.yaml
   sender.key                         # HMAC key for IBAN sender keys (§10.8), 0600
 ```
 
-**What stays of a document that is gone** (C149): the text and the page images are as private as the document. They are deleted at once when it is purged from the bin (§12.8), and otherwise 30 days after the document has disappeared: deleted in the archive (§12.7), vanished from review, or taken out of the inbox. Until then it may only have been moved for a while. The daemon looks for such files at the start and once a day, in every mode; a text whose document the index does not know goes by its own age. If the inbox itself is missing, nothing is concluded from it.
+**What stays of a document that is gone** (C149): the text, the page images and the words on them are as private as the document. They are deleted at once when it is purged from the bin (§12.8), and otherwise 30 days after the document has disappeared: deleted in the archive (§12.7), vanished from review, or taken out of the inbox. Until then it may only have been moved for a while. The daemon looks for such files at the start and once a day, in every mode; a text whose document the index does not know goes by its own age. If the inbox itself is missing, nothing is concluded from it.
 
 ### 6.4 LaunchDaemon
 

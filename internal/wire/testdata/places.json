@@ -1,0 +1,57 @@
+{
+  "api": 1,
+  "shell": {
+    "mode": "supervised",
+    "mode_text": "Nothing is filed without your approval.",
+    "waiting": 2,
+    "new": 0,
+    "version": "v-test",
+    "refresh_seconds": 60,
+    "tail_seq": 2
+  },
+  "page": {
+    "account": {
+      "text": "Pages 1 and 2",
+      "at": [
+        {
+          "page": 1,
+          "left": 1400,
+          "top": 2000,
+          "right": 4000,
+          "bottom": 2180
+        },
+        {
+          "page": 2,
+          "left": 1400,
+          "top": 1500,
+          "right": 4000,
+          "bottom": 1680
+        }
+      ]
+    },
+    "date": {
+      "text": "Page 1",
+      "at": [
+        {
+          "page": 1,
+          "left": 2600,
+          "top": 1500,
+          "right": 3600,
+          "bottom": 1680
+        }
+      ]
+    },
+    "sender": {
+      "text": "Page 1",
+      "at": [
+        {
+          "page": 1,
+          "left": 800,
+          "top": 1000,
+          "right": 2100,
+          "bottom": 1180
+        }
+      ]
+    }
+  }
+}

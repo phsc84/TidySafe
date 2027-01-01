@@ -175,7 +175,7 @@ tidysafe/
 │   ├── config/       secrets/      clock/       version/    archtest/
 │   ├── fsx/          (+ mutate/)   scan/        extract/
 │   ├── dates/        rules/        llm/         (+ prompt/system.txt)
-│   ├── grounding/    decide/       naming/      executor/
+│   ├── grounding/    decide/       naming/      executor/    places/
 │   ├── journal/      index/        (+ migrations/)          rulesrepo/
 │   ├── pipeline/     control/      api/
 │   ├── ingest/       (iCloud upload → inbox agent)
@@ -247,6 +247,7 @@ tidysafe/
 | `grounding` | grounding checks, stopwords |
 | `decide` | decision table |
 | `naming` | sanitizer, templates, collisions |
+| `places` | finds the IBAN, the date and the sender of a proposal among the words on the page images (§9.2, SPEC-gui §18.6.3) |
 | `executor` | moves, recovery, rate limit |
 | `journal` | JSONL, JCS, chain, verify, torn tail |
 | `index` | SQLite schema, migrations, projection, rebuild |

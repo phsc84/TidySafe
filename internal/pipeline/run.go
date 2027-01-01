@@ -48,6 +48,7 @@ type runner struct {
 	checked      map[string]string    // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
 	asOf         *dates.Date          // self-test (C127): decide as on this day, knowing only older documents
 	noPreview    map[string]bool      // documents the tools cannot render (§18.6.3)
+	noWords      map[string]bool      // documents whose words cannot be read (§9.2, C245)
 	keepTrash    map[string]bool      // files in the trash that are not the document any more (§12.8)
 	dueSince     map[string]time.Time // files in the trash whose time is over → since when (§12.8)
 	notThere     map[string]int       // archived documents not at their place → sync.passes when that was seen (§12.7)
@@ -105,7 +106,7 @@ func (d *Daemon) initRun() error {
 	}
 	d.run = &runner{tracker: scan.NewTracker(p.Runtime.StableAfter.D()), skips: scan.NewSkipLog(),
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
-		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
+		noPreview: map[string]bool{}, noWords: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
 		waitSince: map[string]time.Time{}, notThere: map[string]int{},
 		keys: keyCheck{due: true}, sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}, unreadable: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
