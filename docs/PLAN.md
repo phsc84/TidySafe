@@ -32,10 +32,11 @@
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
+| C245 | The preview shows where account, date and sender were found (section 2) | developer | open: after 1.0; needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C245, RF-87.
+Next free IDs: C246, RF-87.
 
 ## 2. Changes
 
@@ -389,6 +390,16 @@ Acceptance: `TestLogSeen` (`internal/api`, `pcgui`), `TestSeenAndAnchor`, `TestA
 **C244 A document moved back into iCloud Drive keeps its time.** Evidence (user, 2027-01-01): despite C235 a document moved back had the current time. The Mac had sent the right one and the PC had set it, but iCloud Drive for Windows raises the modification time of a new file to its creation time if that is later, about 0.6 s after it appears (measured with files of 20 bytes to 5 MB). C235 was tested in ordinary folders only.
 Change: the saved file gets the time of the document as its creation time too. SPEC-gui §18.7. Not in our hands: a file that is *copied* into the upload folder on the PC is new to Windows, so iCloud changes its time before the Mac sees it; a file that is moved there keeps it.
 Acceptance: `TestSavedFileIsNotYounger`; the user moves a document back into iCloud Drive.
+
+**C245 The preview shows where account, date and sender were found.** Open, for after 1.0. A wish of the user (2027-01-01), above all for bank documents: is it the right account, and the right date? Today the user has to look for both in the page image, and the form does not name the account.
+Change:
+- The page of a waiting document frames the places of the account, the date and the sender in the page images, in one color per field, with the same color beside the field. The account gets a line of its own in the form: its label and its IBAN, masked like everywhere else.
+- **Account:** the IBAN that `extract.OwnIBAN` chose. If it chose none, the line says why: no IBAN of an own account, several of them, or another IBAN before it (C212); the IBANs in question are framed then. A rule or a similar document never stands in for a place in the text.
+- **Date:** the place the proposed date was taken from, otherwise every place where it is printed. **Sender:** the words that identified it (`issuer_text`).
+- A value without a place on the pages shown says so; nothing is framed by guess. Only the first 5 pages have images.
+- The positions of the words come from `pdftotext -bbox` and, for scans, from the TSV output of `tesseract`, in the sandbox like the other tools. They are read for the preview only: extraction, decisions and the journal stay as they are. They are kept in the cache beside the page images and go with them. The page does not wait for them.
+Open: whether the positions fit the page image for rotated and cropped pages, and how long the second OCR of a scan takes; to be measured before the spec is changed (SPEC-pipeline §9.2, SPEC-gui §18.6.3).
+Acceptance: tests with a statement that names two IBANs, a date printed twice, a scan, a rotated page and a value that is not printed; counts of `eval --archive` unchanged; the user looks at statements of several accounts.
 
 ## 3. Refactoring: round 4, towards level 3
 
