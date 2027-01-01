@@ -26,14 +26,14 @@
 | RF-82 | Another full review of the critical packages, because RF-81 found a serious defect | developer | done 2026-12-30: one serious defect (C223) |
 | RF-83 | Another full review of the critical packages, because RF-82 found a serious defect | developer | done 2026-12-30: no serious defect |
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C236), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C238), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C238, RF-85.
+Next free IDs: C239, RF-85.
 
 ## 2. Changes
 
@@ -359,6 +359,10 @@ Acceptance: `TestCheckForUploads`, `TestLookForUploads`, `TestIngestWait`, `Test
 **C237 The YAML of the settings is read by version 4 of the module.** Evidence (user, 2026-12-31): TidySafe still used `go.yaml.in/yaml/v3`, which gets no more bug fixes; RestoreSafe and MountSafe use v4.
 Change: v4 4.0.0 for policy, rules, secrets and the labels of `eval`. About 30,000 changed versions of the three files were read by both: every value is the same, and the secrets file is written the same. Mistakes now name the line where they are; v3 said line 2 for most wrong indentations. `internal/yamltext` turns the errors into texts for the daemon and both editors. A `<<` as a value, which v4 takes as no value, is refused in the policy as before.
 Acceptance: `TestProblems`, `TestCheckLines`, `TestPlainYAML`, `TestCheckRulesText`.
+
+**C238 A click does not make the page flicker.** Evidence (user, 2026-12-31): when a click changes what is on a page, all its controls are made anew, and each was painted in front of the user; filmed from the screen, a new *Settings* went through up to 19 pictures.
+Change: before anything on the page is made anew or moves, a picture of the window covers it; it goes when the new page is complete. The controls are made and painted as before. The user decided against making only the changed part anew. SPEC-gui §18.4.
+Acceptance: `TestWindowSwapsThePageAtOnce`, `TestCover`.
 
 ## 3. Refactoring: round 4, towards level 3
 

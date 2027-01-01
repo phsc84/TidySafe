@@ -126,6 +126,8 @@ type native struct {
 	cut       map[string]bool // fields of the page that had no room for all of the input, by ID (C224)
 	scrolls   bool            // the page is higher than the window
 	overlay   *overlay
+	rendering bool   // renderNow runs: what changes the page covers it first
+	cover     *cover // the page as it was, until the new one is complete
 	place     *pcapp.WindowPlace
 
 	pics    *widget.Pictures // the page images of the document on the screen
