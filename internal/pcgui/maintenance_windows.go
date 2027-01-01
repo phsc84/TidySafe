@@ -233,6 +233,9 @@ func (m *maintenance) cancel() {
 	m.stop()
 }
 
+// keyRepeat is the bit of WM_KEYDOWN that says that the key was down already.
+const keyRepeat = 1 << 30
+
 // preview sees every message of the thread before the dialog manager.
 func (m *maintenance) preview(msg *win32.Msg) bool {
 	if win32.TopWindow(msg.Hwnd) != m.w.hwnd || m.page == nil {
@@ -249,6 +252,9 @@ func (m *maintenance) preview(msg *win32.Msg) bool {
 		}
 		switch msg.WParam {
 		case win32.VK_RETURN:
+			if m.page.editor == nil && msg.LParam&keyRepeat != 0 {
+				return true // held down since the page before: it does not answer this one (C262)
+			}
 			return m.page.guarded && !m.moved
 		case win32.VK_TAB, win32.VK_LEFT, win32.VK_RIGHT, win32.VK_UP, win32.VK_DOWN:
 			m.moved = true

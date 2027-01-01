@@ -203,6 +203,7 @@ func (u *uninstall) onMac(ctx context.Context) error {
 func (u *uninstall) overview(plan []Event) OverviewPage {
 	p := planPage("Remove TidySafe from the Mac and this PC", []Fact{{"Mac", u.cfg.Host}}, plan)
 	p.Text, p.Button = "Your documents are not deleted. Afterwards TidySafe is removed from this PC too.", "Remove"
+	p.Careful = true
 	return p
 }
 

@@ -116,7 +116,7 @@ They all run in the **maintenance window** (D35, C136), as does uninstall. There
 
 - **One at a time** (mutex `Local\TidySafePCMaintenance`). A second start brings the open window to the front. If it was asked for something else, the window says "Finish this first".
 - **Layout:** title, one sentence, content, buttons at the bottom right; exactly one primary button. At least 760 × 560, resizable, sharp at every scaling, high contrast supported.
-- **Keyboard:** everything without a mouse. Enter = primary button, Esc = *Cancel*. On the overview Enter does nothing until the user has moved to the button, so a stray Enter can never start an installation (C82).
+- **Keyboard:** everything without a mouse. Enter = primary button, Esc = *Cancel*. This includes *Install* on the overview, but an Enter that is still held down from the page before does not count (C262). Before an older version is installed or TidySafe is removed, Enter does nothing until the user has moved to a button (C82).
 - **Words:** no commands, paths or section numbers in the main text; they are allowed in *Details*. Text from the Mac is shown as text only.
 - Network and disk work never runs on the window's thread.
 - **Sign in:** Mac, user and a password field. A wrong password is said in the same place; after three the run ends. "The Mac is not reachable" and "The Mac's identity has changed" are pages of their own with what to do. The field is read once into bytes and overwritten; the bytes are cleared as soon as the installer has them.
