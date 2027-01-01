@@ -8,6 +8,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
+	"github.com/phsc84/tidysafe/internal/scan"
 	"github.com/phsc84/tidysafe/internal/testutil/docgen"
 )
 
@@ -215,4 +216,64 @@ func TestStartDateAfterTheWindow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The suffix that describes a contract is proposed if its latest three invoices have it (C267).
+func TestSuffixOfContract(t *testing.T) {
+	long := strings.Repeat("a", 90)
+	for _, c := range []struct {
+		name, number, suffixes, want string // the newest first
+	}{
+		{"all the same", "K-100200-1", "Hausrat Hausrat Hausrat", "Hausrat"},
+		{"an older one differs", "K-100200-1", "Hausrat Hausrat Hausrat Alt", "Hausrat"},
+		{"the newest differs", "K-100200-1", "Neu Hausrat Hausrat Hausrat", ""},
+		{"one has none", "K-100200-1", "Hausrat - Hausrat", ""},
+		{"none", "K-100200-1", "- - -", ""},
+		{"only two", "K-100200-1", "Hausrat Hausrat", ""},
+		{"too long", "K-100200-1", long + " " + long + " " + long, ""},
+		{"of another contract", "K-100200-2", "Hausrat Hausrat Hausrat", ""},
+		{"without a contract", "", "Hausrat Hausrat Hausrat", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := paymentsEnv(t, contractList)
+			for i, s := range strings.Fields(c.suffixes) {
+				day := fmt.Sprintf("2026-%02d-03", 10-i)
+				name := "Versicherer_" + day + "_Hausbank"
+				if s != "-" {
+					name += "_" + s
+				}
+				ids := d.knows(t, archived{rel: "Rechnungen/2026/" + name + ".pdf", method: "user", category: "rechnung", issuer: "Versicherer", date: day, payment: "Hausbank", text: "Police K-100200-1"})
+				d.do(func() {
+					if _, err := d.renewKeys(ids[0], "Police K-100200-1"); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			d.do(func() {
+				w := dates.Window{Today: dates.Date{Y: 2026, M: 12, D: 7}, PastYears: 20, FutureDays: 31}
+				if got := d.payment("rechnung", "Versicherer", "Police "+c.number, w); got == nil || got.Suffix != c.want {
+					t.Errorf("%+v, want %q", got, c.want)
+				}
+			})
+		})
+	}
+}
+
+// The proposed suffix is in the name of an invoice that is filed without a question, and in the proposal otherwise.
+func TestSuffixIsFiled(t *testing.T) {
+	d := paymentsEnv(t)
+	d.do(func() {
+		day := dates.Result{Date: dates.Date{Y: 2026, M: 11, D: 3}, Found: true}
+		in := decide.Input{Stable: true, TypeOK: true, Mode: "live", Archive: &decide.Proposal{Category: "rechnung", Issuer: "Versicherer"},
+			Payment: &decide.Payment{Method: "Karte", DateFrom: decide.PrintedInvoice, Invoice: day, Suffix: "Hausrat"}}
+		dec := decide.Decide(in)
+		req, err := d.moveRequest(scan.Entry{Name: "x.pdf"}, strings.Repeat("a", 64), extract.TypePDF, dec, extract.Facts{}, "live")
+		if err != nil || dec.Kind != decide.File || req.Names[0] != "Versicherer_2026-11-03_Karte_Hausrat.pdf" || req.Names[1] != "Versicherer_2026-11-03_Karte_Hausrat_2.pdf" {
+			t.Errorf("%+v %v %v", dec, req.Names, err)
+		}
+		in.Payment.Method = ""
+		if dec := decide.Decide(in); dec.Kind != decide.Review || dec.Proposal.Suffix != "Hausrat" {
+			t.Errorf("%+v %+v", dec, dec.Proposal)
+		}
+	})
 }

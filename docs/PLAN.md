@@ -51,7 +51,8 @@
 | C264 | Contracts, cards and insured persons are told apart by their number | developer | done 2027-01-01 |
 | C265 | Documents without a category count against an archive match, and the user's own address is no sender | developer | done 2027-01-01 |
 | C266 | Policies are dated by the day on which they begin | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262, C264–C266), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| C267 | The suffix of a contract's invoices is proposed | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262, C264–C267), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
@@ -457,6 +458,10 @@ Acceptance: `TestDocumentsElsewhere`, `TestOwnAddressIsNoSender`.
 **C266 Policies are dated by their beginning.** Evidence: 17 insurance documents got the date of the letter; the user names them by the day from which they are valid. For the next year, that day is outside the date window.
 Change: the start date is learned from the documents it is filed like, and may lie 400 days ahead. SPEC-pipeline §10.4.
 Acceptance: `TestStart`, `TestStartDateIsLearned`, `TestStartDateAfterTheWindow`.
+
+**C267 The suffix of a contract's invoices is proposed.** Requested by the user (2027-01-01), who names invoices `sender_date_method_suffix`: for an insurance contract, the sender part has the number, and the suffix says what it insures. A suffix was never learned, so it had to be typed for each invoice.
+Change: if the latest three invoices of a contract have the same suffix, it is proposed, and used when the invoice is filed without a question. Without a contract nothing changes, because a suffix there describes one document. SPEC-pipeline §11.1.
+Acceptance: `TestSuffixOfContract`, `TestSuffixIsFiled`.
 
 **C246 (serious) Half the text of a protected PDF is never taken for the whole one.** Evidence: a PDF that is only protected against changes was read even if `pdftotext` ended with an error, so that OCR can read one whose text may not be copied (C44). This ignored every error: after a timeout, a crash, or a reading that was broken off because the user waits (C234), the beginning of the text counted as all of it. It was kept in the cache, TidySafe learned from it, and a new document was filed by it; nothing said so.
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.

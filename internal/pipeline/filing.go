@@ -102,7 +102,7 @@ func (d *Daemon) moveRequest(e scan.Entry, fileID string, ftype extract.FileType
 	case decide.File:
 		pr := dec.Proposal
 		date, _ := dates.Parse(pr.Date)
-		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, Year: folderYear(p, pr.Category, f.Text, date), Account: accountLabel(f.Text, p.Accounts), Payment: pr.Payment, Ext: ext},
+		params := withScheme(p, naming.Params{Category: pr.Category, Issuer: pr.Issuer, Date: date, Year: folderYear(p, pr.Category, f.Text, date), Account: accountLabel(f.Text, p.Accounts), Payment: pr.Payment, Note: pr.Suffix, Ext: ext},
 			pr.DirPattern, pr.NamePattern)
 		names, err := executor.Names(func(suffix string) (string, error) {
 			q := params
