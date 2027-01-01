@@ -81,7 +81,7 @@ func TestUninstallAll(t *testing.T) {
 	}
 	p.gone()
 	o := p.ui.overview[0]
-	if o.Button != "Remove" || len(o.New) != 1 || len(o.Notes) != 1 {
+	if o.Button != "Remove" || !o.Careful || len(o.New) != 1 || len(o.Notes) != 1 {
 		t.Errorf("overview %+v", o)
 	}
 	if f := p.ui.form[0]; !f.Careful || f.Fields[0].Value != "" || f.Fields[1].Value != "" {

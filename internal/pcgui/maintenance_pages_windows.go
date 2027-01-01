@@ -268,11 +268,12 @@ func (m *maintenance) code(s *stack, text string) cell {
 	return c
 }
 
-// Overview implements pcsetup.UI. Enter does nothing until the user has moved to a button (C82).
+// Overview implements pcsetup.UI. Enter installs; on a careful page it does nothing until the user has
+// moved to a button (C82, C262).
 func (u pageUI) Overview(ctx context.Context, p pcsetup.OverviewPage) error {
 	m := u.m
 	yes, err := ask(ctx, m, func(answer func(bool)) *page {
-		pg := &page{title: p.Title, primary: 1, guarded: true, cancel: func() { answer(false) }}
+		pg := &page{title: p.Title, primary: 1, guarded: p.Careful, cancel: func() { answer(false) }}
 		if p.Careful {
 			pg.primary = -1
 		}

@@ -46,14 +46,15 @@
 | C259 | Of equally similar documents, the newest is the model | developer | done 2027-01-01 |
 | C260 | A name that comes back every year is proposed | developer | done 2027-01-01 |
 | C261 | The page of a waiting document shows all similar documents | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C261), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| C262 | Enter confirms the overview of an installation, too | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C262, RF-98.
+Next free IDs: C263, RF-98.
 
 ## 2. Changes
 
@@ -432,6 +433,10 @@ Acceptance: `TestNameOfSimilar`, `TestPrecedentEveryYear`.
 **C261 The page of a waiting document shows all similar documents.** Evidence: the page named one similar document and not its folder. The user concluded that TidySafe had not found the others, and with the same name every year, the name alone does not say which one it is.
 Change: *What TidySafe knows* lists up to five, each with its folder and a link. SPEC-gui §18.6.3.
 Acceptance: `TestAlsoSimilar`.
+
+**C262 Enter confirms the overview of an installation, too.** Evidence: the user (2027-01-01) could confirm every step of *Update the Mac…* with Enter except the overview. C82 kept Enter from doing anything there, against a stray Enter.
+Change: *Install* is the default button and has the focus. An Enter that is held down from the page before does not count. Installing an older version and removing TidySafe still need a move to the button. SPEC-pc §20.3.1.
+Acceptance: `TestOverviewEnter`, `TestOverviewStrayEnter`, `TestUninstallAll`.
 
 **C246 (serious) Half the text of a protected PDF is never taken for the whole one.** Evidence: a PDF that is only protected against changes was read even if `pdftotext` ended with an error, so that OCR can read one whose text may not be copied (C44). This ignored every error: after a timeout, a crash, or a reading that was broken off because the user waits (C234), the beginning of the text counted as all of it. It was kept in the cache, TidySafe learned from it, and a new document was filed by it; nothing said so.
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.

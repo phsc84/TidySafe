@@ -366,11 +366,32 @@ func TestPasswordIsReadOnce(t *testing.T) {
 	}
 }
 
-// Enter on the overview does nothing until the user has moved to the button (C82).
+// Enter on the overview installs, but not the Enter that is still held down from the page before (C262).
+func TestOverviewEnter(t *testing.T) {
+	m := testWindow(t)
+	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
+	c := start(t, m, func(ui pcsetup.UI) error { return ui.Overview(context.Background(), testOverview) })
+	for range 3 {
+		win32.PostMessage(win32.Focus(), win32.WM_KEYDOWN, win32.VK_RETURN, keyRepeat) //nolint:errcheck // a test
+	}
+	end := time.Now().Add(200 * time.Millisecond)
+	pump(t, m, func() bool { return time.Now().After(end) })
+	if len(c) != 0 {
+		t.Fatal("an Enter that was held down answered the overview")
+	}
+	key(m, win32.VK_RETURN)
+	if err := wait(t, m, c); err != nil {
+		t.Errorf("Enter: %v", err)
+	}
+}
+
+// Enter on a careful overview does nothing until the user has moved to the button (C82).
 func TestOverviewStrayEnter(t *testing.T) {
 	m := testWindow(t)
 	win32.ShowWindow(m.w.hwnd, win32.SW_SHOWNORMAL)
-	call := func(ui pcsetup.UI) error { return ui.Overview(context.Background(), testOverview) }
+	careful := testOverview
+	careful.Careful = true
+	call := func(ui pcsetup.UI) error { return ui.Overview(context.Background(), careful) }
 	c := start(t, m, call)
 	for range 3 {
 		key(m, win32.VK_RETURN)

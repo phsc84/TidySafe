@@ -139,7 +139,7 @@ type OverviewPage struct {
 	Notes   []string // warnings of the Mac
 	Text    string   // below
 	Button  string
-	Careful bool // the button is not the primary one
+	Careful bool // the button is not the primary one, and Enter does nothing until the user has moved to it
 }
 
 // ProgressPage starts a run's progress.
