@@ -88,10 +88,7 @@ func (x *Extractor) Extract(ctx context.Context, workDir, src string, t FileType
 	if err != nil {
 		return f, err
 	}
-	text := Normalize(raw)
-	if len(text) > MaxTextBytes {
-		text = strings.ToValidUTF8(text[:MaxTextBytes], "")
-	}
+	text := atMost(Normalize(raw))
 	f.Text = text
 	f.TextHead = TextHead(text, x.Opts.TextHeadChars)
 	f.IBANs = IBANs(text)

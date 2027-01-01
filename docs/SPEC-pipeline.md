@@ -146,7 +146,7 @@ Extension aliases: `jpg`/`jpeg`, `tif`/`tiff`. The extension MUST match the dete
 3. `(\p{L})-\n(\p{Ll})` → `$1$2`.
 4. Collapse Unicode whitespace to single spaces; trim.
 
-Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the first `text_head_chars` runes of `N(text)`.
+Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the first `text_head_chars` runes of `N(text)`. Where a text is cut, here and at its largest size (§5.3), a word that goes on behind the cut is left out as a whole: the beginning of `Musterhausen` is the name `Muster`, and that of `05.06.2013` another date (C251).
 
 ### 9.5 IBANs
 

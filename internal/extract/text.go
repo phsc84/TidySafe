@@ -108,7 +108,7 @@ func Normalize(s string) string {
 	return b.String()
 }
 
-// TextHead returns the first n runes of a normalized text (§9.4 text_head).
+// TextHead returns the beginning of a normalized text (§9.4 text_head): n runes, without a word that would be cut.
 func TextHead(normalized string, n int) string {
 	if utf8.RuneCountInString(normalized) <= n {
 		return normalized
@@ -116,11 +116,30 @@ func TextHead(normalized string, n int) string {
 	i := 0
 	for pos := range normalized {
 		if i == n {
-			return normalized[:pos]
+			return wholeWords(normalized, pos)
 		}
 		i++
 	}
 	return normalized
+}
+
+// atMost limits a normalized text to MaxTextBytes.
+func atMost(text string) string {
+	if len(text) <= MaxTextBytes {
+		return text
+	}
+	return strings.ToValidUTF8(wholeWords(text, MaxTextBytes), "")
+}
+
+// wholeWords is the text up to end, which is before its last byte. A word that goes on there is left out, because its
+// beginning is another one: "Musterhausen" would show the sender "Muster" (C251).
+func wholeWords(text string, end int) string {
+	if text[end] != ' ' {
+		if space := strings.LastIndexByte(text[:end], ' '); space > 0 {
+			return text[:space]
+		}
+	}
+	return text[:end]
 }
 
 // The candidates of §9.5 in the uppercased text: where one starts, and how far it can go from there.

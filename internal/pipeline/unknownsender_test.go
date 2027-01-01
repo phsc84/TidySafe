@@ -37,6 +37,33 @@ func TestUnknownSenderIsNotAKnownOne(t *testing.T) {
 	}
 }
 
+// The beginning of a text ends with a whole word (§9.4, C251): cut off at the limit, "Gartenbau Musterhausen" would
+// be the known sender "Gartenbau Muster".
+func TestCutNameIsNotTheSender(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	e.setPolicy("text_head_chars: 2000", "text_head_chars: 200")
+	d := e.startProcessing(t)
+	known := func(day int) []byte {
+		return docgen.TextPDF(fmt.Sprintf("Gartenbau Muster\nBeleg %d\nDatum: %02d.11.2026", day, day))
+	}
+	d.next(t, e, "a1.pdf", known(1))
+	d.fileLast(t, &ResolveValues{Category: "rechnung", Issuer: "Gartenbau Muster", Date: "2026-11-01"})
+	if r := d.next(t, e, "a2.pdf", known(2)); r.Counts.Filed != 1 {
+		t.Errorf("the known sender is not recognized: %+v", r.Counts)
+	}
+	text := "Zahnarztpraxis Beispiel\nDatum: 05.11.2026\n"
+	for len(text) < 200-len("Gartenbau Muster") {
+		if text += "x"; len(text)%40 == 0 && len(text) < 180 {
+			text += "\n"
+		}
+	}
+	text = text[:len(text)-1] + "\nGartenbau Musterhausen, Gartenstrasse 1"
+	if r := d.next(t, e, "b.pdf", docgen.TextPDF(text)); r.Counts.Filed != 0 || r.Counts.Review != 1 {
+		t.Errorf("filed as the known sender: %+v %v", r.Counts, e.files("archive"))
+	}
+}
+
 // A label corrected to another spelling is used for the next document (§10.8, C118).
 func TestCorrectedLabelIsUsed(t *testing.T) {
 	e := newEnv(t)

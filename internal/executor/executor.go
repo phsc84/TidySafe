@@ -196,6 +196,21 @@ func identityData(id fsx.Identity) event.Identity {
 	return event.Identity{Dev: id.Dev, Ino: id.Ino, Size: id.Size}
 }
 
+// makeDir creates the missing folders of dir below a root and journals each. The result has a status only if
+// that failed.
+func (x *Executor) makeDir(root, dir string) (MoveResult, error) {
+	created, err := mutate.Mkdir(x.Roots[root], dir)
+	for _, c := range created {
+		if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: root, Path: c}}}); aerr != nil {
+			return MoveResult{}, aerr
+		}
+	}
+	if err != nil {
+		return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+	}
+	return MoveResult{}, nil
+}
+
 // Move runs the move sequence of §12.3.
 func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	roots, ok := allowed[req.Op]
@@ -249,28 +264,16 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 		}
 		dstDirPath, _ = fsx.Join(dstRootPath, req.DstDir)
 		if req.Mode != "dry_run" {
-			created, err := mutate.Mkdir(dstRootPath, req.DstDir)
-			for _, c := range created {
-				if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: dstRoot, Path: c}}}); aerr != nil {
-					return MoveResult{}, aerr
-				}
-			}
-			if err != nil {
-				return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+			if res, err := x.makeDir(dstRoot, req.DstDir); err != nil || res.Status != "" {
+				return res, err
 			}
 			dstDir = asOnDisk(dstRootPath, req.DstDir)
 		}
 	}
 
 	if dstRoot == RootTrash && req.Mode != "dry_run" { // made with the first document
-		created, err := mutate.Mkdir(x.Roots[RootReview], TrashDir)
-		for _, c := range created {
-			if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: RootReview, Path: c}}}); aerr != nil {
-				return MoveResult{}, aerr
-			}
-		}
-		if err != nil {
-			return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+		if res, err := x.makeDir(RootReview, TrashDir); err != nil || res.Status != "" {
+			return res, err
 		}
 	}
 

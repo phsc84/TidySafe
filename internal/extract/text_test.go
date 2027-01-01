@@ -83,6 +83,32 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+// A text ends with a whole word: the beginning of one is another word, a number or a date cut off another one
+// (§9.4, C251).
+func TestTextEndsWithAWholeWord(t *testing.T) {
+	const text = "Filiale Musterhausen 05.06.2013"
+	for n, want := range map[int]string{
+		7: "Filiale", 8: "Filiale", 14: "Filiale", 19: "Filiale", 20: "Filiale Musterhausen", 21: "Filiale Musterhausen",
+		29: "Filiale Musterhausen", 31: text, 5: "Filia", // one word only: nothing else is left
+	} {
+		if got := TextHead(text, n); got != want {
+			t.Errorf("TextHead(%d) = %q, want %q", n, got, want)
+		}
+	}
+	word := strings.Repeat("ä", 50) + " "
+	long := strings.Repeat(word, MaxTextBytes/len(word)+1)
+	got := atMost(long)
+	if len(got) > MaxTextBytes || len(got) < MaxTextBytes-len(word) || !strings.HasSuffix(got, " "+strings.TrimSpace(word)) {
+		t.Errorf("atMost: %d bytes, ends with %q", len(got), got[len(got)-20:])
+	}
+	if got := atMost("x" + strings.Repeat("ä", MaxTextBytes)); !utf8.ValidString(got) || len(got) > MaxTextBytes || len(got) < MaxTextBytes-1 {
+		t.Errorf("one endless word: %d bytes", len(got))
+	}
+	if got := atMost(text); got != text {
+		t.Errorf("a short text: %q", got)
+	}
+}
+
 func TestIBANs(t *testing.T) {
 	a, b, c := validIBANs[0], validIBANs[1], validIBANs[2] // LI, LI, CH (allowlisted fixtures)
 	spaced := func(s string) string {
