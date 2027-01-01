@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
+
+	"github.com/phsc84/tidysafe/internal/yamltext"
 )
 
 // Settings as the user edits them on the PC (§7.4, §17.2, C136): single values by key, problems with
@@ -233,7 +235,7 @@ type Problem struct {
 	Text string `json:"text"`
 }
 
-var yamlLineRE = regexp.MustCompile(`^(?:yaml: )?line (\d+): (.*)$`)
+var yamlLineRE = regexp.MustCompile(`^line (\d+): (.*)$`)
 
 // Check parses and validates an edited policy as the daemon does and finds the line of each problem.
 // Unlike the daemon, which falls back to dry_run (I8), it refuses an unknown mode: here it is a typing
@@ -279,16 +281,13 @@ func decodeProblems(data []byte, text string) []Problem {
 	p := Default()
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	list := []string{text}
-	var te *yaml.TypeError
-	if err := dec.Decode(&p); errors.As(err, &te) {
-		list = te.Errors
-	} else if err != nil && !errors.Is(err, io.EOF) {
-		list = []string{err.Error()}
+	list := []string{strings.TrimPrefix(text, "yaml: ")}
+	if err := dec.Decode(&p); err != nil && !errors.Is(err, io.EOF) {
+		list = yamltext.Problems(err)
 	}
 	var out []Problem
 	for _, t := range list {
-		pr := Problem{Text: strings.TrimPrefix(t, "yaml: ")}
+		pr := Problem{Text: t}
 		if m := yamlLineRE.FindStringSubmatch(t); m != nil {
 			pr.Line, _ = strconv.Atoi(m[1])
 			pr.Text = m[2]

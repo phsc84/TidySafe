@@ -12,9 +12,9 @@ import (
 
 var (
 	unknownFieldRE = regexp.MustCompile(`field (.+) not found in type rules\.(\w+)`)
-	wrongTypeRE    = regexp.MustCompile("cannot unmarshal !!(\\w+)(?: `(.*)`)? into (\\S+)")
+	wrongTypeRE    = regexp.MustCompile("cannot construct !!(\\w+)(?: `(.*)`)? into (\\S+)")
 	doubleKeyRE    = regexp.MustCompile(`mapping key (".*") already defined at line (\d+)`)
-	syntaxRE       = regexp.MustCompile(`(?m)^(yaml: (?:line \d+: )?)((?:did not find|could not find|found|mapping values|block|unexpected|invalid) .*)$`)
+	syntaxRE       = regexp.MustCompile(`^((?:line \d+: )?)((?:did not find|could not find|found|mapping values|block|unknown anchor|unexpected|invalid) .*)$`)
 )
 
 // yamlTypes are the parts of the rules file with a fixed list of fields.

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
@@ -98,7 +98,7 @@ func NormalizeRulesText(text string) []byte {
 }
 
 var (
-	yamlLineRE = regexp.MustCompile(`^(?:yaml: )?line (\d+): (.*)$`)
+	yamlLineRE = regexp.MustCompile(`^line (\d+): (.*)$`)
 	ruleRefRE  = regexp.MustCompile(`^rules\[(\d+)\]`)
 )
 
@@ -136,22 +136,16 @@ func CheckRulesText(p *config.Policy, text []byte) RulesCheck {
 	}
 	lines := ruleLines(text)
 	for _, problem := range ve.Problems {
-		for _, t := range strings.Split(problem, "\n") {
-			t = strings.TrimSpace(t)
-			if t == "" || t == "yaml: unmarshal errors:" {
-				continue
+		pr := RulesProblem{Text: problem}
+		if m := yamlLineRE.FindStringSubmatch(problem); m != nil {
+			pr.Line, _ = strconv.Atoi(m[1])
+			pr.Text = m[2]
+		} else if m := ruleRefRE.FindStringSubmatch(problem); m != nil {
+			if i, err := strconv.Atoi(m[1]); err == nil && i < len(lines) {
+				pr.Line = lines[i]
 			}
-			pr := RulesProblem{Text: strings.TrimPrefix(t, "yaml: ")}
-			if m := yamlLineRE.FindStringSubmatch(t); m != nil {
-				pr.Line, _ = strconv.Atoi(m[1])
-				pr.Text = m[2]
-			} else if m := ruleRefRE.FindStringSubmatch(t); m != nil {
-				if i, err := strconv.Atoi(m[1]); err == nil && i < len(lines) {
-					pr.Line = lines[i]
-				}
-			}
-			c.Problems = append(c.Problems, pr)
 		}
+		c.Problems = append(c.Problems, pr)
 	}
 	return c
 }
