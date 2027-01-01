@@ -33,7 +33,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C237, RF-85.
+Next free IDs: C238, RF-85.
 
 ## 2. Changes
 
@@ -355,6 +355,10 @@ Acceptance: `TestUploadKeepsItsTime`, `TestSaveFile`, `TestClientLimits`, `TestV
 **C236 Check for uploads.** A wish of the user (2026-12-31), if a document cannot appear within 10 s: the language model alone needs up to 20 s.
 Change: a button on the Dashboard; the Mac looks into the upload folder at once and takes a file after 2 s instead of 20 to 30 s, and the page loads every 2 s until the document is there. SPEC-gui §18.3.3, §18.6.1, SPEC-mac §17.1, §22.4.3.
 Acceptance: `TestCheckForUploads`, `TestLookForUploads`, `TestIngestWait`, `TestPause`, `TestHurry`.
+
+**C237 The YAML of the settings is read by version 4 of the module.** Evidence (user, 2026-12-31): TidySafe still used `go.yaml.in/yaml/v3`, which gets no more bug fixes; RestoreSafe and MountSafe use v4.
+Change: v4 4.0.0 for policy, rules, secrets and the labels of `eval`. About 30,000 changed versions of the three files were read by both: every value is the same, and the secrets file is written the same. Mistakes now name the line where they are; v3 said line 2 for most wrong indentations. `internal/yamltext` turns the errors into texts for the daemon and both editors. A `<<` as a value, which v4 takes as no value, is refused in the policy as before.
+Acceptance: `TestProblems`, `TestCheckLines`, `TestPlainYAML`, `TestCheckRulesText`.
 
 ## 3. Refactoring: round 4, towards level 3
 

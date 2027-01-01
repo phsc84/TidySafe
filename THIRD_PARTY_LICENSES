@@ -25,7 +25,7 @@ golang.org/x/crypto                 BSD 3-Clause, Copyright the Go Authors
 The program for the Mac (tidysafe)
 ----------------------------------
 github.com/oklog/ulid/v2            Apache License 2.0
-go.yaml.in/yaml/v3                  MIT and Apache License 2.0
+go.yaml.in/yaml/v4                  MIT and Apache License 2.0
 golang.org/x/text                   BSD 3-Clause, Copyright the Go Authors
 modernc.org/sqlite                  BSD 3-Clause, Copyright the Sqlite Authors;
                                     contains SQLite, which is in the public

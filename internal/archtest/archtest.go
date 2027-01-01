@@ -35,7 +35,7 @@ var AllowedModules = map[string]bool{
 	"golang.org/x/sys":          true,
 	"golang.org/x/text":         true,
 	"golang.org/x/crypto":       true,
-	"go.yaml.in/yaml/v3":        true,
+	"go.yaml.in/yaml/v4":        true,
 	"modernc.org/sqlite":        true,
 	"github.com/oklog/ulid/v2":  true,
 	"github.com/phsc84/safekit": true,
@@ -51,7 +51,7 @@ var (
 	execImporters   = set("extract", "rulesrepo")
 	httpPackages    = set("llm", "api", "pcapp") // api serves HTTP; llm and the PC app's pcapp are clients
 	httpClients     = set("llm", "pcapp")
-	pureInternal    = set("rules", "dates", "grounding", "decide", "naming", "version", "wire", "pcgui/view")
+	pureInternal    = set("rules", "dates", "grounding", "decide", "naming", "version", "wire", "pcgui/view", "yamltext")
 	ingestInternal  = set("config", "fsx", "fsx/mutate", "control", "clock")
 	noExecutor      = set("api", "control")
 )

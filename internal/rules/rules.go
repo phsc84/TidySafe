@@ -13,7 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
+
+	"github.com/phsc84/tidysafe/internal/yamltext"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -175,7 +177,11 @@ func Parse(data []byte, categories map[string]bool) (*Compiled, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, &ValidationError{Problems: []string{"the rules file is empty"}}
 		}
-		return nil, &ValidationError{Problems: []string{plainYAML(err.Error())}}
+		var problems []string
+		for _, t := range yamltext.Problems(err) {
+			problems = append(problems, plainYAML(t))
+		}
+		return nil, &ValidationError{Problems: problems}
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {

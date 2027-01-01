@@ -10,7 +10,9 @@ import (
 	"os"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
+
+	"github.com/phsc84/tidysafe/internal/yamltext"
 )
 
 // ErrInvalid marks a policy that failed decoding or validation. The old configuration stays
@@ -59,6 +61,9 @@ func Parse(data []byte) (*Loaded, error) {
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, &ValidationError{Problems: []string{"the policy must be a single YAML document"}}
 	}
+	if line := strayMerge(data); line > 0 {
+		return nil, &ValidationError{Problems: []string{fmt.Sprintf("yaml: line %d: << is not a value", line)}}
+	}
 	warnings, problems := validate(&p)
 	if len(problems) > 0 {
 		return nil, &ValidationError{Problems: problems}
@@ -67,10 +72,28 @@ func Parse(data []byte) (*Loaded, error) {
 	return &Loaded{Policy: &p, SHA256: hex.EncodeToString(sum[:]), Warnings: warnings}, nil
 }
 
-func decodeProblem(err error) string {
-	var te *yaml.TypeError
-	if errors.As(err, &te) {
-		return "yaml: " + strings.Join(te.Errors, "; ")
+// strayMerge returns the line of a << that stands as a value, 0 if there is none. The decoder takes it as no
+// value, so the setting would keep its default without a word.
+func strayMerge(data []byte) int {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil {
+		return 0 // the strict decoding has found it already
 	}
-	return err.Error()
+	var walk func(n *yaml.Node, value bool) int
+	walk = func(n *yaml.Node, value bool) int {
+		if value && n.Kind == yaml.ScalarNode && n.Tag == "!!merge" {
+			return n.Line
+		}
+		for i, c := range n.Content {
+			if line := walk(c, n.Kind != yaml.MappingNode || i%2 == 1); line > 0 {
+				return line
+			}
+		}
+		return 0
+	}
+	return walk(&doc, false)
+}
+
+func decodeProblem(err error) string {
+	return "yaml: " + strings.Join(yamltext.Problems(err), "; ")
 }

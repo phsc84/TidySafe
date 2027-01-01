@@ -90,7 +90,10 @@ func TestCheckLines(t *testing.T) {
 		{"range", "max_files_per_run: 50", "max_files_per_run: 0", "max_files_per_run", "runtime.max_files_per_run", "outside"},
 		{"deep", "template: statement\n    label: Kreditauszug", "template: nothing\n    label: Kreditauszug", "template: nothing", "categories.kreditauszug.template", "name_templates"},
 		{"unknown key", "min_free_disk_mb: 2048", "min_free_disk: 2048", "min_free_disk", "", "not found"},
-		{"syntax", "languages: [deu, eng]", "languages: [deu, eng", "", "", ""},
+		{"syntax", "languages: [deu, eng]", "languages: [deu, eng", "languages: [deu, eng", "", "did not find expected"},
+		{"wrong type", "max_files_per_run: 50", "max_files_per_run: many", "max_files_per_run", "", "cannot construct"},
+		{"duration", "scan_interval: 10s", "scan_interval: 10", "scan_interval", "", "duration must be"},
+		{"stray <<", "max_files_per_run: 50", "max_files_per_run: <<", "max_files_per_run", "", "<< is not a value"},
 		{"missing", "  inbox: /Volumes/Data/tidysafe/inbox\n", "", "", "paths.inbox", "required"},
 	} {
 		s := edit(t, c.from, c.to)

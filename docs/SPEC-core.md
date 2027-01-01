@@ -240,6 +240,7 @@ tidysafe/
 | `rules` | rule AST, evaluation, rule dates |
 | `dates` | generic date candidates |
 | `clock` | the current time, replaceable in tests; used by both programs |
+| `yamltext` | the errors of the YAML decoder as texts with their line (§14.5); pure |
 | `version` | reads and compares the version of a build (§4.4, C134); pure, used by both programs |
 | `wire` | the types of the API between the daemon and the PC app (SPEC-gui §18.3, C137); pure, the only package besides `version` and `clock` used by both programs |
 | `llm` | provider interface, backends (`ollama`, `openai_compat`), classifier, schema, prompt |
@@ -299,7 +300,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 | `golang.org/x/sys` | rename flags, flock, peer creds, rlimits; PC app: `windows` (DPAPI, registry, tray, shell) | BSD-3 |
 | `golang.org/x/text` | NFC, case folding | BSD-3 |
 | `golang.org/x/crypto` | PC app: `ssh`, `ssh/knownhosts` | BSD-3 |
-| `go.yaml.in/yaml/v3` | strict YAML | MIT/Apache-2.0 |
+| `go.yaml.in/yaml/v4` | strict YAML | MIT/Apache-2.0 |
 | `modernc.org/sqlite` | pure-Go SQLite | BSD-3 |
 | `github.com/oklog/ulid/v2` | run IDs | Apache-2.0 |
 | `github.com/phsc84/safekit` | PC app: `win32`, `widget`, the window toolkit shared with RestoreSafe and DeskSafe; tests: `guitest` | GPL-3.0 |
@@ -319,7 +320,7 @@ Adding a module requires updating this table, and a module nothing uses any more
 
 - Only `executor`, `rulesrepo`, `journal` and `ingest` may import `fsx/mutate`.
 - `ingest` may import only `config`, `fsx`, `fsx/mutate`, `control` (client) and `clock`. It must not import `extract`, `llm`, `rules`, `index` or `journal`, and it must not open network connections other than the control socket.
-- `rules`, `dates`, `grounding`, `decide` and `naming` are pure: no filesystem, network or clock access except via parameters. `llm` may only talk HTTP to the configured endpoint. It contains the `Provider` interface and one file per backend; no other package knows which backend is in use.
+- `rules`, `dates`, `grounding`, `decide`, `naming` and `yamltext` are pure: no filesystem, network or clock access except via parameters. `llm` may only talk HTTP to the configured endpoint. It contains the `Provider` interface and one file per backend; no other package knows which backend is in use.
 - `api` and `control` never call `executor`. They submit commands to `pipeline` through a channel. No daemon package imports `html/template` or `text/template`: there is no web page (D36).
 - Only `extract` (tool runner) and `rulesrepo` (git) may import `os/exec`.
 - No package imports `net/smtp`, `net/mail` or any HTTP client other than `llm`'s (I11) and `pcapp`'s (PC binary only; through the tunnel, I17).
