@@ -111,6 +111,9 @@ func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 	f := d.fingerprintOf // without the rules: the model does not see them
 	d.run.model.ask(strings.Join([]string{f.PolicySHA256, f.Provider, f.Model, f.ModelDigest, f.PromptSHA256}, "|"))
 	key := fileID + "|" + strings.Join(in.SenderCategories, ",")
+	if day := d.before(); day != "" {
+		key += "|" + day // the self-test asks as on another day; its answers are not those for a waiting document (C263)
+	}
 	if a, ok := d.run.model.answers[key]; ok {
 		return a.res, a.err
 	}
@@ -131,7 +134,10 @@ func (d *Daemon) askLLM(fileID string, in llm.Input) (llm.Result, error) {
 			a = d.run.model.answered(key, a)
 			return a.res, a.err
 		case jb := <-d.quick:
+			asOf := d.run.asOf
+			d.run.asOf = nil // the job is not part of the self-test (C263)
 			d.runJob(jb)
+			d.run.asOf = asOf
 		}
 	}
 }
@@ -326,6 +332,11 @@ func (d *Daemon) waitsForLLM(e scan.Entry) bool {
 
 // llmEnabled: the model may be asked.
 func llmEnabled(p *config.Policy) bool { return p.Classification.LLM.Enabled }
+
+// mayAskModel: the model is asked, in the self-test only if it is part of it (C263).
+func (d *Daemon) mayAskModel() bool {
+	return llmEnabled(d.cfg.Policy) && (d.run.asOf == nil || d.run.evalModel)
+}
 
 // SameSender reports whether two names mean the same sender: the same words without legal forms,
 // or one is contained in the other ("Muster" and "Muster Energie AG").

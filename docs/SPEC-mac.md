@@ -1,6 +1,6 @@
 | `rules_read` | – | `text`, `version`, `next_id` (§14.5, C132) |
 | `rules_save` | `text`, `version` | `problems` [{line, text}], `rules`, `unchanged`, `commit`, `commit_failed`, `added`, `removed`, `changed` (§14.5, C132) |
-| `eval_archive` | `from?` (year), `after?` (file_id) | documents, not_readable, no_date, outcomes, by_known, by_category, `next` (§23.7, C127) |
+| `eval_archive` | `from?` (year), `after?` (file_id), `llm?`, `sample?`, `list?` | documents, not_readable, no_date, outcomes, by_known, by_category, values, `list`, `next` (§23.7, C127, C263); `conflict` if the model is to be asked and is not available |
 # TidySafe — Specification: Deployment, configuration, operations and CLI on the Mac
 
 Part of the TidySafe specification; overview, decisions and invariants: [SPEC-core.md](SPEC-core.md); which file holds which section: [README.md](README.md). Section and appendix numbers are global across all files.
@@ -347,7 +347,7 @@ tidysafe policy get | policy check | policy put   # policy.yaml as JSON, for Edi
 tidysafe policy value [--policy PATH] KEY   # one setting as text, for install.sh (C136)
 tidysafe secrets set pc-token NAME | list | remove pc-token NAME [--policy PATH]   # the tokens of the PCs (§6.5)
 tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--list] [--json OUT]
-tidysafe eval --archive [--from YEAR] [--json OUT]   # self-test on the archive (§23.7, C127)
+tidysafe eval --archive [--from YEAR] [--llm] [--sample N] [--list] [--json OUT]   # self-test on the archive (§23.7, C127, C263)
 tidysafe llm-check [--policy PATH] [--provider P] [--endpoint URL] [--model NAME] [--file TEXT]   # development helper; settings from the policy (default: the example policy), flags override
 tidysafe ingest [--policy PATH]   # ingest agent, runs as the admin user (LaunchAgent, §22.4)
 tidysafe version

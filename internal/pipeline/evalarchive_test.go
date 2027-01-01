@@ -39,7 +39,9 @@ func TestEvalArchive(t *testing.T) {
 	got := d.evalArchive(t, control.EvalArchiveArgs{})
 	want := EvalArchiveResult{Documents: 4, NoDate: 1, Outcomes: map[string]int{EvalFiledSame: 2, EvalReviewNone: 2},
 		ByKnown:    map[string]map[string]int{EvalNone: {EvalReviewNone: 1}, EvalFew: {EvalFiledSame: 2}, EvalSenderOpen: {EvalReviewNone: 1}},
-		ByCategory: map[string]map[string]int{"versicherung": {EvalFiledSame: 2, EvalReviewNone: 1}, "": {EvalReviewNone: 1}}}
+		ByCategory: map[string]map[string]int{"versicherung": {EvalFiledSame: 2, EvalReviewNone: 1}, "": {EvalReviewNone: 1}},
+		// The name of the tracked one shows no date; the first of the sender has no proposal.
+		Values: map[string]map[string]int{EvalSender: {EvalRight: 2, EvalOpen: 1}, EvalDate: {EvalRight: 2, EvalOpen: 1}, EvalName: {EvalRight: 2, EvalOpen: 2}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("self-test\n got %+v\nwant %+v", got, want)
 	}

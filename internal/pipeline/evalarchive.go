@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/control"
@@ -16,8 +17,8 @@ import (
 
 // Self-test on the archive (§23.7, C127): every archived document is decided again as if it had just
 // arrived, knowing only the documents that are older, and the folder is compared with the one it is
-// in. It uses the code of the pipeline up to the decision, so nothing is moved or journaled. The
-// language model is not asked.
+// in, and sender, date, payment method and name with those it has (C263, evalvalues.go). It uses the code of
+// the pipeline up to the decision, so nothing is moved or journaled. The language model is asked only if wanted.
 
 // Outcomes of the self-test.
 const (
@@ -28,7 +29,7 @@ const (
 	EvalReviewNone = "review_none"  // asked, without a folder
 )
 
-// EvalArchiveResult is one slice of the self-test: numbers only, no names.
+// EvalArchiveResult is one slice of the self-test: numbers only, no names, except in List.
 type EvalArchiveResult struct {
 	Documents   int                       `json:"documents"`
 	NotReadable int                       `json:"not_readable"` // or not read yet
@@ -36,7 +37,14 @@ type EvalArchiveResult struct {
 	Outcomes    map[string]int            `json:"outcomes"`
 	ByKnown     map[string]map[string]int `json:"by_known"`    // older documents of the sender → outcome → documents
 	ByCategory  map[string]map[string]int `json:"by_category"` // "" = not known to TidySafe
-	Next        string                    `json:"next"`        // continue after this file, "" when done
+	Values      map[string]map[string]int `json:"values"`      // value (EvalSender …) → EvalRight … → documents (C263)
+	List        []EvalDocument            `json:"list,omitempty"`
+	Next        string                    `json:"next"` // continue after this file, "" when done
+}
+
+// NewEvalArchiveResult is a result without documents.
+func NewEvalArchiveResult() EvalArchiveResult {
+	return EvalArchiveResult{Outcomes: map[string]int{}, ByKnown: map[string]map[string]int{}, ByCategory: map[string]map[string]int{}, Values: map[string]map[string]int{}}
 }
 
 // Groups of EvalArchiveResult.ByKnown.
@@ -50,9 +58,12 @@ const (
 type evalDoc struct{ id, name, rel, ftype, category, issuer, date string }
 
 func (d *Daemon) evalArchive(ctx context.Context, a control.EvalArchiveArgs) (any, error) {
-	res := EvalArchiveResult{Outcomes: map[string]int{}, ByKnown: map[string]map[string]int{}, ByCategory: map[string]map[string]int{}}
+	res := NewEvalArchiveResult()
 	if err := d.importGate(); err != nil {
 		return nil, err
+	}
+	if a.LLM && !llmEnabled(d.cfg.Policy) {
+		return nil, control.Errorf(control.CodeConflict, "the language model is switched off in the settings")
 	}
 	var docs []evalDoc
 	err := d.rows(`SELECT file_id, original_name, rel_path, COALESCE(type, ''), COALESCE(category, ''), COALESCE(issuer, ''), COALESCE(doc_date, '')
@@ -71,35 +82,60 @@ func (d *Daemon) evalArchive(ctx context.Context, a control.EvalArchiveArgs) (an
 			res.Next = docs[i-1].id
 			break
 		}
-		if d.evalDocument(e, a.From, &res); d.indexBroken { // the counts say nothing (C163)
+		if !inSample(e.id, a.Sample) {
+			continue
+		}
+		err := d.evalDocument(e, a, &res)
+		if d.indexBroken { // the counts say nothing (C163)
 			return nil, control.Errorf(control.CodeHalted, "the index is not available")
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	return res, nil
 }
 
-func (d *Daemon) evalDocument(e evalDoc, from int, res *EvalArchiveResult) {
+// inSample reports whether a document is one of every n-th; always the same ones, because its ID is a hash (C263).
+func inSample(fileID string, n int) bool {
+	if n <= 1 {
+		return true
+	}
+	v, err := strconv.ParseUint(fileID[:min(8, len(fileID))], 16, 32)
+	return err == nil && v%uint64(n) == 0
+}
+
+func (d *Daemon) evalDocument(e evalDoc, a control.EvalArchiveArgs, res *EvalArchiveResult) error {
 	p := d.cfg.Policy
 	text := d.cachedText(e.id)
 	if text == "" {
 		res.NotReadable++
-		return
+		return nil
 	}
 	date := archivedDate(e.rel, e.date)
 	if date == (dates.Date{}) {
 		g := dates.Generic(text, dates.Window{Today: dates.FromTime(d.clk.Now().In(p.Location)), PastYears: 100, FutureDays: p.Extraction.DateWindow.FutureDays}, false)
 		if !g.Found {
 			res.NoDate++
-			return
+			return nil
 		}
 		date = g.Date
 	}
-	if date.Y < from {
-		return
+	if date.Y < a.From {
+		return nil
+	}
+	dec := d.evalDecide(e, text, date, a.LLM)
+	if dec.Kind == decide.Defer { // what the model would say is not known, so the counts say nothing
+		return control.Errorf(control.CodeConflict, "the language model is not available")
 	}
 	res.Documents++
-	outcome := d.evalOutcome(e, text, date)
+	outcome, dir := d.evalOutcome(e, dec, text, date)
 	res.Outcomes[outcome]++
+	values := d.evalValues(e, dec.Proposal, text, date)
+	values.count(dec.Kind == decide.File, res.Values)
+	if doc, ok := values.report(e, dec, outcome, dir); ok && a.List {
+		res.List = append(res.List, doc)
+	}
 	add := func(m map[string]map[string]int, k string) {
 		if m[k] == nil {
 			m[k] = map[string]int{}
@@ -108,38 +144,51 @@ func (d *Daemon) evalDocument(e evalDoc, from int, res *EvalArchiveResult) {
 	}
 	add(res.ByKnown, d.evalKnown(e, date))
 	add(res.ByCategory, e.category)
+	return nil
 }
 
-// evalOutcome decides the document on its own date, with the older references only.
-func (d *Daemon) evalOutcome(e evalDoc, text string, date dates.Date) string {
-	p := d.cfg.Policy
-	d.run.asOf = &date
-	defer func() { d.run.asOf = nil }()
+// evalDecide decides the document on its own date, with the older references only. If the model runs into
+// the time limit, it is asked again, as for a waiting document (§10.2).
+func (d *Daemon) evalDecide(e evalDoc, text string, date dates.Date, model bool) (dec decide.Decision) {
+	d.run.asOf, d.run.evalModel = &date, model
+	defer func() { d.run.asOf, d.run.evalModel = nil, false }()
 	facts := d.factsOf(extract.FileType(e.ftype), text)
-	dec := d.study(&study{fileID: e.id, name: e.name, facts: facts, in: decide.Input{Stable: true, TypeOK: true, Mode: config.ModeLive}}, true)
-	dir := d.evalDir(dec.Proposal, text, date)
+	for range llmMaxTimeouts {
+		dec = d.study(&study{fileID: e.id, name: e.name, facts: facts, in: decide.Input{Stable: true, TypeOK: true, Mode: config.ModeLive}}, true)
+		if dec.Kind != decide.Defer {
+			break
+		}
+	}
+	return dec
+}
+
+// evalOutcome compares the folder the decision leads to with the one the document is in, and returns it, too.
+func (d *Daemon) evalOutcome(e evalDoc, dec decide.Decision, text string, date dates.Date) (outcome, dir string) {
+	p := d.cfg.Policy
+	dir, _ = d.evalTarget(dec.Proposal, text, date, "")
 	if pr := dec.Proposal; dec.Kind == decide.Review && pr != nil && pr.Method == "precedent" && pr.DirPattern != "" {
 		dir = pr.DirPattern // the category may still be open
 	}
 	same := dir != "" && naming.DirPattern(p.LiveDir(dir), date) == naming.DirPattern(p.LiveDir(path.Dir(e.rel)), date)
 	switch {
 	case dec.Kind == decide.File && same:
-		return EvalFiledSame
+		return EvalFiledSame, dir
 	case dec.Kind == decide.File:
-		return EvalFiledOther
+		return EvalFiledOther, dir
 	case same:
-		return EvalReviewSame
+		return EvalReviewSame, dir
 	case dir != "":
-		return EvalReviewElse
+		return EvalReviewElse, dir
 	}
-	return EvalReviewNone
+	return EvalReviewNone, dir
 }
 
-// evalDir is the folder a proposal leads to; what the user still has to add does not matter for it.
-func (d *Daemon) evalDir(pr *decide.Proposal, text string, date dates.Date) string {
+// evalTarget is the folder and the name, without extension, a proposal leads to. For what the user still has to
+// add, date and payment stand in.
+func (d *Daemon) evalTarget(pr *decide.Proposal, text string, date dates.Date, payment string) (dir, name string) {
 	p := d.cfg.Policy
 	if pr == nil || pr.Category == "" || p.Categories[pr.Category].SeparateBy != "" && pr.DirPattern == "" {
-		return ""
+		return "", ""
 	}
 	if got, err := dates.Parse(pr.Date); err == nil {
 		date = got
@@ -150,12 +199,12 @@ func (d *Daemon) evalDir(pr *decide.Proposal, text string, date dates.Date) stri
 		}
 		return s
 	}
-	dir, _, err := naming.Target(withScheme(p, naming.Params{Category: pr.Category, Issuer: or(pr.Issuer, "x"), Date: date,
-		Year: folderYear(p, pr.Category, text, date), Account: accountLabel(text, p.Accounts), Payment: or(pr.Payment, "x"), Ext: "pdf"}, pr.DirPattern, pr.NamePattern))
+	dir, name, err := naming.Target(withScheme(p, naming.Params{Category: pr.Category, Issuer: or(pr.Issuer, "x"), Date: date,
+		Year: folderYear(p, pr.Category, text, date), Account: accountLabel(text, p.Accounts), Payment: or(or(pr.Payment, payment), "x"), Ext: "pdf"}, pr.DirPattern, pr.NamePattern))
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return dir
+	return dir, strings.TrimSuffix(name, ".pdf")
 }
 
 func (d *Daemon) evalKnown(e evalDoc, date dates.Date) string {
@@ -204,31 +253,35 @@ func archivedDate(rel, indexed string) dates.Date {
 	if date, err := dates.Parse(indexed); err == nil {
 		return date.Last()
 	}
-	best, parts := dates.Date{}, 0
-	for _, s := range []string{path.Base(rel), path.Dir(rel)} {
-		for m := nameDateRE.FindStringSubmatchIndex(s); m != nil; m = nameDateRE.FindStringSubmatchIndex(s) {
-			part := func(i int) int {
-				if m[2*i] < 0 {
-					return 0
-				}
-				n, _ := strconv.Atoi(s[m[2*i]:m[2*i+1]])
-				return n
-			}
-			date, n := dates.Date{Y: part(1), M: 12, D: 31}, 1
-			if month := part(2); month > 0 {
-				date.M, date.D, n = month, 28, 2
-			}
-			if day := part(3); day > 0 {
-				date.D, n = day, 3
-			}
-			if n > parts && date.Valid() {
-				best, parts = date, n
-			}
-			s = s[m[2]+4:] // the next one may share the separator
-		}
-		if parts > 0 {
-			break
-		}
+	date, parts := shownDate(path.Base(rel))
+	if parts == 0 {
+		date, _ = shownDate(path.Dir(rel))
 	}
-	return best
+	return date
+}
+
+// shownDate is the most exact date in a name, and how many parts it shows: 1 the year, 2 the month, 3 the day,
+// 0 if there is none.
+func shownDate(s string) (best dates.Date, parts int) {
+	for m := nameDateRE.FindStringSubmatchIndex(s); m != nil; m = nameDateRE.FindStringSubmatchIndex(s) {
+		part := func(i int) int {
+			if m[2*i] < 0 {
+				return 0
+			}
+			n, _ := strconv.Atoi(s[m[2*i]:m[2*i+1]])
+			return n
+		}
+		date, n := dates.Date{Y: part(1), M: 12, D: 31}, 1
+		if month := part(2); month > 0 {
+			date.M, date.D, n = month, 28, 2
+		}
+		if day := part(3); day > 0 {
+			date.D, n = day, 3
+		}
+		if n > parts && date.Valid() {
+			best, parts = date, n
+		}
+		s = s[m[2]+4:] // the next one may share the separator
+	}
+	return best, parts
 }

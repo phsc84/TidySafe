@@ -97,6 +97,10 @@ type (
 	EvalArchiveArgs struct {
 		From  int    `json:"from,omitempty"`  // only documents dated in this year or later
 		After string `json:"after,omitempty"` // continue after this file_id (next of the last answer)
+		// C263
+		LLM    bool `json:"llm,omitempty"`    // ask the language model too
+		Sample int  `json:"sample,omitempty"` // only every n-th document
+		List   bool `json:"list,omitempty"`   // name the documents that are not right
 	}
 	RulesSaveArgs struct {
 		Text    string `json:"text"`
@@ -274,8 +278,8 @@ var commands = map[string]commandSpec{
 		return nil
 	}},
 	"eval_archive": {newArgs: func() any { return &EvalArchiveArgs{} }, validate: func(a any) error {
-		if e := a.(*EvalArchiveArgs); e.From < 0 || e.After != "" && !fileIDRE.MatchString(e.After) {
-			return errors.New("from must be a year and after a file_id")
+		if e := a.(*EvalArchiveArgs); e.From < 0 || e.Sample < 0 || e.After != "" && !fileIDRE.MatchString(e.After) {
+			return errors.New("from must be a year, sample a number and after a file_id")
 		}
 		return nil
 	}},
