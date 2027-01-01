@@ -196,6 +196,21 @@ func identityData(id fsx.Identity) event.Identity {
 	return event.Identity{Dev: id.Dev, Ino: id.Ino, Size: id.Size}
 }
 
+// makeDir creates the missing folders of dir below a root and journals each. The result has a status only if
+// that failed.
+func (x *Executor) makeDir(root, dir string) (MoveResult, error) {
+	created, err := mutate.Mkdir(x.Roots[root], dir)
+	for _, c := range created {
+		if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: root, Path: c}}}); aerr != nil {
+			return MoveResult{}, aerr
+		}
+	}
+	if err != nil {
+		return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+	}
+	return MoveResult{}, nil
+}
+
 // Move runs the move sequence of §12.3.
 func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 	roots, ok := allowed[req.Op]
@@ -242,34 +257,23 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 
 	// 3. Destination folder: created only for real moves (dry run changes nothing).
 	dstRootPath := x.Roots[dstRoot]
-	dstDirPath := dstRootPath
+	dstDirPath, dstDir := dstRootPath, req.DstDir
 	if req.DstDir != "" {
 		if err := fsx.CheckDirChain(dstRootPath, req.DstDir); err != nil {
 			return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
 		}
 		dstDirPath, _ = fsx.Join(dstRootPath, req.DstDir)
 		if req.Mode != "dry_run" {
-			created, err := mutate.Mkdir(dstRootPath, req.DstDir)
-			for _, c := range created {
-				if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: dstRoot, Path: c}}}); aerr != nil {
-					return MoveResult{}, aerr
-				}
+			if res, err := x.makeDir(dstRoot, req.DstDir); err != nil || res.Status != "" {
+				return res, err
 			}
-			if err != nil {
-				return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
-			}
+			dstDir = asOnDisk(dstRootPath, req.DstDir)
 		}
 	}
 
 	if dstRoot == RootTrash && req.Mode != "dry_run" { // made with the first document
-		created, err := mutate.Mkdir(x.Roots[RootReview], TrashDir)
-		for _, c := range created {
-			if _, aerr := x.Append(journal.Event{Actor: journal.ActorDaemon, Data: event.Mkdir{Dir: Loc{Root: RootReview, Path: c}}}); aerr != nil {
-				return MoveResult{}, aerr
-			}
-		}
-		if err != nil {
-			return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
+		if res, err := x.makeDir(RootReview, TrashDir); err != nil || res.Status != "" {
+			return res, err
 		}
 	}
 
@@ -291,8 +295,8 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 			return MoveResult{Status: StatusFailed, Reason: ReasonNameExhausted}, nil
 		}
 		tried[nameKey(name)] = true
-		dst := Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}
-		if req.Wanted != nil && !req.Wanted(dst) {
+		dst := Loc{Root: dstRoot, Path: path.Join(dstDir, name)}
+		if req.Wanted != nil && !req.Wanted(Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}) {
 			return MoveResult{Status: StatusRejected, Reason: ReasonNotWanted}, nil
 		}
 		dstPath, err := x.abs(dst)

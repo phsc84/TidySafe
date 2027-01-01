@@ -53,6 +53,20 @@ func TestWorktreeGitFile(t *testing.T) {
 	}
 }
 
+// What cannot be read is not the same as no remote.
+func TestWorktreeNotReadable(t *testing.T) {
+	r := repo(t, "[core]\n")
+	if err := CheckRulesRepo(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(r, ".git", "commondir"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckRulesRepo(r); err == nil {
+		t.Error("accepted, although a remote cannot be ruled out")
+	}
+}
+
 func TestCheckNotInRepoWithRemote(t *testing.T) {
 	top := repo(t, "[remote \"origin\"]\n")
 	nested := filepath.Join(top, "a", "b")

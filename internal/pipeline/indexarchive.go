@@ -154,7 +154,7 @@ func (ix archiveIndex) byPath() map[string]knownFile {
 type importJob struct {
 	nothing bool          // it is known, and read as far as it can be
 	knownID string        // "" if it is not tracked
-	rekey   bool          // only the sender keys are computed again
+	rekey   bool          // only the sender keys are computed again, and the text is read again if it is lost
 	target  *importTarget // what its folder and name say
 }
 
@@ -171,7 +171,8 @@ func (d *Daemon) importJobOf(f archiveFile, ix archiveIndex, tracked map[string]
 	case k.copy:
 		job.nothing = true
 	case k.method != "":
-		job.rekey, job.nothing = rekey, !rekey
+		job.rekey = rekey || d.textMissing(k.fileID) // without its text it says nothing (C247)
+		job.nothing = !job.rekey
 	default: // tracked, but not imported or read yet
 		job.nothing = job.target == nil && !d.byRules(f.rel) && !d.unread(k.fileID, f.rel)
 	}
@@ -184,7 +185,7 @@ func (d *Daemon) runImport(f archiveFile, job importJob, res *IndexArchiveResult
 		return err
 	}
 	if job.rekey {
-		err = d.rekeyFile(f, job.knownID, res)
+		err = d.rekeyFile(context.Background(), f, job.knownID, res)
 	} else {
 		err = d.importFile(context.Background(), f, job.knownID, job.target, TriggerIndexArchive, res)
 	}

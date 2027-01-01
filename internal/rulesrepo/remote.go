@@ -88,14 +88,18 @@ func repoHasRemote(gd string) error {
 	if err := configHasRemote(filepath.Join(gd, "config")); err != nil {
 		return err
 	}
-	if b, err := os.ReadFile(filepath.Join(gd, "commondir")); err == nil {
-		common := strings.TrimSpace(string(b))
-		if !filepath.IsAbs(common) {
-			common = filepath.Join(gd, common)
-		}
-		return configHasRemote(filepath.Join(common, "config"))
+	b, err := os.ReadFile(filepath.Join(gd, "commondir"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	return nil
+	if err != nil { // a remote cannot be ruled out
+		return fmt.Errorf("rulesrepo: %w", err)
+	}
+	common := strings.TrimSpace(string(b))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gd, common)
+	}
+	return configHasRemote(filepath.Join(common, "config"))
 }
 
 // CheckRulesRepo is the first half of S10: repo is a git repository without remotes.

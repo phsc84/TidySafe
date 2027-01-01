@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"golang.org/x/text/cases"
@@ -48,6 +50,36 @@ func freeName(dir string, candidates []string, tried map[string]bool, checkDup b
 		}
 	}
 	return "", false, false, nil
+}
+
+// asOnDisk is the folder dir below root with the names its folders have there. macOS finds the folder
+// "rechnungen" for "Rechnungen", but the reconciliation compares paths letter by letter: a document recorded
+// under the other spelling would look like one the user has moved (§12.7, C250).
+func asOnDisk(root, dir string) string {
+	out := ""
+	for _, seg := range strings.Split(dir, "/") {
+		parent := filepath.Join(root, filepath.FromSlash(out))
+		entries, _ := os.ReadDir(parent) // unreadable: the name as it was asked for
+		name := seg
+		for _, e := range entries {
+			n := norm.NFC.String(e.Name())
+			if n == seg {
+				name = seg
+				break
+			}
+			if nameKey(n) == nameKey(seg) && sameFolder(filepath.Join(parent, seg), filepath.Join(parent, e.Name())) {
+				name = n
+			}
+		}
+		out = path.Join(out, name)
+	}
+	return out
+}
+
+func sameFolder(a, b string) bool {
+	x, errA := os.Lstat(a)
+	y, errB := os.Lstat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 
 // sameContent reports whether path is a regular file whose SHA-256 is fileID.

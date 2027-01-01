@@ -175,7 +175,7 @@ func TestImportOfChangedFile(t *testing.T) {
 		if err := s.importFile(context.Background(), f, "", nil, "test", &res); err == nil || res != (IndexArchiveResult{}) {
 			t.Errorf("no working folder: %+v %v", res, err)
 		}
-		if err := s.rekeyFile(archiveFile{}, strings.Repeat("0", 64), &res); err == nil {
+		if err := s.rekeyFile(t.Context(), archiveFile{}, strings.Repeat("0", 64), &res); err == nil {
 			t.Error("no working folder: new keys")
 		}
 	})
@@ -184,12 +184,12 @@ func TestImportOfChangedFile(t *testing.T) {
 	// New keys for a document whose text is lost are computed from the file, if it is still that one.
 	s.quietly(t, "new keys", func() {
 		var res IndexArchiveResult
-		if err := s.rekeyFile(f, strings.Repeat("0", 64), &res); err != nil || res.Skipped != 1 || res.Rekeyed != 0 {
+		if err := s.rekeyFile(t.Context(), f, strings.Repeat("0", 64), &res); err != nil || res.Skipped != 1 || res.Rekeyed != 0 {
 			t.Errorf("keys of another document: %+v %v", res, err)
 		}
 		other := f
 		other.info.Identity.Size++
-		if err := s.rekeyFile(other, strings.Repeat("0", 64), &res); !errors.Is(err, errChangedSinceScan) {
+		if err := s.rekeyFile(t.Context(), other, strings.Repeat("0", 64), &res); !errors.Is(err, errChangedSinceScan) {
 			t.Errorf("keys of a changed file: %v", err)
 		}
 	})

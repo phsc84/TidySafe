@@ -47,6 +47,8 @@ type syncState struct {
 	passes  int                   // complete passes since the start
 	hashes  map[string]hashedFile // by path: content already read, valid for that identity only
 	tried   map[string]bool       // tracked files whose import was tried since the start
+
+	unreadable map[string]bool // references whose lost text could not be read again since the start (losttext.go)
 }
 
 type hashedFile struct {
@@ -99,7 +101,7 @@ func (d *Daemon) syncArchive() (pending bool, err error) {
 			d.run.sync.tried[q.knownID] = true
 		}
 		ctx, stop := d.untilUserWaits()
-		err := d.importFile(ctx, q.file, q.knownID, q.target, TriggerSync, &res)
+		err := d.importQueued(ctx, q, &res)
 		gaveWay := err != nil && ctx.Err() != nil
 		stop()
 		if d.halted != nil { // the journal or the index failed (I7)
@@ -119,13 +121,6 @@ func (d *Daemon) syncArchive() (pending bool, err error) {
 			Added: res.Added, DurationMS: d.clk.Now().Sub(start).Milliseconds()})
 	}
 	return pending, nil
-}
-
-// queuedFile is a file to import: new, or tracked (knownID) and not a reference yet.
-type queuedFile struct {
-	file    archiveFile
-	knownID string
-	target  *importTarget
 }
 
 // syncMoves compares the archive with the index and records moves and deletions. It returns the
@@ -175,17 +170,9 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 		return scanned, nil, false, err
 	}
 
-	schemes, err := d.learnedSchemes()
-	if err != nil {
-		return scanned, nil, false, err
-	}
-	for _, f := range plan.added {
-		if !keep[f.rel] {
-			queue = append(queue, queuedFile{file: f, target: d.importTarget(f.rel, schemes)})
-		}
-	}
-	more, all, err := d.notImported(w, schemes)
-	return scanned, append(queue, more...), pending || !all, err
+	added := slices.DeleteFunc(plan.added, func(f archiveFile) bool { return keep[f.rel] })
+	queue, all, err := d.toImport(w, added)
+	return scanned, queue, pending || !all, err
 }
 
 // syncPlanOf compares the archive with the index and reads the files that decide a question; one

@@ -39,6 +39,7 @@ func textTokens(text string) map[string]bool {
 
 // textProfile is what a reference's text offers for a comparison. It never changes for a file_id.
 type textProfile struct {
+	read         bool   // false: no text, or none that can be read; the rest then says nothing
 	head         string // case-folded
 	tokens       map[string]bool
 	due, invoice string // printed dates (§10.4, C44); "" if none or not clear
@@ -49,7 +50,7 @@ func (d *Daemon) profile(fileID string) textProfile {
 		return p
 	}
 	text := d.cachedText(fileID)
-	p := textProfile{head: foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars)), tokens: textTokens(text)}
+	p := textProfile{read: text != "", head: foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars)), tokens: textTokens(text)}
 	due, invoice := dates.Printed(text, dates.Window{Today: dates.FromTime(d.clk.Now()), PastYears: 100, FutureDays: 400})
 	if due.Found {
 		p.due = due.Date.String()
@@ -162,12 +163,18 @@ func (d *Daemon) featureHolders(refs []reference, tokens map[string]bool, names 
 //   - The issuer's references (at least minRefs) all name it at the beginning, and the document does not.
 //   - The issuer's references have a company number or web address in common, and the document has
 //     others, but none of these.
+//
+// A reference without a text says neither (C247); if the issuer has no other, nothing speaks for it.
 func (d *Daemon) contradicts(refs []reference, issuer, text, head string, minRefs int) bool {
 	refs = ofIssuer(refs, issuer)
-	names, named, here := map[string]bool{}, 0, false
+	names, read, named, here := map[string]bool{}, 0, 0, false
 	count := map[string]int{}
 	for _, r := range refs {
 		p := d.profile(r.fileID)
+		if !p.read {
+			continue
+		}
+		read++
 		if r.issuerText != "" && containsWord(p.head, r.issuerText) {
 			names[r.issuerText] = true
 			named++
@@ -179,13 +186,13 @@ func (d *Daemon) contradicts(refs []reference, issuer, text, head string, minRef
 	for n := range names {
 		here = here || containsWord(head, n)
 	}
-	if len(refs) >= minRefs && named == len(refs) && !here {
+	if read == 0 || len(refs) >= minRefs && named == read && !here {
 		return true
 	}
 	tokens := textTokens(text)
 	usual, shared := 0, false
 	for t, n := range count {
-		if n*100 >= minFeatureRate*len(refs) {
+		if n*100 >= minFeatureRate*read {
 			usual++
 			shared = shared || tokens[t]
 		}

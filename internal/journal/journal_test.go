@@ -328,6 +328,17 @@ func TestAnchors(t *testing.T) {
 	if _, err := Verify(dir, "", []Anchor{{9, recs[0].Hash}}); err == nil {
 		t.Fatal("expected truncation error")
 	}
+	// The PC noted the tail twice, before and after somebody rewrote it: the second anchor must not hide the first
+	// (C249). The same anchor twice is one.
+	for _, as := range [][]Anchor{{{4, recs[2].Hash}, {4, recs[3].Hash}}, {{4, recs[3].Hash}, {4, recs[2].Hash}}} {
+		var ve *VerifyError
+		if _, err := Verify(dir, "", as); !errors.As(err, &ve) || ve.BadSeq != 4 {
+			t.Errorf("two hashes for one record: %v", err)
+		}
+	}
+	if res, err := Verify(dir, "", []Anchor{{4, recs[3].Hash}, {4, recs[3].Hash}}); err != nil || res.Anchors != 1 {
+		t.Errorf("the same anchor twice: %+v %v", res, err)
+	}
 	h, err := HashAt(dir, 3)
 	if err != nil || h != recs[2].Hash {
 		t.Fatalf("HashAt: %s %v", h, err)

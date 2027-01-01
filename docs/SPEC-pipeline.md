@@ -121,7 +121,7 @@ The hidden helper sets `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, then ca
 | Preview of an image (UI) | `sips -s format png -Z 1400 src.<ext> --out page-1.png` |
 | Versions (start) | `pdftotext -v`, `tesseract --version`, `git --version` |
 
-A PDF that needs a password → `extraction_failed` (detail `encrypted`). A PDF that is only protected against changes (`Encrypted: yes`, but `pdfinfo` succeeds) is read like any other; if its text may not be copied, OCR is used (C44).
+A PDF that needs a password → `extraction_failed` (detail `encrypted`). A PDF that is only protected against changes (`Encrypted: yes`, but `pdfinfo` succeeds) is read like any other; if `pdftotext` refuses because the text may not be copied (exit 3), OCR is used (C44). Any other failure of `pdftotext`, a timeout or a reading that was broken off is a failure for such a PDF too, and what was written until then is not used (C246).
 
 Details (M1.4): OCR runs for PDFs whose normalized text has fewer than `pdf_text_min_chars` runes; the longer of text layer and OCR text is kept. Images (JPEG, PNG, TIFF) go to `tesseract` directly; HEIC is converted to `page-1.png` with `sips` first (the original is never touched, D5). With OCR disabled, image files and scanned PDFs yield no text. `RLIMIT_CPU` is `extraction.timeout` in seconds and `RLIMIT_FSIZE` 512 MiB. A non-zero exit, a timeout or missing output is `extraction_failed`. The tool versions (`pdftotext -v`, `tesseract --version`) are read at start and recorded in `extraction_done.tools`.
 
@@ -146,14 +146,14 @@ Extension aliases: `jpg`/`jpeg`, `tif`/`tiff`. The extension MUST match the dete
 3. `(\p{L})-\n(\p{Ll})` → `$1$2`.
 4. Collapse Unicode whitespace to single spaces; trim.
 
-Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the first `text_head_chars` runes of `N(text)`.
+Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the first `text_head_chars` runes of `N(text)`. Where a text is cut, here and at its largest size (§5.3), a word that goes on behind the cut is left out as a whole: the beginning of `Musterhausen` is the name `Muster`, and that of `05.06.2013` another date (C251).
 
 ### 9.5 IBANs
 
 - Candidates: `(?:^|[^A-Z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)` on the uppercased text.
-- Spaces are removed. Accept only if the country length table matches (CH 21, LI 21, DE 22, AT 20; others 15–34) and mod-97 == 1.
+- Spaces are removed. Accept only if the length is that of the country in the IBAN registry (CH 21, LI 21, DE 22, AT 20, …; a country that is not in it: 15–34) and mod-97 == 1.
 - The result is sorted and unique.
-- If a candidate of a country with a fixed length (CH, LI, DE, AT) is longer than that length, because OCR or layout glued following characters to it, its prefix of exactly that length is also tried; mod-97 keeps false positives negligible (M1.3).
+- The pattern also takes words that follow the IBAN, and characters that OCR or layout glued to it. The IBAN is therefore the part of the candidate with the length of its country (M1.3), or, for a country that is not in the registry, the longest part that ends with a word and is valid; mod-97 keeps false positives negligible. The search goes on directly after it, because the next word can be another IBAN, and one character further if there was none (C248).
 
 ### 9.6 QR-bill (not in v1, C95)
 
@@ -446,6 +446,7 @@ Details (M2.8): a learned scheme belongs to the sender until the user changes it
 
 - **By IBAN**, unless the text speaks against it (C211): it points to another known sender (below), or it contradicts all senders with this IBAN as in C117, here from the first reference on. A letter can also show the IBAN a payment went to. The text then decides alone. If the references with that IBAN have **several issuers**, the text decides between them, else the issuer of the latest three references (a changed label). If neither does, or the text contradicts that issuer, the proposal has the category and the possible senders (`issuers`), and the document goes to review (`sender_open`).
 - **By text**, if no IBAN is known. Features of the document are compared with the cached texts of all references: company numbers (`CHE-…`, EU VAT numbers), web domains (also of e-mail addresses), and issuer texts in `text_head`. A feature counts only if at least 90 % of the references that have it belong to **one** issuer (numbers and domains: at least 2 references; a name: the issuer that writes itself so). A name that also stands in the invoices of others, such as a bank's, says nothing. If the features point to several issuers, there is no match. `key_kind` is `text`, or `issuer_text` if only names decided. **An unknown sender must not pass for a known one** (C117): there is no match if all references of the issuer (at least 2) name it in `text_head` and the document does not, or if at least 90 % of them share a company number or web domain and the document has others but none of these. The document then goes on to the LLM. Labels that differ only in legal form and punctuation (`Muster`, `Muster AG`) are one sender, with the label of its latest reference (C118).
+- **A text that cannot be read says nothing** (C247). A reference without a text neither names its sender nor lacks the name: the contradiction above looks only at those with a text, and if an issuer has none, there is no match. If the text of any reference was read once and is missing from the cache or damaged, the archive match is not asked at all until it has been read again (§10.9 step 1), because nobody can say which sender that document would point to. Until then the document goes on to the precedents and the LLM, so the user decides.
 
 **Invoices named by payment** (C44). A category whose name template contains `{payment}` is named by how and when a document was paid; its document date is the **payment date**.
 
@@ -487,7 +488,7 @@ Details (M2.5):
 
 (C125) An archived file becomes a reference (§10.8) only if its folder and name follow a template, a learned scheme or a rule. Every other archived document can still show where a similar one belongs. This step comes **between the archive match and the language model** and only ever **proposes**: the document always goes to review (`like_archived`), in every mode. Once approved it is an ordinary reference, and the archive match files the next one.
 
-1. **Every archived document is read once.** Tracked files of a supported type whose text is not in the cache are read like imports: by the reconciliation in its slices after the inbox scan, and by `index-archive`. `extraction_done` records their sender keys; there is no `classification`. A file that cannot be read is tried once per start.
+1. **Every archived document is read once.** Tracked files of a supported type whose text is not in the cache are read like imports: by the reconciliation in its slices after the inbox scan, and by `index-archive`. `extraction_done` records their sender keys; there is no `classification`. A file that cannot be read is tried once per start. The same goes for a **reference whose text is lost** (missing or damaged, although `extraction_done` had `text_chars` > 0; C247): it is read again before the others and stays the reference it is. If that fails, it counts as a reference without a text until the next start.
 2. **Comparison** with all archived documents, except those only the model filed (`llm_auto`):
    - *Similarity:* the different words (3 bytes or more, letters only, case-folded) of `text_head`; weight `ln(1 + (N+1)/(n+1))` for a word that `n` of the `N` archived documents have; cosine, in per mille. Recurring documents of one sender differ mainly in their digits.
    - *Evidence:* the same IBAN sender key, company number or web domain.
@@ -602,7 +603,7 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 
 1. **Preconditions:** not halted, no kill switch, rate limit (if applicable), disk ≥ `min_free_disk_mb`, and the volume `st_dev` plus `.tidysafe-root` are OK. Otherwise the move is `Deferred` and no intent is written. Free space that cannot be read defers as `archive_unavailable`, not `disk_low` (C101).
 2. **Source check:** `Lstat(src)` is regular, `nlink == 1` and its identity equals `Expect`. Otherwise `content_changed` (inbox sources) or `action_failed` (user ops).
-3. **Mkdir:** create the destination dir; each new dir is logged as `mkdir`.
+3. **Mkdir:** create the destination dir; each new dir is logged as `mkdir`. From here on, the destination has the names its folders have on the disk: macOS finds `rechnungen` for `Rechnungen`, but the reconciliation compares paths letter by letter and would take the document for one the user has moved (§12.7, C250). The place the user saw (below) is compared in the spelling of the policy.
 4. **Name:** choose a collision-free name (§11).
 5. Append `action_intent` (fsync).
 6. **Dry-run:** append `action_result{status: dry_run}` and return.
@@ -869,7 +870,7 @@ The monthly file is that of `ts`, but never an older one than the file of the re
   - If the index is behind, replay into it.
   - If the index is ahead or the chain breaks → halted (`chain_mismatch`).
   - Before replaying, the index tail must be the journal's record at that `seq` (same hash); the replay re-checks the whole chain, which also covers records older than the 1000 checked at open. The `halted` event carries the detail `index_ahead`, `hash_differs`, `journal_corrupt` or `replay_failed` (`index.SyncWithJournal`, M0.7). The remedy for a damaged index is `tidysafe reindex`; for a damaged journal, `verify-log` names the first bad `seq`.
-- **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes, strict parsing, and that the first record of each file is of its month and none is of a later one (§15.3). With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash. Exit 5 on failure, with the first bad seq.
+- **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes, strict parsing, and that the first record of each file is of its month and none is of a later one (§15.3). With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash; two anchors with one `seq` and different hashes are a failure, because one of them is not in the journal any more (C249). Exit 5 on failure, with the first bad seq.
 
 ### 15.5 Event catalog
 
