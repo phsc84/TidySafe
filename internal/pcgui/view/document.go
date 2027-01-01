@@ -33,11 +33,17 @@ type WaitingState struct {
 	Changed bool              // Values are not the proposal any more
 	More    bool              // the fold is open
 	Running string
+	Places  *wire.Places // where the values of the proposal stand; nil until the Mac has answered
+	// PlacesFailed: the Mac could not say it.
+	PlacesFailed bool
 	// MoveBack is the folder of this PC for *Move back to Downloads* (C231).
 	MoveBack string
 }
 
-const nothingFiled = "Dry run: nothing is filed"
+const (
+	nothingFiled = "Dry run: nothing is filed"
+	paidOn       = "Paid on"
+)
 
 // decideText leads from the page of a document to where the user files it.
 const decideText = "File this document"
@@ -130,7 +136,7 @@ func Waiting(w wire.Waiting, sh wire.Shell, s WaitingState) Page {
 		right = append(right, Card{ID: "rule", Title: "Always the same?", Blocks: []Block{Text{ID: "rule", Text: text, Quiet: true},
 			Row{ID: "rule", Items: []Button{{ID: "rule", Text: label, Link: true, Act: Go(wire.Target{Page: PageNewRule, ID: w.ID})}}}}})
 	}
-	p.Blocks = []Block{Split{Share: 44, Left: []Block{previewCard(w.FileID, w.Images, true, s.Running)}, Right: right}}
+	p.Blocks = []Block{Split{Share: 44, Left: []Block{marked(previewCard(w.FileID, w.Images, true, s.Running), foundValues(w, s))}, Right: right}}
 	return p
 }
 
@@ -265,12 +271,15 @@ func form(w wire.Waiting, s WaitingState) []Block {
 			senders = append(senders, k)
 		}
 	}
-	date := Field{ID: "date", Label: "Date", Kind: Date, Value: v.Date, Cue: "YYYY-MM-DD", Error: s.err("date"), Note: w.Printed, Width: 180, Max: 40}
+	date := Field{ID: "date", Label: "Date", Kind: Date, Value: v.Date, Cue: "YYYY-MM-DD", Error: s.err("date"), Note: w.Printed, Width: 180, Max: 40, Mark: MarkDate}
 	f := Form{ID: "values", Fields: []Field{
 		{ID: "category", Label: "Category", Kind: Choice, Value: v.Category, Options: choose(w.Categories), Error: s.err("category")},
-		{ID: "sender", Label: "Sender", Kind: Suggest, Value: v.Sender, Suggest: senders, Max: 40, Error: s.err("sender")}}}
+		{ID: "sender", Label: "Sender", Kind: Suggest, Value: v.Sender, Suggest: senders, Max: 40, Error: s.err("sender"), Mark: MarkSender}}}
+	if w.Account != nil {
+		f.Fields = append(f.Fields, Field{ID: "account", Label: "Account", Kind: Fixed, Value: w.Account.Text, Tone: w.Account.Tone, Mark: MarkAccount})
+	}
 	if s.Preview.Paid {
-		date.Label = "Paid on"
+		date.Label = paidOn
 		date.Note = strings.TrimSpace("The day it was paid. " + w.Printed)
 		f.Fields = append(f.Fields, date, Field{ID: "payment", Label: "Paid with", Kind: Choice, Value: v.Payment, Options: choose(w.Payments), Error: s.err("payment")})
 	} else {
@@ -290,7 +299,7 @@ func form(w wire.Waiting, s WaitingState) []Block {
 	if w.CanFile {
 		more.Fields = append(more.Fields, Field{ID: "learn", Label: "Use this folder and name scheme for future documents from this sender", Kind: Check, Value: flag(v.Learn), Tip: "Only if you changed them"})
 	}
-	return []Block{result, taken, f, Fold{ID: "more", Title: "Other folder or file name, suffix", Open: s.More, Blocks: []Block{more}}}
+	return []Block{result, taken, markFields(f, foundValues(w, s)), Fold{ID: "more", Title: "Other folder or file name, suffix", Open: s.More, Blocks: []Block{more}}}
 }
 
 func fileButtons(w wire.Waiting, sh wire.Shell, s WaitingState) Row {

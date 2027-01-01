@@ -365,7 +365,7 @@ Left the page images, right in this order: *File this document*, *From the simil
 - Reason in words, what to check, then the **result**: full path (of the folder, without the file name), file name, *please add* (C141). Values still missing stand as ‹…› and are highlighted.
 - **Fields:** category (by precedence), sender (suggestions: possible senders first, then known ones), date with *Only month and year* (C133; not shown if folder and file name have no day anyway, unless it is ticked or was ticked in the proposal, C145), and for invoices named by payment *Paid on* and *Paid with* instead. *Other folder or file name, suffix* is folded away; it opens by itself if one of these has a value or an error, the name is taken, or only the user knows the folder. The computed folder and name are the cue texts of their fields. *Use this folder and name scheme for future documents from this sender*.
 - **Account** (C245; not if the policy has no accounts): a line between sender and date with the label of the own account the document belongs to and its IBAN, masked like everywhere else. It is the account of §10.8, which decides the folder and the name. If there is none, the line says why: no IBAN in the document, none of an own account, several own accounts (with their labels), or another IBAN before the own one (C212).
-- **Where the values were found** (C245): the page images frame the places of account, date and sender, each in a color of its own, and a sign in this color stands beside the label of the field. Below the images, three lines explain the colors and say on which page the value stands, or why nothing is framed. They are there from the start, so nothing on the page moves when the answer comes, and the page does not wait for it.
+- **Where the values were found** (C245): the page images frame the places of account, date and sender, each in a color of its own, and a sign in this color stands beside the label of the field. Below the images, one line per value, in the order of the form, explains its color and says on which page the value stands, or why nothing is framed. The lines are there from the start, so nothing on the page moves when the answer comes, and the page does not wait for it.
   - *Account:* every place of the IBAN of the line above. If it is not clear which account it is, the IBANs in question: those of the own accounts, and the one before them.
   - *Date:* the place the date was taken from, which is the one with the strongest keyword (§10.4); if it came from somewhere else, for example a rule, the letterhead or the language model, every place where it is printed. For a proposal of a month only, nothing.
   - *Sender:* the first place of the words that identified it (`issuer_text`), else of its name.
@@ -570,9 +570,9 @@ Normative for content, order and words, not for pixels.
 │ │                       │ │ Please add  Nothing, this is complete.            │   │
 │ │  page 2               │ │                                                   │   │
 │ │              1 / 2    │ │ Category  [Versicherung                        ▾] │   │
-│ │ ■ Account  Page 1     │ │ Sender  ■ [Versicherung Muster AG              ▾] │   │
-│ │ ■ Date     Page 1     │ │ Account ■ Privat, LI21 •••• 7001                  │   │
-│ │ ■ Sender   Page 1     │ │ Date    ■ [2026-11-20][▦]                         │   │
+│ │ ■ Sender   Page 1     │ │ Sender  ■ [Versicherung Muster AG              ▾] │   │
+│ │ ■ Account  Page 1     │ │ Account ■ Privat, LI21 •••• 7001                  │   │
+│ │ ■ Date     Page 1     │ │ Date    ■ [2026-11-20][▦]                         │   │
 │ │ [Save original…]      │ │ ☐ Only month and year                             │   │
 │ └───────────────────────┘ │ ▸ Other folder or file name, suffix               │   │
 │                           │ [File now]  [Leave unfiled]   Reset to proposal   │   │

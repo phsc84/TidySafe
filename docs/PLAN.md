@@ -41,14 +41,15 @@
 | RF-95 | Another full review of the critical packages, because RF-94 found a serious defect; then a complete measurement | developer | done 2027-01-01: no serious defect |
 | RF-96 | The test for the speed of the pages is not misled by other work on the computer | developer | done 2027-01-01 |
 | C245 | The preview shows where account, date and sender were found (section 2) | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| RF-97 | safekit 1.3.0 | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C258, RF-97.
+Next free IDs: C258, RF-98.
 
 ## 2. Changes
 
@@ -615,6 +616,8 @@ Acceptance: as for RF-64.
 **RF-96 (P2) The test for the speed of the pages is not misled by other work on the computer.** Done 2027-01-01. Evidence: in the complete measurement at `35f69a7`, `TestPagesScale` failed once: *Summary* took 12 times as long with five times the documents, and 10 times is the limit. Measured six times on its own, it took 4.8 times as long, and 15 times with fifteen times the documents, so the page is not the cause. The test timed first the small archive and then the large one, and other work in between counted for only one of them.
 Change: both sizes are timed in turns, and up to ten times while the limit is exceeded. The limit is the same. `pcgui/session.go` is below the size limit again, so its exception is gone.
 Acceptance: the test passes, and without the index `idx_events_file` it still fails.
+
+**RF-97 (P2) safekit 1.3.0.** Done 2027-01-01. The page view frames parts of a page, and the palette has three colors for the frames (C245): drawn over the image, they stay sharp at every zoom and need no second copy of the pages in memory (SPEC-gui §18.10).
 
 ### 3.4 Carried over
 
