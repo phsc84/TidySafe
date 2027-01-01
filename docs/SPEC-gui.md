@@ -381,7 +381,7 @@ Left the page images, right in this order: *File this document*, *From the simil
 
 **From the similar document** (C215), if the proposal comes from an archived document: its sender, *Paid with* (for invoices named by payment) and suffix, each with *Take over*, which puts the value into the form, and *Take over all*. A value that is in the form already says *Taken over*. Sender and payment method are those TidySafe knows, else those in the name of the invoice. Not offered: the date, which belongs to the other document, payment methods that are not in the policy any more, and values that would be masked.
 
-**What TidySafe knows:** source of the proposal (rule, similar document with link, language model, learned), facts, *Show the full IBAN*, *Who decided what, and why* (→ document page). Facts of the model as before (C54, C56): its confidence only in the technical log.
+**What TidySafe knows:** source of the proposal (rule, similar document with link, language model, learned), the other similar documents in the proposed folder as *Also similar*, each with its folder and a link (C261), facts, *Show the full IBAN*, *Who decided what, and why* (→ document page). Facts of the model as before (C54, C56): its confidence only in the technical log.
 
 **Always the same?** → *Create a rule*, recommended for a sender with several kinds of documents.
 
