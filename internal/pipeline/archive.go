@@ -75,11 +75,13 @@ func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
 	if !m.findGroup() {
 		return nil, nil
 	}
+	m.latestFirst()
+	m.date = d.docDate(s, m.group[0].category)
 	m.keepRecent(am.AmbiguityLookbackDays)
 	if issuers := issuersOf(m.group); len(issuers) > 1 { // several senders share the IBAN (C44)
 		one := m.byText(m.group)
 		if one == nil {
-			one = latestSender(m.group)
+			one = latestSender(m.group, m.date)
 		}
 		if one == nil || m.contradicted(one) {
 			return d.severalSenders(s, m.kind, m.group, issuers), nil
@@ -98,6 +100,7 @@ type archiveMatcher struct {
 	group    []reference
 	all      []reference // every reference, to compare the text with
 	features []string    // of the text, that led to the group
+	date     string      // of the document, "" if it is not known
 }
 
 // findGroup runs steps 1–2: the strongest key kind with a matching reference, unless the text speaks
@@ -180,29 +183,44 @@ func (m *archiveMatcher) byText(among []reference) []reference {
 	return ofIssuer(m.all, issuers[0])
 }
 
-// keepRecent runs step 3: only the references dated within the lookback of the newest one, the
-// newest first.
+func (m *archiveMatcher) latestFirst() {
+	sort.Slice(m.group, func(i, j int) bool {
+		a, b := m.group[i], m.group[j]
+		if a.docDate != b.docDate {
+			return a.docDate > b.docDate
+		}
+		return a.archivedSeq > b.archivedSeq
+	})
+}
+
+// keepRecent runs step 3: only the references dated within the lookback of the newest one, which is the first. For
+// an old document that comes late, those of its own time stay, too (C256).
 func (m *archiveMatcher) keepRecent(lookbackDays int) {
 	group := m.group
-	sort.Slice(group, func(i, j int) bool {
-		if group[i].docDate != group[j].docDate {
-			return group[i].docDate > group[j].docDate
-		}
-		return group[i].archivedSeq > group[j].archivedSeq
-	})
 	newest, err := dates.Parse(group[0].docDate)
 	if err != nil {
 		return
 	}
 	cut := newest.First().AddDays(-lookbackDays).String()
-	kept := group[:0]
+	from, to := "", ""
+	if old := ofItsTime(group, m.date, refDate); len(old) > 0 {
+		from, to = old[0].docDate, old[0].docDate
+		if day, err := dates.Parse(from); err == nil && from <= m.date {
+			from = day.First().AddDays(-lookbackDays).String()
+		} else if err == nil {
+			to = day.Last().AddDays(lookbackDays).String()
+		}
+	}
+	kept := make([]reference, 0, len(group))
 	for _, r := range group {
-		if r.docDate == "" || r.docDate >= cut {
+		if r.docDate == "" || r.docDate >= cut || from <= r.docDate && r.docDate <= to {
 			kept = append(kept, r)
 		}
 	}
 	m.group = kept
 }
+
+func refDate(r reference) string { return r.docDate }
 
 // propose runs steps 4–6 for the references of one sender.
 func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
@@ -221,12 +239,12 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 		return nil, hint
 	}
 	if p.Categories[ref.category].SeparateBy != "" { // its scheme belongs to its account or client (C42)
-		own := d.ownScheme(ref.category, m.s.fileID)
+		own := d.ownScheme(ref.category, m.s.fileID, m.date)
 		ref.dirPattern, ref.namePattern = own.Dir, own.Name
 		schemeRef = own.Ref
 	} else {
-		ref.namePattern = d.clearName(m.group, m.s.facts.Text)
-		ref.dirPattern, others = d.nextFolder(ref.category, m.group, m.s.facts.Text)
+		ref.namePattern = d.clearName(m.group, m.s.facts.Text, m.date)
+		ref.dirPattern, others = d.nextFolder(ref.category, m.group, m.s.facts.Text, m.date)
 	}
 	found := d.classification(m.s.name, "archive", ref.category, ref.issuer)
 	found.RefFileID, found.DirPattern, found.NamePattern, found.SchemeRef = new(ref.fileID), new(ref.dirPattern), new(ref.namePattern), new(schemeRef)
@@ -248,9 +266,10 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 }
 
 // latestSender restricts a group (latest first) to the issuer of its latest three references, e.g.
-// after the user changed the label of a sender; nil if they differ.
-func latestSender(group []reference) []reference {
-	if len(group) < 3 || len(issuersOf(group[:3])) > 1 {
+// after the user changed the label of a sender; nil if they differ, or if an old document of this date comes from a
+// time with another one (C256).
+func latestSender(group []reference, date string) []reference {
+	if len(group) < 3 || len(issuersOf(append(slices.Clone(group[:3]), ofItsTime(group, date, refDate)...))) > 1 {
 		return nil
 	}
 	return ofIssuer(group, issuerKey(group[0].issuer))

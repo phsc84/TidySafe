@@ -34,7 +34,11 @@
 | RF-90 | Another full review of the critical packages, because RF-89 found serious defects | developer | done 2027-01-01: one serious defect (C251) |
 | RF-91 | Another full review of the critical packages, because RF-90 found a serious defect | developer | done 2027-01-01: two serious defects (C252, C253) |
 | RF-92 | Another full review of the critical packages, because RF-91 found serious defects | developer | done 2027-01-01: two serious defects (C254, C255) |
-| RF-93 | Another full review of the critical packages, because RF-92 found serious defects; then a complete measurement | developer | open |
+| C256 | An old document that comes late is asked about if things were different at its time | developer | done 2027-01-01 |
+| RF-93 | Another full review of the critical packages, because RF-92 found serious defects | developer | done 2027-01-01: one serious defect (C256) |
+| C257 | A sender in two spellings is one sender for the payment method and for *Confirm*, too | developer | done 2027-01-01 |
+| RF-94 | Another full review of the critical packages, because RF-93 found a serious defect | developer | done 2027-01-01: one serious defect (C257) |
+| RF-95 | Another full review of the critical packages, because RF-94 found a serious defect; then a complete measurement | developer | done 2027-01-01: no serious defect |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -43,11 +47,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C256, RF-94.
+Next free IDs: C258, RF-96.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found, C223 what RF-82 found (2026-12-30). C246 is what RF-87 found, C247 what RF-88 found, C248 to C250 what RF-89 found, C251 what RF-90 found, C252 and C253 what RF-91 found, C254 and C255 what RF-92 found (2027-01-01).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found, C223 what RF-82 found (2026-12-30). C246 is what RF-87 found, C247 what RF-88 found, C248 to C250 what RF-89 found, C251 what RF-90 found, C252 and C253 what RF-91 found, C254 and C255 what RF-92 found, C256 what RF-93 found, C257 what RF-94 found (2027-01-01).
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -448,6 +452,14 @@ Acceptance: `TestNumberInLearnedFolder`, `TestFolderWithTheRightNumber`, `TestNu
 Change: each of the three closes the gate, and the user is asked. SPEC-pipeline §10.7.
 Acceptance: `TestModelAutoFileDoubts`, rows 26 of `TestRows`.
 
+**C256 (serious) An old document that comes late is asked about if things were different at its time.** Evidence: the latest documents of a sender say where its next one belongs, and TidySafe took every document for the next one. In `live`, an old letter that the user scans years later was filed without a question in the folder of today, although the letters of its year are in another one; as a letter of today's kind, if the sender sent another kind then; and an old invoice got today's payment method in its name.
+Change: for a document that is older than the latest ones, those next to it in time have a say, too, for the kind, the sender, the folder, the name and the payment; if they differ, the user is asked. Newer documents are decided as before. SPEC-pipeline §10.8.
+Acceptance: `TestOldDocumentFolder`, `TestOldDocumentOfAClient`, `TestOldDocumentCategory`, `TestOldInvoicePayment`, `TestFolderOfItsTime`.
+
+**C257 (serious) A sender in two spellings is one sender for the payment method and for *Confirm*, too.** Evidence: *Muster* and *Muster AG* are one sender since C118, but two places compared the names letter by letter. The latest three invoices that decide the payment method left out those with the other spelling: if the user had corrected one of them, the next invoice got the old method in its name without a question. And *Confirm* without the scheme did not find the folder of the sender under the other spelling; the confirmed document then was the latest one, and the next documents went to the folder of the category.
+Change: both look for the sender in any spelling, and so does the proposal in the window. SPEC-pipeline §10.8, §12.7.
+Acceptance: `TestPaymentInAnotherSpelling`, `TestConfirmInAnotherSpelling`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -467,7 +479,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 2 (RF-92: C254, C255, both fixed), RF-91 had 2 (C252, C253, both fixed), RF-90 had 1 (C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 0 (RF-95); RF-94 had 1 (C257, fixed), RF-93 had 1 (C256, fixed), RF-92 had 2 (C254, C255, both fixed), RF-91 had 2 (C252, C253, both fixed), RF-90 had 1 (C251, fixed), RF-89 had 3 (C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
 
 ### 3.3 Items
@@ -586,6 +598,18 @@ Acceptance: as for RF-64.
 
 **RF-92 (P1) Twenty-fifth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; two serious defects (C254, C255), fixed. Asked for by the user. Level 3 needs another one (RF-93).
 Change: the question that found the defects: what speaks against a decision that TidySafe could see, and does it look? Looked at and left as it is: a similar document (§10.9) can propose a folder with the number of something else, but it only proposes, and the user sees the place; the payment method of an invoice comes from the latest three of the sender, also if the text names another one (§10.8).
+Acceptance: as for RF-64.
+
+**RF-93 (P1) Twenty-sixth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C256), fixed. Asked for by the user. Level 3 needs another one (RF-94).
+Change: the question that found the defect: what does a step do the second time, and what if things come in another order than expected? Looked at and left as it is: a document that the user took out of the inbox while it waited, and puts back later, is filed as a new one; of two copies of a document in the bin, only the one deleted last can be restored; the count of the latest moves leaves out those completed after a crash.
+Acceptance: as for RF-64.
+
+**RF-94 (P1) Twenty-seventh full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C257), fixed. Asked for by the user. Level 3 needs another one (RF-95).
+Change: the question that found the defect: who reads a value that another place has written, and do both mean the same by it? Looked at and left as it is: approvals of a sender are counted by the exact name and stay after an undo, which asks more often or follows what the user approved; an invoice that is moved to a category without payment keeps its payment method in the index, where nothing uses it; a document moved into a folder without a category keeps its category.
+Acceptance: as for RF-64.
+
+**RF-95 (P1) Twenty-eighth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; no serious defect. Asked for by the user.
+Change: the question of this round: which way to the same goal goes around a check that the other ways have? Compared were the ways a document is filed (rule, archive, model, *File now*, *Approve selected*, undo, *Confirm*, a move by the user), the ways it becomes a reference, the ways a move is completed (at once, after a crash), and the ways an upload, a setting and the index come in. Looked at and left as it is: a document whose date is only a hint can be selected for *Approve selected*, because the list shows the reason, the folder and the name, and exactly that is approved; a learned folder that is no longer valid gives way to that of the category, as the specification says.
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

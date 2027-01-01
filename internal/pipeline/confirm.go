@@ -146,7 +146,7 @@ func (d *Daemon) confirmedScheme(fileID, rel, text string, v ConfirmValues, date
 		return Scheme{Dir: d.dirScheme(path.Dir(rel), v.Category, folderDate(p, v.Category, text, date)),
 			Name: naming.FreeDate(d.nameScheme(baseName(rel), v.Category, v.Issuer, date, accountLabel(text, p.Accounts)))}, nil
 	case p.Categories[v.Category].SeparateBy != "":
-		return d.ownScheme(v.Category, fileID), nil // not that of the sender's other accounts (C42)
+		return d.ownScheme(v.Category, fileID, ""), nil // not that of the sender's other accounts (C42)
 	}
 	dir, name, err := d.currentScheme(v.Category, v.Issuer)
 	return Scheme{Dir: dir, Name: name}, err
@@ -193,11 +193,12 @@ func (d *Daemon) readTracked(fileID, rel string) (string, error) {
 	return text, nil
 }
 
-// currentScheme is the scheme of the latest reference with this category and issuer.
+// currentScheme is the scheme of the latest reference with this category and issuer, in any spelling: without it, the
+// confirmed document would say that the sender's documents belong in the folder of the category (C257).
 func (d *Daemon) currentScheme(category, issuer string) (dirPattern, namePattern string, err error) {
-	refs, err := d.queryRefs(`FROM files f WHERE f.category = ? AND f.issuer = ? AND `+refWhere+
-		` ORDER BY f.doc_date DESC, f.archived_seq DESC LIMIT 1`, category, issuer)
-	if err != nil || len(refs) == 0 {
+	refs, err := d.queryRefs(`FROM files f WHERE f.category = ? AND `+refWhere+
+		` ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, category)
+	if refs = ofIssuer(refs, issuerKey(issuer)); err != nil || len(refs) == 0 {
 		return "", "", err
 	}
 	return refs[0].dirPattern, refs[0].namePattern, nil

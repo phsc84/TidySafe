@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/phsc84/tidysafe/internal/config"
@@ -75,9 +76,9 @@ func (d *Daemon) ruleTarget(rel, fileID, text string) *importTarget {
 }
 
 // payment gathers what is known about the payment of a document (C44); nil if its category is not
-// named by payment. The method is that of the sender's latest three invoices if they agree. For a
-// card, the payment date is the printed due or invoice date if it was that for these three; a
-// bank payment is dated by the user.
+// named by payment. The method is that of the sender's latest three invoices if they agree, and for an old
+// invoice that comes late those of its own time, too (C256). For a card, the payment date is the printed due or
+// invoice date if it was that for these; a bank payment is dated by the user.
 func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.Payment {
 	p := d.cfg.Policy
 	if !p.HasPayment(category) {
@@ -87,18 +88,27 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	out.Due, out.Invoice = dates.Printed(text, w)
 	type invoice struct{ id, day, method string }
 	var last []invoice
-	err := d.rows(`SELECT f.file_id, COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND f.issuer = ? COLLATE NOCASE AND `+refWhere+olderWhere+`
-		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC LIMIT 3`, []any{category, issuer, d.before(), d.before()}, func(scan func(...any) error) error {
+	err := d.rows(`SELECT f.file_id, COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''), COALESCE(f.payment, '') FROM files f WHERE f.category = ? AND `+refWhere+olderWhere+`
+		ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`, []any{category, d.before(), d.before()}, func(scan func(...any) error) error {
 		var i invoice
-		err := scan(&i.id, &i.day, &i.method)
-		last = append(last, i)
+		var label string
+		err := scan(&i.id, &label, &i.day, &i.method)
+		if issuerKey(label) == issuerKey(issuer) { // also in another spelling (C257)
+			last = append(last, i)
+		}
 		return err
 	})
 	if err != nil || len(last) < 3 {
 		return &out
 	}
+	printedOn := out.Due
+	if !printedOn.Found {
+		printedOn = out.Invoice
+	}
+	old := ofItsTime(last, dateText(printedOn.Date, printedOn.Found), func(i invoice) string { return i.day })
+	last = append(last[:3:3], old...)
 	kind, known := p.Payments[last[0].method]
-	if !known || last[1].method != last[0].method || last[2].method != last[0].method {
+	if !known || slices.ContainsFunc(last, func(i invoice) bool { return i.method != last[0].method }) {
 		return &out
 	}
 	out.Method = last[0].method
@@ -117,17 +127,17 @@ func (d *Daemon) payment(category, issuer, text string, w dates.Window) *decide.
 	return &out
 }
 
-// UsualPayments is, for each sender (case-folded) of a category named by payment, the method of its
+// UsualPayments is, for each sender (FoldIssuer) of a category named by payment, the method of its
 // latest three invoices if they agree. The review page proposes it once the sender is chosen.
 func UsualPayments(db *sql.DB, p *config.Policy) (map[string]string, error) {
-	rows, err := db.Query(`SELECT category, issuer, payment FROM (SELECT f.category, f.issuer, COALESCE(f.payment, '') AS payment,
-		ROW_NUMBER() OVER (PARTITION BY f.category, f.issuer COLLATE NOCASE ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC) AS n
-		FROM files f WHERE f.issuer IS NOT NULL AND ` + refWhere + `) WHERE n <= 3`)
+	rows, err := db.Query(`SELECT f.category, f.issuer, COALESCE(f.payment, '') FROM files f
+		WHERE f.category IS NOT NULL AND f.issuer IS NOT NULL AND ` + refWhere + ` ORDER BY COALESCE(f.doc_date, '') DESC, f.archived_seq DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out, n := map[string]string{}, map[string]int{}
+	type sender struct{ category, key string }
+	out, n, seen := map[string]string{}, map[string]int{}, map[sender]int{}
 	for rows.Next() {
 		var category, issuer, payment string
 		if err := rows.Scan(&category, &issuer, &payment); err != nil {
@@ -136,7 +146,10 @@ func UsualPayments(db *sql.DB, p *config.Policy) (map[string]string, error) {
 		if !p.HasPayment(category) {
 			continue
 		}
-		k := foldCase.String(issuer)
+		k := FoldIssuer(issuer)
+		if seen[sender{category, k}]++; seen[sender{category, k}] > 3 {
+			continue
+		}
 		if n[k] > 0 && out[k] != payment {
 			payment = ""
 		}
@@ -151,5 +164,5 @@ func UsualPayments(db *sql.DB, p *config.Policy) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// FoldIssuer is the key of UsualPayments for an issuer label.
-func FoldIssuer(s string) string { return foldCase.String(s) }
+// FoldIssuer is the key of UsualPayments for an issuer label: the same for all its spellings (C257).
+func FoldIssuer(s string) string { return issuerKey(s) }
