@@ -28,14 +28,14 @@
 | RF-84 | safekit 1.0.0 | developer | done 2026-12-30 |
 | RF-85 | safekit 1.1.0, with the cover of C238 | developer | done 2027-01-01 |
 | RF-86 | safekit 1.2.0 | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C243), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C244, RF-87.
+Next free IDs: C245, RF-87.
 
 ## 2. Changes
 
@@ -385,6 +385,10 @@ Acceptance: `TestSettingsHead`, `TestOpensOnPCSettings`; the user looks at the t
 **C243 A look at the Log counts as seen.** Evidence (user, 2027-01-01): the Dashboard says that there are changes in the Log; the link leads there, but nothing shows which entries are new, and the line stays until *Mark as seen*.
 Change: the new entries are bold during the visit. Once all of them were shown, the line on the Dashboard is gone; the new documents stay until *Mark as seen*. The Log has a cursor of its own for this, kept in the journal as `log_seen`. SPEC-gui §18.3.3, §18.6.1, §18.6.6, §19.1, SPEC-pipeline §15.5, §16.
 Acceptance: `TestLogSeen` (`internal/api`, `pcgui`), `TestSeenAndAnchor`, `TestAttentionSeenStats`; the user follows the link.
+
+**C244 A document moved back into iCloud Drive keeps its time.** Evidence (user, 2027-01-01): despite C235 a document moved back had the current time. The Mac had sent the right one and the PC had set it, but iCloud Drive for Windows raises the modification time of a new file to its creation time if that is later, about 0.6 s after it appears (measured with files of 20 bytes to 5 MB). C235 was tested in ordinary folders only.
+Change: the saved file gets the time of the document as its creation time too. SPEC-gui §18.7. Not in our hands: a file that is *copied* into the upload folder on the PC is new to Windows, so iCloud changes its time before the Mac sees it; a file that is moved there keeps it.
+Acceptance: `TestSavedFileIsNotYounger`; the user moves a document back into iCloud Drive.
 
 ## 3. Refactoring: round 4, towards level 3
 

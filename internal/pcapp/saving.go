@@ -157,7 +157,7 @@ func SaveNew(dir, name, sum string, get Source) (string, error) {
 
 // SaveFile writes what get gives into dst: into a temporary file beside it that is renamed at the end,
 // so dst is never half a file. untrusted gives it the mark of a file from the Internet, so that other
-// programs open it protected. The file keeps the time it was last changed (C235).
+// programs open it protected. The file keeps the time it was last changed (C235, C244).
 func SaveFile(dst string, untrusted bool, get Source) error {
 	f, err := os.CreateTemp(filepath.Dir(dst), ".tidysafe-*.tmp")
 	if err != nil {
@@ -173,7 +173,7 @@ func SaveFile(dst string, untrusted bool, get Source) error {
 		os.WriteFile(tmp+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600) //nolint:errcheck // see above
 	}
 	if err == nil && !changed.IsZero() {
-		os.Chtimes(tmp, time.Time{}, changed) //nolint:errcheck // the document matters more than its time
+		setTimes(tmp, changed) //nolint:errcheck // the document matters more than its time
 	}
 	if err == nil {
 		err = os.Rename(tmp, dst)
