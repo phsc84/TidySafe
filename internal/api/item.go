@@ -79,8 +79,9 @@ type itemBody struct {
 	Known              []string // all senders, as suggestions
 	Payments           []option // none if no category is named by payment
 	Ext                string
-	Like               *wire.Like // the values of the reference
-	Account            *wire.Fact // the own account of the document
+	Like               *wire.Like  // the values of the reference
+	Similar            []wire.Fact // the other similar documents (C261)
+	Account            *wire.Fact  // the own account of the document
 }
 
 // masker hides IBANs unless the policy or this request says otherwise (§18.6).
@@ -276,6 +277,7 @@ type itemReading struct {
 
 type itemClassification struct {
 	RefID            string   `json:"ref_file_id"`
+	RefIDs           []string `json:"ref_file_ids"` // all similar documents, RefID among them
 	Conflict         bool     `json:"archive_signal_conflict"`
 	Model            string   `json:"model"`
 	SenderCategories []string `json:"sender_categories"`
@@ -316,15 +318,54 @@ func (b *itemBody) source(db *sql.DB, show func(string) string, it reviewItem, r
 		b.Source = "The values it was filed with"
 	case pr.Method == "rule":
 		b.Source, b.RuleID = "Rule "+pr.RuleID, pr.RuleID
-	case pr.Method == "archive", pr.Method == "precedent":
+	case pr.Method == "archive":
 		b.Source = learnedFrom[pr.Method]
 		b.RefID, b.RefName, err = reference(db, show, read.class.RefID)
+	case pr.Method == "precedent":
+		b.Source = learnedFrom[pr.Method]
+		err = b.similar(db, show, read.class)
 	case pr.Method == "llm":
 		b.Source = strings.TrimSpace("Language model " + read.class.Model) // its confidence says nothing (C54)
 	default:
 		b.Source = orDash(methodNames[pr.Method])
 	}
 	return err
+}
+
+// similar names the similar documents of a proposal, each with its folder, because documents that come back
+// every year often have the same name (C261). The first is the reference.
+func (b *itemBody) similar(db *sql.DB, show func(string) string, c itemClassification) (err error) {
+	if b.RefID, b.RefName, err = similarDocument(db, show, c.RefID); err != nil {
+		return err
+	}
+	for _, id := range c.RefIDs {
+		if id == c.RefID {
+			continue
+		}
+		id, name, err := similarDocument(db, show, id)
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			b.Similar = append(b.Similar, wire.Fact{Name: "Also similar", Link: name, To: fileTarget(id)})
+		}
+	}
+	return nil
+}
+
+// similarDocument is reference with the folder of the document.
+func similarDocument(db *sql.DB, show func(string) string, fileID string) (id, name string, err error) {
+	if id, name, err = reference(db, show, fileID); err != nil || id == "" {
+		return "", "", err
+	}
+	var rel string
+	if err := db.QueryRow(`SELECT COALESCE(rel_path, '') FROM files WHERE file_id = ?`, id).Scan(&rel); err != nil {
+		return "", "", err
+	}
+	if dir := path.Base(path.Dir(rel)); dir != "." {
+		name += " in " + show(dir)
+	}
+	return id, name, nil
 }
 
 // likeOf reads what a document says about one like it (C215): sender and payment method as TidySafe knows

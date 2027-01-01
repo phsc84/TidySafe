@@ -139,3 +139,38 @@ func TestSimilarity(t *testing.T) {
 		t.Errorf("empty text: %d", s)
 	}
 }
+
+// A yearly document in a folder by tax year that several categories share, with the same name every year: the
+// newest of the earlier ones is the reference, and folder, category and name are right (C258, C259, C260).
+func TestPrecedentEveryYear(t *testing.T) {
+	assessment := func(year int, more string) []byte {
+		return docgen.TextPDF(fmt.Sprintf("Gemeinde Musterdorf\nGemeindekasse Musterdorf\nSteuerjahr %d\nVeranlagung und Rechnung\nDatum: 05.11.%d\nPflichtig Tarif Verheiratet Vermoegen Erwerb Zuschlag\nLandessteuer Gemeindesteuer Abzug Betrag Franken Zahlbar\nEinsprache Frist Tage Zustellung Gemeindeverwaltung Konto Zinsen Rate Total %s", year, year+1, more))
+	}
+	e := newEnv(t)
+	e.setPolicy("    dir: \"Steuern/{year}\"\n", "    dir: \"Steuern/{year}\"\n    tax_year: true\n")
+	e.setPolicy(`dir: "Versicherungen/{year}"`, `dir: "Steuern/{year}"`)
+	m, opt := e.withModel(t, "supervised")
+	m.set(says("steuern", "Gemeinde Musterdorf", "2026-11-05"))
+	d := e.startProcessing(t, opt)
+	e.archive("Steuern/2022/10_Verfuegung.pdf", assessment(2022, ""))
+	e.archive("Steuern/2023/10_Verfuegung.pdf", assessment(2023, ""))
+	e.archive("Steuern/2024/10_Verfuegung.pdf", assessment(2024, "gescannt")) // a little less similar
+	e.archive("Steuern/2024/Muster-AG_2024-03-01_Versicherung.pdf", docgen.TextPDF("Muster AG\nPolice\nDatum: 01.03.2024"))
+	d.mustIndex(t, control.IndexArchiveArgs{})
+	d.next(t, e, "scan.pdf", assessment(2025, ""))
+
+	c := eventsNamed(e.events(), "classification")
+	last := c[len(c)-1].Data
+	refs, _ := last["ref_file_ids"].([]any)
+	var newest string
+	d.ix.DB().QueryRow(`SELECT file_id FROM files WHERE rel_path = 'Steuern/2024/10_Verfuegung.pdf'`).Scan(&newest)
+	if last["method"] != "precedent" || last["category"] != "steuern" || last["name_pattern"] != "10_Verfuegung" || len(refs) != 3 || newest == "" || last["ref_file_id"] != newest {
+		t.Errorf("classification: %v", last)
+	}
+	d.fileLast(t, &ResolveValues{Category: "steuern", Issuer: "Gemeinde Musterdorf", Date: "2026-11-05"})
+	var rel string
+	d.ix.DB().QueryRow(`SELECT rel_path FROM files WHERE method = 'user'`).Scan(&rel)
+	if rel != "Steuern/2025/10_Verfuegung.pdf" {
+		t.Errorf("filed to %s", rel)
+	}
+}

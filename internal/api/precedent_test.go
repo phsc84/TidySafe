@@ -3,6 +3,7 @@ package api
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/phsc84/tidysafe/internal/decide"
@@ -54,4 +55,31 @@ func TestSimilarValues(t *testing.T) {
 	check("masked", &wire.Like{Suffix: "Kopie"})
 	u.exec(`UPDATE files SET status = 'gone' WHERE file_id = ?`, fileC)
 	check("not in the archive any more", nil)
+}
+
+// All similar documents are shown, each with its folder: every year, they often have the same name (C261).
+func TestAlsoSimilar(t *testing.T) {
+	u := similarUI(t)
+	u.exec(`UPDATE files SET rel_path = 'Steuern/2024/10_Brief.pdf' WHERE file_id = ?`, fileC)
+	u.exec(`UPDATE files SET status = 'archived', method = NULL, doc_date = NULL, rel_path = 'Steuern/2023/10_Brief.pdf' WHERE file_id = ?`, fileB)
+	check := func(what, ids string, link string, also ...wire.Fact) {
+		t.Helper()
+		u.event(4, "2026-12-07T07:35:00.000Z", "classification", fileA, `{"method":"precedent","ref_file_id":"`+fileC+`","ref_file_ids":[`+ids+`]}`)
+		w := u.item("rv-000001")
+		var got []wire.Fact
+		for _, f := range w.Facts {
+			if f.Name == "Also similar" {
+				got = append(got, f)
+			}
+		}
+		if w.Source.Link != link || !reflect.DeepEqual(w.Source.To, fileTarget(fileC)) || !reflect.DeepEqual(got, also) {
+			t.Errorf("%s: %+v, %+v", what, w.Source, got)
+		}
+		u.exec(`DELETE FROM events WHERE seq = 4`)
+	}
+	check("two", `"`+fileC+`","`+fileB+`"`, "10_Brief.pdf in 2024", wire.Fact{Name: "Also similar", Link: "10_Brief.pdf in 2023", To: fileTarget(fileB)})
+	check("one", `"`+fileC+`"`, "10_Brief.pdf in 2024")
+	check("one that is not known any more", `"`+fileC+`","`+strings.Repeat("9", 64)+`"`, "10_Brief.pdf in 2024")
+	u.exec(`UPDATE files SET rel_path = '10_Brief.pdf' WHERE file_id = ?`, fileC)
+	check("in no folder", `"`+fileC+`"`, "10_Brief.pdf")
 }

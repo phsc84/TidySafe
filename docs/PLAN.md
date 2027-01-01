@@ -42,14 +42,18 @@
 | RF-96 | The test for the speed of the pages is not misled by other work on the computer | developer | done 2027-01-01 |
 | C245 | The preview shows where account, date and sender were found (section 2) | developer | done 2027-01-01 |
 | RF-97 | safekit 1.3.0 | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| C258 | A folder of several categories does not decide the category | developer | done 2027-01-01 |
+| C259 | Of equally similar documents, the newest is the model | developer | done 2027-01-01 |
+| C260 | A name that comes back every year is proposed | developer | done 2027-01-01 |
+| C261 | The page of a waiting document shows all similar documents | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C261), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C258, RF-98.
+Next free IDs: C262, RF-98.
 
 ## 2. Changes
 
@@ -412,6 +416,22 @@ Change:
 - A value without a place on the pages shown says so; nothing is framed by guess. Only the first 5 pages have images.
 - The positions of the words come from `pdftotext -bbox` and, for scans, from the TSV output of `tesseract`, in the sandbox like the other tools. They are read for the preview only: extraction, decisions and the journal stay as they are. They are kept in the cache beside the page images and go with them. The page does not wait for them. SPEC-pipeline §9.2 (with the measurements), SPEC-gui §18.6.3, SPEC-mac §6.3.
 Acceptance: the tests of SPEC-test §23.4 "Where the values were found"; counts of `eval --archive` unchanged; the user looks at statements of several accounts.
+
+**C258 A folder of several categories does not decide the category.** Evidence: the user has five categories for tax documents in one folder for each year. A tax assessment, like five earlier ones that are only tracked, was proposed as a salary certificate: the one document in the folder whose category TidySafe knew was one. The text had two signal terms of the right category, and the model, which would have known it too, was asked only for the sender.
+Change: if several categories share the folder, a signal term in the document tells them apart, also against the category of a similar document; otherwise the category stays open for the model or the user. Terms of categories with other folders do not count, because a word like *Rechnung* is in many documents. SPEC-pipeline §10.9.
+Acceptance: `TestCategoryInSharedFolder`, `TestPrecedentEveryYear`.
+
+**C259 Of equally similar documents, the newest is the model.** Evidence: the earlier assessments had 910 to 936 ‰ in common with the new one, the next document 226 ‰. Such small differences come from the scan, but the most similar one, three years old, decided folder and name, and the page showed only this one.
+Change: in the folder of the most similar one, those at most 50 ‰ below it count as equally similar, and the newest comes first. It does not decide the folder: measured on the archive (1,013 documents since 2023 with a similar older one), the folder of the most similar one was right for 944, that of the newest within 50 ‰ for 930. SPEC-pipeline §10.9.
+Acceptance: `TestNearest`, `TestPrecedentEveryYear`.
+
+**C260 A name that comes back every year is proposed.** Evidence: a document that comes once a year has the same name in the folder of every year. TidySafe proposed the name by the template, because it took over only names with a date.
+Change: a name without a date counts if the proposed folder has the year and the newest two folders with equally similar documents have one each, with the same name. Measured on the same documents: 4 of 6 such names were right, the other 2 were renumbered by the user that year. With any two folders it was 7 of 17, often the name for another person of the family. SPEC-pipeline §10.9.
+Acceptance: `TestNameOfSimilar`, `TestPrecedentEveryYear`.
+
+**C261 The page of a waiting document shows all similar documents.** Evidence: the page named one similar document and not its folder. The user concluded that TidySafe had not found the others, and with the same name every year, the name alone does not say which one it is.
+Change: *What TidySafe knows* lists up to five, each with its folder and a link. SPEC-gui §18.6.3.
+Acceptance: `TestAlsoSimilar`.
 
 **C246 (serious) Half the text of a protected PDF is never taken for the whole one.** Evidence: a PDF that is only protected against changes was read even if `pdftotext` ended with an error, so that OCR can read one whose text may not be copied (C44). This ignored every error: after a timeout, a crash, or a reading that was broken off because the user waits (C234), the beginning of the text counted as all of it. It was kept in the cache, TidySafe learned from it, and a new document was filed by it; nothing said so.
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.
