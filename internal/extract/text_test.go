@@ -1,6 +1,8 @@
 package extract
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"unicode"
@@ -171,6 +173,53 @@ func TestOwnIBAN(t *testing.T) {
 	} {
 		if got := OwnIBAN(text, accounts); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// madeIBAN is a valid IBAN with invented digits. It is made here because the repository holds no others (I14).
+func madeIBAN(t *testing.T, country, rest string) string {
+	t.Helper()
+	for n := 2; n < 99; n++ {
+		if s := fmt.Sprintf("%s%02d%s", country, n, rest); ValidIBAN(s) {
+			return s
+		}
+	}
+	t.Fatalf("no check digits for %s", country)
+	return ""
+}
+
+// An IBAN does not end where the pattern does (§9.5, C248): the words after it are not part of it, also in
+// countries whose IBAN has only groups of four, and they can be the next IBAN.
+func TestIBANsBeforeWords(t *testing.T) {
+	spaced := func(s string) string {
+		return strings.TrimSpace(regexp.MustCompile(`.{4}`).ReplaceAllString(s, "$0 "))
+	}
+	be, lu := madeIBAN(t, "BE", "999900000001"), madeIBAN(t, "LU", "9999000000000001")
+	at, fr := madeIBAN(t, "AT", "9999900000000001"), madeIBAN(t, "FR", "99999000000000000000001")
+	other := madeIBAN(t, "ZZ", "9999000000000001") // a country that is not in the registry
+	own := validIBANs[0]
+	accounts := map[string]string{own: "Anna", validIBANs[1]: "Bruno"}
+	for name, c := range map[string]struct {
+		text string
+		ibans,
+		own string
+	}{
+		"Belgium":                 {"IBAN " + spaced(be) + " BIC ABCDBEBB von " + own, be + " " + own, ""},
+		"Luxembourg":              {"IBAN " + spaced(lu) + " Konto EUR an " + own, lu + " " + own, ""},
+		"Luxembourg, no spaces":   {"IBAN " + lu + " Konto EUR an " + own, lu + " " + own, ""},
+		"France":                  {"IBAN " + spaced(fr) + " Saldo an " + own, fr + " " + own, ""},
+		"not in the registry":     {"IBAN " + spaced(other) + " Konto EUR an " + own, other + " " + own, ""},
+		"Austria, then an own":    {spaced(at) + " " + spaced(own), at + " " + own, ""},
+		"two own accounts":        {spaced(own) + " " + spaced(validIBANs[1]), own + " " + validIBANs[1], ""},
+		"a number before the own": {"Nr. AB12 3456 7890 " + spaced(own), own, own},
+		"the own, then words":     {spaced(own) + " Konto EUR an " + spaced(lu) + " Saldo", own + " " + lu, own},
+	} {
+		if got := strings.Join(ibansInOrder(c.text), " "); got != c.ibans {
+			t.Errorf("%s: %s, want %s", name, got, c.ibans)
+		}
+		if got := OwnIBAN(c.text, accounts); got != c.own {
+			t.Errorf("%s: own account %q, want %q", name, got, c.own)
 		}
 	}
 }

@@ -578,3 +578,26 @@ func TestSyncCorrectedDate(t *testing.T) {
 		}
 	})
 }
+
+// A document filed into a folder that is spelled otherwise on the disk has not been moved by the user (§12.7,
+// C250): it keeps its method, and the log says nothing of a move.
+func TestSyncFolderSpelling(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy("mode: dry_run", "mode: live")
+	must(t, os.MkdirAll(filepath.Join(e.root, "archive", "rechnungen", "2026"), 0o750))
+	d := e.startProcessing(t)
+	ids := twoOfGardener(t, e, d)
+	before := d.fileRow(t, ids[1])["method"]
+	d.sync(t, e)
+	if n := e.count("archive_moved", nil); n != 0 {
+		t.Errorf("%d documents count as moved by the user", n)
+	}
+	if got := d.fileRow(t, ids[1]); got["method"] != before || before != "archive" {
+		t.Errorf("filed by %q, now %q", before, got["method"])
+	}
+	e.userMove("rechnungen", "rechnungen-alt") // a real move still counts
+	d.sync(t, e)
+	if n := e.count("archive_moved", nil); n != 2 {
+		t.Errorf("%d moves recorded, want 2", n)
+	}
+}

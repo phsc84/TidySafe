@@ -123,12 +123,15 @@ func TextHead(normalized string, n int) string {
 	return normalized
 }
 
-// ibanCandidateRE is the candidate pattern of §9.5, applied to the uppercased text.
-var ibanCandidateRE = regexp.MustCompile(`(?:^|[^A-Z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)`)
+// The candidates of §9.5 in the uppercased text: where one starts, and how far it can go from there.
+var (
+	ibanStartRE     = regexp.MustCompile(`[A-Z]{2}\d{2}`)
+	ibanCandidateRE = regexp.MustCompile(`^[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?`)
+)
 
 // IBANs finds the valid IBANs in a text (§9.5): candidates on the uppercased text, spaces
-// removed, country length and mod-97 checked; sorted and unique. If a candidate of a country with
-// a fixed length runs into following characters (OCR), its prefix of that length is tried.
+// removed, country length and mod-97 checked; sorted and unique. A candidate that runs into the following
+// words ends where the IBAN does (ibanAt).
 func IBANs(text string) []string {
 	out := ibansInOrder(text)
 	sort.Strings(out)
@@ -161,16 +164,43 @@ func ibansInOrder(text string) []string {
 			out = append(out, iban)
 		}
 	}
-	for _, m := range ibanCandidateRE.FindAllStringSubmatch(upper, -1) {
-		c := strings.ReplaceAll(m[1], " ", "")
-		switch {
-		case ValidIBAN(c):
-			add(c)
-		case len(c) > 4:
-			if n, ok := ibanLengths[c[:2]]; ok && len(c) > n && ValidIBAN(c[:n]) {
-				add(c[:n])
-			}
+	for at := 0; ; {
+		m := ibanStartRE.FindStringIndex(upper[at:])
+		if m == nil {
+			return out
+		}
+		start := at + m[0]
+		at = start + 1
+		if start > 0 && ibanChar(upper[start-1]) {
+			continue // inside a word or number
+		}
+		if iban, n := ibanAt(upper[start:]); n > 0 {
+			add(iban)
+			at = start + n // what follows can be the next one (C248)
 		}
 	}
-	return out
 }
+
+// ibanAt reads the IBAN at the beginning of s and the length it has there, 0 if there is none. The pattern also
+// takes words that follow the IBAN. It ends after the length of its country, or, if that is not known, at the
+// end of the last word that makes it valid.
+func ibanAt(s string) (iban string, n int) {
+	c := ibanCandidateRE.FindString(s)
+	if c == "" {
+		return "", 0
+	}
+	want, known := ibanLengths[c[:2]]
+	for end := len(c); end > 0; end-- {
+		wordEnd := c[end-1] != ' ' && (end == len(s) || !ibanChar(s[end]))
+		if !known && !wordEnd {
+			continue
+		}
+		iban = strings.ReplaceAll(c[:end], " ", "")
+		if (!known || len(iban) == want) && ValidIBAN(iban) {
+			return iban, end
+		}
+	}
+	return "", 0
+}
+
+func ibanChar(b byte) bool { return b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }

@@ -55,6 +55,24 @@ type queuedFile struct {
 	lost    bool
 }
 
+// toImport lists the files to import: lost texts first, then the files that are new in the archive, then those
+// not imported yet. all is false if it stopped for the user.
+func (d *Daemon) toImport(w archiveWalk, added []archiveFile) (queue []queuedFile, all bool, err error) {
+	schemes, err := d.learnedSchemes()
+	if err != nil {
+		return nil, false, err
+	}
+	queue, allLost, err := d.lostTexts(w)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, f := range added {
+		queue = append(queue, queuedFile{file: f, target: d.importTarget(f.rel, schemes)})
+	}
+	more, all, err := d.notImported(w, schemes)
+	return append(queue, more...), allLost && all, err
+}
+
 // importQueued imports a file the reconciliation has found, or reads the lost text of a reference again.
 func (d *Daemon) importQueued(ctx context.Context, q queuedFile, res *IndexArchiveResult) error {
 	if !q.lost {

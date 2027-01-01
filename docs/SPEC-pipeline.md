@@ -151,9 +151,9 @@ Case folding (`cases.Fold()`) is applied at comparison time. `text_head` = the f
 ### 9.5 IBANs
 
 - Candidates: `(?:^|[^A-Z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?)` on the uppercased text.
-- Spaces are removed. Accept only if the country length table matches (CH 21, LI 21, DE 22, AT 20; others 15–34) and mod-97 == 1.
+- Spaces are removed. Accept only if the length is that of the country in the IBAN registry (CH 21, LI 21, DE 22, AT 20, …; a country that is not in it: 15–34) and mod-97 == 1.
 - The result is sorted and unique.
-- If a candidate of a country with a fixed length (CH, LI, DE, AT) is longer than that length, because OCR or layout glued following characters to it, its prefix of exactly that length is also tried; mod-97 keeps false positives negligible (M1.3).
+- The pattern also takes words that follow the IBAN, and characters that OCR or layout glued to it. The IBAN is therefore the part of the candidate with the length of its country (M1.3), or, for a country that is not in the registry, the longest part that ends with a word and is valid; mod-97 keeps false positives negligible. The search goes on directly after it, because the next word can be another IBAN, and one character further if there was none (C248).
 
 ### 9.6 QR-bill (not in v1, C95)
 
@@ -603,7 +603,7 @@ Binding names MUST be verified against the pinned `x/sys` in M0. The S5 probe ca
 
 1. **Preconditions:** not halted, no kill switch, rate limit (if applicable), disk ≥ `min_free_disk_mb`, and the volume `st_dev` plus `.tidysafe-root` are OK. Otherwise the move is `Deferred` and no intent is written. Free space that cannot be read defers as `archive_unavailable`, not `disk_low` (C101).
 2. **Source check:** `Lstat(src)` is regular, `nlink == 1` and its identity equals `Expect`. Otherwise `content_changed` (inbox sources) or `action_failed` (user ops).
-3. **Mkdir:** create the destination dir; each new dir is logged as `mkdir`.
+3. **Mkdir:** create the destination dir; each new dir is logged as `mkdir`. From here on, the destination has the names its folders have on the disk: macOS finds `rechnungen` for `Rechnungen`, but the reconciliation compares paths letter by letter and would take the document for one the user has moved (§12.7, C250). The place the user saw (below) is compared in the spelling of the policy.
 4. **Name:** choose a collision-free name (§11).
 5. Append `action_intent` (fsync).
 6. **Dry-run:** append `action_result{status: dry_run}` and return.
@@ -870,7 +870,7 @@ The monthly file is that of `ts`, but never an older one than the file of the re
   - If the index is behind, replay into it.
   - If the index is ahead or the chain breaks → halted (`chain_mismatch`).
   - Before replaying, the index tail must be the journal's record at that `seq` (same hash); the replay re-checks the whole chain, which also covers records older than the 1000 checked at open. The `halted` event carries the detail `index_ahead`, `hash_differs`, `journal_corrupt` or `replay_failed` (`index.SyncWithJournal`, M0.7). The remedy for a damaged index is `tidysafe reindex`; for a damaged journal, `verify-log` names the first bad `seq`.
-- **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes, strict parsing, and that the first record of each file is of its month and none is of a later one (§15.3). With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash. Exit 5 on failure, with the first bad seq.
+- **`tidysafe verify-log [--from YYYY-MM] [--anchor SEQ:HASH ...] [--anchors-file PATH]`** verifies all files: chain, seq continuity, hashes, strict parsing, and that the first record of each file is of its month and none is of a later one (§15.3). With anchors (e.g. a copy of the PC's `anchors.log`), it also checks that the record at each anchor `seq` has that hash; two anchors with one `seq` and different hashes are a failure, because one of them is not in the journal any more (C249). Exit 5 on failure, with the first bad seq.
 
 ### 15.5 Event catalog
 

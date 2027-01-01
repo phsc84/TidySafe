@@ -658,3 +658,32 @@ func TestTargetCannotBeListed(t *testing.T) {
 		t.Error("the file moved")
 	}
 }
+
+// The place of a document is recorded as its folders are spelled on the disk (§12.3, C250): a folder "rechnungen"
+// is found for "Rechnungen", and what the user saw is the spelling of the policy.
+func TestFolderSpelling(t *testing.T) {
+	e := newEnv(t)
+	if err := os.MkdirAll(filepath.Join(e.roots[RootArchive], "rechnungen", "2026"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, dir, want string }{
+		{"a.pdf", "Rechnungen/2026", "rechnungen/2026/a.pdf"},
+		{"b.pdf", "RECHNUNGEN/2027", "rechnungen/2027/b.pdf"},
+		{"c.pdf", "Neu/2026", "Neu/2026/c.pdf"},
+		{"d.pdf", "", "d.pdf"},
+	} {
+		src, id, sum := e.put(RootInbox, c.name, "content of "+c.name)
+		saw := ""
+		res, err := e.x.Move(MoveRequest{Op: OpFile, FileID: sum, Src: src, Expect: id, DstDir: c.dir, Names: []string{c.name}, Mode: "live",
+			Wanted: func(l Loc) bool { saw = l.Path; return true }})
+		if err != nil || res.Status != StatusOK || res.Dst.Path != c.want {
+			t.Errorf("%s: %+v %v, want %s", c.dir, res, err, c.want)
+		}
+		if want := strings.TrimPrefix(c.dir+"/"+c.name, "/"); saw != want {
+			t.Errorf("%s: compared with what the user saw as %q, want %q", c.dir, saw, want)
+		}
+		if got := names(e.events()); !strings.HasSuffix(got, "action_result") {
+			t.Errorf("%s: %s", c.dir, got)
+		}
+	}
+}

@@ -49,6 +49,9 @@ func Verify(dir, fromMonth string, anchors []Anchor) (VerifyResult, error) {
 	}
 	c := chain{whole: fromMonth == "", want: map[int64]string{}}
 	for _, a := range anchors {
+		if h, ok := c.want[a.Seq]; ok && h != a.Hash { // the PC saw both: one of them is not in the journal any more (C249)
+			return c.res, &VerifyError{BadSeq: a.Seq, Reason: "two anchors with different hashes (record rewritten)"}
+		}
 		c.want[a.Seq] = a.Hash
 	}
 	for _, path := range files {

@@ -170,21 +170,9 @@ func (d *Daemon) syncMoves(budget time.Duration, res *IndexArchiveResult) (scann
 		return scanned, nil, false, err
 	}
 
-	schemes, err := d.learnedSchemes()
-	if err != nil {
-		return scanned, nil, false, err
-	}
-	for _, f := range plan.added {
-		if !keep[f.rel] {
-			queue = append(queue, queuedFile{file: f, target: d.importTarget(f.rel, schemes)})
-		}
-	}
-	lost, allLost, err := d.lostTexts(w)
-	if err != nil {
-		return scanned, nil, false, err
-	}
-	more, all, err := d.notImported(w, schemes)
-	return scanned, slices.Concat(lost, queue, more), pending || !allLost || !all, err
+	added := slices.DeleteFunc(plan.added, func(f archiveFile) bool { return keep[f.rel] })
+	queue, all, err := d.toImport(w, added)
+	return scanned, queue, pending || !all, err
 }
 
 // syncPlanOf compares the archive with the index and reads the files that decide a question; one

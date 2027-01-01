@@ -242,7 +242,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 
 	// 3. Destination folder: created only for real moves (dry run changes nothing).
 	dstRootPath := x.Roots[dstRoot]
-	dstDirPath := dstRootPath
+	dstDirPath, dstDir := dstRootPath, req.DstDir
 	if req.DstDir != "" {
 		if err := fsx.CheckDirChain(dstRootPath, req.DstDir); err != nil {
 			return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
@@ -258,6 +258,7 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 			if err != nil {
 				return MoveResult{Status: StatusRejected, Reason: ReasonActionFailed}, nil
 			}
+			dstDir = asOnDisk(dstRootPath, req.DstDir)
 		}
 	}
 
@@ -291,8 +292,8 @@ func (x *Executor) Move(req MoveRequest) (MoveResult, error) {
 			return MoveResult{Status: StatusFailed, Reason: ReasonNameExhausted}, nil
 		}
 		tried[nameKey(name)] = true
-		dst := Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}
-		if req.Wanted != nil && !req.Wanted(dst) {
+		dst := Loc{Root: dstRoot, Path: path.Join(dstDir, name)}
+		if req.Wanted != nil && !req.Wanted(Loc{Root: dstRoot, Path: path.Join(req.DstDir, name)}) {
 			return MoveResult{Status: StatusRejected, Reason: ReasonNotWanted}, nil
 		}
 		dstPath, err := x.abs(dst)

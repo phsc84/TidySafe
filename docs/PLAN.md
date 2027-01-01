@@ -30,7 +30,8 @@
 | RF-86 | safekit 1.2.0 | developer | done 2027-01-01 |
 | RF-87 | Another full review of the critical packages, because six of them changed since RF-83 (C224–C244) | developer | done 2027-01-01: one serious defect (C246) |
 | RF-88 | Another full review of the critical packages, because RF-87 found a serious defect | developer | done 2027-01-01: one serious defect (C247) |
-| RF-89 | Another full review of the critical packages, because RF-88 found a serious defect; then a complete measurement | developer | open |
+| RF-89 | Another full review of the critical packages, because RF-88 found a serious defect | developer | done 2027-01-01: three serious defects (C248, C249, C250) |
+| RF-90 | Another full review of the critical packages, because RF-89 found serious defects; then a complete measurement | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -39,7 +40,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C248, RF-90.
+Next free IDs: C251, RF-91.
 
 ## 2. Changes
 
@@ -412,6 +413,18 @@ Acceptance: `TestProtectedPDFHalfRead`.
 Change: a reference without a text says nothing. While the text of a reference is lost, the archive is not asked for the sender, and the user decides; the reconciliation reads the text again, before anything else, and so does `index-archive`. SPEC-pipeline §10.8, §10.9.
 Acceptance: `TestLostTextIsReadAgain`, `TestLostTextThatCannotBeRead`, `TestLostTextTriedAgain`, `TestReferenceWithoutText`, `TestContradictsWithoutText`.
 
+**C248 (serious) The words after an IBAN are not part of it.** Evidence: the search for IBANs takes groups of four characters and ran into the next words. It cut them off only for Switzerland, Liechtenstein, Germany and Austria; an IBAN of Belgium, Luxembourg, Lithuania, Spain or another country was lost if a word like "Konto" or "BIC" followed, and a second IBAN directly after one of Austria, too. TidySafe then did not see the other IBAN in front of an own one (C212): the statement of an account it does not know counted as one of the own account, in its folder and with its name, and nobody was told.
+Change: the lengths of the whole IBAN registry; the search goes on directly after an IBAN. Keys of own accounts that are wrong because of this go at the next start (C212); the sender keys of documents read before are renewed by `index-archive --rekey`. SPEC-pipeline §9.5.
+Acceptance: `TestIBANsBeforeWords`.
+
+**C249 (serious) Two anchors for one record are a finding.** Evidence: the PC notes the last record of the journal and, after a mismatch, the new one. If somebody had rewritten the last record, `anchors.log` had two lines with the same number and different hashes. `verify-log --anchors-file`, which the message on the PC asks for, kept only the later one and said OK.
+Change: `verify-log` fails then, with the number of the record. SPEC-pipeline §15.4.
+Acceptance: `TestAnchors`.
+
+**C250 (serious) A folder in another spelling is the same folder.** Evidence: macOS finds the folder `rechnungen` for `Rechnungen`. TidySafe recorded the spelling of the policy, and the reconciliation found the document under that of the disk: it counted as moved by the user. So a document that only TidySafe had filed, in `live` also one that only the model had decided, became one the user has confirmed, from which the next ones are filed, and the Dashboard told of a move that nobody had made.
+Change: the executor records the place as its folders are spelled on the disk. SPEC-pipeline §12.3.
+Acceptance: `TestFolderSpelling`, `TestSyncFolderSpelling`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -431,7 +444,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-88: C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 3 (RF-89: C248, C249, C250, all fixed), RF-88 had 1 (C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
 
 ### 3.3 Items
@@ -534,6 +547,10 @@ Acceptance: as for RF-64.
 
 **RF-88 (P1) Twenty-first full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C247), fixed. Asked for by the user. Level 3 needs another one (RF-89).
 Change: the question that found the defect: where does a failure count as an ordinary answer, such as an empty value, or "not there" instead of "could not look"? Two smaller places are corrected, too: S14 said *ok* if it could not read another file of the SSH settings, and S10 if it could not read where a git worktree belongs. Looked at and left as it is: the trial of a new rule on the archive leaves out documents without a text (§14.3); S16 takes any error but a refused connection for a dropped packet (C93); an original in `_ingested` that cannot be looked at is reported as changed and stays.
+Acceptance: as for RF-64.
+
+**RF-89 (P1) Twenty-second full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; three serious defects (C248, C249, C250), fixed. Asked for by the user. Level 3 needs another one (RF-90).
+Change: the question that found the defects: when are two things taken for the same, or for different ones, although they are not (names, paths, contents, senders, numbers, times)? Looked at and left as it is: an amount like `1 234.50` also shows `234.50`, because a quantity can stand in front of a price; a file of the archive counts as unchanged if its inode and its size are the same (§12.7); an own client number of five digits can also be an amount (§10.8).
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over

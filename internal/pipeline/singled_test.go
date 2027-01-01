@@ -157,7 +157,7 @@ func TestSendersOfOneIBAN(t *testing.T) {
 		var docs []archived
 		for i, s := range senders { // later ones are newer
 			docs = append(docs, archived{rel: "Rechnungen/2026/" + string(rune('a'+i)) + ".pdf", method: "user", category: "rechnung", issuer: s,
-				date: "2026-10-0" + string(rune('1'+i)), dir: "Rechnungen/{year}", name: "{date}"})
+				date: "2026-10-0" + string(rune('1'+i)), dir: "Rechnungen/{year}", name: "{date}", text: "Beitrag"})
 		}
 		ids := d.knows(t, docs...)
 		d.do(func() {
