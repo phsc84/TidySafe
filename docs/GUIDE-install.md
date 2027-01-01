@@ -396,7 +396,6 @@ for you* and choose *Create a rule*; the page shows what the rule would do befor
 | Which PCs have access | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe secrets list"` |
 | Shut out one PC | `ssh -t ADMIN@10.10.10.10 "sudo bash ~/tidysafe-install/uninstall.sh --scope pc --pc NAME"` |
 | Check the journal | `ssh -t ADMIN@10.10.10.10 "cd /; sudo -u tidysafe /usr/local/bin/tidysafe verify-log"` |
-| Read the keys again after changing `accounts` or `clients` (after *Edit Mac settings…*) | `ssh ADMIN@10.10.10.10 "/usr/local/bin/tidysafe index-archive --rekey"` |
 | Update the reading tools | `ssh -t ADMIN@10.10.10.10 "/opt/homebrew/bin/brew upgrade"` |
 
 **The language model** is asked only about documents that neither a rule nor the archive decides. It

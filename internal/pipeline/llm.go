@@ -33,6 +33,7 @@ type senderHint struct {
 	issuer, issuerText string
 	categories         []string
 	refs               []reference // latest first
+	rejected           bool        // a signal term speaks against its only category (step 5)
 }
 
 // llmAnswer is a remembered answer: the same question gets the same answer (temperature 0), and

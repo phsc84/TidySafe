@@ -55,6 +55,7 @@ type runner struct {
 	waitSince    map[string]time.Time // inbox name → deferred since
 	seeded       bool                 // the rate limiter knows the moves from before the start
 	sync         syncState
+	keys         keyCheck
 	n            int // per-file tmp dir counter
 }
 
@@ -106,7 +107,7 @@ func (d *Daemon) initRun() error {
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
 		waitSince: map[string]time.Time{}, notThere: map[string]int{},
-		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}, unreadable: map[string]bool{}}}
+		keys: keyCheck{due: true}, sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}, unreadable: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}
@@ -164,6 +165,9 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 		return res
 	}
 	d.reloadRules()
+	if !d.checkKeys() {
+		return res
+	}
 	p := d.cfg.Policy
 	start := d.clk.Now()
 	runID := ulid.MustNew(ulid.Timestamp(start), rand.Reader).String()
@@ -190,10 +194,7 @@ func (d *Daemon) runScan(trigger string, forceDryRun bool) RunResult {
 			break
 		}
 		if processed > 0 && len(d.queue) > 0 { // the user does not wait for a whole inbox (§5.2)
-			select {
-			case d.again <- struct{}{}:
-			default:
-			}
+			d.scanAgain()
 			break
 		}
 		d.checkKillSwitch()

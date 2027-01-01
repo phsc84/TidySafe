@@ -281,8 +281,8 @@ func TestStatementOfUnlistedAccount(t *testing.T) {
 	}
 	teach("2026-10-31", folderB)
 
-	// The same document read by an older version, which took it for one of the known account: the next start
-	// puts that right, once.
+	// The same document read by an older version, which took it for one of the known account: the first scan
+	// after a start puts that right, once.
 	const keys = "SELECT COUNT(*) FROM sender_keys WHERE kind = 'account'"
 	if n := d.queryInt(t, keys); n != 1 {
 		t.Fatalf("keys of own accounts: %d, want that of the first statement only", n)
@@ -302,6 +302,7 @@ func TestStatementOfUnlistedAccount(t *testing.T) {
 	for range 2 {
 		d.stop()
 		d = e.startProcessing(t)
+		d.settle(t, e)
 		if n, r := d.queryInt(t, keys), d.queryInt(t, read); n != 1 || r != before+1 {
 			t.Fatalf("after a start: %d keys of own accounts, %d records more", n, r-before)
 		}
@@ -386,5 +387,49 @@ func TestNamesOfOneClient(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A certificate that shows two clients, of which the policy has one, counts for that one. Once the user has
+// added the other, it counts for neither of them, without index-archive --rekey: it taught the folder of the
+// other client for the one known before (C253).
+func TestClientAddedLater(t *testing.T) {
+	const taxBruno = "Bank/Bank - Muster/Bruno - - Steuerausweis"
+	e, d := bankEnv(t)
+	d.stop()
+	e.setPolicy(`clients: {"0012345": Anna, "0067890": Bruno}`, `clients: {"0012345": Anna}`)
+	d = e.startProcessing(t)
+	teach := func(date, dir string) {
+		t.Helper()
+		d.fileLast(t, &ResolveValues{Category: "bankausweis", Issuer: "Musterbank", Date: date, Dir: dir, LearnScheme: true})
+	}
+	d.next(t, e, "a1.pdf", certificate("0012345", "31.08.2026"))
+	teach("2026-08-31", taxAnna)
+	of := func(date string) []byte {
+		return docgen.TextPDF("Musterbank\nSteuerauszug\nKundennummer 0067890\nDatum: " + date + "\nBevollmächtigt: 0012345")
+	}
+	if r := d.next(t, e, "b1.pdf", of("30.09.2026")); r.Counts.Filed != 1 {
+		t.Fatalf("Bruno is not known yet: %+v", r.Counts)
+	}
+	id := d.queryStr(t, `SELECT file_id FROM files WHERE original_name = 'b1.pdf'`)
+	if _, err := d.undo(t, id); err != nil {
+		t.Fatal(err)
+	}
+	teach("2026-09-30", taxBruno)
+
+	e.setPolicy(`clients: {"0012345": Anna}`, `clients: {"0012345": Anna, "0067890": Bruno}`)
+	e.writePolicy(e.src)
+	if _, err := d.cmd(t, "reload"); err != nil {
+		t.Fatal(err)
+	}
+	if r := d.next(t, e, "a2.pdf", certificate("0012345", "31.10.2026")); r.Counts.Filed != 1 {
+		t.Errorf("Anna is known: %+v", r.Counts)
+	}
+	if a, b := e.files("archive/"+taxAnna), e.files("archive/"+taxBruno); len(a) != 2 || len(b) != 1 {
+		t.Errorf("Anna %v, Bruno %v", a, b)
+	}
+	renewed := "SELECT COUNT(*) FROM events WHERE event = 'extraction_done' AND data->>'$.rekey' = 1"
+	if n := d.queryInt(t, renewed); n != 1 {
+		t.Errorf("keys written again for %d documents, want the one that has changed", n)
 	}
 }

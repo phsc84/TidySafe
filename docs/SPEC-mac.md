@@ -279,7 +279,7 @@ Precedence is applied in three places:
 
 - Existing archived files are not moved or renamed.
 - Removing or renaming a category ID is rejected while a rule references it, also a disabled one (rules validation fails, the old config stays active, and attention item `config_rejected` is raised). If `rules.yaml` is changed already and fits the new categories, the policy is accepted and the rules are read again. A refused policy is looked at again after the rules have changed (C183).
-- Archived files keep their folder. The index keeps the old ID as a plain string. They are no references any more (SPEC-pipeline §10.8, C184).
+- Archived files keep their folder. The index keeps the old ID as a plain string. No new document is filed like them, but they still show who the sender is and that it sends several kinds of documents (SPEC-pipeline §10.8, C184, C252).
 - After adding categories, the evaluation set SHOULD be extended and `tidysafe eval` re-run (§23.8).
 
 
@@ -416,7 +416,7 @@ TidySafe makes no backups itself (D33). Two independent copies:
 | 1 | **Time Machine** on the Mac | everything: settings, rules repo, `state/` (journal, `sender.key`, `secrets.yaml`), TidySafe's own folder, the archive | `GUIDE-install.md` Part D (check that nothing is excluded) |
 | 2 | **RestoreSafe** on the PC | the archive, through the archive drive (§22.5); encrypted, on a disk or NAS other than the Mac's | `GUIDE-install.md` Part D |
 
-- What must survive: the archive (irreplaceable), the journal and the rules repo (history; not rebuildable), `sender.key` (without it, IBAN sender keys must be rebuilt with `index-archive --rekey`), the settings. Rebuildable: `tidysafe.db`, `cache/`.
+- What must survive: the archive (irreplaceable), the journal and the rules repo (history; not rebuildable), `sender.key` (without it, the first scan renews the keys from the cached texts, and `index-archive --rekey` those of files without one), the settings. Rebuildable: `tidysafe.db`, `cache/`.
 - The Time Machine target MUST NOT be the archive volume itself. The journal, rules and settings are never on the archive drive, so copy 2 alone restores the documents and their folder structure; TidySafe then learns again from the archive (`index-archive`).
 - Never to a public remote (I14).
 - **Not planned:** a daemon-side `run_backup(profile)` (it would need a policy allowlist, its own executor, fixed argv, intent/result journaling and an I1 amendment).

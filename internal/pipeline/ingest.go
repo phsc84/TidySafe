@@ -246,10 +246,7 @@ func (d *Daemon) delivered(name string, size int64) {
 		return // it waits like any other file
 	}
 	d.run.tracker.Trust(name, info.Identity)
-	select {
-	case d.again <- struct{}{}:
-	default: // one is due already
-	}
+	d.scanAgain()
 }
 
 func orNull(s string) *string {

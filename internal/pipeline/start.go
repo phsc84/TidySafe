@@ -167,10 +167,7 @@ func (d *Daemon) begin() (err error) {
 	d.checkKillSwitch()
 	d.seedRate()
 	if d.halted == nil && !d.indexBroken && !d.journalBroken {
-		d.recover()                                   // §8.1, §12.5: open intents before the first scan
-		if err := d.dropWrongAccounts(); err != nil { // tried again at the next start
-			d.log.Error("keys of own accounts not checked", "error", err.Error())
-		}
+		d.recover() // §8.1, §12.5: open intents before the first scan
 	}
 	d.openRead()
 	d.publish()
