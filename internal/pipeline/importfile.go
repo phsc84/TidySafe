@@ -151,7 +151,7 @@ func (d *Daemon) archivedText(ctx context.Context, f archiveFile, work, fileID s
 	if cached == "" {
 		return d.extractArchived(ctx, work, fileID, ftype)
 	}
-	return cached, d.rekeyFile(f, fileID, &IndexArchiveResult{}) // accounts or clients may have changed
+	return cached, d.rekeyFile(ctx, f, fileID, &IndexArchiveResult{}) // accounts or clients may have changed
 }
 
 // recordAdded records a file that is not tracked yet. original is false if there is nothing more
@@ -260,8 +260,8 @@ func (d *Daemon) extractArchived(ctx context.Context, work, fileID string, ftype
 }
 
 // rekeyFile recomputes the IBAN sender key of an archived file, after state/sender.key was lost
-// and created anew (§10.8): from the cached text, else by extracting the file again.
-func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult) error {
+// and created anew (§10.8): from the cached text, else by extracting the file again, which ends with ctx.
+func (d *Daemon) rekeyFile(ctx context.Context, f archiveFile, fileID string, res *IndexArchiveResult) error {
 	before, err := d.storedKeys(fileID)
 	if err != nil {
 		return err
@@ -287,7 +287,7 @@ func (d *Daemon) rekeyFile(f archiveFile, fileID string, res *IndexArchiveResult
 			res.Skipped++
 			return nil
 		}
-		if _, err := d.extractArchived(context.Background(), work, fileID, ftype); err != nil {
+		if _, err := d.extractArchived(ctx, work, fileID, ftype); err != nil {
 			return err
 		}
 	}

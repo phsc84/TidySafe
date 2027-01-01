@@ -148,7 +148,11 @@ func checkTunnel(root string, p *config.Policy) (string, error) {
 		if filepath.Base(o) == "tidysafe.conf" {
 			continue
 		}
-		if b, err := os.ReadFile(o); err == nil && hasMatch(b) {
+		b, err := os.ReadFile(o)
+		if err != nil {
+			return "", fmt.Errorf("it is not known whether another file overrides App. H (%w); check with: sudo sshd -T -C user=%s,host=pc,addr=127.0.0.1", err, TunnelUser)
+		}
+		if hasMatch(b) {
 			return "", fmt.Errorf("%s has a Match block, which could override App. H; check with: sudo sshd -T -C user=%s,host=pc,addr=127.0.0.1", o, TunnelUser)
 		}
 	}

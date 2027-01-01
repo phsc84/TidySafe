@@ -95,7 +95,7 @@ type archiveMatcher struct {
 }
 
 // findGroup runs steps 1–2: the strongest key kind with a matching reference, unless the text speaks
-// of another sender (C211), else the text.
+// of another sender (C211), else the text. While the text of a reference is lost, nothing can be found out (C247).
 func (m *archiveMatcher) findGroup() bool {
 	d, fileID := m.d, m.s.fileID
 	for _, k := range d.senderKeys(m.s.facts.IBANs) {
@@ -108,6 +108,10 @@ func (m *archiveMatcher) findGroup() bool {
 	}
 	var err error
 	if m.all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
+		return false
+	}
+	if slices.ContainsFunc(m.all, func(r reference) bool { return d.textLost(r.fileID) }) {
+		d.log.Warn("the archive is not asked for the sender: the text of a reference has to be read again")
 		return false
 	}
 	m.group, m.all = d.withNames(m.group), d.withNames(m.all)

@@ -104,6 +104,16 @@ func TestS14Tunnel(t *testing.T) {
 
 func TestS14Permissions(t *testing.T) {
 	root := sshTree(t, nil)
+	other := filepath.Join(root, filepath.FromSlash(sshdIncludeDir), "050-x.conf")
+	if err := os.Mkdir(other, 0o755); err != nil { // cannot be read, also for root
+		t.Fatal(err)
+	}
+	if r := s14(t, root); r.Status != CheckWarn || !strings.Contains(r.Detail, "not known") {
+		t.Errorf("another file that cannot be read: %s %q", r.Status, r.Detail)
+	}
+	if err := os.Remove(other); err != nil {
+		t.Fatal(err)
+	}
 	k := filepath.Join(root, filepath.FromSlash(tunnelKeys))
 	if err := os.Chmod(k, 0o666); err != nil {
 		t.Fatal(err)

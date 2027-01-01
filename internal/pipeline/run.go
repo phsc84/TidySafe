@@ -106,7 +106,7 @@ func (d *Daemon) initRun() error {
 		deferred: map[string]bool{}, waiting: map[string]bool{}, failures: map[string]*failure{}, extractor: x, exec: ex, senderKey: d.senderKey,
 		noPreview: map[string]bool{}, keepTrash: map[string]bool{}, texts: newArchiveTexts(), model: newModelState(), checked: map[string]string{},
 		waitSince: map[string]time.Time{}, notThere: map[string]int{},
-		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}}}
+		sync: syncState{hashes: map[string]hashedFile{}, tried: map[string]bool{}, unreadable: map[string]bool{}}}
 	if err := d.loadRules(); err != nil {
 		return err
 	}

@@ -29,7 +29,8 @@
 | RF-85 | safekit 1.1.0, with the cover of C238 | developer | done 2027-01-01 |
 | RF-86 | safekit 1.2.0 | developer | done 2027-01-01 |
 | RF-87 | Another full review of the critical packages, because six of them changed since RF-83 (C224–C244) | developer | done 2027-01-01: one serious defect (C246) |
-| RF-88 | Another full review of the critical packages, because RF-87 found a serious defect; then a complete measurement | developer | open |
+| RF-88 | Another full review of the critical packages, because RF-87 found a serious defect | developer | done 2027-01-01: one serious defect (C247) |
+| RF-89 | Another full review of the critical packages, because RF-88 found a serious defect; then a complete measurement | developer | open |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C244), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -38,11 +39,11 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C247, RF-89.
+Next free IDs: C248, RF-90.
 
 ## 2. Changes
 
-The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found, C223 what RF-82 found (2026-12-30). C246 is what RF-87 found (2027-01-01).
+The changes C1 to C157 are in [CHANGES.md](CHANGES.md). C158 to C162 are what the full review RF-63 found, C163 to C168 what RF-64 and the tests written for RF-61 found, C169 to C173 what RF-65 found, C174 to C176 what RF-66 found, C177 to C182 what RF-67 found, C183 to C185 what RF-68 found; all are done (2026-12-24). C204 is what RF-71 found, C205 and C206 what RF-72 found (2026-12-29). Each is fixed, with a test that fails on the old code. C207 is a wish of the user (2026-12-30). C208 and C209 are what RF-73 found, C210 and C211 what RF-74 found, C212 what RF-75 found (2026-12-30). C213 is what the self-test on the archive showed, C214 and C215 are wishes of the user, C216 is what RF-76 found, C217 and C218 what RF-77 found, C219 what RF-78 found, C220 what RF-79 found, C221 what RF-80 found, C222 what RF-81 found, C223 what RF-82 found (2026-12-30). C246 is what RF-87 found, C247 what RF-88 found (2027-01-01).
 
 **C158 (serious) A document is called a duplicate only if the other one is there.** Evidence: whoever deleted a document from the archive and scanned it again before the next reconciliation (up to an hour) got the new one put into `duplicates/`, as a copy of a file that no longer existed; nothing said so.
 Change: `pipeline` looks whether the other file is at its place with the same content. If not, the document waits for the reconciliation, which starts at once (reason `archive_changed`), and then goes the usual way. SPEC-pipeline §10.6.
@@ -407,6 +408,10 @@ Acceptance: tests with a statement that names two IBANs, a date printed twice, a
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.
 Acceptance: `TestProtectedPDFHalfRead`.
 
+**C247 (serious) A lost text does not vouch for a sender.** Evidence: TidySafe compares a new document with the cached texts of the sender's documents, so that somebody else's letter is not filed as one of the sender (C117, C211). If such a text was missing or damaged, its document counted as one that does not name the sender, and the comparison found nothing wrong: in `live`, the letter of a bank about a payment to a known company was filed as an invoice of that company, and nobody was told. The cache can be rebuilt, so it is not in the backup; and it goes 30 days after a document has left the archive, also if the document comes back. Nothing read the text of a reference again, although §10.9 says that every archived document is read.
+Change: a reference without a text says nothing. While the text of a reference is lost, the archive is not asked for the sender, and the user decides; the reconciliation reads the text again, before anything else, and so does `index-archive`. SPEC-pipeline §10.8, §10.9.
+Acceptance: `TestLostTextIsReadAgain`, `TestLostTextThatCannotBeRead`, `TestLostTextTriedAgain`, `TestReferenceWithoutText`, `TestContradictsWithoutText`.
+
 ## 3. Refactoring: round 4, towards level 3
 
 | | |
@@ -426,7 +431,7 @@ Level 3 asks for proof: tests that notice when the code is wrong, a test for eac
 |---|---|---|
 | Deliberate bugs the tests of the critical packages notice | 71.5 % | 83.2 % |
 | Failures without a test | 6 | 0 |
-| Serious defects in the last full review | 2 (both fixed) | 1 (RF-87: C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
+| Serious defects in the last full review | 2 (both fixed) | 1 (RF-88: C247, fixed), RF-87 had 1 (C246, fixed); 0 in RF-83; RF-82 had 1 (C223, fixed), RF-81 had 1 (C222, fixed), RF-80 had 1 (C221, fixed), RF-79 had 1 (C220, fixed), RF-78 had 1 (C219, fixed), RF-77 had 1 (C217, fixed), RF-76 had 1 (C216, fixed), RF-75 had 1 (C212, fixed), RF-74 had 2 (C210, C211, both fixed), RF-73 had 1 (C208, fixed), RF-72 had 1 (C205, fixed), RF-71 had 1 (C204, fixed); 0 in RF-68 (before that RF-63 had 3, RF-64 had 1, RF-65 had 2, RF-66 had 1, RF-67 had 3, all fixed) |
 | Level | 2 | 3, first measured 2026-12-25 at `671f48d`, again 2026-12-30 at `c38ed16` and, with safekit 1.0.0, at `889ee30` |
 
 ### 3.3 Items
@@ -525,6 +530,10 @@ Acceptance: `TestPointerArguments`; a measurement on the PC and the Mac without 
 
 **RF-87 (P1) Twentieth full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C246), fixed. Asked for by the user, because the critical packages changed since RF-83. Level 3 needs another one (RF-88).
 Change: the question that found the defect: what does a step leave behind that was broken off, took too long or gave way to another one? Looked at and left as it is: after *Check for uploads* an image counts as complete after 2 s without a change (C236), and only a PDF shows whether it is; iCloud puts a file into the folder as a whole, and the original stays in `_ingested`.
+Acceptance: as for RF-64.
+
+**RF-88 (P1) Twenty-first full review.** Done 2027-01-01: all 13 packages read, and `dates`, `extract` and `scan`, on which they depend; one serious defect (C247), fixed. Asked for by the user. Level 3 needs another one (RF-89).
+Change: the question that found the defect: where does a failure count as an ordinary answer, such as an empty value, or "not there" instead of "could not look"? Two smaller places are corrected, too: S14 said *ok* if it could not read another file of the SSH settings, and S10 if it could not read where a git worktree belongs. Looked at and left as it is: the trial of a new rule on the archive leaves out documents without a text (§14.3); S16 takes any error but a refused connection for a dropped packet (C93); an original in `_ingested` that cannot be looked at is reported as changed and stays.
 Acceptance: as for RF-64.
 
 ### 3.4 Carried over
