@@ -75,7 +75,7 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 		return res, err
 	}
 	p := d.cfg.Policy
-	date, errs := checkConfirm(p, v, d.clk.Now())
+	date, errs := checkConfirm(p, v, d.cachedText(fileID), d.clk.Now())
 	if len(errs) > 0 {
 		return res, errs
 	}
@@ -116,7 +116,7 @@ func (d *Daemon) Confirm(fileID string, version int64, v ConfirmValues, actorID 
 }
 
 // checkConfirm checks the values of the form.
-func checkConfirm(p *config.Policy, v ConfirmValues, now time.Time) (dates.Date, FieldErrors) {
+func checkConfirm(p *config.Policy, v ConfirmValues, text string, now time.Time) (dates.Date, FieldErrors) {
 	errs := FieldErrors{}
 	if _, ok := p.Categories[v.Category]; !ok {
 		errs["category"] = "unknown category"
@@ -125,7 +125,7 @@ func checkConfirm(p *config.Policy, v ConfirmValues, now time.Time) (dates.Date,
 	date, err := dates.Parse(v.Date)
 	if err != nil {
 		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
-	} else if afterWindow(p, date, now) {
+	} else if afterWindow(p, date, now) && !isStart(text, date, dates.Window{Today: dates.FromTime(now.In(p.Location))}) {
 		errs["date"] = "is in the future" // it would stay the sender's latest reference (§10.8)
 	}
 	return date, errs

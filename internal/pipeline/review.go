@@ -167,11 +167,11 @@ func (d *Daemon) fileFromReview(it *reviewItem, action string, v ResolveValues, 
 		return ResolveResult{}, err
 	}
 	kept, known := schemeOf(p, v.Category, it.proposal, own) // stays learned
-	v, date, errs := CheckValues(p, v, known, d.clk.Now())
+	text := d.cachedText(it.fileID)
+	v, date, errs := CheckValues(p, v, known, text, d.clk.Now())
 	if len(errs) > 0 {
 		return ResolveResult{}, errs
 	}
-	text := d.cachedText(it.fileID)
 	dir, names, errs := TargetNames(p, v, date, it.proposal, own, text, extOf(it.fileRel))
 	if len(errs) > 0 {
 		return ResolveResult{}, errs

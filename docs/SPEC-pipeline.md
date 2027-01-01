@@ -15,7 +15,7 @@ loop:
   drain queued commands
   if halted or kill switch: log state change once; continue
   maybe reload config; check policy not writable (config_tamper)
-  after a start or a change of accounts or clients: check the keys of all documents (§10.8, C253)
+  after a start or a change of accounts, clients or contracts: check the keys of all documents (§10.8, C253)
   run_id := ULID(); append run_started
   for c in scan.List(inbox) by name, up to max_files_per_run eligible:
       drain queued commands
@@ -292,6 +292,11 @@ Order: (1) rule extractor → (2) generic extractor → (3) grounded LLM date. A
 - Candidates without a keyword are never chosen. Several top-scored candidates with different dates → `date_ambiguous`.
 - Keywords match as whole words (no letter directly before or after), so `per` does not match in "Super" and `datum` not inside `rechnungsdatum`, where the longer keyword applies with its own weight. Distance is counted in runes between the end of the keyword and the start of the date (M1.6).
 
+**Start dates** (C266). A policy is filed by the day on which it begins, not by the date of its letter. If the proposal comes from the archive match or from precedents, and most of the first five documents it is filed like, and at least two, are dated by the start date they print, the date is the printed start date (`date_source: start`). For precedents, these are the most similar ones in the proposed folder, also those of other contracts. It is learned, so there is no setting, and it does not apply to categories named by payment or to a rule.
+
+- Keywords: `gültig ab`, `gültig vom`, `valid from`, `in kraft ab`, `vertragsbeginn`, `versicherungsbeginn` (100), `beginn` (80), `ab` (40); scoring and ambiguity as above.
+- The window reaches **400 days** ahead: the policy for the next year comes in the autumn. The user can enter or confirm such a date, too, if the document prints it as its start date; any other date after the window stays a slip.
+
 **Dates of something else** (C220). The general keywords `datum`, `date`, `per` and `vom` also stand in front of dates that are not the document's.
 
 - They do not count if the words before the date name another letter, contract or order (`Ihr Schreiben vom`, `Mietvertrag vom`, `Bestellung vom`), a payment (`zahlbar per`, `fällig per`, `due date`), a delivery or a birth (`date of birth`).
@@ -324,6 +329,7 @@ Details (M3.1, C54; `internal/grounding`):
 - An issuer with `/ \ < > { } |` or `..` is a path or a command, not a name: not grounded.
 - The date counts if it is one of the candidates of §10.4 in the text and inside the window.
 - An **ungrounded issuer** is never pre-filled. What the model read is kept in `issuers` as a hint for the user, and the document goes to review (`llm_ungrounded_field`).
+- **The user's own address is no sender** (C265): a name that the archive does not know as a sender and that stands in `text_head` of the documents of at least four senders counts as not grounded. It is the user's name, street or town. `ä`, `ö` and `ü` are the same as `ae`, `oe` and `ue` here.
 - An **ungrounded date** is dropped, as if the model had given none. An **ungrounded amount** is only recorded; amounts are not used for filing. Each of them closes the auto-file gate.
 
 **What the archive adds:**
@@ -404,7 +410,7 @@ The last three are C255: all of this was known, but the document was filed anywa
 
 ### 10.8 Archive match
 
-**Sender keys.** At extraction, each document gets up to three kinds of sender keys (and the keys `account` and `client`, below):
+**Sender keys.** At extraction, each document gets up to three kinds of sender keys (and the keys `account`, `client` and `contract`, below):
 
 | Kind | Value | Stored as |
 |---|---|---|
@@ -427,11 +433,26 @@ As a sender's name it counts only if it is a spelling of the issuer's label: the
 **Algorithm** (only when no rule matched):
 
 1. Compute the document's sender keys.
-2. Find the strongest key kind with at least one matching reference, in the order `qr_iban` → `iban` → `issuer_text`. For `issuer_text`, a reference matches if its `issuer_text` occurs in the document's `text_head` with non-letter/digit neighbours; if several different texts match, the longest wins. No match → step 3 of §10.0 (LLM).
+2. Find the strongest key kind with at least one matching reference, in the order `contract` (*Contracts*, below) → `qr_iban` → `iban` → `issuer_text`. For `issuer_text`, a reference matches if its `issuer_text` occurs in the document's `text_head` with non-letter/digit neighbours; if several different texts match, the longest wins. No match → step 3 of §10.0 (LLM).
 3. **Sender group** G = all references with that key. Restrict G to documents dated within `archive_match.ambiguity_lookback_days` (default 760, so yearly documents count) of the newest one. For an old document, those within that time of its neighbour stay, too (*Old documents*, below).
-4. If G contains **more than one category**, or one that the policy does not have any more (C252) → no archive match (ambiguous sender). The LLM gets the sender's categories as a hint (§10.2), and the review item offers a rule draft (§14.2).
+4. If G contains **more than one category**, or one that the policy does not have any more (C252) → no archive match (ambiguous sender). The LLM gets the sender's categories as a hint (§10.2), and the review item offers a rule draft (§14.2). The same holds if other documents speak against its folder (*Documents elsewhere*, below).
 5. **Signal terms:** if `text_head` contains a `signal_terms` entry (§7.5) of another category and none of the reference's category → no archive match (`archive_signal_conflict`), continue with the LLM. Example: the first tax statement from a bank that so far only sent account statements.
 6. Otherwise the **reference** is the latest document in G (highest `doc_date`, then highest archive `seq`). The proposal takes its category and issuer label (`files.issuer`), and its `dir_pattern`/`name_pattern` if set (§11.1); the date comes from §10.4; placeholders are rendered for the new document (§11). A pattern that no longer validates (e.g. after a policy change) is ignored and the category defaults are used.
+
+**Contracts** (C264). One sender can have several contracts with the user, such as two phone contracts, a card for each currency, or one insurance number for each member of the family. Each has its own name, folder or payment method, and the sender's latest document says nothing about which one this is. `policy.contracts` lists their numbers.
+
+- **Key:** a document that prints the number of **exactly one** of these contracts gets the key `contract`: `hex(HMAC-SHA256(sender_key, "contract:" + label))`. The label counts, not the number, so a card and the one that replaced it are one contract. A number is found as a client number is (below), in upper or lower case. Keys stay right as below (C253).
+- **Group:** the references with this key are G, unless the text lacks what the documents of each of their senders have (C117): the statement of a bank can show the number for a payment. That another sender is named does not count here, because the statement of a card names every shop.
+- **Of another contract:** if G comes from an IBAN or the text, the references of other contracts do not belong to it. If the document prints none of the numbers, no reference of a contract does: nothing says which one it is. If nothing is left, there is no archive match.
+- **What, not only whose:** the number also stands in policies, letters and bank statements. A contract therefore needs a reference in G with a similarity of at least 400 ‰ (§10.9), else the category is open.
+- A contract has no folder of its own in the settings. What is learned from its documents is enough, so the archive stays as it is.
+
+**Documents elsewhere** (C265). Many documents are in the archive without being references, because their names follow no template. They count against a match, too. The category is open, and the sender known, if
+
+- a document in another main folder than those of G is at least 400 ‰ similar and more than 50 ‰ more similar than any of G; or
+- the sender (same IBAN, company number, web domain or contract) also has documents without a category in another main folder, and none of G is at least 400 ‰ similar.
+
+An insurance that sends invoices also sends policies and benefit statements; before, each of them was proposed as an invoice. The other references of the sender do not count here, because step 3 has decided which of them have a say. The LLM gets no category as a hint then.
 
 **Is the folder clear?** (C216) The latest reference tells the folder of the next document, unless the others speak against it. Of the sender's references of the category (in step 6 those of G), the folder is **not clear** if
 
@@ -487,7 +508,7 @@ The files are only read. `classification` (`imported`) carries `payment`.
 
 - **Category setting** `separate_by: account` (account statements) or `separate_by: client` (documents on client level, e.g. tax certificates, which name no IBAN). Own accounts are those of `policy.accounts`, own client numbers those of `policy.clients`.
 - **Keys:** a document that contains **exactly one** own IBAN, **with no other IBAN before it**, gets the key `account`, one that contains **exactly one** own client number the key `client`: `hex(HMAC-SHA256(sender_key, kind + ":" + value))`, journaled and stored like the sender keys. They never identify a sender. An own IBAN after another one is the other side of a transfer: the statement is then of an account that is not in `policy.accounts` (C212). If such a statement does not print its own IBAN, or an unknown client number stands next to a known one, TidySafe cannot see that. Whether a document fulfils this can change after it was read: see *Keys stay right* below. A client number is found with or without its separators (`.`, `-`, space), with its leading zeros, not inside a longer number or word; a part after a separator may follow (`0012345.020`). First names are not used: certificates of children name their parents too.
-- **Keys stay right** (C253): a key can become wrong later, because the user adds or removes an account or a client, or because an older version read the document in another way (C212, C248). A document with two clients, of which the policy had one, would go on teaching its folder for that one. So the first scan after every start, and after a change of `accounts` or `clients`, compares the keys of all documents in the archive, in review and in the trash with what their cached texts give now, and journals those that differ (`extraction_done` with `rekey: true`). No document is decided before this is done. It makes way for the user's commands and then goes on. A document without a cached text keeps its keys until it is read again.
+- **Keys stay right** (C253): a key can become wrong later, because the user adds or removes an account, a client or a contract, or because an older version read the document in another way (C212, C248). A document with two clients, of which the policy had one, would go on teaching its folder for that one. So the first scan after every start, and after a change of `accounts`, `clients` or `contracts`, compares the keys of all documents in the archive, in review and in the trash with what their cached texts give now, and journals those that differ (`extraction_done` with `rekey: true`). No document is decided before this is done. It makes way for the user's commands and then goes on. A document without a cached text keeps its keys until it is read again.
 - **Scheme:** for a proposal with such a category, **whatever its method**, `dir_pattern` and `name_pattern` come from the latest reference with the same category and the same key (`account` or `client`), never from the sender's latest document or from a similar one (§10.9). If several references have that date, the more usual scheme counts; if the folder is not clear (as for a sender, above), none counts, and the document goes to review (`new_account`, C213, C216). The same holds for a folder with the number of something else, such as another custody account of the client (C254). If only the name is not clear, because the names went to and fro from one date to another or two on the latest date are equally usual, the template of the category names the document (C217). Only references with a learned folder count. The review form is filled in the same way for the chosen category.
 - **Unknown account or client:** without such a reference, or if the document is not clearly of one, it goes to review (`new_account`) and cannot be filed or approved without a folder entered by the user. Nothing is ever filed into the category's own `dir`, which is only required by the policy format. With *Use this folder and name scheme …* the account or client is known from then on. The folder may have any name and depth allowed by §11.1.
 - **After undo or Correct** the document keeps its folder in the proposal.
@@ -513,12 +534,13 @@ Details (M2.5):
 1. **Every archived document is read once.** Tracked files of a supported type whose text is not in the cache are read like imports: by the reconciliation in its slices after the inbox scan, and by `index-archive`. `extraction_done` records their sender keys; there is no `classification`. A file that cannot be read is tried once per start. The same goes for a **reference whose text is lost** (missing or damaged, although `extraction_done` had `text_chars` > 0; C247): it is read again before the others and stays the reference it is. If that fails, it counts as a reference without a text until the next start.
 2. **Comparison** with all archived documents, except those only the model filed (`llm_auto`):
    - *Similarity:* the different words (3 bytes or more, letters only, case-folded) of `text_head`; weight `ln(1 + (N+1)/(n+1))` for a word that `n` of the `N` archived documents have; cosine, in per mille. Recurring documents of one sender differ mainly in their digits.
-   - *Evidence:* the same IBAN sender key, company number or web domain.
+   - *Evidence:* the same IBAN sender key, company number, web domain or contract (C264).
    - A precedent has a similarity of at least **400 ‰**, or of at least **200 ‰** with evidence. The five most similar ones count. In the folder of the most similar one, all at most **50 ‰** below it count as equally similar, because such small differences come from the scan: they come first, the newest at the top (C259), by the date TidySafe knows, else the one in the name or the folder.
+   - *Contracts* (C264): documents of other contracts do not count if one of the same contract is in the folder of the most similar one, or at most **150 ‰** less similar than that; its folder is then the one that counts.
 3. **Folder:** that of the most similar one, as a pattern (`{year}`, `{month}`; §11.1), folders of `old_folders` one level up. Other folders among the five are listed in the proposal (`dirs`) and offered in the review form.
 4. **Category:** that of a reference among the precedents in this folder; else the only category whose `dir` it is; else the only one of the references in it; else the only one below the same main folder. If **several categories share this `dir`** (C258), what the other documents in it are says nothing about this one: a reference among the precedents does not count if `text_head` has a signal term of another of these categories and none of its own; else it is the only one of them with a signal term in `text_head`; else the category stays open. **Sender:** the one the archive match knows if only the category was open (§10.8 step 4); otherwise it stays open, because a similar form does not make it the same sender. After a signal-term conflict (§10.8 step 5) there is no precedent: the similar documents are those of the rejected category.
 5. **The model** is asked only if the category or the sender is still open, and fills in only those (and the date, if no other source has one). Without the server the document waits (row 19). If the category stays open, the user chooses it and the folder is kept.
-6. **Name:** the scheme at least two of the precedents share, if it shows the date. A name **without a date** counts if the proposed folder has `{year}` and the newest two folders with equally similar documents have one such document each, with the same name (C260): the folder then says the year. If a folder has several, such as the same form for each person of a family, nothing says whose this one is, and there is no name; nor if the name has the number of something else (C219). The sender in the name of a precedent whose sender is known becomes `{issuer}`: it is not the sender of this document (C209).
+6. **Name:** the scheme at least two of the precedents share, if it shows the date. A name **without a date** counts if the proposed folder has `{year}` and the newest two folders with equally similar documents have one such document each, with the same name (C260): the folder then says the year. If a folder has several, such as the same form for each person of a family, nothing says whose this one is, and there is no name; nor if the name has the number of something else (C219). The name of a document of another contract, or with the number of a contract this document does not print, never counts. For a document of a contract, one precedent of the same contract is enough if no other is equally similar and its name shows the date (C264). The sender in the name of a precedent whose sender is known becomes `{issuer}`: it is not the sender of this document (C209).
 7. **`separate_by`:** folder and name are those of the document's own account or client. If it has none yet, no folder and no name are proposed, and the document is not filed until the user has entered the folder (§10.8, C208); the folders of the precedents, which can be those of another account, are only offered to choose from (`dirs`). The same holds if the user chooses such a category where it was open.
 
 Journal: `classification` with `method: precedent`, `ref_file_id`, `ref_file_ids` (at most 5, the first is `ref_file_id`), `similarity_pm`, `dir_pattern`, `name_pattern`, `from_model` (`category`, `sender`), `sender_categories` (as for the model). A document that was read changes `refs_version`, so waiting documents are decided again in `dry_run`.
@@ -910,7 +932,7 @@ The monthly file is that of `ts`, but never an older one than the file of the re
 | `file_detected` | daemon | `original_name`, `size`, `type` |
 | `file_skipped` | daemon | `original_name`, `reason` |
 | `file_deferred` | daemon | `reason` (once per file+reason) |
-| `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`), `duration_ms`, `tools`; after `--rekey` or the check of the keys (§10.8, C253) from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
+| `extraction_done` | daemon | `page_count`, `ocr_used`, `text_chars`, `iban_count`, `qr_bill_found`, `sender_keys` [{kind, hash}] (§10.8; `iban`, `account`, `client`, `contract`), `duration_ms`, `tools`; after `--rekey` or the check of the keys (§10.8, C253) from the text cache only `rekey: true`, `text_chars`, `iban_count`, `sender_keys` |
 | `classification` | daemon\|user (*Confirm*, §12.7) | `original_name`, `method` (`rule`/`archive`/`precedent`/`llm`/`imported`), `matched_rules`, `shadowed_rules`, `rule_id`, `category`, `issuer`, `fingerprint`; archive: `ref_file_id`, `ref_seq`, `key_kind`, `group_size`, `group_categories`, `archive_signal_conflict`, `dir_pattern`, `name_pattern` (of the reference), `scheme_ref` (`file_id` of the document the scheme came from; also for rules with `separate_by`), `features` (what pointed to the sender in the text: `web:…`, `id:…`, `name:…`); imported (§10.8): `date`, `issuer_text`, `dir_pattern`, `name_pattern` (§12.7); llm: `model`, `model_digest`, `prompt_sha256`, `confidence_pm`, `margin_pm` (§10.3, C126; -1: not measured), `grounding` {issuer, date, amount: true/false; only what the model gave}, `doc_type`, `issuer_read`, `date_read` (as the model wrote them), `sender_categories` (the hint), `dir_pattern`, `name_pattern`, `scheme_ref`, `duration_ms`. `category` is empty for `unknown` |
 | `decision` | daemon | `decision`, `reason`, `fields`, `date`, `date_source`, `account`, `issuer_text`, `mode` |
 | `mkdir` | daemon | `dir` (Loc) |
@@ -995,7 +1017,7 @@ CREATE TABLE attention (
   kind TEXT PRIMARY KEY, severity TEXT NOT NULL, since TEXT NOT NULL, detail TEXT, seq INTEGER NOT NULL);
 CREATE TABLE sender_keys (file_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('qr_iban','iban','account','client')),
   hash TEXT NOT NULL, PRIMARY KEY (file_id, kind));
-CREATE INDEX idx_sender_keys ON sender_keys(kind, hash);
+CREATE INDEX idx_sender_keys ON sender_keys(kind, hash); -- migration 0004 adds the kind 'contract' (C264)
 CREATE INDEX idx_files_ref ON files(status, method, issuer_text);
 CREATE TABLE rule_hits (rule_id TEXT PRIMARY KEY, hits INTEGER NOT NULL, last_hit TEXT);
 CREATE TABLE approvals (issuer_cf TEXT, category TEXT, count INTEGER NOT NULL, PRIMARY KEY (issuer_cf, category));

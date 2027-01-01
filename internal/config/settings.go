@@ -80,6 +80,7 @@ var settings = map[string]when{
 	"accounts":       byReload,
 	"payments":       byReload,
 	"clients":        byReload,
+	"contracts":      byReload,
 	"categories":     byReload,
 	"name_templates": byReload,
 

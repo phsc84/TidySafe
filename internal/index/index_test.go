@@ -552,3 +552,35 @@ func TestMigrateReviewItems(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// An index from before C264 keeps its keys, and takes those of contracts.
+func TestMigrateSenderKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tidysafe.db")
+	db, err := sql.Open("sqlite", dsn(path, false, "OFF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"migrations/0001.sql", "migrations/0002.sql", "migrations/0003.sql"} {
+		b, _ := migrations.ReadFile(f)
+		if _, err := db.Exec(string(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+		INSERT INTO schema_migrations VALUES (1, 'x'), (2, 'x'), (3, 'x');
+		INSERT INTO sender_keys(file_id, kind, hash) VALUES ('f', 'iban', 'a'), ('f', 'client', 'b')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	ix, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ix.Close()
+	if got := q1(t, ix, `SELECT GROUP_CONCAT(kind||hash, ' ') FROM (SELECT * FROM sender_keys ORDER BY kind)`); got != "clientb ibana" {
+		t.Error(got)
+	}
+	if _, err := ix.DB().Exec(`INSERT INTO sender_keys(file_id, kind, hash) VALUES ('f', 'contract', 'c')`); err != nil {
+		t.Error(err)
+	}
+}

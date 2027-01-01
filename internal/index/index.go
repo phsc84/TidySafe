@@ -25,7 +25,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the highest migration this binary knows.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // projection is the version of how the events change the tables. An index made with another one is built
 // again from the journal at the next start (renew), so that a corrected projection counts for what is in

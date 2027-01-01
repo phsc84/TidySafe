@@ -52,6 +52,8 @@ payments: {}                       # payment methods in invoice names -> bank | 
 
 clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
 
+contracts: {}                      # numbers of contracts, cards, insured persons -> label, e.g. {"K-100200-1": Handy-Anna}
+
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
 categories:
   steuern:

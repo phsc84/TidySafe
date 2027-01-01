@@ -359,7 +359,7 @@ func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 	}
 	base, before := baseName(m.to.rel), baseName(m.entry.path)
 	var newDate *string
-	if shown, ok := d.correctedDate(before, base, date); ok {
+	if shown, ok := d.correctedDate(before, base, date, d.cachedText(m.entry.fileID)); ok {
 		date, newDate = shown, new(shown.String())
 	}
 	after := cat
@@ -387,13 +387,13 @@ func (d *Daemon) learnFromMove(m syncMove) (*event.Learned, error) {
 
 // correctedDate is the date the user put in the name in place of the document's (§12.7, C204). A name
 // that only leaves out the day corrects nothing, and a date in the future is a slip: the document
-// would stay the sender's latest reference (§10.8).
-func (d *Daemon) correctedDate(before, after string, date dates.Date) (dates.Date, bool) {
+// would stay the sender's latest reference (§10.8), unless the document says it is valid from then on (C266).
+func (d *Daemon) correctedDate(before, after string, date dates.Date, text string) (dates.Date, bool) {
 	shown, ok := naming.DateIn(after)
 	if !ok || !strings.Contains(before, date.String()) || strings.HasPrefix(date.String(), shown.String()) {
 		return dates.Date{}, false
 	}
-	return shown, !afterWindow(d.cfg.Policy, shown, d.clk.Now())
+	return shown, !afterWindow(d.cfg.Policy, shown, d.clk.Now()) || isStart(text, shown, d.dateWindow())
 }
 
 // dirScheme is the folder scheme a document at dir teaches (§12.7): "" in a folder of its

@@ -20,12 +20,16 @@ import (
 // refWhere selects the reference set of §10.8 (llm_auto is not a reference until confirmed).
 const refWhere = `f.status = 'archived' AND f.method IN ('rule', 'user', 'archive', 'imported')`
 
+// contractOf is the contract key of the file f (C264).
+const contractOf = `COALESCE((SELECT hash FROM sender_keys c WHERE c.file_id = f.file_id AND c.kind = 'contract'), '')`
+
 type reference struct {
 	fileID, category, issuer, issuerText, docDate, dirPattern, namePattern string
 	archivedSeq                                                            int64
 	folder                                                                 string // where it lies, without the old folders
 	placed                                                                 bool   // the user put it where it is, not TidySafe
 	gone                                                                   bool   // the policy does not have its category any more
+	contract                                                               string // key of its contract, "" if it prints the number of none (C264)
 }
 
 // queryRefs reads references, also those of a category that the policy does not have any more: no new document can
@@ -35,9 +39,9 @@ func (d *Daemon) queryRefs(q string, args ...any) ([]reference, error) {
 	categories := d.cfg.Policy.Categories
 	err := d.rows(`SELECT f.file_id, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.issuer_text, ''),
 		COALESCE(f.doc_date, ''), COALESCE(f.dir_pattern, ''), COALESCE(f.name_pattern, ''), COALESCE(f.archived_seq, 0),
-		f.method IN ('user', 'imported'), COALESCE(f.rel_path, '') `+q, args, func(scan func(...any) error) error {
+		f.method IN ('user', 'imported'), COALESCE(f.rel_path, ''), `+contractOf+` `+q, args, func(scan func(...any) error) error {
 		var r reference
-		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq, &r.placed, &r.folder); err != nil {
+		if err := scan(&r.fileID, &r.category, &r.issuer, &r.issuerText, &r.docDate, &r.dirPattern, &r.namePattern, &r.archivedSeq, &r.placed, &r.folder, &r.contract); err != nil {
 			return err
 		}
 		r.folder = d.cfg.Policy.LiveDir(path.Dir(r.folder))
@@ -84,6 +88,9 @@ func (d *Daemon) archiveMatch(s *study) (*decide.Proposal, *senderHint) {
 			one = latestSender(m.group, m.date)
 		}
 		if one == nil || m.contradicted(one) {
+			if m.elsewhere() {
+				return nil, nil
+			}
 			return d.severalSenders(s, m.kind, m.group, issuers), nil
 		}
 		m.group = one
@@ -101,20 +108,14 @@ type archiveMatcher struct {
 	all      []reference // every reference, to compare the text with
 	features []string    // of the text, that led to the group
 	date     string      // of the document, "" if it is not known
+	contract string      // key of the contract whose number the document prints, "" if there is none
 }
 
-// findGroup runs steps 1–2: the strongest key kind with a matching reference, unless the text speaks
-// of another sender (C211), else the text. While the text of a reference is lost, nothing can be found out (C247).
+// findGroup runs steps 1–2: the references with the same contract (C264), else with the same IBAN, unless the text
+// speaks of another sender (C211), else those the text points to. While the text of a reference is lost, nothing can
+// be found out (C247).
 func (m *archiveMatcher) findGroup() bool {
 	d, fileID := m.d, m.s.fileID
-	for _, k := range d.senderKeys(m.s.facts.IBANs) {
-		refs, err := d.queryRefs(`FROM sender_keys s JOIN files f ON f.file_id = s.file_id
-			WHERE s.kind = ? AND s.hash = ? AND f.file_id != ? AND `+refWhere, k.Kind, k.Hash, fileID)
-		if err == nil && len(refs) > 0 {
-			m.group, m.kind = refs, k.Kind
-			break
-		}
-	}
 	var err error
 	if m.all, err = d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID); err != nil {
 		return false
@@ -123,13 +124,39 @@ func (m *archiveMatcher) findGroup() bool {
 		d.log.Warn("the archive is not asked for the sender: the text of a reference has to be read again")
 		return false
 	}
-	m.group, m.all = d.withNames(m.group), d.withNames(m.all)
-	if m.kind != "" && !m.ofAnother() {
-		return true
+	m.all = d.withNames(m.all)
+	if own := d.contractKey(m.s.facts.Text); len(own) > 0 {
+		m.contract = own[0].Hash
+		if m.group = m.withKey(own[0]); len(m.group) > 0 && !m.foreign() {
+			m.kind = config.KeyContract
+			return true
+		}
 	}
-	m.kind = ""
-	m.group = m.byText(nil)
+	for _, k := range d.senderKeys(m.s.facts.IBANs) {
+		if m.group = m.withKey(k); len(m.group) > 0 && !m.ofAnother() {
+			m.kind = k.Kind
+			m.group = m.sameContract(m.group)
+			return len(m.group) > 0
+		}
+	}
+	m.group = m.sameContract(m.byText(nil))
 	return len(m.group) > 0
+}
+
+// withKey are the references with a key of the document.
+func (m *archiveMatcher) withKey(k event.SenderKey) []reference {
+	refs, err := m.d.queryRefs(`FROM sender_keys s JOIN files f ON f.file_id = s.file_id
+		WHERE s.kind = ? AND s.hash = ? AND f.file_id != ? AND `+refWhere, k.Kind, k.Hash, m.s.fileID)
+	if err != nil {
+		return nil
+	}
+	return m.d.withNames(refs)
+}
+
+// sameContract leaves out the references of another contract (C264): their name and payment method are those of that
+// contract. If the document prints the number of none, nothing says that it is of theirs.
+func (m *archiveMatcher) sameContract(refs []reference) []reference {
+	return slices.DeleteFunc(slices.Clone(refs), func(r reference) bool { return r.contract != "" && r.contract != m.contract })
 }
 
 // ofAnother reports whether the text speaks against the senders with the document's IBAN (C211): it
@@ -142,6 +169,11 @@ func (m *archiveMatcher) ofAnother() bool {
 			return true
 		}
 	}
+	return m.foreign()
+}
+
+// foreign reports whether the text lacks what the documents of each sender in the group have.
+func (m *archiveMatcher) foreign() bool {
 	for _, label := range issuersOf(m.group) {
 		if !m.contradicted(ofIssuer(m.group, issuerKey(label))) {
 			return false
@@ -254,6 +286,11 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 	if len(cats) > 1 {
 		return nil, hint
 	}
+	if m.elsewhere() { // the category is open, too (C265)
+		hint.categories = nil
+		return nil, hint
+	}
+	m.s.datedLike(m.group)
 	// Step 5: a signal term of another category and none of the reference's category.
 	if signalConflict(m.head, ref.category, p.Categories) {
 		found.SignalConflict, hint.rejected = true, true
@@ -263,6 +300,35 @@ func (m *archiveMatcher) propose() (*decide.Proposal, *senderHint) {
 	m.s.note(found)
 	return &decide.Proposal{Method: "archive", Category: ref.category, Issuer: ref.issuer, IssuerText: ref.issuerText,
 		DirPattern: ref.dirPattern, NamePattern: ref.namePattern, Dirs: others}, nil
+}
+
+// elsewhere reports whether documents that are no references speak against the folders of the group (C265): an
+// archived document in another main folder is clearly more similar, or the sender also has documents in another main
+// folder whose category TidySafe does not know, and none of the group is similar. The number of a contract says whose
+// a document is but not what it is, so a similar one in the group is always needed for it. The other references of the
+// sender do not count here: which of them have a say is decided by their time (keepRecent).
+func (m *archiveMatcher) elsewhere() bool {
+	home, mine, known := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, r := range m.group {
+		home[foldCase.String(topFolder(r.folder))], mine[r.fileID] = true, true
+	}
+	for _, label := range issuersOf(m.group) {
+		for _, r := range ofIssuer(m.all, issuerKey(label)) {
+			known[r.fileID] = true
+		}
+	}
+	here, there, untold := 0, 0, m.kind == config.KeyContract
+	for _, pr := range m.d.similarTo(m.s) {
+		switch {
+		case mine[pr.fileID]:
+			here = max(here, pr.similarity)
+		case known[pr.fileID]:
+		case !home[foldCase.String(topFolder(pr.dir))]:
+			there = max(there, pr.similarity)
+			untold = untold || pr.category == "" && (pr.evidence || pr.contract != "" && pr.contract == m.contract)
+		}
+	}
+	return there >= minSimilarity && there > here+equallySimilar || untold && here < minSimilarity
 }
 
 // latestSender restricts a group (latest first) to the issuer of its latest three references, e.g.

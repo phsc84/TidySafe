@@ -57,11 +57,17 @@ func checkIssuer(issuer string, errs FieldErrors) {
 	}
 }
 
+// isStart reports whether the date is the day from which the document says it is valid (C266).
+func isStart(text string, date dates.Date, w dates.Window) bool {
+	start := dates.Start(text, w)
+	return start.Found && start.Date == date
+}
+
 // CheckValues validates the values of a resolution (§14.1, §11.1) and returns them cleaned: folder
 // and name in NFC, no payment for categories without one. known is false if the folder of the
 // document's account or client has to be entered (C42). The review page uses it to show the result
-// without filing.
-func CheckValues(p *config.Policy, v ResolveValues, known bool, now time.Time) (ResolveValues, dates.Date, FieldErrors) {
+// without filing. text is that of the document: the day from which it says it is valid may lie further ahead (C266).
+func CheckValues(p *config.Policy, v ResolveValues, known bool, text string, now time.Time) (ResolveValues, dates.Date, FieldErrors) {
 	errs := FieldErrors{}
 	cat, ok := p.Categories[v.Category]
 	if !ok {
@@ -73,7 +79,7 @@ func CheckValues(p *config.Policy, v ResolveValues, known bool, now time.Time) (
 		FutureDays: p.Extraction.DateWindow.FutureDays}
 	if err != nil {
 		errs["date"] = "use YYYY-MM-DD, or YYYY-MM without a day"
-	} else if !w.Contains(date) {
+	} else if !w.Contains(date) && !isStart(text, date, w) {
 		errs["date"] = "outside the date window"
 	} else if date.MonthOnly() && p.HasPayment(v.Category) {
 		errs["date"] = "enter the day it was paid" // C44, C133

@@ -63,6 +63,8 @@ func TestCheckValues(t *testing.T) {
 		{"no sender", with(func(v *ResolveValues) { v.Issuer = "" }), true, "issuer"},
 		{"no date", with(func(v *ResolveValues) { v.Date = "5.11.2026" }), true, "date"},
 		{"too far ahead", with(func(v *ResolveValues) { v.Date = "2027-01-08" }), true, "date"},
+		{"the day on which it begins", ResolveValues{Category: "steuern", Issuer: "Amt", Date: "2027-03-01"}, true, ""},
+		{"another day after the window", ResolveValues{Category: "steuern", Issuer: "Amt", Date: "2027-03-02"}, true, "date"},
 		{"as far ahead as allowed", with(func(v *ResolveValues) { v.Date = "2027-01-07" }), true, ""},
 		{"paid in a month", with(func(v *ResolveValues) { v.Date = "2026-11" }), true, "date"},
 		{"another document in a month", ResolveValues{Category: "steuern", Issuer: "Amt", Date: "2026-11"}, true, ""},
@@ -75,7 +77,7 @@ func TestCheckValues(t *testing.T) {
 		{"name and suffix together too long", with(func(v *ResolveValues) { v.Name, v.Suffix = long, long }), true, "suffix"},
 		{"name and suffix", with(func(v *ResolveValues) { v.Name, v.Suffix = long[:naming.MaxBaseBytes-11], strings.Repeat("b", 10) }), true, ""},
 	} {
-		got, _, errs := CheckValues(p, c.v, c.known, now)
+		got, _, errs := CheckValues(p, c.v, c.known, "Police\nGültig ab: 01.03.2027", now)
 		var wrong []string
 		for f := range errs {
 			wrong = append(wrong, f)
@@ -87,7 +89,7 @@ func TestCheckValues(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, got)
 		}
 	}
-	if v, _, errs := CheckValues(p, ResolveValues{Category: "steuern", Issuer: "Amt", Date: "2026-11", Payment: "Karte", Suffix: "_ zwei _"}, true, now); len(errs) != 0 || v.Payment != "" || v.Suffix != "zwei" {
+	if v, _, errs := CheckValues(p, ResolveValues{Category: "steuern", Issuer: "Amt", Date: "2026-11", Payment: "Karte", Suffix: "_ zwei _"}, true, "", now); len(errs) != 0 || v.Payment != "" || v.Suffix != "zwei" {
 		t.Errorf("tidied: %+v %v", v, errs)
 	}
 }

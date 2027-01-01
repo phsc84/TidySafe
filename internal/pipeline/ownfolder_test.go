@@ -29,7 +29,7 @@ func TestContainsNumber(t *testing.T) {
 		"12345":                        false, // as printed, with the zeros
 		"":                             false,
 	} {
-		if got := containsNumber(text, "001.2345"); got != want {
+		if got := containsNumber(text, "0012345"); got != want {
 			t.Errorf("%q: %v", text, got)
 		}
 	}

@@ -171,6 +171,9 @@ func (d *Daemon) classifyLLM(s *study, hint *senderHint, w dates.Window) *decide
 	case pr.Issuer != "":
 		if label, refs := d.knownSender(fileID, o.Issuer); label != "" {
 			pr.Issuer, known = label, refs
+		} else if d.ofMany(fileID, o.Issuer) { // the user's own street, not a sender (C265)
+			pr.Issuer, pr.IssuerText, pr.Issuers = "", "", []string{o.Issuer}
+			checks["issuer"], allGrounded = false, false
 		}
 	}
 	schemeRef, date := "", d.docDate(s, pr.Category)
@@ -304,6 +307,29 @@ func (d *Daemon) knownSender(fileID, issuer string) (string, []reference) {
 		return "", nil
 	}
 	return refs[0].issuer, refs
+}
+
+// minMany: a name at the beginning of the documents of so many senders is none of them.
+const minMany = 4
+
+// umlauts are written in both ways in addresses.
+var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue")
+
+// ofMany reports whether a name stands at the beginning of the documents of many senders, such as the user's own name,
+// street or town (C265).
+func (d *Daemon) ofMany(fileID, name string) bool {
+	refs, err := d.queryRefs(`FROM files f WHERE f.file_id != ? AND `+refWhere, fileID)
+	if err != nil {
+		return false
+	}
+	name = umlauts.Replace(foldCase.String(name))
+	issuers := map[string]bool{}
+	for _, r := range refs {
+		if k := issuerKey(r.issuer); k != "" && !issuers[k] && containsWord(umlauts.Replace(d.profile(r.fileID).head), name) {
+			issuers[k] = true
+		}
+	}
+	return len(issuers) >= minMany
 }
 
 // decisionState changes when a document could be decided differently without the model.

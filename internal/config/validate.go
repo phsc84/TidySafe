@@ -23,6 +23,8 @@ var (
 	categoryIDRE   = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 	uuidRE         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	ocrLanguageRE  = regexp.MustCompile(`^[a-z]{3}(_[a-z]+)?$`) // tesseract codes: deu, eng, chi_sim
+	contractRE     = regexp.MustCompile(`^[A-Za-z0-9]+([.\- ][A-Za-z0-9]+)*$`)
+	digitRE        = regexp.MustCompile(`[0-9]`)
 	clientNumberRE = regexp.MustCompile(`^[0-9]+([.\- ][0-9]+)*$`)
 	placeholderRE  = regexp.MustCompile(`\{[^{}]*\}`)
 	iCloudSourceRE = regexp.MustCompile(`^/Users/[^/]+/Library/Mobile Documents/com~apple~CloudDocs/.+`)
@@ -220,6 +222,8 @@ func validate(c *Policy) (warnings []string, out []string) {
 			p.add("clients."+number, "needs a label")
 		}
 	}
+
+	c.validateContracts(&p)
 
 	// accounts: valid IBAN -> label that the sanitizer leaves unchanged (§11 {account?}).
 	for iban, label := range c.Accounts {
@@ -471,4 +475,23 @@ func set(xs ...string) map[string]bool {
 		m[x] = true
 	}
 	return m
+}
+
+// validateContracts: number as printed -> label; several numbers with one label are one contract (§10.8, C264).
+func (c *Policy) validateContracts(p *problems) {
+	seen := map[string]bool{}
+	for _, number := range sortedKeys(c.Contracts) {
+		code := Code(number)
+		digits := len(digitRE.FindAllString(code, -1))
+		switch {
+		case !contractRE.MatchString(number) || digits < 5 || len(code) > 30:
+			p.add("contracts", "key %q must be a number with at least 5 digits and at most 30 letters and digits, with . - or space between them", number)
+		case seen[code]:
+			p.add("contracts", "%q is listed twice", number)
+		}
+		seen[code] = true
+		if strings.TrimSpace(c.Contracts[number]) == "" {
+			p.add("contracts."+number, "needs a label")
+		}
+	}
 }

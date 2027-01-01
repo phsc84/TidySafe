@@ -43,6 +43,7 @@ type textProfile struct {
 	head         string // case-folded
 	tokens       map[string]bool
 	due, invoice string // printed dates (§10.4, C44); "" if none or not clear
+	start        string // the day from which it says it is valid (C266)
 }
 
 func (d *Daemon) profile(fileID string) textProfile {
@@ -51,7 +52,11 @@ func (d *Daemon) profile(fileID string) textProfile {
 	}
 	text := d.cachedText(fileID)
 	p := textProfile{read: text != "", head: foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars)), tokens: textTokens(text)}
-	due, invoice := dates.Printed(text, dates.Window{Today: dates.FromTime(d.clk.Now()), PastYears: 100, FutureDays: 400})
+	w := dates.Window{Today: dates.FromTime(d.clk.Now()), PastYears: 100, FutureDays: 400}
+	due, invoice := dates.Printed(text, w)
+	if start := dates.Start(text, w); start.Found {
+		p.start = start.Date.String()
+	}
 	if due.Found {
 		p.due = due.Date.String()
 	}

@@ -30,6 +30,21 @@ var dueKeywords = []keyword{
 	{[]rune("due date"), 100}, {[]rune("payment due"), 100}, {[]rune("date paid"), 100}, {[]rune("paid on"), 100}, {[]rune("charged on"), 100},
 }
 
+// startKeywords announce the day from which a contract or a policy is valid (C266), see Start.
+var startKeywords = []keyword{
+	{[]rune("gültig ab"), 100}, {[]rune("gültig vom"), 100}, {[]rune("valid from"), 100}, {[]rune("in kraft ab"), 100},
+	{[]rune("vertragsbeginn"), 100}, {[]rune("versicherungsbeginn"), 100}, {[]rune("beginn"), 80}, {[]rune("ab"), 40},
+}
+
+// StartDays is how many days ahead a start date may lie: a policy for the next year comes in the autumn.
+const StartDays = 400
+
+// Start finds the day from which the document says it is valid. The window is the usual one, but reaches StartDays ahead.
+func Start(text string, w Window) Result {
+	w.FutureDays = max(w.FutureDays, StartDays)
+	return certain(text, w, startKeywords, pick(candidates(text, w, 0, startKeywords)))
+}
+
 // Printed finds the dates printed on an invoice that say something about its payment: the date
 // it is due or charged, and the invoice date.
 func Printed(text string, w Window) (due, invoice Result) {

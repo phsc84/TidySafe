@@ -26,7 +26,8 @@ const (
 	minSimilarity         = 400
 	minSimilarityEvidence = 200 // with the same IBAN, company number or web domain
 	comparedPrecedents    = 5
-	equallySimilar        = 50 // so far below the most similar one, the scan makes the difference (C259)
+	equallySimilar        = 50  // so far below the most similar one, the scan makes the difference (C259)
+	nearlySimilar         = 150 // so far below it, one of the same contract still counts more (C264)
 )
 
 // form is what an archived text offers for the comparison. It never changes for a file_id.
@@ -112,8 +113,10 @@ type precedent struct {
 	dir, dirPattern  string
 	name             string // without extension
 	similarity       int
-	evidence         bool // same IBAN, company number or web domain
-	equal            bool // as similar as the most similar one (nearest)
+	evidence         bool   // same IBAN, company number or web domain
+	equal            bool   // as similar as the most similar one (nearest)
+	contract         string // key of its contract (C264), "" if it prints the number of none
+	other            bool   // of another contract than the document
 }
 
 // similarDocs compares a document with every archived one that a user has put in its place, the most
@@ -124,14 +127,18 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	for _, k := range d.senderKeys(f.IBANs) {
 		keys[k.Hash] = true
 	}
-	type row struct{ id, rel, category, issuer, date, hash string }
+	contract := ""
+	for _, k := range d.contractKey(f.Text) {
+		contract = k.Hash
+	}
+	type row struct{ id, rel, category, issuer, date, hash, contract string }
 	var all []row
 	err := d.rows(`SELECT f.file_id, f.rel_path, COALESCE(f.category, ''), COALESCE(f.issuer, ''), COALESCE(f.doc_date, ''),
-			COALESCE((SELECT GROUP_CONCAT(hash) FROM sender_keys s WHERE s.file_id = f.file_id AND s.kind = 'iban'), '')
+			COALESCE((SELECT GROUP_CONCAT(hash) FROM sender_keys s WHERE s.file_id = f.file_id AND s.kind = 'iban'), ''), `+contractOf+`
 		FROM files f WHERE f.status = 'archived' AND f.rel_path IS NOT NULL AND f.file_id <> ?
 			AND (f.method IS NULL OR f.method IN ('rule', 'user', 'archive', 'imported'))`, []any{fileID}, func(scan func(...any) error) error {
 		var r row
-		err := scan(&r.id, &r.rel, &r.category, &r.issuer, &r.date, &r.hash)
+		err := scan(&r.id, &r.rel, &r.category, &r.issuer, &r.date, &r.hash, &r.contract)
 		all = append(all, r)
 		return err
 	})
@@ -140,18 +147,7 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	}
 	fs := d.run.texts.forms
 	for _, r := range all {
-		if _, ok := fs.byID[r.id]; ok {
-			continue
-		}
-		text := d.cachedText(r.id)
-		if text == "" {
-			continue // not read yet
-		}
-		fm := form{words: fs.words(foldCase.String(extract.TextHead(text, p.Extraction.TextHeadChars))), tokens: textTokens(text)}
-		fs.byID[r.id] = fm
-		for _, id := range fm.words {
-			fs.df[id]++
-		}
+		d.readForm(r.id)
 	}
 	mine, tokens := fs.words(foldCase.String(f.TextHead)), textTokens(f.Text)
 	before := d.before()
@@ -174,7 +170,8 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 			continue // a folder for one month only (C205)
 		}
 		pr := precedent{fileID: r.id, category: r.category, issuer: r.issuer, date: date, similarity: fs.similarity(mine, fm.words),
-			name: baseName(r.rel), dir: dir, dirPattern: pattern, evidence: r.hash != "" && keys[r.hash]}
+			name: baseName(r.rel), dir: dir, dirPattern: pattern, evidence: r.hash != "" && keys[r.hash] || contract != "" && r.contract == contract,
+			contract: r.contract, other: r.contract != "" && r.contract != contract}
 		for t := range tokens {
 			pr.evidence = pr.evidence || fm.tokens[t]
 		}
@@ -182,6 +179,40 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].similarity > out[j].similarity })
 	return out, nil
+}
+
+// readForm remembers the form of an archived document, if its text has been read.
+func (d *Daemon) readForm(fileID string) {
+	fs := d.run.texts.forms
+	if _, ok := fs.byID[fileID]; ok {
+		return
+	}
+	text := d.cachedText(fileID)
+	if text == "" {
+		return
+	}
+	fm := form{words: fs.words(foldCase.String(extract.TextHead(text, d.cfg.Policy.Extraction.TextHeadChars))), tokens: textTokens(text)}
+	fs.byID[fileID] = fm
+	for _, id := range fm.words {
+		fs.df[id]++
+	}
+}
+
+// similarTo are the similar documents of the one at hand, looked up once.
+func (d *Daemon) similarTo(s *study) []precedent {
+	if s.similar == nil {
+		docs, err := d.similarDocs(s.fileID, s.facts)
+		if err != nil {
+			d.log.Warn("similar documents not looked up", "file_id", s.fileID, "error", errorCode(err))
+		}
+		s.similar = append([]precedent{}, docs...)
+	}
+	return s.similar
+}
+
+// counts reports whether a document is similar enough to say something.
+func (pr precedent) counts() bool {
+	return pr.similarity >= minSimilarity || pr.evidence && pr.similarity >= minSimilarityEvidence
 }
 
 // foundPrecedent is a proposal from similar documents before the model and the schemes complete it.
@@ -196,21 +227,19 @@ type foundPrecedent struct {
 // the newest first of those equally similar (C259), then those among the first five; dirs are the other folders
 // of the first five. docs has the most similar first.
 func nearest(docs []precedent) (like []precedent, dirs []string) {
-	rank, equal := 0, 0
-	best := precedent{}
-	for _, pr := range docs {
-		if pr.similarity < minSimilarity && !(pr.evidence && pr.similarity >= minSimilarityEvidence) {
-			continue
-		}
-		if rank++; rank == 1 {
-			best = pr
-		}
-		pr.equal = pr.similarity >= best.similarity-equallySimilar
-		switch same := pr.dirPattern == best.dirPattern; {
+	docs = slices.DeleteFunc(slices.Clone(docs), func(pr precedent) bool { return !pr.counts() })
+	if len(docs) == 0 {
+		return nil, nil
+	}
+	docs, home := ofContract(docs)
+	top, equal := docs[slices.IndexFunc(docs, func(pr precedent) bool { return pr.dirPattern == home })].similarity, 0
+	for i, pr := range docs {
+		pr.equal = pr.similarity >= top-equallySimilar
+		switch same := pr.dirPattern == home; {
 		case same && pr.equal:
 			equal++
 			like = append(like, pr)
-		case rank > comparedPrecedents:
+		case i >= comparedPrecedents:
 		case same:
 			like = append(like, pr)
 		case !slices.Contains(dirs, pr.dirPattern):
@@ -221,9 +250,27 @@ func nearest(docs []precedent) (like []precedent, dirs []string) {
 	return like, dirs
 }
 
+// ofContract leaves out the documents of other contracts if one of the document's own contract says where it belongs
+// (C264): it lies in the folder of the most similar one, or is nearly as similar as that. home is the folder that
+// counts. An invoice of the same contract that is much less similar does not stand against the policy of another one.
+func ofContract(docs []precedent) (own []precedent, home string) {
+	home = docs[0].dirPattern
+	mine := func(where func(precedent) bool) int {
+		return slices.IndexFunc(docs, func(pr precedent) bool { return pr.contract != "" && !pr.other && where(pr) })
+	}
+	if mine(func(pr precedent) bool { return pr.dirPattern == home }) < 0 {
+		i := mine(func(pr precedent) bool { return pr.similarity >= docs[0].similarity-nearlySimilar })
+		if i < 0 {
+			return docs, home
+		}
+		home = docs[i].dirPattern
+	}
+	return slices.DeleteFunc(slices.Clone(docs), func(pr precedent) bool { return pr.other }), home
+}
+
 // findPrecedent proposes the folder of the most similar archived document, with what is known about its
 // category; the rest is for the model or the user. nil if none is similar enough.
-func (d *Daemon) findPrecedent(fileID string, f extract.Facts, hint *senderHint) *foundPrecedent {
+func (d *Daemon) findPrecedent(s *study, hint *senderHint) *foundPrecedent {
 	p := d.cfg.Policy
 	if !p.Classification.ArchiveMatch.Enabled {
 		return nil
@@ -231,17 +278,18 @@ func (d *Daemon) findPrecedent(fileID string, f extract.Facts, hint *senderHint)
 	if hint != nil && hint.rejected {
 		return nil // a signal term rejected the category of this sender (§10.8 step 5); its documents are the similar ones
 	}
-	docs, err := d.similarDocs(fileID, f)
-	if err != nil {
-		d.log.Warn("similar documents not looked up", "file_id", fileID, "error", errorCode(err))
-		return nil
-	}
+	docs := d.similarTo(s)
 	like, dirs := nearest(docs)
 	if len(like) == 0 {
 		return nil
 	}
+	for _, pr := range docs {
+		if pr.counts() && pr.dirPattern == like[0].dirPattern { // also of other contracts: their dates mean the same
+			s.like = append(s.like, dated{pr.fileID, pr.date.String()})
+		}
+	}
 	out := &foundPrecedent{Proposal: decide.Proposal{Method: "precedent", DirPattern: like[0].dirPattern, Dirs: dirs}, like: like, similarity: like[0].similarity}
-	out.Category = d.precedentCategory(out.like, docs, foldCase.String(f.TextHead))
+	out.Category = d.precedentCategory(out.like, docs, foldCase.String(s.facts.TextHead))
 	if hint != nil { // the archive knows the sender; only the category was open
 		out.Issuer, out.IssuerText = hint.issuer, hint.issuerText
 		out.senderCategories = hint.categories
@@ -339,7 +387,8 @@ func (d *Daemon) precedentCategory(like, all []precedent, head string) string {
 
 // precedentName is the name scheme at least two of the documents share; it must show the date, unless it is a
 // name of every year (C260) and dir, the proposed folder, shows the year. The sender in a name is that of its
-// own document, not the one at hand (C209). text is that of the document.
+// own document, not the one at hand (C209). A document of another contract says nothing about the name (C264). text
+// is that of the document.
 func (d *Daemon) precedentName(like []precedent, category, issuer, dir, text string) string {
 	scheme := func(pr precedent) string {
 		sender := issuer
@@ -348,6 +397,7 @@ func (d *Daemon) precedentName(like []precedent, category, issuer, dir, text str
 		}
 		return d.nameScheme(pr.name, category, sender, pr.date, d.cachedAccountLabel(pr.fileID))
 	}
+	like = slices.DeleteFunc(slices.Clone(like), func(pr precedent) bool { return pr.other || d.ofOtherContract(pr.name, text) })
 	count := map[string]int{}
 	for _, pr := range like {
 		s := scheme(pr)
@@ -360,7 +410,23 @@ func (d *Daemon) precedentName(like []precedent, category, issuer, dir, text str
 			return naming.FreeDate(s)
 		}
 	}
+	// The only one that is so similar, of the same contract, was the one before (C264).
+	if len(like) > 0 && like[0].contract != "" && (len(like) == 1 || !like[1].equal) {
+		if s := scheme(like[0]); strings.Contains(s, "{date}") && !naming.ForeignNumber(s, d.cachedText(like[0].fileID), text) {
+			return naming.FreeDate(s)
+		}
+	}
 	return ""
+}
+
+// ofOtherContract reports whether a name shows the number of a contract that the document does not print (C264).
+func (d *Daemon) ofOtherContract(name, text string) bool {
+	for number := range d.cfg.Policy.Contracts {
+		if code := config.Code(number); containsNumber(name, code) && !containsNumber(text, code) {
+			return true
+		}
+	}
+	return false
 }
 
 // everyYear is the newest of the documents if it has the same name as the one in the folder before (C260). Each

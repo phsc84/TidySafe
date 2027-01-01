@@ -48,7 +48,10 @@
 | C261 | The page of a waiting document shows all similar documents | developer | done 2027-01-01 |
 | C262 | Enter confirms the overview of an installation, too | developer | done 2027-01-01 |
 | C263 | The self-test checks sender, date, payment method and name, with the language model if wanted | developer | done 2027-01-01 |
-| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
+| C264 | Contracts, cards and insured persons are told apart by their number | developer | done 2027-01-01 |
+| C265 | Documents without a category count against an archive match, and the user's own address is no sender | developer | done 2027-01-01 |
+| C266 | Policies are dated by the day on which they begin | developer | done 2027-01-01 |
+| T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262, C264–C266), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
 | 5c.6 | Smaller findings of the review: doctor checks that the archive volume is encrypted (§21.1); the PC app warns if no anchor check succeeded for 24 h; counts for the next notification are lost when the PC app is closed | developer | open: each needs a spec change first |
@@ -442,6 +445,18 @@ Acceptance: `TestOverviewEnter`, `TestOverviewStrayEnter`, `TestUninstallAll`.
 **C263 The self-test checks more than the folder.** Evidence (2027-01-01): of 868 documents since 2024, the self-test found the right folder for 691 and a wrong one for 33. It could not say whether sender, payment method and name were right: the folder of an invoice is only the year. It did not ask the language model, and it did not say which documents failed, so that the reasons had to be guessed from the folders.
 Change: `eval --archive` also compares sender, date, payment method and file name, asks the model with `--llm`, takes every N-th document with `--sample N`, and names the failed documents with `--list`. It still moves and journals nothing. SPEC-test §23.7, SPEC-mac §17.1, §17.2.
 Acceptance: `TestEvalArchive`, `TestEvalValues`, `TestEvalArchiveModel`, `TestEvalArchiveReport`, `TestEvalArchiveUsage`.
+
+**C264 Contracts are told apart.** Evidence (C263, 2027-01-01): of 868 documents since 2024, 212 had no sender proposed and 250 no payment method, mostly those of senders with several contracts: two phone contracts, a card for each currency, six insurance contracts. The sender's latest document decided, or nothing did. Each of these documents prints the number of its contract.
+Change: `contracts` in the settings lists the numbers. A document with one of them is filed like the earlier ones with the same number, and nothing is taken from those of another contract. The archive stays as it is. SPEC-pipeline §10.8, §10.9, SPEC-mac §7.1; index migration 0004.
+Acceptance: `TestContracts`, `TestContractKey`, `TestNearest`, `TestNameOfSimilar`, `TestMigrateSenderKeys`, `TestConstraints`.
+
+**C265 Documents without a category count.** Evidence: the self-test proposed policies and benefit statements of a health insurance as invoices, because only its invoices were references. The model read the user's own street as the sender of card statements.
+Change: a clearly more similar document in another main folder, or documents of the sender there while none of the group is similar, leave the category open. A name at the beginning of the documents of four or more senders is none. SPEC-pipeline §10.5, §10.8.
+Acceptance: `TestDocumentsElsewhere`, `TestOwnAddressIsNoSender`.
+
+**C266 Policies are dated by their beginning.** Evidence: 17 insurance documents got the date of the letter; the user names them by the day from which they are valid. For the next year, that day is outside the date window.
+Change: the start date is learned from the documents it is filed like, and may lie 400 days ahead. SPEC-pipeline §10.4.
+Acceptance: `TestStart`, `TestStartDateIsLearned`, `TestStartDateAfterTheWindow`.
 
 **C246 (serious) Half the text of a protected PDF is never taken for the whole one.** Evidence: a PDF that is only protected against changes was read even if `pdftotext` ended with an error, so that OCR can read one whose text may not be copied (C44). This ignored every error: after a timeout, a crash, or a reading that was broken off because the user waits (C234), the beginning of the text counted as all of it. It was kept in the cache, TidySafe learned from it, and a new document was filed by it; nothing said so.
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.

@@ -175,6 +175,11 @@ func TestNearest(t *testing.T) {
 		}
 		return pr
 	}
+	of := func(id, dir string, similarity, contract int) precedent { // the document is of contract 1 (C264)
+		pr := doc(id, dir, similarity, 2020, false)
+		pr.contract, pr.other = fmt.Sprint(contract), contract != 1
+		return pr
+	}
 	for _, c := range []struct {
 		name string
 		docs []precedent
@@ -188,6 +193,9 @@ func TestNearest(t *testing.T) {
 		{"a newer one in another folder", []precedent{doc("a", "X", 900, 2022, false), doc("b", "Y", 899, 2024, false), doc("c", "X", 890, 2023, false), doc("d", "Y", 700, 2024, false)}, "ca [Y]"},
 		{"more than five", []precedent{doc("a", "X", 900, 2019, false), doc("b", "X", 900, 2020, false), doc("c", "X", 900, 2021, false), doc("d", "X", 900, 2022, false),
 			doc("e", "X", 900, 2023, false), doc("f", "Y", 900, 2024, false), doc("g", "X", 860, 2025, false), doc("h", "X", 800, 2026, false)}, "gedcba []"},
+		{"of the same contract", []precedent{of("a", "X", 900, 2), doc("b", "X", 890, 2022, false), of("c", "X", 700, 1)}, "bc []"},
+		{"of the same contract in another folder", []precedent{of("a", "X", 900, 2), of("b", "Y", 760, 1)}, "b []"},
+		{"another document of the same contract", []precedent{of("a", "X", 900, 2), of("b", "X", 880, 3), of("c", "Y", 740, 1)}, "ab [Y]"},
 	} {
 		like, dirs := nearest(c.docs)
 		got := ""
@@ -223,6 +231,19 @@ func TestNameOfSimilar(t *testing.T) {
 	}
 	if got := d.precedentName(other, "rechnung", "Werk", "Wohnen/{year}", ""); got != "{issuer} {date}" {
 		t.Errorf("the name of another sender: %q", got)
+	}
+	mine, others := like("Strom Anna 2026-01-15"), like("Strom Berta 2026-01-15", "Strom Berta 2026-02-15") // contracts (C264)
+	mine[0].contract, mine[0].equal = "1", true
+	for i := range others {
+		others[i].contract, others[i].other = "2", true
+	}
+	for want, docs := range map[string][]precedent{"": others, "Strom Anna {date}": append(slices.Clone(others), mine...)} {
+		if got := d.precedentName(docs, "rechnung", "Werk", "Wohnen/{year}", ""); got != want {
+			t.Errorf("of several contracts: %q, want %q", got, want)
+		}
+	}
+	if got := d.precedentName(append(slices.Clone(mine), precedent{fileID: "none", name: "Gas 2026-02-15", equal: true}), "rechnung", "Werk", "Wohnen", ""); got != "" {
+		t.Errorf("as similar as another one: %q", got)
 	}
 	for _, c := range []struct { // without a date (C260); "folder/name", the newest first, "~" = less similar
 		name, dir, docs, want string
