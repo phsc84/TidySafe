@@ -134,7 +134,67 @@ func TestCategoryOfSimilar(t *testing.T) {
 		{"below one of two", like("Bank/Karten", ""), nil, ""},
 		{"nowhere", like("Privat", ""), like("Wohnen", "rechnung"), ""},
 	} {
-		if got := d.precedentCategory(c.like, c.all); got != c.want {
+		if got := d.precedentCategory(c.like, c.all, "veranlagung"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestCategoryInSharedFolder: several categories have one folder, and the document says which it is (C258).
+func TestCategoryInSharedFolder(t *testing.T) {
+	e := newEnv(t)
+	e.setPolicy(`dir: "Versicherungen/{year}"`, `dir: "Steuern/{year}"`)
+	e.writePolicy(e.src)
+	d := e.start()
+	const dir = "Steuern/{year}"
+	others := []precedent{{dirPattern: dir, category: "versicherung"}}
+	for _, c := range []struct{ name, similar, head, want string }{
+		{"what the others in the folder are", "", "ein brief", ""},
+		{"a signal term", "", "veranlagung 2025", "steuern"},
+		{"signal terms of both", "", "veranlagung, police", ""},
+		{"a term of a category with another folder", "", "rechnung", ""},
+		{"of a similar one", "versicherung", "ein brief", "versicherung"},
+		{"of a similar one, with a term of another category", "versicherung", "veranlagung 2025", "steuern"},
+		{"of a similar one, with terms of both", "versicherung", "veranlagung, police", "versicherung"},
+		{"of a similar one, with a term of another folder", "versicherung", "rechnung", "versicherung"},
+		{"of a similar one that belongs elsewhere", "rechnung", "veranlagung 2025", "rechnung"},
+	} {
+		if got := d.precedentCategory([]precedent{{dirPattern: dir, category: c.similar}}, others, c.head); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestNearest: the most similar document decides the folder; in it, the newest of equally similar ones comes
+// first (C259).
+func TestNearest(t *testing.T) {
+	doc := func(id, dir string, similarity, year int, evidence bool) precedent {
+		pr := precedent{fileID: id, dirPattern: dir, similarity: similarity, evidence: evidence}
+		if year > 0 {
+			pr.date = dates.Date{Y: year, M: 12, D: 31}
+		}
+		return pr
+	}
+	for _, c := range []struct {
+		name string
+		docs []precedent
+		want string // the documents, then the other folders
+	}{
+		{"none", nil, " []"},
+		{"the newest", []precedent{doc("a", "X", 936, 2023, false), doc("b", "X", 930, 2021, false), doc("c", "X", 910, 2024, false)}, "cab []"},
+		{"50 below counts, 51 does not", []precedent{doc("a", "X", 900, 2023, false), doc("b", "X", 850, 2024, false), doc("c", "X", 849, 2025, false)}, "bac []"},
+		{"without a date", []precedent{doc("a", "X", 900, 0, false), doc("b", "X", 890, 2020, false)}, "ba []"},
+		{"too little in common", []precedent{doc("a", "X", 400, 2023, false), doc("b", "X", 399, 2024, false), doc("c", "X", 200, 2020, true), doc("d", "X", 199, 2025, true)}, "ac []"},
+		{"a newer one in another folder", []precedent{doc("a", "X", 900, 2022, false), doc("b", "Y", 899, 2024, false), doc("c", "X", 890, 2023, false), doc("d", "Y", 700, 2024, false)}, "ca [Y]"},
+		{"more than five", []precedent{doc("a", "X", 900, 2019, false), doc("b", "X", 900, 2020, false), doc("c", "X", 900, 2021, false), doc("d", "X", 900, 2022, false),
+			doc("e", "X", 900, 2023, false), doc("f", "Y", 900, 2024, false), doc("g", "X", 860, 2025, false), doc("h", "X", 800, 2026, false)}, "gedcba []"},
+	} {
+		like, dirs := nearest(c.docs)
+		got := ""
+		for _, pr := range like {
+			got += pr.fileID
+		}
+		if got += fmt.Sprint(" ", dirs); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -153,7 +213,7 @@ func TestNameOfSimilar(t *testing.T) {
 		"Gas {date}":   {"Strom 2026-01-15", "Gas 2026-02-15", "Gas 2026-03-15"},
 		"":             {"Strom 2026-01-15", "Gas 2026-02-15"},
 	} {
-		if got := d.precedentName(like(names...), "rechnung", "Werk"); got != want {
+		if got := d.precedentName(like(names...), "rechnung", "Werk", "Wohnen/{year}", ""); got != want {
 			t.Errorf("%v: %q, want %q", names, got, want)
 		}
 	}
@@ -161,11 +221,33 @@ func TestNameOfSimilar(t *testing.T) {
 	for i := range other {
 		other[i].issuer = "Gaswerk"
 	}
-	if got := d.precedentName(other, "rechnung", "Werk"); got != "{issuer} {date}" {
+	if got := d.precedentName(other, "rechnung", "Werk", "Wohnen/{year}", ""); got != "{issuer} {date}" {
 		t.Errorf("the name of another sender: %q", got)
 	}
-	if got := d.precedentName(like("Vertrag", "Vertrag"), "rechnung", "Werk"); got != "" {
-		t.Errorf("a name without a date: %q", got)
+	for _, c := range []struct { // without a date (C260); "folder/name", the newest first, "~" = less similar
+		name, dir, docs, want string
+	}{
+		{"one folder", "Wohnen/{year}", "2025/Vertrag 2025/Vertrag", ""},
+		{"only one", "Wohnen/{year}", "2025/Vertrag", ""},
+		{"two folders", "Wohnen/{year}", "2025/10_Vertrag 2024/10_Vertrag", "10_Vertrag"},
+		{"another name before", "Wohnen/{year}", "2025/10_Vertrag 2024/10_Vertrag 2023/Alt 2023/Neu", "10_Vertrag"},
+		{"a new name", "Wohnen/{year}", "2025/Neu 2024/Vertrag 2023/Vertrag", ""},
+		{"one for each person", "Wohnen/{year}", "2025/Kasse_Anna 2025/Kasse_Berta 2024/Kasse_Anna 2024/Kasse_Berta", ""},
+		{"one for each person in the year before", "Wohnen/{year}", "2025/Kasse_Anna 2024/Kasse_Anna 2024/Kasse_Berta", ""},
+		{"less similar ones", "Wohnen/{year}", "2025/Vertrag 2024/~Vertrag", ""},
+		{"less similar ones beside", "Wohnen/{year}", "2025/Vertrag 2024/Vertrag 2025/~Brief", "Vertrag"},
+		{"the proposed folder has no year", "Wohnen", "2025/Vertrag 2024/Vertrag", ""},
+		{"with a number this document does not have", "Wohnen/{year}", "2025/Police-4711222 2024/Police-4711222", ""},
+		{"with a period", "Wohnen/{year}", "2025/2023-12_bis_2024-01 2024/2023-12_bis_2024-01", ""},
+	} {
+		var docs []precedent
+		for _, f := range strings.Fields(c.docs) {
+			dir, name, _ := strings.Cut(f, "/")
+			docs = append(docs, precedent{fileID: "none", dir: dir, name: strings.TrimPrefix(name, "~"), equal: !strings.HasPrefix(name, "~")})
+		}
+		if got := d.precedentName(docs, "rechnung", "Werk", c.dir, "Werk Brief 99"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

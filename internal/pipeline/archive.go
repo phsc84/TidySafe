@@ -293,19 +293,21 @@ func (d *Daemon) severalSenders(s *study, kind string, group []reference, issuer
 // signalConflict: text_head (case-folded) contains a signal term of another category and none
 // of category's own (§10.8 step 5, §7.5).
 func signalConflict(head, category string, cats map[string]config.Category) bool {
-	has := func(id string) bool {
-		for _, term := range cats[id].SignalTerms {
-			if t := foldCase.String(term); t != "" && strings.Contains(head, t) {
-				return true
-			}
+	if hasSignal(head, cats[category]) {
+		return false
+	}
+	for id, c := range cats {
+		if id != category && hasSignal(head, c) {
+			return true
 		}
-		return false
 	}
-	if has(category) {
-		return false
-	}
-	for id := range cats {
-		if id != category && has(id) {
+	return false
+}
+
+// hasSignal: text_head (case-folded) contains a signal term of the category.
+func hasSignal(head string, c config.Category) bool {
+	for _, term := range c.SignalTerms {
+		if t := foldCase.String(term); t != "" && strings.Contains(head, t) {
 			return true
 		}
 	}

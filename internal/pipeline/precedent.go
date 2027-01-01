@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/phsc84/tidysafe/internal/config"
 	"github.com/phsc84/tidysafe/internal/dates"
 	"github.com/phsc84/tidysafe/internal/decide"
 	"github.com/phsc84/tidysafe/internal/extract"
@@ -25,6 +26,7 @@ const (
 	minSimilarity         = 400
 	minSimilarityEvidence = 200 // with the same IBAN, company number or web domain
 	comparedPrecedents    = 5
+	equallySimilar        = 50 // so far below the most similar one, the scan makes the difference (C259)
 )
 
 // form is what an archived text offers for the comparison. It never changes for a file_id.
@@ -107,10 +109,11 @@ type precedent struct {
 	fileID, category string
 	issuer           string // "" = not known
 	date             dates.Date
-	dirPattern       string
+	dir, dirPattern  string
 	name             string // without extension
 	similarity       int
 	evidence         bool // same IBAN, company number or web domain
+	equal            bool // as similar as the most similar one (nearest)
 }
 
 // similarDocs compares a document with every archived one that a user has put in its place, the most
@@ -171,7 +174,7 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 			continue // a folder for one month only (C205)
 		}
 		pr := precedent{fileID: r.id, category: r.category, issuer: r.issuer, date: date, similarity: fs.similarity(mine, fm.words),
-			name: baseName(r.rel), dirPattern: pattern, evidence: r.hash != "" && keys[r.hash]}
+			name: baseName(r.rel), dir: dir, dirPattern: pattern, evidence: r.hash != "" && keys[r.hash]}
 		for t := range tokens {
 			pr.evidence = pr.evidence || fm.tokens[t]
 		}
@@ -184,9 +187,38 @@ func (d *Daemon) similarDocs(fileID string, f extract.Facts) ([]precedent, error
 // foundPrecedent is a proposal from similar documents before the model and the schemes complete it.
 type foundPrecedent struct {
 	decide.Proposal
-	like             []precedent // those in the proposed folder, the most similar first
+	like             []precedent // those in the proposed folder, in the order of nearest
 	similarity       int
 	senderCategories []string // the known sender sends documents of several categories
+}
+
+// nearest sorts out the precedents that count (§10.9): like are those in the folder of the most similar one,
+// the newest first of those equally similar (C259), then those among the first five; dirs are the other folders
+// of the first five. docs has the most similar first.
+func nearest(docs []precedent) (like []precedent, dirs []string) {
+	rank, equal := 0, 0
+	best := precedent{}
+	for _, pr := range docs {
+		if pr.similarity < minSimilarity && !(pr.evidence && pr.similarity >= minSimilarityEvidence) {
+			continue
+		}
+		if rank++; rank == 1 {
+			best = pr
+		}
+		pr.equal = pr.similarity >= best.similarity-equallySimilar
+		switch same := pr.dirPattern == best.dirPattern; {
+		case same && pr.equal:
+			equal++
+			like = append(like, pr)
+		case rank > comparedPrecedents:
+		case same:
+			like = append(like, pr)
+		case !slices.Contains(dirs, pr.dirPattern):
+			dirs = append(dirs, pr.dirPattern)
+		}
+	}
+	sort.SliceStable(like[:equal], func(i, j int) bool { return like[i].date.String() > like[j].date.String() })
+	return like, dirs
 }
 
 // findPrecedent proposes the folder of the most similar archived document, with what is known about its
@@ -204,30 +236,12 @@ func (d *Daemon) findPrecedent(fileID string, f extract.Facts, hint *senderHint)
 		d.log.Warn("similar documents not looked up", "file_id", fileID, "error", errorCode(err))
 		return nil
 	}
-	var near []precedent
-	for _, pr := range docs {
-		if len(near) == comparedPrecedents || pr.similarity < minSimilarityEvidence {
-			break
-		}
-		if pr.evidence || pr.similarity >= minSimilarity {
-			near = append(near, pr)
-		}
-	}
-	if len(near) == 0 {
+	like, dirs := nearest(docs)
+	if len(like) == 0 {
 		return nil
 	}
-	best := near[0]
-	out := &foundPrecedent{Proposal: decide.Proposal{Method: "precedent", DirPattern: best.dirPattern}, similarity: best.similarity}
-	for _, pr := range near {
-		if pr.dirPattern != best.dirPattern {
-			if !slices.Contains(out.Dirs, pr.dirPattern) {
-				out.Dirs = append(out.Dirs, pr.dirPattern)
-			}
-			continue
-		}
-		out.like = append(out.like, pr)
-	}
-	out.Category = d.precedentCategory(out.like, docs)
+	out := &foundPrecedent{Proposal: decide.Proposal{Method: "precedent", DirPattern: like[0].dirPattern, Dirs: dirs}, like: like, similarity: like[0].similarity}
+	out.Category = d.precedentCategory(out.like, docs, foldCase.String(f.TextHead))
 	if hint != nil { // the archive knows the sender; only the category was open
 		out.Issuer, out.IssuerText = hint.issuer, hint.issuerText
 		out.senderCategories = hint.categories
@@ -255,14 +269,14 @@ func (d *Daemon) finishPrecedent(s *study, out *foundPrecedent, model *decide.LL
 			out.DirPattern, out.NamePattern = own.Dir, own.Name
 		}
 		if out.NamePattern == "" && !p.HasPayment(out.Category) && (c.SeparateBy == "" || own.Dir != "") {
-			out.NamePattern = d.precedentName(out.like, out.Category, out.Issuer)
+			out.NamePattern = d.precedentName(out.like, out.Category, out.Issuer, out.DirPattern, s.facts.Text)
 		}
 		if slices.Contains(d.categoriesOf(out.DirPattern), out.Category) {
 			out.DirPattern = "" // the own folder of the category
 		}
 	}
 	refs := []string{}
-	for _, pr := range out.like[:min(3, len(out.like))] {
+	for _, pr := range out.like[:min(comparedPrecedents, len(out.like))] {
 		refs = append(refs, pr.fileID)
 	}
 	found := d.classification(s.name, "precedent", out.Category, out.Issuer)
@@ -275,14 +289,21 @@ func (d *Daemon) finishPrecedent(s *study, out *foundPrecedent, model *decide.LL
 
 // precedentCategory is the category of the documents in the folder: that of a reference among the
 // similar ones, else the only one whose folder it is, else the only one of the references in the folder,
-// else the only one below the main folder. "" if that does not decide.
-func (d *Daemon) precedentCategory(like, all []precedent) string {
+// else the only one below the main folder. "" if that does not decide. If several categories share the
+// folder, a signal term in head, the case-folded beginning of the document, tells them apart, and what
+// the other documents in it are says nothing (C258).
+func (d *Daemon) precedentCategory(like, all []precedent, head string) string {
+	dir := like[0].dirPattern
+	sharing := map[string]config.Category{}
+	for _, id := range d.categoriesOf(dir) {
+		sharing[id] = d.cfg.Policy.Categories[id]
+	}
 	for _, pr := range like {
-		if _, ok := d.cfg.Policy.Categories[pr.category]; ok {
+		_, known := d.cfg.Policy.Categories[pr.category]
+		if _, shares := sharing[pr.category]; known && !(shares && signalConflict(head, pr.category, sharing)) {
 			return pr.category
 		}
 	}
-	dir := like[0].dirPattern
 	only := func(ids []string) string {
 		slices.Sort(ids)
 		if ids = slices.Compact(ids); len(ids) == 1 {
@@ -290,8 +311,14 @@ func (d *Daemon) precedentCategory(like, all []precedent) string {
 		}
 		return ""
 	}
-	if id := only(d.categoriesOf(dir)); id != "" {
-		return id
+	if len(sharing) > 0 {
+		var ids []string
+		for id, c := range sharing {
+			if len(sharing) == 1 || hasSignal(head, c) {
+				ids = append(ids, id)
+			}
+		}
+		return only(ids)
 	}
 	var used, below []string
 	for _, pr := range all {
@@ -310,19 +337,50 @@ func (d *Daemon) precedentCategory(like, all []precedent) string {
 	return only(below)
 }
 
-// precedentName is the name scheme at least two of the documents share; it must show the date. The sender in
-// a name is that of its own document, not the one at hand (C209).
-func (d *Daemon) precedentName(like []precedent, category, issuer string) string {
-	count := map[string]int{}
-	for _, pr := range like {
+// precedentName is the name scheme at least two of the documents share; it must show the date, unless it is a
+// name of every year (C260) and dir, the proposed folder, shows the year. The sender in a name is that of its
+// own document, not the one at hand (C209). text is that of the document.
+func (d *Daemon) precedentName(like []precedent, category, issuer, dir, text string) string {
+	scheme := func(pr precedent) string {
 		sender := issuer
 		if pr.issuer != "" {
 			sender = pr.issuer
 		}
-		s := d.nameScheme(pr.name, category, sender, pr.date, d.cachedAccountLabel(pr.fileID))
+		return d.nameScheme(pr.name, category, sender, pr.date, d.cachedAccountLabel(pr.fileID))
+	}
+	count := map[string]int{}
+	for _, pr := range like {
+		s := scheme(pr)
 		if count[s]++; count[s] >= 2 && (strings.Contains(s, "{date}") || strings.Contains(s, "{year}")) {
 			return naming.FreeDate(s)
 		}
 	}
+	if pr, ok := everyYear(like); ok && strings.Contains(dir, "{year}") {
+		if s := scheme(pr); !naming.ForeignNumber(s, d.cachedText(pr.fileID), text) {
+			return naming.FreeDate(s)
+		}
+	}
 	return ""
+}
+
+// everyYear is the newest of the documents if it has the same name as the one in the folder before (C260). Each
+// of the two folders must have only one that is equally similar: if there are several, such as the same form for
+// each person of a family, nothing says whose this one is.
+func everyYear(like []precedent) (precedent, bool) {
+	var dirs []string
+	in := map[string][]precedent{}
+	for _, pr := range like {
+		if !pr.equal {
+			continue
+		}
+		if in[pr.dir] == nil {
+			dirs = append(dirs, pr.dir)
+		}
+		in[pr.dir] = append(in[pr.dir], pr)
+	}
+	if len(dirs) < 2 || len(in[dirs[0]]) > 1 || len(in[dirs[1]]) > 1 {
+		return precedent{}, false
+	}
+	newest := in[dirs[0]][0]
+	return newest, newest.name == in[dirs[1]][0].name
 }
