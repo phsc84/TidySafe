@@ -14,15 +14,15 @@ import (
 	"github.com/phsc84/tidysafe/internal/pipeline"
 )
 
-// cmdEvalArchive: `tidysafe eval --archive [--from YEAR] [--json OUT]` (§23.7, C127). The daemon
+// cmdEvalArchive: `tidysafe eval --archive [--from YEAR] [--llm] [--sample N] [--list] [--json OUT]` (§23.7, C127, C263). The daemon
 // decides every archived document again, knowing only older ones, in slices like index-archive.
-func cmdEvalArchive(policy, jsonOut string, from int, stdout, stderr io.Writer) int {
-	p, rc := loadPolicy(policy, stderr, "eval")
+func cmdEvalArchive(o evalOptions, stdout, stderr io.Writer) int {
+	p, rc := loadPolicy(o.policy, stderr, "eval")
 	if rc != exitOK {
 		return rc
 	}
-	sum := pipeline.EvalArchiveResult{Outcomes: map[string]int{}, ByKnown: map[string]map[string]int{}, ByCategory: map[string]map[string]int{}}
-	a, timeouts := control.EvalArchiveArgs{From: from}, 0
+	sum := pipeline.NewEvalArchiveResult()
+	a, timeouts := control.EvalArchiveArgs{From: o.from, LLM: o.llm, Sample: o.sample, List: o.list}, 0
 	for {
 		r, err := evalSliceCall(p.Control.Socket, a)
 		var pe *control.Error
@@ -43,9 +43,9 @@ func cmdEvalArchive(policy, jsonOut string, from int, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "%d documents ...\n", sum.Documents)
 	}
 	printEval(stdout, sum)
-	if jsonOut != "" {
+	if o.json != "" {
 		b, _ := json.MarshalIndent(sum, "", "  ")
-		if err := os.WriteFile(jsonOut, append(b, '\n'), 0o600); err != nil {
+		if err := os.WriteFile(o.json, append(b, '\n'), 0o600); err != nil {
 			fmt.Fprintf(stderr, "tidysafe eval: %v\n", err)
 			return exitError
 		}
@@ -68,13 +68,14 @@ func evalSliceCall(socket string, a control.EvalArchiveArgs) (pipeline.EvalArchi
 }
 
 func addEval(sum *pipeline.EvalArchiveResult, r pipeline.EvalArchiveResult) {
+	sum.List = append(sum.List, r.List...)
 	sum.Documents += r.Documents
 	sum.NotReadable += r.NotReadable
 	sum.NoDate += r.NoDate
 	for k, n := range r.Outcomes {
 		sum.Outcomes[k] += n
 	}
-	for _, m := range []struct{ to, from map[string]map[string]int }{{sum.ByKnown, r.ByKnown}, {sum.ByCategory, r.ByCategory}} {
+	for _, m := range []struct{ to, from map[string]map[string]int }{{sum.ByKnown, r.ByKnown}, {sum.ByCategory, r.ByCategory}, {sum.Values, r.Values}} {
 		for group, by := range m.from {
 			if m.to[group] == nil {
 				m.to[group] = map[string]int{}
@@ -128,4 +129,29 @@ func printEval(w io.Writer, r pipeline.EvalArchiveResult) {
 	}
 	sort.Slice(cats, func(i, j int) bool { return strings.TrimSpace(cats[i]) > "" && (cats[j] == "" || cats[i] < cats[j]) })
 	table("category", r.ByCategory, cats)
+	fmt.Fprintf(w, "%-26s %6s %6s %6s %6s\n", "proposed value", "right", "other", "open", "WRONG")
+	for _, v := range []struct{ id, text string }{{pipeline.EvalSender, "sender"}, {pipeline.EvalDate, "date"}, {pipeline.EvalPayment, "payment method"}, {pipeline.EvalName, "file name"}} {
+		n := r.Values[v.id]
+		fmt.Fprintf(w, "  %-24s %6d %6d %6d %6d\n", v.text, n[pipeline.EvalRight], n[pipeline.EvalOther], n[pipeline.EvalOpen], n[pipeline.EvalWrong])
+	}
+	fmt.Fprintln(w, "  WRONG: other value, filed without a question")
+	printEvalList(w, r.List)
+}
+
+// printEvalList names the documents that are not right (--list), in the order of the archive.
+func printEvalList(w io.Writer, list []pipeline.EvalDocument) {
+	sort.Slice(list, func(i, j int) bool { return list[i].Path < list[j].Path })
+	for _, doc := range list {
+		fmt.Fprintf(w, "\n%s\n  %s, %s\n", doc.Path, doc.Outcome, strings.Trim(doc.Method+" "+doc.Reason, " "))
+		for _, v := range doc.Differs {
+			proposed := v.Proposed
+			if proposed == "" {
+				proposed = "(nothing)"
+			}
+			fmt.Fprintf(w, "  %-8s %s, not %s\n", v.Value, proposed, v.Has)
+		}
+		if len(doc.Open) > 0 {
+			fmt.Fprintf(w, "  open     %s\n", strings.Join(doc.Open, ", "))
+		}
+	}
 }

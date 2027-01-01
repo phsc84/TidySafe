@@ -27,7 +27,7 @@ import (
 	"github.com/phsc84/tidysafe/internal/rules"
 )
 
-const evalUsage = "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--json OUT] [--policy PATH] | tidysafe eval --archive [--from YEAR] [--json OUT] [--policy PATH]"
+const evalUsage = "tidysafe eval --testset DIR [--model NAME] [--thinking on|off] [--max-tokens N] [--rules FILE] [--json OUT] [--policy PATH] | tidysafe eval --archive [--from YEAR] [--llm] [--sample N] [--list] [--json OUT] [--policy PATH]"
 
 // evalLabel is one line of DIR/labels.yaml: the right answer for a document. Category "unknown"
 // marks a document that fits none.
@@ -74,8 +74,8 @@ type evalReport struct {
 // evalOptions are the options of tidysafe eval.
 type evalOptions struct {
 	policy, testset, model, thinking, rules, json string
-	maxTokens, from                               int
-	list, archive                                 bool
+	maxTokens, from, sample                       int
+	list, archive, llm                            bool
 }
 
 // cmdEval measures the rules and the language model on labeled documents (§23.7, §23.8). It reads
@@ -88,7 +88,7 @@ func cmdEval(args []string, stdout, stderr io.Writer) int {
 		return usageErr(stderr, evalUsage)
 	}
 	if o.archive {
-		return cmdEvalArchive(o.policy, o.json, o.from, stdout, stderr)
+		return cmdEvalArchive(o, stdout, stderr)
 	}
 	if err := evalTestset(o, stdout, stderr); err != nil {
 		fmt.Fprintf(stderr, "tidysafe eval: %v\n", err)
@@ -107,9 +107,11 @@ func parseEval(args []string, stderr io.Writer) (o evalOptions, err error) {
 	fl.IntVar(&o.maxTokens, "max-tokens", 0, "instead of classification.llm.max_tokens")
 	fl.StringVar(&o.rules, "rules", "", "rules.yaml to apply first")
 	fl.StringVar(&o.json, "json", "", "write the report as JSON")
-	fl.BoolVar(&o.list, "list", false, "name the documents with a wrong category")
+	fl.BoolVar(&o.list, "list", false, "name the documents with a wrong category; with --archive those that are not right")
 	fl.BoolVar(&o.archive, "archive", false, "decide the archived documents again, knowing only older ones")
 	fl.IntVar(&o.from, "from", 0, "with --archive: documents of this year and later")
+	fl.BoolVar(&o.llm, "llm", false, "with --archive: ask the language model too")
+	fl.IntVar(&o.sample, "sample", 0, "with --archive: only every N-th document")
 	if err := fl.Parse(args); err != nil {
 		return o, err
 	}
@@ -117,12 +119,10 @@ func parseEval(args []string, stderr io.Writer) (o evalOptions, err error) {
 	switch {
 	case fl.NArg() != 0:
 		return o, fmt.Errorf("unexpected arguments %v", fl.Args())
-	case o.archive && (o.testset != "" || o.model != "" || o.thinking != "" || o.maxTokens != 0 || o.rules != "" || o.list || o.from < 0):
-		return o, errors.New("--archive takes only --from and --json")
-	case !o.archive && o.from != 0:
-		return o, errors.New("--from belongs to --archive")
 	case o.archive:
-		return o, nil
+		return o, o.checkArchive()
+	case o.from != 0 || o.llm || o.sample != 0:
+		return o, errors.New("--from, --llm and --sample belong to --archive")
 	case o.testset == "":
 		return o, errors.New("--testset is required")
 	case o.thinking != "" && o.thinking != "on" && o.thinking != "off":
@@ -131,6 +131,14 @@ func parseEval(args []string, stderr io.Writer) (o evalOptions, err error) {
 		return o, errors.New("--max-tokens must not be negative")
 	}
 	return o, nil
+}
+
+// checkArchive says which options do not go with --archive.
+func (o evalOptions) checkArchive() error {
+	if o.testset != "" || o.model != "" || o.thinking != "" || o.maxTokens != 0 || o.rules != "" || o.from < 0 || o.sample < 0 {
+		return errors.New("--archive takes only --from, --llm, --sample, --list and --json")
+	}
+	return nil
 }
 
 // evalTestset asks the rules and the model for the documents of a test set and prints the report.

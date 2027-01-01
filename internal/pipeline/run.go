@@ -47,6 +47,7 @@ type runner struct {
 	model        modelState
 	checked      map[string]string    // dry run: file_id → state for which its decision was confirmed (sameAsBefore)
 	asOf         *dates.Date          // self-test (C127): decide as on this day, knowing only older documents
+	evalModel    bool                 // self-test: ask the language model too (C263)
 	noPreview    map[string]bool      // documents the tools cannot render (§18.6.3)
 	noWords      map[string]bool      // documents whose words cannot be read (§9.2, C245)
 	keepTrash    map[string]bool      // files in the trash that are not the document any more (§12.8)

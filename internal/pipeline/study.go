@@ -253,7 +253,7 @@ func (d *Daemon) classifyWithoutRule(s *study, w dates.Window) *decide.Proposal 
 		return in.Archive
 	}
 	like := d.findPrecedent(s.fileID, s.facts, hint)
-	if (like == nil || like.Category == "" || like.Issuer == "") && llmEnabled(d.cfg.Policy) && d.run.asOf == nil {
+	if (like == nil || like.Category == "" || like.Issuer == "") && d.mayAskModel() {
 		in.LLM = d.classifyLLM(s, hint, w)
 	}
 	switch {
@@ -277,7 +277,7 @@ func (d *Daemon) hintDate(in *decide.Input, fileID string, f extract.Facts, w da
 		in.DateHint, in.DateHintSource = &r.Date, decide.DateFromLetterhead
 		return
 	}
-	if in.LLM != nil || in.Archive == nil && in.Rules.Winner == nil || !llmEnabled(d.cfg.Policy) || d.run.asOf != nil {
+	if in.LLM != nil || in.Archive == nil && in.Rules.Winner == nil || !d.mayAskModel() {
 		return
 	}
 	res, err := d.askLLM(fileID, llm.Input{Today: w.Today.String(), Text: f.Text, Categories: LLMCategories(d.cfg.Policy)})

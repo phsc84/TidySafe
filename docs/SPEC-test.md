@@ -209,11 +209,17 @@ A milestone is done only when `scripts/check.ps1` and `scripts/mac-test.ps1` (al
   - p50/p95 latency;
   - the fingerprint.
 
-**`tidysafe eval --archive [--from YEAR] [--json OUT]`** (C127)
+**`tidysafe eval --archive [--from YEAR] [--llm] [--sample N] [--list] [--json OUT]`** (C127, C263)
 
 - The self-test measures the goal "filed like before" on the user's own archive. The daemon (command `eval_archive`, in slices like `index_archive`) decides every archived document again as if it had just arrived on its own date in `live`, with the **older** documents as the only references, and compares the folder with the one the document is in. The year may differ. The date is that of the index, else the one the file name or its folder shows (without a day the end of the month or year), else the one in the text.
-- It uses the code of the pipeline in its trial mode: nothing is moved or journaled. A document whose text is not in the cache (not read yet, encrypted) counts as not readable (§10.9). The language model is not asked.
-- Outcomes: filed in the same folder; filed in another folder; asks, with the right, another or no folder proposed. In total, by the number of older documents of the sender, and by category. Numbers only, no names.
+- It uses the code of the pipeline in its trial mode: nothing is moved or journaled. A document whose text is not in the cache (not read yet, encrypted) counts as not readable (§10.9).
+- Outcomes: filed in the same folder; filed in another folder; asks, with the right, another or no folder proposed. In total, by the number of older documents of the sender, and by category. Without `--list`, numbers only, no names.
+- **Values** (C263): the folder alone says little, because that of an invoice is only the year. Sender, date, payment method and file name of the proposal are compared with those the archived document has: right, different, or open (the user has to enter it). Different values of documents that would be filed without a question are counted apart.
+  - Sender and payment method: of an invoice named by payment those in its name, else the sender in the index. Two spellings of a sender are the same (§10.8). Date: the one the name shows, compared as exactly as the name shows it (day or month). A value the archived document does not show is not counted.
+  - File name: as it would be once the user has entered an open date or payment method, without the free suffix of an invoice (§11.1) and without a collision suffix. It is open if category or sender is open.
+- **`--llm`:** the language model is asked too, where the pipeline would ask it. Without it, documents that only the model can classify count as asked without a proposal. Its answers are kept apart from those for waiting documents. Without the model server the self-test ends with an error, because its counts would say nothing. While the model thinks, other work of the daemon knows nothing of the self-test.
+- **`--sample N`:** only every N-th document, always the same ones (by `file_id`), because the model takes seconds per document.
+- **`--list`:** names each document for which the folder is not right or a value is different, with what would be proposed instead. These lines name private documents: they are printed, or written to the `--json` file (mode 0600), and nowhere else.
 - Limits: rules that match the original file name see the name in the archive if TidySafe did not file the document itself.
 
 **Go-live criteria**

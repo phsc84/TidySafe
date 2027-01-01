@@ -47,6 +47,7 @@
 | C260 | A name that comes back every year is proposed | developer | done 2027-01-01 |
 | C261 | The page of a waiting document shows all similar documents | developer | done 2027-01-01 |
 | C262 | Enter confirms the overview of an installation, too | developer | done 2027-01-01 |
+| C263 | The self-test checks sender, date, payment method and name, with the language model if wanted | developer | done 2027-01-01 |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -54,7 +55,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C263, RF-98.
+Next free IDs: C264, RF-98.
 
 ## 2. Changes
 
@@ -437,6 +438,10 @@ Acceptance: `TestAlsoSimilar`.
 **C262 Enter confirms the overview of an installation, too.** Evidence: the user (2027-01-01) could confirm every step of *Update the Mac…* with Enter except the overview. C82 kept Enter from doing anything there, against a stray Enter.
 Change: *Install* is the default button and has the focus. An Enter that is held down from the page before does not count. Installing an older version and removing TidySafe still need a move to the button. SPEC-pc §20.3.1.
 Acceptance: `TestOverviewEnter`, `TestOverviewStrayEnter`, `TestUninstallAll`.
+
+**C263 The self-test checks more than the folder.** Evidence (2027-01-01): of 868 documents since 2024, the self-test found the right folder for 691 and a wrong one for 33. It could not say whether sender, payment method and name were right: the folder of an invoice is only the year. It did not ask the language model, and it did not say which documents failed, so that the reasons had to be guessed from the folders.
+Change: `eval --archive` also compares sender, date, payment method and file name, asks the model with `--llm`, takes every N-th document with `--sample N`, and names the failed documents with `--list`. It still moves and journals nothing. SPEC-test §23.7, SPEC-mac §17.1, §17.2.
+Acceptance: `TestEvalArchive`, `TestEvalValues`, `TestEvalArchiveModel`, `TestEvalArchiveReport`, `TestEvalArchiveUsage`.
 
 **C246 (serious) Half the text of a protected PDF is never taken for the whole one.** Evidence: a PDF that is only protected against changes was read even if `pdftotext` ended with an error, so that OCR can read one whose text may not be copied (C44). This ignored every error: after a timeout, a crash, or a reading that was broken off because the user waits (C234), the beginning of the text counted as all of it. It was kept in the cache, TidySafe learned from it, and a new document was filed by it; nothing said so.
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.
