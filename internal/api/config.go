@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -282,6 +283,12 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 		clients = append(clients, label)
 	}
 	sort.Strings(clients)
+	var contracts []string
+	for _, label := range p.Contracts { // the numbers stay on the Mac, too
+		contracts = append(contracts, label)
+	}
+	sort.Strings(contracts)
+	contracts = slices.Compact(contracts)
 	var payments []string
 	for name, kind := range p.Payments {
 		payments = append(payments, name+" ("+kind+")")
@@ -327,7 +334,7 @@ func configSections(p *config.Policy, fingerprint string, in config.FingerprintI
 			{"Kill switch", show(rt.KillSwitchFile)}, {"Secrets", show(p.Secrets.File)}}},
 		{"reading", "Reading documents", []fact{{"OCR", yesNo(ex.OCR.Enabled)}, {"OCR languages", list(ex.OCR.Languages)}, {"OCR pages", num(ex.OCR.MaxPages)},
 			{"Dates", fmt.Sprintf("%d years back, %d days ahead", ex.DateWindow.PastYears, ex.DateWindow.FutureDays)},
-			{"Own accounts", list(accounts)}, {"Own client numbers", list(clients)},
+			{"Own accounts", list(accounts)}, {"Own client numbers", list(clients)}, {"Contracts", list(contracts)},
 			{"Payment methods", list(payments)}}},
 		{"fingerprint", "Fingerprint", []fact{{"Fingerprint", orDash(fingerprint)}, {"policy.yaml", orDash(in.PolicySHA256)},
 			{"rules.yaml", orDash(in.RulesSHA256)}, {"Model", orDash(strings.TrimSpace(in.Provider + " " + in.Model))},

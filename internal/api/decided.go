@@ -129,6 +129,8 @@ func (v docValues) day() decidedRow {
 		day.By, day.RuleID, day.Why = "Rule "+r.class.str("rule_id"), r.class.str("rule_id"), "it says where the date stands"
 	case source == decide.DateFromLetterhead:
 		day.By, day.Why = byRead, "it stands in the letterhead"
+	case source == decide.DateFromStart:
+		day.By, day.Why = byLearned, "the day from which the document is valid; similar documents in your archive are dated by it"
 	case source == decide.DateFromLLM:
 		day.By, day.Why = byModel, "it is printed in the document"
 	case source == decide.DateFromPrint:

@@ -104,6 +104,18 @@ type study struct {
 	facts        extract.Facts
 	in           decide.Input
 	found        []event.Classification // what the methods say, in order
+	similar      []precedent            // what similarTo has looked up
+	like         []dated                // the archived documents that the proposal is taken from
+}
+
+// dated is an archived document and its date.
+type dated struct{ fileID, day string }
+
+// datedLike notes the references a proposal is taken from.
+func (s *study) datedLike(refs []reference) {
+	for _, r := range refs {
+		s.like = append(s.like, dated{r.fileID, r.docDate})
+	}
 }
 
 // note keeps what one method says to the document.
@@ -188,10 +200,33 @@ func (d *Daemon) classify(s *study) {
 		}
 	}
 	in.Generic = decide.GenericFor(res.Winner, f.Text, w, p.Categories[category].Template == "statement")
+	if day, ok := d.startDate(s, category); ok {
+		in.Generic, in.Start = dates.Result{Date: day, Found: true}, true
+	}
 	if known {
 		in.Payment = d.payment(category, issuer, f.Text, w)
 	}
 	d.hintDate(in, s.fileID, f, w)
+}
+
+// startDate is the day from which the document says it is valid, if most of the first five archived documents it is
+// filed like, and at least two, are dated by theirs (C266): a policy has the day on which it begins in its name, not
+// that of its letter.
+func (d *Daemon) startDate(s *study, category string) (dates.Date, bool) {
+	like, by := s.like[:min(len(s.like), comparedPrecedents)], 0
+	if d.cfg.Policy.HasPayment(category) {
+		return dates.Date{}, false
+	}
+	for _, l := range like {
+		if l.day != "" && d.profile(l.fileID).start == l.day {
+			by++
+		}
+	}
+	if by < 2 || 2*by <= len(like) {
+		return dates.Date{}, false
+	}
+	res := dates.Start(s.facts.Text, d.dateWindow())
+	return res.Date, res.Found
 }
 
 func (d *Daemon) dateWindow() dates.Window {
@@ -252,7 +287,7 @@ func (d *Daemon) classifyWithoutRule(s *study, w dates.Window) *decide.Proposal 
 	if in.Archive, hint = d.archiveMatch(s); in.Archive != nil {
 		return in.Archive
 	}
-	like := d.findPrecedent(s.fileID, s.facts, hint)
+	like := d.findPrecedent(s, hint)
 	if (like == nil || like.Category == "" || like.Issuer == "") && d.mayAskModel() {
 		in.LLM = d.classifyLLM(s, hint, w)
 	}

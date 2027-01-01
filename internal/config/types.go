@@ -25,8 +25,9 @@ type Policy struct {
 	IgnorePatterns []string            `yaml:"ignore_patterns"`
 	Extraction     Extraction          `yaml:"extraction"`
 	Accounts       map[string]string   `yaml:"accounts"`
-	Payments       map[string]string   `yaml:"payments"` // payment method as in file names → bank or card (§11)
-	Clients        map[string]string   `yaml:"clients"`  // client number at a bank → label (§10.8)
+	Payments       map[string]string   `yaml:"payments"`  // payment method as in file names → bank or card (§11)
+	Clients        map[string]string   `yaml:"clients"`   // client number at a bank → label (§10.8)
+	Contracts      map[string]string   `yaml:"contracts"` // number of a contract, card or insured person → label (§10.8, C264)
 	Categories     map[string]Category `yaml:"categories"`
 	NameTemplates  map[string]string   `yaml:"name_templates"`
 	Classification Classification      `yaml:"classification"`
@@ -183,6 +184,12 @@ const (
 	SeparateByAccount = "account"
 	SeparateByClient  = "client"
 )
+
+// KeyContract is the kind of key of a document that prints the number of one of the contracts (§10.8, C264).
+const KeyContract = "contract"
+
+// Code are the letters and digits of a contract number, without its separators.
+func Code(number string) string { return strings.ToUpper(Digits(number)) }
 
 // Digits are the digits of a client number, without its separators.
 func Digits(number string) string {

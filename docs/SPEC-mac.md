@@ -146,6 +146,7 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C. The
 | `payments` | map name→`bank`\|`card` | `{}` | payment methods as they stand in invoice names (one part between `_`, §11); needed by a name template with `{payment}` |
 | `archive_sync.old_folders` | []string | `[]` | names of folders the user moves old documents to, e.g. `_old` (§12.7) |
 | `clients` | map number→label | `{}` | own client numbers at banks as printed on their documents: 5–20 digits, with `.`, `-` or space between them, unique; label not empty (§10.8) |
+| `contracts` | map number→label | `{}` | numbers of contracts, cards and insured persons as printed: at least 5 digits, at most 30 letters and digits, with `.`, `-` or space between them, unique; label not empty; several numbers with one label are one contract (§10.8, C264) |
 | `categories.<id>.tax_year` | bool | false | `{year}` of the folder is the year the document is about (§7.5, C58) |
 | `categories.<id>.separate_by` | enum | — | `account` (needs `accounts`) or `client` (needs `clients`): each own account or client has its own folder (§10.8, C42) |
 | `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
@@ -623,6 +624,8 @@ accounts:                          # own accounts -> label for {account?} (ficti
 payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
 
 clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
+
+contracts: {}                      # numbers of contracts, cards, insured persons -> label, e.g. {"K-100200-1": Handy-Anna}
 
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
 categories:

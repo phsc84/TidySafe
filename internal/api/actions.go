@@ -96,7 +96,7 @@ func (s *Server) previewValues(it reviewItem, v pipeline.ResolveValues, show fun
 	_, known := p.Categories[v.Category]
 	_, ownFolder := pipeline.ComputedParams(p, v, dates.Date{Y: 2000, M: 1, D: 1}, it.Proposal, it.Own, "", it.ext())
 	raw := v
-	v, date, errs := pipeline.CheckValues(p, v, ownFolder, s.clk.Now())
+	v, date, errs := pipeline.CheckValues(p, v, ownFolder, text, s.clk.Now())
 	out := wire.Preview{Paid: p.HasPayment(v.Category), OnlyUserKnows: known && !ownFolder, Date: raw.Date}
 
 	plain := v

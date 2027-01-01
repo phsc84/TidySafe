@@ -315,7 +315,8 @@ func (d *Daemon) reload(trigger string) error {
 	if d.run != nil && !sameCategories(d.cfg.Policy, l.Policy) {
 		d.rulesStamp = stamp{} // the rules file is read again: it may only be valid with the new ones (C183)
 	}
-	if d.run != nil && (!maps.Equal(d.cfg.Policy.Accounts, l.Policy.Accounts) || !maps.Equal(d.cfg.Policy.Clients, l.Policy.Clients)) {
+	if d.run != nil && (!maps.Equal(d.cfg.Policy.Accounts, l.Policy.Accounts) || !maps.Equal(d.cfg.Policy.Clients, l.Policy.Clients) ||
+		!maps.Equal(d.cfg.Policy.Contracts, l.Policy.Contracts)) {
 		d.run.keys = keyCheck{due: true} // whose the documents are (C253)
 	}
 	d.cfg = l

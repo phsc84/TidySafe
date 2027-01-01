@@ -84,7 +84,7 @@ func openValues(in Input, p *Proposal) (open []string) {
 			open = append(open, d.Fields...)
 		}
 	case in.Generic.Found:
-		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+		p.Date, p.DateSource = in.Generic.Date.String(), in.genericSource()
 	case in.LLM.Date != nil && !in.Generic.Ambiguous:
 		p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM
 	default:
@@ -127,7 +127,7 @@ func decidePrecedent(in Input) Decision {
 			open = append(open, d.Fields...)
 		}
 	case in.Generic.Found:
-		p.Date, p.DateSource = in.Generic.Date.String(), DateFromGeneric
+		p.Date, p.DateSource = in.Generic.Date.String(), in.genericSource()
 	case in.LLM != nil && in.LLM.Fail == "" && in.LLM.Date != nil && !in.Generic.Ambiguous:
 		p.Date, p.DateSource = in.LLM.Date.String(), DateFromLLM
 	default:

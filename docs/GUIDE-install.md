@@ -148,6 +148,7 @@ their line; a click goes there:
 | `accounts` | your own IBANs without spaces → a short name (letters, digits, `-`) |
 | `payments` | the payment methods as they stand in your invoice names → `bank` or `card` |
 | `clients` | your client numbers at banks, as printed → a short name |
+| `contracts` | the number of each contract, card or insured person, as printed → a short name. Only needed where one sender has several of them, e.g. two phone contracts |
 | `categories.<name>.dir` | a folder that begins with one of `archive_folders`; `separate_by` where every account or client has its own folder |
 | `name_templates` | how files are named |
 | `archive_sync.old_folders` | names of folders for old documents, e.g. `["_old"]` |

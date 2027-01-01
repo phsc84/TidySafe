@@ -385,6 +385,8 @@ func keyWords(kind string, features []any) string {
 	switch kind {
 	case "iban", "qr_iban":
 		return "recognized by the sender's IBAN"
+	case config.KeyContract:
+		return "recognized by the number of the contract"
 	case "issuer_text", "text":
 		var out []string
 		for _, f := range features {

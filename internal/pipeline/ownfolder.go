@@ -35,32 +35,51 @@ type Scheme struct {
 func (d *Daemon) docKeys(ibans []string, text string) []event.SenderKey {
 	p := d.cfg.Policy
 	keys := []event.SenderKey{}
-	add := func(kind string, found []string) {
-		if len(found) != 1 {
-			return // none, or not clear which one
-		}
-		m := hmac.New(sha256.New, d.run.senderKey)
-		m.Write([]byte(kind + ":" + found[0]))
-		keys = append(keys, event.SenderKey{Kind: kind, Hash: hex.EncodeToString(m.Sum(nil))})
-	}
 	if own := extract.OwnIBAN(text, p.Accounts); own != "" {
-		add(config.SeparateByAccount, []string{own})
+		keys = append(keys, d.ownKey(config.SeparateByAccount, own))
 	}
 	var clients []string
 	for number := range p.Clients {
-		if containsNumber(text, number) {
+		if containsNumber(text, config.Digits(number)) {
 			clients = append(clients, config.Digits(number))
 		}
 	}
-	add(config.SeparateByClient, clients)
-	return append(keys, d.senderKeys(ibans)...)
+	if len(clients) == 1 { // else there is none, or it is not clear which one
+		keys = append(keys, d.ownKey(config.SeparateByClient, clients[0]))
+	}
+	return append(append(keys, d.contractKey(text)...), d.senderKeys(ibans)...)
 }
 
-// containsNumber reports whether text contains the number, with or without the separators
-// ". - space" between its digits. It must not be part of a longer number or word; a part after a
+func (d *Daemon) ownKey(kind, value string) event.SenderKey {
+	m := hmac.New(sha256.New, d.run.senderKey)
+	m.Write([]byte(kind + ":" + value))
+	return event.SenderKey{Kind: kind, Hash: hex.EncodeToString(m.Sum(nil))}
+}
+
+// contractKey is the key of the one contract whose number the document prints (C264); empty if there is none, or if
+// there are several. Several numbers with the same label are one contract, such as a card and the one that replaced it.
+func (d *Daemon) contractKey(text string) []event.SenderKey {
+	label := ""
+	for number, l := range d.cfg.Policy.Contracts {
+		if l == label || !containsNumber(text, config.Code(number)) {
+			continue
+		}
+		if label != "" {
+			return nil
+		}
+		label = l
+	}
+	if label == "" {
+		return nil
+	}
+	return []event.SenderKey{d.ownKey(config.KeyContract, label)}
+}
+
+// containsNumber reports whether text contains the number (letters and digits only), with or without the separators
+// ". - space" between them. It must not be part of a longer number or word; a part after a
 // separator may follow ("0012345.020" contains "0012345").
 func containsNumber(text, number string) bool {
-	re, err := regexp.Compile(strings.Join(strings.Split(config.Digits(number), ""), `[.\- ]?`))
+	re, err := regexp.Compile("(?i)" + strings.Join(strings.Split(number, ""), `[.\- ]?`))
 	if err != nil || number == "" {
 		return false
 	}

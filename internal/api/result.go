@@ -185,7 +185,7 @@ func (it reviewItem) approved(db *sql.DB, p *config.Policy, text string, now tim
 	if !r.complete() {
 		return r, false, nil
 	}
-	v, date, errs := pipeline.CheckValues(p, v, true, now)
+	v, date, errs := pipeline.CheckValues(p, v, true, text, now)
 	if len(errs) > 0 {
 		return r, false, nil // the worker refuses it
 	}

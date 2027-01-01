@@ -103,6 +103,29 @@ func TestPrinted(t *testing.T) {
 	}
 }
 
+// The day from which a policy is valid may lie in the next year (§10.4, C266).
+func TestStart(t *testing.T) {
+	w := Window{Today: Date{2026, 11, 7}, PastYears: 20, FutureDays: 31}
+	for text, want := range map[string]string{
+		"Musterdorf, 7. November 2026 Police gültig ab: 01.01.2027":          "2027-01-01",
+		"Antrag vom 03.10.2026 Vertragsbeginn: 01.01.2027 Ablauf 01.01.2030": "2027-01-01",
+		"Prämienübersicht ab 01.01.2027 Abgaben (Stand: 01.01.2026)":         "2027-01-01",
+		"Gültig ab 01.01.2027, Zusatz gültig ab 01.02.2027":                  "", // not clear which one
+		"Gültig ab 01.01.2029": "", // further ahead than any policy
+		"Datum: 07.11.2026":    "",
+		"Inhaber 01.01.2027":   "", // only the whole word "ab"
+	} {
+		r := Start(text, w)
+		got := ""
+		if r.Found {
+			got = r.Date.String()
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 // Dates with a space after the dots, as many letters and OCR write them (§10.4, C122).
 func TestSpacedDates(t *testing.T) {
 	w := Window{Today: Date{2026, 12, 7}, PastYears: 20, FutureDays: 31}
