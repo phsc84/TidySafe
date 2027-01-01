@@ -123,38 +123,11 @@ func (d *Daemon) renderPreview(fileID string) error {
 	if d.run.noPreview[fileID] {
 		return ErrNoDocument
 	}
-	f, _, err := d.OpenDocument(fileID)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	head := make([]byte, 16)
-	k, _ := f.ReadAt(head, 0)
-	ftype := extract.DetectType(head[:k])
-	if ftype == "" || fi.Size() > int64(d.cfg.Policy.Runtime.MaxFileSizeMB)<<20 {
-		return ErrNoDocument
-	}
-	work, err := os.MkdirTemp(filepath.Join(d.stateDir, "tmp"), "preview-")
+	work, src, ftype, err := d.workingCopy(fileID)
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(work)
-	src := "src." + ftype.Ext()
-	w, err := os.OpenFile(filepath.Join(work, src), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(w, f)
-	if cerr := w.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
 	pages, err := d.run.extractor.Preview(context.Background(), work, src, ftype)
 	if err != nil {
 		d.log.Warn("no preview", "file_id", fileID, "error", err.Error())
@@ -174,6 +147,43 @@ func (d *Daemon) renderPreview(fileID string) error {
 		return err
 	}
 	return os.Rename(out, dst) // complete or not at all
+}
+
+// workingCopy copies a document, checked by its hash, into a folder of its own below state/tmp. The caller removes
+// the folder.
+func (d *Daemon) workingCopy(fileID string) (work, src string, ftype extract.FileType, err error) {
+	f, _, err := d.OpenDocument(fileID)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", "", "", err
+	}
+	head := make([]byte, 16)
+	k, _ := f.ReadAt(head, 0)
+	ftype = extract.DetectType(head[:k])
+	if ftype == "" || fi.Size() > int64(d.cfg.Policy.Runtime.MaxFileSizeMB)<<20 {
+		return "", "", "", ErrNoDocument
+	}
+	work, err = os.MkdirTemp(filepath.Join(d.stateDir, "tmp"), "preview-")
+	if err != nil {
+		return "", "", "", err
+	}
+	src = "src." + ftype.Ext()
+	w, err := os.OpenFile(filepath.Join(work, src), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		_, err = io.Copy(w, f)
+		if cerr := w.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		os.RemoveAll(work)
+		return "", "", "", err
+	}
+	return work, src, ftype, nil
 }
 
 // ResolveItem runs Resolve in the worker, for the interface.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/phsc84/tidysafe/internal/clock"
 	"github.com/phsc84/tidysafe/internal/config"
+	"github.com/phsc84/tidysafe/internal/extract"
 	"github.com/phsc84/tidysafe/internal/index"
 	"github.com/phsc84/tidysafe/internal/pipeline"
 	"github.com/phsc84/tidysafe/internal/secrets"
@@ -34,6 +35,7 @@ type fakeBackend struct {
 
 	// Review and documents (review_test.go).
 	texts     map[string]string
+	words     map[string][][]extract.Word
 	document  string
 	calls     []call
 	bulk      pipeline.BulkResult

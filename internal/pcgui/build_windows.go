@@ -2,7 +2,6 @@ package pcgui
 
 import (
 	"fmt"
-	"image"
 	"strings"
 
 	"github.com/phsc84/safekit/widget"
@@ -92,32 +91,46 @@ func signature(blocks []view.Block) string {
 				buttons(b.Items)
 				s.WriteString("|")
 				buttons(b.Right)
-			case view.Form:
-				s.WriteString(b.ID)
-				for _, f := range b.Fields {
-					fmt.Fprint(&s, f.ID, f.Label, f.Kind, len(f.Suggest) > 0, ",")
-				}
-			case view.Filters:
-				for _, l := range b.Lines {
-					for _, f := range l {
-						fmt.Fprint(&s, f.ID, f.Kind, ",")
-					}
-				}
-				fmt.Fprint(&s, b.Clear != nil)
 			case view.Images:
 				fmt.Fprint(&s, b.Paths)
 			case view.Editor:
 				s.WriteString(b.ID)
-			case view.Table:
-				fmt.Fprint(&s, b.ID, b.Checks, b.Fill)
-				for _, c := range b.Columns {
-					s.WriteString(c.ID + ",")
-				}
+			default:
+				s.WriteString(listSignature(b))
 			}
 			s.WriteString(";")
 		}
 	}
 	walk(blocks)
+	return s.String()
+}
+
+// listSignature is the part of signature for a block that is a list of its own parts.
+func listSignature(b view.Block) string {
+	var s strings.Builder
+	switch b := b.(type) {
+	case view.Form:
+		s.WriteString(b.ID)
+		for _, f := range b.Fields {
+			fmt.Fprint(&s, f.ID, f.Label, f.Kind, len(f.Suggest) > 0, ",")
+		}
+	case view.Filters:
+		for _, l := range b.Lines {
+			for _, f := range l {
+				fmt.Fprint(&s, f.ID, f.Kind, ",")
+			}
+		}
+		fmt.Fprint(&s, b.Clear != nil)
+	case view.Legend:
+		for _, r := range b.Rows {
+			fmt.Fprint(&s, r.Mark, r.Name, ",")
+		}
+	case view.Table:
+		fmt.Fprint(&s, b.ID, b.Checks, b.Fill)
+		for _, c := range b.Columns {
+			s.WriteString(c.ID + ",")
+		}
+	}
 	return s.String()
 }
 
@@ -163,6 +176,8 @@ func (b *builder) blocks(st *stack, list []view.Block) {
 			b.split(st, gap, bl)
 		case view.Images:
 			b.images(st, gap, bl)
+		case view.Legend:
+			b.legend(st, gap, bl)
 		case view.Editor:
 			b.editor(st, gap, bl)
 		}
@@ -203,33 +218,6 @@ func (b *builder) text(st *stack, gap int32, v view.Text) {
 		setText(c.hwnd, text)
 		st.show(r, text != "")
 	})
-}
-
-// images shows the pages of a document. How far they are scrolled belongs to the window.
-func (b *builder) images(st *stack, gap int32, v view.Images) {
-	b.updates = append(b.updates, func(view.Block) {})
-	n := b.n
-	if key := strings.Join(v.Paths, " "); n.pics == nil || n.picsKey != key {
-		n.freePics()
-		n.pics, n.picsKey = widget.NewPictures(len(v.Paths)), key
-	}
-	pics := n.pics
-	p, err := widget.NewPageView(n.w.theme, st.panel.HWND(), uintptr(b.id(nil)), pics)
-	if err != nil {
-		return
-	}
-	st.panel.Adopt(p.HWND())
-	b.pages = p
-	b.named(v.ID, p.HWND())
-	p.Need = func(i int) {
-		n.s.picture(v.Paths[i], func(img image.Image) {
-			pics.Set(i, img)
-			if n.bodyB != nil && n.bodyB.pages != nil && n.pics == pics {
-				n.bodyB.pages.Refresh()
-			}
-		})
-	}
-	st.add(gap, 0, cell{hwnd: p.HWND(), fill: true, size: func(int32) int32 { return b.pagesH }})
 }
 
 // editor is a text of many lines, read only.
@@ -299,6 +287,17 @@ func (b *builder) card(st *stack, gap int32, v view.Card) {
 
 const factName = 124
 
+// quote is a cell with a text the user can select.
+func (b *builder) quote(st *stack, name, text string, style widget.TextStyle, color widget.Color) cell {
+	h := st.panel.Quote(text, style, color)
+	win32.SetAccessibleName(h, name)
+	t, lines := b.n.w.theme, lineCounter(h, b.n.w.theme)
+	return cell{hwnd: h, fill: true, size: func(w int32) int32 {
+		_, line := t.Fonts.Measure("Ag", style)
+		return lines(max(w, t.Scale.Px(40)))*line + t.Scale.Px(1)
+	}}
+}
+
 func (b *builder) facts(st *stack, gap int32, v view.Facts) {
 	pal := b.n.w.theme.Palette
 	var sets []func(view.Fact)
@@ -308,14 +307,8 @@ func (b *builder) facts(st *stack, gap int32, v view.Facts) {
 			style = widget.TextStrong
 		}
 		name := cell{hwnd: st.panel.Paragraph(f.Name, widget.TextBody, pal.TextSecondary), dip: factName, style: widget.TextBody, wrap: true}
-		h := st.panel.Quote(view.Dash(f.Text), style, toneColor(pal, f.Tone, f.Text == ""))
-		win32.SetAccessibleName(h, f.Name)
-		t, lines := b.n.w.theme, lineCounter(h, b.n.w.theme)
-		text := cell{hwnd: h, fill: true, size: func(w int32) int32 {
-			_, line := t.Fonts.Measure("Ag", style)
-			return lines(max(w, t.Scale.Px(40)))*line + t.Scale.Px(1)
-		}}
-		cells := []cell{name, text}
+		text := b.quote(st, f.Name, view.Dash(f.Text), style, toneColor(pal, f.Tone, f.Text == ""))
+		h, cells := text.hwnd, []cell{name, text}
 		var bs []func(view.Button)
 		for _, bt := range f.Buttons {
 			c, set := b.button(st, bt)

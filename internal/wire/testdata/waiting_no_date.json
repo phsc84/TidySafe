@@ -38,6 +38,10 @@
       "suffix": "",
       "learn": true
     },
+    "account": {
+      "name": "Account",
+      "text": "No IBAN in the document"
+    },
     "ext": "pdf",
     "preview": {
       "place": {

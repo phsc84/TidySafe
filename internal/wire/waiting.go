@@ -21,6 +21,7 @@ type Waiting struct {
 	CanDelete    bool     `json:"can_delete"` // and moved back to Downloads
 	Images       Images   `json:"images"`
 	Values       Values   `json:"values"`
+	Account      *Fact    `json:"account,omitempty"` // the own account, or why none; nil if the settings have none (C245)
 	Ext          string   `json:"ext"`
 	Preview      Preview  `json:"preview"`
 	Categories   []Option `json:"categories,omitempty"`
@@ -35,6 +36,28 @@ type Waiting struct {
 	CanRule      bool     `json:"can_rule"`
 	SeveralKinds bool     `json:"several_kinds"`
 	Like         *Like    `json:"like,omitempty"`
+}
+
+// Places is where the values of a proposal stand on the page images (§18.6.3, C245).
+type Places struct {
+	Account Found `json:"account"`
+	Date    Found `json:"date"`
+	Sender  Found `json:"sender"`
+}
+
+// Found are the places of one value.
+type Found struct {
+	Text string `json:"text"` // for the user: the pages, or why nothing is framed
+	At   []Spot `json:"at,omitempty"`
+}
+
+// Spot is a part of page Page (1 to 5), in ten-thousandths of its width and height.
+type Spot struct {
+	Page   int `json:"page"`
+	Left   int `json:"left"`
+	Top    int `json:"top"`
+	Right  int `json:"right"`
+	Bottom int `json:"bottom"`
 }
 
 // Like has the values of the similar document a proposal comes from, for the user to take over (C215). A date

@@ -82,6 +82,7 @@ There is no compatibility layer, because the app carries the Mac program of its 
 | POST | `/v1/waiting/{id}/delete` | `{version}` → into the trash (§12.8) |
 | POST | `/v1/waiting/{id}/return` | `{version}`; the same, after the app has saved and checked the document in Downloads (§18.7) |
 | POST | `/v1/waiting/approve` | `{items: [{id, version, expect}]}`, at most 50; `supervised` only. `expect` is the path in the list, as for `file` (C221) |
+| GET | `/v1/waiting/{id}/places` | where account, date and sender of the proposal stand on the page images (§18.6.3, C245). Places only, no text of the document. Asked for after the page; may wait for the worker, which reads the words once |
 | GET | `/v1/waiting/{id}/rule?reveal=` | TidySafe's proposal for a rule |
 | POST | `/v1/waiting/{id}/rule/check` | `{rule}` → what it would do; stores nothing |
 | POST | `/v1/waiting/{id}/rule` | `{rule, accept}` → creates it |
@@ -222,6 +223,17 @@ type Values struct {
 	Learn     bool   `json:"learn"`
 }
 
+// Places is where the values of a proposal stand on the page images (C245).
+type Places struct{ Account, Date, Sender Found }
+
+type Found struct {
+	Text string // for the user: "Page 1", or why nothing is framed
+	At   []Spot
+}
+
+// Spot is a part of page 1 to 5, in ten-thousandths of its width and height.
+type Spot struct{ Page, Left, Top, Right, Bottom int }
+
 type Preview struct {
 	Place         Place             // what would happen now
 	Folder, File  string            // the computed ones, shown as placeholders
@@ -352,6 +364,13 @@ Left the page images, right in this order: *File this document*, *From the simil
 
 - Reason in words, what to check, then the **result**: full path (of the folder, without the file name), file name, *please add* (C141). Values still missing stand as ‹…› and are highlighted.
 - **Fields:** category (by precedence), sender (suggestions: possible senders first, then known ones), date with *Only month and year* (C133; not shown if folder and file name have no day anyway, unless it is ticked or was ticked in the proposal, C145), and for invoices named by payment *Paid on* and *Paid with* instead. *Other folder or file name, suffix* is folded away; it opens by itself if one of these has a value or an error, the name is taken, or only the user knows the folder. The computed folder and name are the cue texts of their fields. *Use this folder and name scheme for future documents from this sender*.
+- **Account** (C245; not if the policy has no accounts): a line between sender and date with the label of the own account the document belongs to and its IBAN, masked like everywhere else. It is the account of §10.8, which decides the folder and the name. If there is none, the line says why: no IBAN in the document, none of an own account, several own accounts (with their labels), or another IBAN before the own one (C212).
+- **Where the values were found** (C245): the page images frame the places of account, date and sender, each in a color of its own, and a sign in this color stands beside the label of the field. Below the images, one line per value, in the order of the form, explains its color and says on which page the value stands, or why nothing is framed. The lines are there from the start, so nothing on the page moves when the answer comes, and the page does not wait for it.
+  - *Account:* every place of the IBAN of the line above. If it is not clear which account it is, the IBANs in question: those of the own accounts, and the one before them.
+  - *Date:* the place the date was taken from, which is the one with the strongest keyword (§10.4); if it came from somewhere else, for example a rule, the letterhead or the language model, every place where it is printed. For a proposal of a month only, nothing.
+  - *Sender:* the first place of the words that identified it (`issuer_text`), else of its name.
+  - Nothing is framed by guess. A value that is not printed on the pages with an image says so; a rule or a similar document never stands in for a place in the text. At most 50 places per value.
+  - The frames belong to the proposal: the one of date or sender goes when the user changes the field, and comes back with the old value.
 - **Live result:** 200 ms after the last input the app sends the fields to `/preview` and shows the answer. One request at a time; a newer input cancels the older one. The result comes from the same code that files the document. The copy of these rules in `app.js` is gone.
 - **File now** is enabled when nothing is missing, no field has an error, and the result on the screen belongs to the present input. It sends the input, the item's version and `expect`, the full path and file name shown. If the Mac's own result differs from `expect`, it files nothing → 409: "The target has changed. Check it again."
 - While the action runs, the button says "Filing…" and nothing can be sent twice.
@@ -550,10 +569,11 @@ Normative for content, order and words, not for pixels.
 │ │                       │ │ File name   2026-11-20_Versicherung-Muster_….heic │   │
 │ │                       │ │ Please add  Nothing, this is complete.            │   │
 │ │  page 2               │ │                                                   │   │
-│ │                       │ │                                                   │   │
-│ │                       │ │ Category  [Versicherung                        ▾] │   │
-│ │              1 / 2    │ │ Sender    [Versicherung Muster AG              ▾] │   │
-│ │ [Save original…]      │ │ Date      [2026-11-20][▦]  ☐ Only month and year  │   │
+│ │              1 / 2    │ │ Category  [Versicherung                        ▾] │   │
+│ │ ■ Sender   Page 1     │ │ Sender  ■ [Versicherung Muster AG              ▾] │   │
+│ │ ■ Account  Page 1     │ │ Account ■ Privat, LI21 •••• 7001                  │   │
+│ │ ■ Date     Page 1     │ │ Date    ■ [2026-11-20][▦]                         │   │
+│ │ [Save original…]      │ │ ☐ Only month and year                             │   │
 │ └───────────────────────┘ │ ▸ Other folder or file name, suffix               │   │
 │                           │ [File now]  [Leave unfiled]   Reset to proposal   │   │
 │                           └───────────────────────────────────────────────────┘   │

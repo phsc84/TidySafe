@@ -23,6 +23,7 @@ func (s *Server) v1Pages(handle func(string, v1Handler)) {
 	handle("GET /v1/anchor", s.v1Anchor)
 	handle("GET /v1/dashboard", s.v1Dashboard)
 	handle("GET /v1/waiting/{id}", s.v1Waiting)
+	handle("GET /v1/waiting/{id}/places", s.v1Places)
 	handle("GET /v1/waiting/{id}/rule", s.v1RuleDraft)
 	handle("GET /v1/documents", s.v1Documents)
 	handle("GET /v1/documents.csv", s.v1CSV)
@@ -187,7 +188,7 @@ func (s *Server) v1Waiting(w http.ResponseWriter, r *http.Request) error {
 	p := s.b.View().Policy
 	out := wire.Waiting{ID: b.ID, FileID: b.FileID, Name: b.Title, Status: b.Status, Reason: b.Reason, ReasonText: b.ReasonText, Check: b.Check, Note: b.Note,
 		Version: b.Version, Prev: b.Prev, Next: b.Next, Position: b.Pos, Total: b.Total, CanFile: b.CanFile, CanTry: b.CanTry, CanReopen: b.CanReopen, CanDelete: b.CanDelete,
-		Images: wireImages(b.Preview), Values: wireValues(p, it.values()), Ext: b.Ext, Payments: wireOptions(b.Payments), Senders: b.Senders, Known: b.Known,
+		Images: wireImages(b.Preview), Values: wireValues(p, it.values()), Account: b.Account, Ext: b.Ext, Payments: wireOptions(b.Payments), Senders: b.Senders, Known: b.Known,
 		Folders: b.Folders, Printed: b.Printed, Facts: wireFacts(b.Facts), Masked: b.Masked, CanRule: b.CanRule, SeveralKinds: b.SeveralKinds, Like: b.Like,
 		Source: wire.Fact{Name: "Proposal", Text: b.Source}}
 	if b.Categories != nil {

@@ -126,6 +126,7 @@ const (
 	Check        // a check box; Value is "" or "1"
 	Date         // an edit field with a calendar
 	Suggest      // an edit field with a list below it
+	Fixed        // only shown
 )
 
 // Field is something to fill in. Its value is what the window keeps for it; a change comes back as
@@ -142,10 +143,13 @@ type Field struct {
 	Note     string
 	Disabled bool
 	Tip      string
-	Width    int  // in DIPs, 0 = the whole line
-	Weight   int  // in a line with other fields
-	Max      int  // characters
-	Whole    bool // a check box over the whole line, without the column of the labels
+	Width    int       // in DIPs, 0 = the whole line
+	Weight   int       // in a line with other fields
+	Max      int       // characters
+	Whole    bool      // a check box over the whole line, without the column of the labels
+	Tone     wire.Tone // Fixed
+	Mark     Mark      // the sign beside the label, shown while Framed
+	Framed   bool
 }
 
 // Form are fields below each other, labels at the left.
@@ -213,9 +217,10 @@ type Table struct {
 
 // Images are the pages of a document, below each other.
 type Images struct {
-	ID    string
-	Paths []string // of the API
-	More  string
+	ID     string
+	Paths  []string // of the API
+	More   string
+	Frames []Frame
 }
 
 // Split puts two columns beside each other; Left gets Share percent. A window that is too narrow

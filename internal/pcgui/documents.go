@@ -42,6 +42,9 @@ type waitingPage struct {
 	tidy   bool // the date field was left: show the Mac's form
 	gen    int  // of the live result
 	cancel context.CancelFunc
+
+	finding bool  // the places were asked for
+	foundIn int64 // the version of the document they belong to
 }
 
 func (p *waitingPage) loaded() bool { return p.w != nil }
@@ -57,6 +60,7 @@ func (p *waitingPage) load(s *session) {
 		kept := p.st.Changed
 		p.w = &w
 		p.base = w.Values
+		p.find(s)
 		if !kept {
 			p.st.Values, p.st.Errors = w.Values, nil
 			p.answer(s, w.Preview)

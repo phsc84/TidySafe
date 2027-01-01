@@ -148,6 +148,7 @@ func testPages(t *testing.T, pages map[string]wire.Target) {
 				for _, a := range []string{"/v1/waiting/" + target.ID, "/v1/waiting/" + target.ID + "/rule", "/v1/documents/" + target.ID, "/v1/rules/" + target.ID} {
 					m.answer[a] = name
 				}
+				m.answer["/v1/waiting/"+target.ID+"/places"] = "places"
 			})
 		}
 		n.s.goTo(target)

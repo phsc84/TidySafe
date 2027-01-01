@@ -218,13 +218,21 @@ func (b *builder) form(st *stack, gap int32, v view.Form) {
 	pal := b.n.w.theme.Palette
 	var sets []func(view.Field)
 	for i, f := range v.Fields {
-		label := ""
-		if f.Kind != view.Check {
-			label = f.Label
-		}
-		var cells []cell
-		if !f.Whole {
-			cells = []cell{{hwnd: st.panel.Paragraph(label, widget.TextBody, pal.TextSecondary), dip: formLabel, style: widget.TextBody, wrap: true}}
+		cells, sign := b.label(st, f)
+		if f.Kind == view.Fixed {
+			color := toneColor(pal, f.Tone, false)
+			c := b.quote(st, f.Label, f.Value, widget.TextBody, color)
+			b.named(f.ID, c.hwnd)
+			st.add(6, lineHeight, append(cells, c)...)
+			sets = append(sets, func(f view.Field) {
+				setText(c.hwnd, f.Value)
+				if now := toneColor(pal, f.Tone, false); now != color { // it is painted again for it
+					color = now
+					st.panel.SetColor(c.hwnd, color)
+				}
+				sign(f.Framed)
+			})
+			continue
 		}
 		ctl, in := b.field(st.panel, f)
 		cells = append(cells, ctl...)
@@ -247,13 +255,32 @@ func (b *builder) form(st *stack, gap int32, v view.Form) {
 			st.show(nr, f.Note != "")
 		}
 		set(f)
-		sets = append(sets, func(f view.Field) { in.set(f); set(f) })
+		sets = append(sets, func(f view.Field) { in.set(f); set(f); sign(f.Framed) })
 	}
 	b.updates = append(b.updates, func(bl view.Block) {
 		for i, f := range bl.(view.Form).Fields {
 			sets[i](f)
 		}
 	})
+}
+
+// label is the left column of a form: the label of f, and for a field with a mark its sign, which the returned
+// function shows or hides.
+func (b *builder) label(st *stack, f view.Field) ([]cell, func(framed bool)) {
+	if f.Whole {
+		return nil, func(bool) {}
+	}
+	text := f.Label
+	if f.Kind == view.Check {
+		text = ""
+	}
+	c := cell{hwnd: st.panel.Paragraph(text, widget.TextBody, b.n.w.theme.Palette.TextSecondary), dip: formLabel, style: widget.TextBody, wrap: true}
+	if f.Mark == view.NoMark {
+		return []cell{c}, func(bool) {}
+	}
+	sign, show := b.sign(st, f.Mark, f.Framed)
+	c.dip -= sign.dip + cellGap
+	return []cell{c, sign}, show
 }
 
 // filters adds lines of fields with their labels in front.
