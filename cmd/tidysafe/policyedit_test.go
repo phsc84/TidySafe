@@ -66,8 +66,9 @@ func TestPolicyPut(t *testing.T) {
 	if _, err := e.put([]byte(label), "0"); exitFor(err) != exitRefused {
 		t.Errorf("conflict: %v", err)
 	}
+	before, _, _ := strings.Cut(text, "mode: dry_run")
 	ans, err := e.put([]byte(strings.Replace(text, "mode: dry_run", "mode: supervized", 1)), version)
-	if err != nil || len(ans.Problems) != 1 || ans.Problems[0].Line != 6 || ans.Saved {
+	if err != nil || len(ans.Problems) != 1 || ans.Problems[0].Line != strings.Count(before, "\n")+1 || ans.Saved {
 		t.Errorf("typing error: %+v %v", ans, err)
 	}
 	ans, err = e.put([]byte(strings.Replace(text, "mode: dry_run", "mode: live", 1)), version)

@@ -53,6 +53,7 @@
 | C266 | Policies are dated by the day on which they begin | developer | done 2027-01-01 |
 | C267 | The suffix of a contract's invoices is proposed | developer | done 2027-01-01 |
 | C268 | `+` and the apostrophe are allowed in senders, folders and names | developer | done 2027-01-01 |
+| C269 | `policy.yaml` is sorted into sections | developer | done 2027-01-02 |
 | T | The user tests everything since M5b once: the checklist in [GUIDE-test.md](GUIDE-test.md) (M5b, M5c, M6, C138–C152, C188, C189, C191, C192, C199, C201, C202, C224–C245, C258–C262, C264–C268), with removing TidySafe last. *Update the Mac…* is done, and the counts of `eval --archive` are the same as before the refactoring (2026-12-24) | user | open |
 | 5.6 | Release 1.0, after the test; then at least 2 weeks in `supervised` (§23.7) | developer, with the user's OK | open |
 | 5.7 | `mode: live`, set by the user when the criteria of §23.7 are met | user | open |
@@ -60,7 +61,7 @@
 
 Before a task is done (§23.6, D28): `scripts\check.ps1`; if it touches the daemon, also `scripts\mac-test.ps1`, before a release with `-Race` and with `-Tags integration,faultinject`.
 
-Next free IDs: C269, RF-98.
+Next free IDs: C270, RF-98.
 
 ## 2. Changes
 
@@ -467,6 +468,10 @@ Acceptance: `TestSuffixOfContract`, `TestSuffixIsFiled`.
 **C268 `+` and the apostrophe are allowed in senders, folders and names.** Asked for by the user (2027-01-01). Evidence: an invoice of a sender such as `M+W-Muster` or `L'Exemple` in the archive was not read, because its name has a character that TidySafe does not allow in a sender. So it taught nothing, and in review such a sender could not be entered.
 Change: `+`, `'` and `’` are allowed wherever `&` is. Both systems allow them in file names, no command is built from a name, and senders are compared without punctuation. SPEC-pipeline §11.1, SPEC-mac §7.3.
 Acceptance: `TestParsePaid`, `TestTargetPaid`, `TestCheckDirOverride`, `TestCheckNameOverride`, `TestConditionsInWords`, `TestExtend`, `TestSenderWithApostrophe`.
+
+**C269 `policy.yaml` is sorted into sections.** Asked for by the user (2027-01-02). Evidence: what the owner changes often (contracts, payment methods) stood between settings that nobody touches after the installation. The copy of the example in SPEC-mac Appendix C still had `ingest.scan_interval` and `ingest.stable_after`, which the program refuses since C230.
+Change: the example, the appendix and the tables in SPEC-mac §7.1 and GUIDE-install follow six sections. No key and no value changes, and the program does not depend on the order. Settings already in use stay as they are.
+Acceptance: `TestPolicyAppendix`; all tests that change the example.
 
 **C246 (serious) Half the text of a protected PDF is never taken for the whole one.** Evidence: a PDF that is only protected against changes was read even if `pdftotext` ended with an error, so that OCR can read one whose text may not be copied (C44). This ignored every error: after a timeout, a crash, or a reading that was broken off because the user waits (C234), the beginning of the text counted as all of it. It was kept in the cache, TidySafe learned from it, and a new document was filed by it; nothing said so.
 Change: only the refusal to copy (exit 3 of `pdftotext`) leads to OCR, and what was written until then is not used. Anything else is a failure as for every other PDF: a new document goes to review, and one of the archive is read again later. SPEC-pipeline §9.2.

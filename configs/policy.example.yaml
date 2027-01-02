@@ -1,6 +1,9 @@
 # tidysafe policy — EXAMPLE with fictitious values. Copy to /usr/local/etc/tidysafe/policy.yaml
 # (owner: admin user, group tidysafe, mode 0640) and adapt. Never commit the real file.
+# Sorted by how often you change something; the order of the settings does not matter to TidySafe.
 version: 3
+
+# --- 1. Operation ---
 
 runtime:
   mode: dry_run                    # dry_run | supervised | live
@@ -13,46 +16,18 @@ runtime:
   kill_switch_file: /usr/local/etc/tidysafe/STOP
   min_free_disk_mb: 2048
 
-paths:
-  inbox: /Volumes/Data/tidysafe/inbox
-  review: /Volumes/Data/tidysafe/review
-  duplicates: /Volumes/Data/tidysafe/duplicates
-  archive_root: /Volumes/Data/Archive
-  archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
-  archive_folders: []                # only these folders of archive_root, e.g. ["10_Bank", "11_Rechnungen"]; [] = all of it
-  state_dir: /Users/tidysafe/state
-  rules_repo: /Users/tidysafe/rules
-  tools:
-    pdfinfo:   /opt/homebrew/bin/pdfinfo
-    pdftotext: /opt/homebrew/bin/pdftotext
-    pdftoppm:  /opt/homebrew/bin/pdftoppm
-    tesseract: /opt/homebrew/bin/tesseract
-    git:       /usr/bin/git
-    sips:      /usr/bin/sips
-
-control:
-  socket: /usr/local/var/tidysafe/control.sock
-  allowed_uids: [501]
-
-file_types: [pdf, jpeg, png, tiff, heic]
-ignore_patterns: ['^\.', '\.(part|tmp|crdownload)$', '^~\$']
-
-extraction:
-  timeout: 60s
-  pdf_text_min_chars: 80
-  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }
-  text_head_chars: 2000
-  qr_bill: { enabled: false }
-  date_window: { past_years: 20, future_days: 31 }
+# --- 2. What is yours: accounts, numbers, ways to pay ---
 
 accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
   "LI7899999000000123456": Privat
 
-payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
-
 clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
 
 contracts: {}                      # numbers of contracts, cards, insured persons -> label, e.g. {"K-100200-1": Handy-Anna}
+
+payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
+
+# --- 3. Where documents go and how they are named ---
 
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
 categories:
@@ -95,6 +70,29 @@ name_templates:
   document:  "{date}_{issuer}_{label}"
   statement: "{date}_{issuer}_{label}{account?}"
 
+# --- 4. How a document is processed: upload, reading, recognizing, changes in the archive ---
+
+ingest:                            # iCloud upload folder -> inbox (SPEC §22.4); replace ADMIN
+  enabled: true
+  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
+  done_subdir: _ingested
+  max_files_per_scan: 50
+  not_downloaded_after: 2h
+  heartbeat_interval: 5m
+  stale_after: 15m
+
+file_types: [pdf, jpeg, png, tiff, heic]
+
+ignore_patterns: ['^\.', '\.(part|tmp|crdownload)$', '^~\$']
+
+extraction:
+  timeout: 60s
+  pdf_text_min_chars: 80
+  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }
+  text_head_chars: 2000
+  qr_bill: { enabled: false }
+  date_window: { past_years: 20, future_days: 31 }
+
 classification:
   testset_dir: ""
   archive_match: { enabled: true, min_issuer_chars: 5, ambiguity_lookback_days: 760 }   # SPEC §10.8
@@ -113,13 +111,6 @@ classification:
     max_input_chars: 6000
     auto_file: { enabled: false, min_confidence: 0.85, categories: [], min_prior_approvals: 3 }
 
-ui:
-  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
-  timezone: Europe/Zurich
-  mask_sensitive: true
-  archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
-  since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
-
 archive_sync:                      # changes made in the archive via SMB (SPEC §12.7, §22.5)
   enabled: true
   interval: 15m
@@ -128,19 +119,42 @@ archive_sync:                      # changes made in the archive via SMB (SPEC �
   old_folders: []                  # names of folders you move old documents to, e.g. ["_old"]
   ignore_patterns: ['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']
 
+# --- 5. Display and warnings ---
+
+ui:
+  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
+  timezone: Europe/Zurich
+  mask_sensitive: true
+  archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
+  since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
+
 attention:
   archive_unavailable_after: 15m
   llm_unavailable_after: 1h
   review_older_than: 168h
 
-ingest:                            # iCloud upload folder -> inbox (SPEC §22.4); replace ADMIN
-  enabled: true
-  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
-  done_subdir: _ingested
-  max_files_per_scan: 50
-  not_downloaded_after: 2h
-  heartbeat_interval: 5m
-  stale_after: 15m
+# --- 6. Installation: folders, tools, access. A change here needs the installer ---
+
+paths:
+  inbox: /Volumes/Data/tidysafe/inbox
+  review: /Volumes/Data/tidysafe/review
+  duplicates: /Volumes/Data/tidysafe/duplicates
+  archive_root: /Volumes/Data/Archive
+  archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
+  archive_folders: []                # only these folders of archive_root, e.g. ["10_Bank", "11_Rechnungen"]; [] = all of it
+  state_dir: /Users/tidysafe/state
+  rules_repo: /Users/tidysafe/rules
+  tools:
+    pdfinfo:   /opt/homebrew/bin/pdfinfo
+    pdftotext: /opt/homebrew/bin/pdftotext
+    pdftoppm:  /opt/homebrew/bin/pdftoppm
+    tesseract: /opt/homebrew/bin/tesseract
+    git:       /usr/bin/git
+    sips:      /usr/bin/sips
+
+control:
+  socket: /usr/local/var/tidysafe/control.sock
+  allowed_uids: [501]
 
 secrets:
   file: /Users/tidysafe/state/secrets.yaml

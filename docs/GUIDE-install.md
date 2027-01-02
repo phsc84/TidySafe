@@ -138,22 +138,22 @@ folder `tidysafe-install` in the admin user's home folder (Finder, at the Mac) b
 
 Otherwise the app copies the examples there in B1 and shows `policy.yaml` on the page *Settings for
 TidySafe* before the first installation. Enter your values and press *Next*. Mistakes are listed with
-their line; a click goes there:
+their line; a click goes there. The table follows the sections of the file:
 
 | In `policy.yaml` | Enter |
 |---|---|
+| `accounts` | your own IBANs without spaces → a short name (letters, digits, `-`) |
+| `clients` | your client numbers at banks, as printed → a short name |
+| `contracts` | the number of each contract, card or insured person, as printed → a short name. Only needed where one sender has several of them, e.g. two phone contracts |
+| `payments` | the payment methods as they stand in your invoice names → `bank` or `card` |
+| `categories.<name>.dir` | a folder that begins with one of `archive_folders`; `separate_by` where every account or client has its own folder |
+| `categories.<name>.tax_year` | `true` where the folder year is the year a document is about, not that of its date (tax documents) |
+| `name_templates` | how files are named |
+| `archive_sync.old_folders` | names of folders for old documents, e.g. `["_old"]` |
+| `ui.archive_shown_as` | the archive as you see it on the PC, e.g. `'M:\Archive'` |
 | `paths.inbox`, `review`, `duplicates` | the three folders in TidySafe's own folder, on the disk of the archive |
 | `paths.archive_root` | the archive folder |
 | `paths.archive_folders` | the folders TidySafe may read and use, **one per line**: `    - "Name"` |
-| `accounts` | your own IBANs without spaces → a short name (letters, digits, `-`) |
-| `payments` | the payment methods as they stand in your invoice names → `bank` or `card` |
-| `clients` | your client numbers at banks, as printed → a short name |
-| `contracts` | the number of each contract, card or insured person, as printed → a short name. Only needed where one sender has several of them, e.g. two phone contracts |
-| `categories.<name>.dir` | a folder that begins with one of `archive_folders`; `separate_by` where every account or client has its own folder |
-| `name_templates` | how files are named |
-| `archive_sync.old_folders` | names of folders for old documents, e.g. `["_old"]` |
-| `categories.<name>.tax_year` | `true` where the folder year is the year a document is about, not that of its date (tax documents) |
-| `ui.archive_shown_as` | the archive as you see it on the PC, e.g. `'M:\Archive'` |
 
 The installer fills in what the Mac knows, as long as the file still holds the example values:
 `paths.archive_root_id` (a new ID, or that of the archive's marker), `control.allowed_uids` (your
