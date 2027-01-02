@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -65,4 +66,20 @@ func links(t *testing.T, file string) []string {
 		}
 	}
 	return found
+}
+
+// Appendix C of SPEC-mac is the example of the settings, word for word (C269).
+func TestPolicyAppendix(t *testing.T) {
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..")
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(b), "\r\n", "\n")
+	}
+	if !strings.Contains(read("docs/SPEC-mac.md"), "```yaml\n"+read("configs/policy.example.yaml")+"```\n") {
+		t.Error("Appendix C of docs/SPEC-mac.md is not configs/policy.example.yaml")
+	}
 }

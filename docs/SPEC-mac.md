@@ -115,7 +115,7 @@ The full checklist is in Appendix J.1 (`SPEC-mac.md`).
 
 ### 7.1 `policy.yaml` reference
 
-Strict decoding: unknown keys are errors. The full example is in Appendix C. The installer takes out the settings of the former web pages (`ui.username`, `ui.ssh_host`, `ui.api`; C150) and the former settings of the uploads (`ingest.scan_interval`, `ingest.stable_after`; C230), and says so in its overview.
+Strict decoding: unknown keys are errors. The full example is in Appendix C. **Order** (C269): the file is sorted by how often its owner changes something: 1. operation (`runtime`), 2. what is the owner's own (`accounts`, `clients`, `contracts`, `payments`), 3. where documents go (`categories`, `name_templates`), 4. how a document is processed (`ingest` to `archive_sync`), 5. display and warnings, 6. what the installer needs (`paths`, `control`, `secrets`). The program does not depend on the order. The keys of `ingest` are in §22.4.2. The installer takes out the settings of the former web pages (`ui.username`, `ui.ssh_host`, `ui.api`; C150) and the former settings of the uploads (`ingest.scan_interval`, `ingest.stable_after`; C230), and says so in its overview.
 
 | Key | Type | Default | Constraint |
 |---|---|---|---|
@@ -129,12 +129,16 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C. The
 | `runtime.circuit_breaker.consecutive_errors` | int | 5 | 1–50 |
 | `runtime.kill_switch_file` | path | — | absolute, canonical, not inside a root; dir not writable by `tidysafe` (startup check) |
 | `runtime.min_free_disk_mb` | int | 2048 | ≥ 100 |
-| `paths.inbox/review/duplicates/archive_root/state_dir/rules_repo` | path | — | absolute, canonical (cleaned, no trailing `/`, NFC; symlinks are checked at startup), non-overlapping |
-| `paths.archive_root_id` | uuid | — | equals `.tidysafe-root` |
-| `paths.archive_folders` | []string | `[]` | names of folders directly in `archive_root` (one segment, rules of §11.1 `dir`); `[]` = the whole `archive_root`. Every `categories.<id>.dir` begins with one of them. TidySafe reads, files and learns only there (C41); compared NFC and case-insensitively |
-| `paths.tools.{pdfinfo,pdftotext,pdftoppm,tesseract,git,sips}` | path | — | absolute |
-| `control.socket` | path | `/usr/local/var/tidysafe/control.sock` | |
-| `control.allowed_uids` | []int | — | non-empty, no 0 |
+| `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
+| `clients` | map number→label | `{}` | own client numbers at banks as printed on their documents: 5–20 digits, with `.`, `-` or space between them, unique; label not empty (§10.8) |
+| `contracts` | map number→label | `{}` | numbers of contracts, cards and insured persons as printed: at least 5 digits, at most 30 letters and digits, with `.`, `-` or space between them, unique; label not empty; several numbers with one label are one contract (§10.8, C264) |
+| `payments` | map name→`bank`\|`card` | `{}` | payment methods as they stand in invoice names (one part between `_`, §11); needed by a name template with `{payment}` |
+| `categories.<id>.tax_year` | bool | false | `{year}` of the folder is the year the document is about (§7.5, C58) |
+| `categories.<id>.separate_by` | enum | — | `account` (needs `accounts`) or `client` (needs `clients`): each own account or client has its own folder (§10.8, C42) |
+| `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description required, ≤ 300; label passes the sanitizer unchanged (§11; it is inserted into file names); template is a key of `name_templates` |
+| `categories.<id>.precedence` | int | — | 1–999, unique; lower = preferred when several categories fit (§7.5) |
+| `categories.<id>.signal_terms` | []string | `[]` | ≤ 30 terms of ≤ 60 chars; matched case-folded in `text_head` (§7.5, §10.8) |
+| `name_templates.<id>` | string | — | known placeholders (§11); the text outside placeholders has no `/`, `\` or NUL, and the template does not start with `.` |
 | `file_types` | []enum | `[pdf,jpeg,png,tiff,heic]` | |
 | `ignore_patterns` | []regex | see App. C | RE2, on the base name |
 | `extraction.timeout` | duration | `60s` | 5s–10m |
@@ -143,17 +147,6 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C. The
 | `extraction.text_head_chars` | int | 2000 | 200–10000 |
 | `extraction.qr_bill.enabled` | bool | false | |
 | `extraction.date_window.{past_years,future_days}` | int | 20, 31 | ≥ 0 |
-| `payments` | map name→`bank`\|`card` | `{}` | payment methods as they stand in invoice names (one part between `_`, §11); needed by a name template with `{payment}` |
-| `archive_sync.old_folders` | []string | `[]` | names of folders the user moves old documents to, e.g. `_old` (§12.7) |
-| `clients` | map number→label | `{}` | own client numbers at banks as printed on their documents: 5–20 digits, with `.`, `-` or space between them, unique; label not empty (§10.8) |
-| `contracts` | map number→label | `{}` | numbers of contracts, cards and insured persons as printed: at least 5 digits, at most 30 letters and digits, with `.`, `-` or space between them, unique; label not empty; several numbers with one label are one contract (§10.8, C264) |
-| `categories.<id>.tax_year` | bool | false | `{year}` of the folder is the year the document is about (§7.5, C58) |
-| `categories.<id>.separate_by` | enum | — | `account` (needs `accounts`) or `client` (needs `clients`): each own account or client has its own folder (§10.8, C42) |
-| `accounts` | map IBAN→label | `{}` | valid IBAN; label passes the sanitizer unchanged |
-| `categories.<id>.{dir,template,label,description}` | | — | id `^[a-z][a-z0-9_]{1,31}$`; dir relative with `{year}`/`{month}` only; description required, ≤ 300; label passes the sanitizer unchanged (§11; it is inserted into file names); template is a key of `name_templates` |
-| `categories.<id>.precedence` | int | — | 1–999, unique; lower = preferred when several categories fit (§7.5) |
-| `categories.<id>.signal_terms` | []string | `[]` | ≤ 30 terms of ≤ 60 chars; matched case-folded in `text_head` (§7.5, §10.8) |
-| `name_templates.<id>` | string | — | known placeholders (§11); the text outside placeholders has no `/`, `\` or NUL, and the template does not start with `.` |
 | `classification.testset_dir` | path | "" | |
 | `classification.archive_match.enabled` | bool | true | §10.8 |
 | `classification.archive_match.min_issuer_chars` | int | 5 | 3–40 |
@@ -169,6 +162,12 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C. The
 | `classification.llm.timeout` | duration | `120s` | 10s–10m |
 | `classification.llm.max_input_chars` | int | 6000 | 500–50000 |
 | `classification.llm.auto_file.{enabled,min_confidence,categories,min_prior_approvals}` | | `false,0.85,[],3` | min_confidence 0–1; categories exist; approvals ≥ 1 |
+| `archive_sync.old_folders` | []string | `[]` | names of folders the user moves old documents to, e.g. `_old` (§12.7) |
+| `archive_sync.enabled` | bool | true | §12.7 |
+| `archive_sync.interval` | duration | `15m` | 1m–24h |
+| `archive_sync.learn` | bool | true | learn from moves and renames |
+| `archive_sync.max_missing_ratio` | float | `0.2` | 0.01–1; above it, with at least 5 files missing, nothing is recorded |
+| `archive_sync.ignore_patterns` | []regex | `['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']` | RE2, on the base name |
 | `ui.bind` | host:port | `127.0.0.1:8484` | host must be `127.0.0.1` (S13, D2) |
 | `ui.timezone` | IANA | `Europe/Zurich` | display, date window; `Local` is not accepted |
 | `ui.mask_sensitive` | bool | true | §18.8 |
@@ -178,11 +177,12 @@ Strict decoding: unknown keys are errors. The full example is in Appendix C. The
 | `attention.archive_unavailable_after` | duration | `15m` | |
 | `attention.llm_unavailable_after` | duration | `1h` | |
 | `attention.review_older_than` | duration | `168h` | marks old review items as a warning |
-| `archive_sync.enabled` | bool | true | §12.7 |
-| `archive_sync.interval` | duration | `15m` | 1m–24h |
-| `archive_sync.learn` | bool | true | learn from moves and renames |
-| `archive_sync.max_missing_ratio` | float | `0.2` | 0.01–1; above it, with at least 5 files missing, nothing is recorded |
-| `archive_sync.ignore_patterns` | []regex | `['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']` | RE2, on the base name |
+| `paths.inbox/review/duplicates/archive_root/state_dir/rules_repo` | path | — | absolute, canonical (cleaned, no trailing `/`, NFC; symlinks are checked at startup), non-overlapping |
+| `paths.archive_root_id` | uuid | — | equals `.tidysafe-root` |
+| `paths.archive_folders` | []string | `[]` | names of folders directly in `archive_root` (one segment, rules of §11.1 `dir`); `[]` = the whole `archive_root`. Every `categories.<id>.dir` begins with one of them. TidySafe reads, files and learns only there (C41); compared NFC and case-insensitively |
+| `paths.tools.{pdfinfo,pdftotext,pdftoppm,tesseract,git,sips}` | path | — | absolute |
+| `control.socket` | path | `/usr/local/var/tidysafe/control.sock` | |
+| `control.allowed_uids` | []int | — | non-empty, no 0 |
 | `secrets.file` | path | `<state_dir>/secrets.yaml` | |
 
 ### 7.2 `rules.yaml` grammar
@@ -573,12 +573,15 @@ The user organizes the archive on the PC: `archive_root` is shared by the Mac (*
 ```yaml
 # tidysafe policy — EXAMPLE with fictitious values. Copy to /usr/local/etc/tidysafe/policy.yaml
 # (owner: admin user, group tidysafe, mode 0640) and adapt. Never commit the real file.
+# Sorted by how often you change something; the order of the settings does not matter to TidySafe.
 version: 3
+
+# --- 1. Operation ---
 
 runtime:
   mode: dry_run                    # dry_run | supervised | live
-  scan_interval: 60s
-  stable_after: 30s
+  scan_interval: 10s               # looks for new files, in the upload folder and the inbox
+  stable_after: 20s                # a file is read when it has not changed for this long
   max_files_per_run: 50
   max_file_size_mb: 100
   max_moves_per_hour: 60
@@ -586,46 +589,18 @@ runtime:
   kill_switch_file: /usr/local/etc/tidysafe/STOP
   min_free_disk_mb: 2048
 
-paths:
-  inbox: /Volumes/Data/tidysafe/inbox
-  review: /Volumes/Data/tidysafe/review
-  duplicates: /Volumes/Data/tidysafe/duplicates
-  archive_root: /Volumes/Data/Archive
-  archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
-  archive_folders: []                # only these folders of archive_root, e.g. ["10_Bank", "11_Rechnungen"]; [] = all of it
-  state_dir: /Users/tidysafe/state
-  rules_repo: /Users/tidysafe/rules
-  tools:
-    pdfinfo:   /opt/homebrew/bin/pdfinfo
-    pdftotext: /opt/homebrew/bin/pdftotext
-    pdftoppm:  /opt/homebrew/bin/pdftoppm
-    tesseract: /opt/homebrew/bin/tesseract
-    git:       /usr/bin/git
-    sips:      /usr/bin/sips
-
-control:
-  socket: /usr/local/var/tidysafe/control.sock
-  allowed_uids: [501]
-
-file_types: [pdf, jpeg, png, tiff, heic]
-ignore_patterns: ['^\.', '\.(part|tmp|crdownload)$', '^~\$']
-
-extraction:
-  timeout: 60s
-  pdf_text_min_chars: 80
-  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }
-  text_head_chars: 2000
-  qr_bill: { enabled: false }
-  date_window: { past_years: 20, future_days: 31 }
+# --- 2. What is yours: accounts, numbers, ways to pay ---
 
 accounts:                          # own accounts -> label for {account?} (fictitious IBAN)
   "LI7899999000000123456": Privat
 
-payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
-
 clients: {}                        # own client numbers at banks -> label, e.g. {"0012345": Bank-Anna}
 
 contracts: {}                      # numbers of contracts, cards, insured persons -> label, e.g. {"K-100200-1": Handy-Anna}
+
+payments: {}                       # payment methods in invoice names -> bank | card, e.g. {"Hausbank": bank, "Kreditkarte": card}
+
+# --- 3. Where documents go and how they are named ---
 
 # One category per document; lowest precedence wins when several fit (SPEC §7.5).
 categories:
@@ -668,6 +643,29 @@ name_templates:
   document:  "{date}_{issuer}_{label}"
   statement: "{date}_{issuer}_{label}{account?}"
 
+# --- 4. How a document is processed: upload, reading, recognizing, changes in the archive ---
+
+ingest:                            # iCloud upload folder -> inbox (SPEC §22.4); replace ADMIN
+  enabled: true
+  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
+  done_subdir: _ingested
+  max_files_per_scan: 50
+  not_downloaded_after: 2h
+  heartbeat_interval: 5m
+  stale_after: 15m
+
+file_types: [pdf, jpeg, png, tiff, heic]
+
+ignore_patterns: ['^\.', '\.(part|tmp|crdownload)$', '^~\$']
+
+extraction:
+  timeout: 60s
+  pdf_text_min_chars: 80
+  ocr: { enabled: true, languages: [deu, eng], max_pages: 10, dpi: 300 }
+  text_head_chars: 2000
+  qr_bill: { enabled: false }
+  date_window: { past_years: 20, future_days: 31 }
+
 classification:
   testset_dir: ""
   archive_match: { enabled: true, min_issuer_chars: 5, ambiguity_lookback_days: 760 }   # SPEC §10.8
@@ -686,13 +684,6 @@ classification:
     max_input_chars: 6000
     auto_file: { enabled: false, min_confidence: 0.85, categories: [], min_prior_approvals: 3 }
 
-ui:
-  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
-  timezone: Europe/Zurich
-  mask_sensitive: true
-  archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
-  since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
-
 archive_sync:                      # changes made in the archive via SMB (SPEC §12.7, §22.5)
   enabled: true
   interval: 15m
@@ -701,21 +692,42 @@ archive_sync:                      # changes made in the archive via SMB (SPEC �
   old_folders: []                  # names of folders you move old documents to, e.g. ["_old"]
   ignore_patterns: ['^Thumbs\.db$', '^desktop\.ini$', '^~\$', '^\.DS_Store$', '^\._']
 
+# --- 5. Display and warnings ---
+
+ui:
+  bind: 127.0.0.1:8484             # loopback only; the PC app comes through its SSH tunnel (§20)
+  timezone: Europe/Zurich
+  mask_sensitive: true
+  archive_shown_as: ""             # archive_root as you see it on the PC, e.g. 'M:\Archive'; "" = path on the Mac
+  since: { max_rows: 500, refresh_seconds: 60 }   # 0 = no auto-refresh
+
 attention:
   archive_unavailable_after: 15m
   llm_unavailable_after: 1h
   review_older_than: 168h
 
-ingest:                            # iCloud upload folder -> inbox (SPEC §22.4); replace ADMIN
-  enabled: true
-  source: "/Users/ADMIN/Library/Mobile Documents/com~apple~CloudDocs/tidysafe-upload"
-  done_subdir: _ingested
-  scan_interval: 10s
-  stable_after: 20s
-  max_files_per_scan: 50
-  not_downloaded_after: 2h
-  heartbeat_interval: 5m
-  stale_after: 15m
+# --- 6. Installation: folders, tools, access. A change here needs the installer ---
+
+paths:
+  inbox: /Volumes/Data/tidysafe/inbox
+  review: /Volumes/Data/tidysafe/review
+  duplicates: /Volumes/Data/tidysafe/duplicates
+  archive_root: /Volumes/Data/Archive
+  archive_root_id: "00000000-0000-4000-8000-000000000000"   # content of <archive_root>/.tidysafe-root
+  archive_folders: []                # only these folders of archive_root, e.g. ["10_Bank", "11_Rechnungen"]; [] = all of it
+  state_dir: /Users/tidysafe/state
+  rules_repo: /Users/tidysafe/rules
+  tools:
+    pdfinfo:   /opt/homebrew/bin/pdfinfo
+    pdftotext: /opt/homebrew/bin/pdftotext
+    pdftoppm:  /opt/homebrew/bin/pdftoppm
+    tesseract: /opt/homebrew/bin/tesseract
+    git:       /usr/bin/git
+    sips:      /usr/bin/sips
+
+control:
+  socket: /usr/local/var/tidysafe/control.sock
+  allowed_uids: [501]
 
 secrets:
   file: /Users/tidysafe/state/secrets.yaml
